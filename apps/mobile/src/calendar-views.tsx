@@ -1,10 +1,10 @@
+import { Text, Icon, useColors } from "@quieter/ui-native";
 import type { ComponentRef } from "react";
 import { useContext, useRef } from "react";
 import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
   useWindowDimensions,
 } from "react-native";
@@ -17,22 +17,18 @@ import {
   eventDayLabel,
   eventKey,
   eventTimeLabel,
+  fullDay,
+  startOfEvent,
   weekday,
   weekStart,
 } from "./calendar-data";
 import type { CalendarDay, CalendarEvent, CalendarView } from "./calendar-data";
-import { Icon, useColors } from "./ui";
 
 const hourHeight = 56;
-const gutter = 46;
+const gutter = 50;
 const minutesPerDay = 24 * 60;
 const hours = Array.from({ length: 24 }, (_, hour) => hour);
 
-const agendaHeading = new Intl.DateTimeFormat(undefined, {
-  day: "numeric",
-  month: "long",
-  weekday: "long",
-});
 type OpenEvents = (events: CalendarEvent[]) => void;
 type TimedEvent = { event: CalendarEvent; start: number; end: number };
 
@@ -135,12 +131,13 @@ export const CalendarAgenda = ({
         <View key={day.key} style={styles.agendaDay}>
           <Pressable
             disabled={!openDay}
+            style={styles.dayHeading}
             onPress={() => openDay?.(day.date)}
             accessibilityRole="button"
           >
             <Text style={[styles.agendaHeading, { color: colors.text }]}>
               {day.key === today ? "Today, " : ""}
-              {agendaHeading.format(day.date)}
+              {fullDay.format(day.date)}
             </Text>
           </Pressable>
           {day.events.map((event) => (
@@ -224,7 +221,7 @@ export const CalendarMonth = ({
                     }}
                     style={styles.monthCell}
                     accessibilityRole="button"
-                    accessibilityLabel={`${agendaHeading.format(date)}, ${events.length} events`}
+                    accessibilityLabel={`${fullDay.format(date)}, ${events.length} events`}
                     accessibilityState={{ selected: chosen }}
                   >
                     <View
@@ -236,7 +233,8 @@ export const CalendarMonth = ({
                       <Text
                         style={{
                           color: chosen ? colors.onPrimary : baseColor,
-                          fontWeight: key === today || chosen ? "700" : "400",
+                          fontSize: 14,
+                          fontWeight: key === today || chosen ? "500" : "400",
                           opacity: activeMonth || chosen ? 1 : 0.62,
                         }}
                       >
@@ -266,7 +264,7 @@ export const CalendarMonth = ({
         days={days.filter(({ key }) => key === selectedKey)}
         today={today}
         open={open}
-        empty={`No events on ${agendaHeading.format(selected)}`}
+        empty={`No events on ${fullDay.format(selected)}`}
       />
     </>
   );
@@ -305,7 +303,10 @@ export const CalendarTimeline = ({
   const dayMode = view === "day";
   const columnWidth = (width - gutter) / Math.max(1, days.length);
   const maxLanes = columnWidth >= 94 ? 2 : 1;
-  const initialHour = Math.max(0, Math.min(20, now.getHours() - 1));
+  const initialHour = Math.max(0, Math.min(20, now.getHours() - 3));
+  const hasAllDay = days.some((day) =>
+    day.events.some((event) => event.time.kind === "all-day")
+  );
   const todayColumn = days.findIndex(({ key }) => key === today);
   const dateLabels = dayMode
     ? Array.from({ length: 7 }, (_, index) =>
@@ -319,15 +320,10 @@ export const CalendarTimeline = ({
         {dateLabels.map((label) => {
           const key = calendarDateKey(label);
           const chosen = key === (dayMode ? selectedKey : today);
-          const selectedColor = dayMode ? colors.onPrimary : colors.text;
-          const dateText =
-            view === "week"
-              ? dayOfMonth.format(label)
-              : `${weekday.format(label)} ${dayOfMonth.format(label)}`;
           return (
             <Pressable
               key={key}
-              accessibilityLabel={agendaHeading.format(label)}
+              accessibilityLabel={fullDay.format(label)}
               accessibilityRole="button"
               accessibilityState={{ selected: chosen }}
               onPress={() => {
@@ -336,93 +332,89 @@ export const CalendarTimeline = ({
               style={styles.dayCell}
             >
               <View
-                style={[
-                  styles.dayChip,
-                  dayMode && chosen && { backgroundColor: colors.primary },
-                ]}
+                style={[styles.dayChip, view === "three" && styles.wideDay]}
               >
                 <Text
                   numberOfLines={1}
+                  style={[styles.dateLabel, { color: colors.muted }]}
+                >
+                  {weekday.format(label)}
+                </Text>
+                <View
                   style={[
-                    styles.dateLabel,
-                    {
-                      color: chosen ? selectedColor : colors.muted,
-                      fontWeight: chosen ? "700" : "400",
-                    },
+                    styles.dayNumber,
+                    chosen && { backgroundColor: colors.primary },
                   ]}
                 >
-                  {dayMode ? weekday.format(label) : dateText}
-                </Text>
-                {dayMode && (
                   <Text
-                    style={{
-                      color: chosen ? colors.onPrimary : colors.text,
-                      fontWeight: "600",
-                    }}
+                    style={[
+                      styles.dayText,
+                      { color: chosen ? colors.onPrimary : colors.text },
+                    ]}
                   >
                     {dayOfMonth.format(label)}
                   </Text>
-                )}
+                </View>
               </View>
             </Pressable>
           );
         })}
       </View>
-      <View style={[styles.allDay, { borderBottomColor: colors.border }]}>
-        <Text style={[styles.gutterLabel, { color: colors.muted }]}>
-          All{"\n"}day
-        </Text>
-        {days.map((day) => {
-          const events = day.events.filter(
-            ({ time }) => time.kind === "all-day"
-          );
-          return (
-            <View key={day.key} style={styles.allDayColumn}>
-              {events.slice(0, 2).map((event) => (
-                <Pressable
-                  key={eventKey(event)}
-                  onPress={() => {
-                    open([event]);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${event.title}, all day`}
-                  style={[
-                    styles.allDayEvent,
-                    {
-                      backgroundColor: event.color
-                        ? `${event.color}45`
-                        : colors.active,
-                    },
-                  ]}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.tileText, { color: colors.text }]}
+      {hasAllDay && (
+        <View style={[styles.allDay, { borderBottomColor: colors.border }]}>
+          <Text style={[styles.gutterLabel, { color: colors.muted }]}>
+            All{"\n"}day
+          </Text>
+          {days.map((day) => {
+            const events = day.events.filter(
+              ({ time }) => time.kind === "all-day"
+            );
+            return (
+              <View key={day.key} style={styles.allDayColumn}>
+                {events.slice(0, 2).map((event) => (
+                  <Pressable
+                    key={eventKey(event)}
+                    onPress={() => {
+                      open([event]);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${event.title}, all day`}
+                    style={[
+                      styles.allDayEvent,
+                      {
+                        backgroundColor: `${event.color ?? colors.accent}22`,
+                      },
+                    ]}
                   >
-                    {event.title}
-                  </Text>
-                </Pressable>
-              ))}
-              {events.length > 2 && (
-                <Pressable
-                  onPress={() => {
-                    open(events);
-                  }}
-                  accessibilityRole="button"
-                  style={styles.allDayEvent}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.tileText, { color: colors.text }]}
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.tileText, { color: colors.text }]}
+                    >
+                      {event.title}
+                    </Text>
+                  </Pressable>
+                ))}
+                {events.length > 2 && (
+                  <Pressable
+                    onPress={() => {
+                      open(events);
+                    }}
+                    accessibilityRole="button"
+                    style={styles.allDayEvent}
                   >
-                    +{events.length - 2} more
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-          );
-        })}
-      </View>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.tileText, { color: colors.text }]}
+                    >
+                      +{events.length - 2} more
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            );
+          })}
+        </View>
+      )}
       <ScrollView
         ref={timeline}
         style={styles.timeline}
@@ -433,7 +425,7 @@ export const CalendarTimeline = ({
             initiallyAligned.current = true;
             timeline.current?.scrollTo({
               animated: false,
-              y: initialHour * hourHeight,
+              y: Math.max(0, initialHour * hourHeight - hourHeight / 2),
             });
           }
         }}
@@ -453,13 +445,16 @@ export const CalendarTimeline = ({
             ))}
           </View>
           {days.map((day, column) => (
-            <View key={day.key} style={styles.dayColumn}>
+            <View
+              key={day.key}
+              style={[styles.dayColumn, { borderLeftColor: colors.border }]}
+            >
               {hours.map((hour) =>
                 create ? (
                   <Pressable
                     key={hour}
                     accessibilityRole="button"
-                    accessibilityLabel={`Create event, ${agendaHeading.format(day.date)}, ${hoursFormat.format(new Date(2000, 0, 1, hour))}`}
+                    accessibilityLabel={`Create event, ${fullDay.format(day.date)}, ${hoursFormat.format(new Date(2000, 0, 1, hour))}`}
                     onPress={(event) => {
                       const start = new Date(day.date);
                       start.setHours(
@@ -483,16 +478,17 @@ export const CalendarTimeline = ({
                 )
               )}
               {placeEvents(timedEvents(day), maxLanes).map(
-                ({ events, start, end, lane, lanes }) => {
+                ({ events, start, end, lane, lanes }, index, blocks) => {
                   const event = events.at(0);
                   if (!event) {
                     return null;
                   }
                   const multiple = events.length > 1;
-                  const tileColor =
-                    multiple || !event.color
-                      ? colors.active
-                      : `${event.color}52`;
+                  const accent = multiple
+                    ? colors.muted
+                    : (event.color ?? colors.accent);
+                  const starts = startOfEvent(event.time);
+                  const compact = columnWidth / lanes < 82;
                   const unanswered =
                     !multiple &&
                     event.attendees.some(
@@ -500,43 +496,56 @@ export const CalendarTimeline = ({
                     );
                   const height = Math.max(
                     ((end - start) * hourHeight) / 60,
-                    16
+                    14
                   );
+                  // Enlarge short events only into empty time, never across adjacent appointments.
+                  const extra = Math.max(0, (44 - height) / 2);
+                  const before = start - (blocks[index - 1]?.end ?? 0);
+                  const after =
+                    (blocks[index + 1]?.start ?? minutesPerDay) - end;
                   return (
-                    <View
+                    <Pressable
                       key={eventKey(event)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        multiple
+                          ? `${events.length} events`
+                          : `${event.title}, ${eventDayLabel(event, clock)}`
+                      }
+                      hitSlop={{
+                        bottom: Math.min(
+                          extra,
+                          Math.max(0, (after * hourHeight) / 120)
+                        ),
+                        top: Math.min(
+                          extra,
+                          Math.max(0, (before * hourHeight) / 120)
+                        ),
+                      }}
+                      onPress={() => {
+                        open(events);
+                      }}
                       style={[
                         styles.tilePosition,
                         {
                           height,
                           left: `${(lane * 100) / lanes}%`,
+                          paddingVertical: height >= 20 ? 1 : 0,
                           top: (start * hourHeight) / 60,
                           width: `${100 / lanes}%`,
                         },
                       ]}
                     >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          multiple
-                            ? `${events.length} events`
-                            : `${event.title}, ${eventDayLabel(event, clock)}`
-                        }
-                        hitSlop={{
-                          bottom: Math.max(0, (44 - height) / 2),
-                          top: Math.max(0, (44 - height) / 2),
-                        }}
-                        onPress={() => {
-                          open(events);
-                        }}
+                      <View
+                        pointerEvents="none"
                         style={[
                           styles.timelineTile,
                           {
                             backgroundColor: unanswered
-                              ? colors.surface
-                              : tileColor,
-                            paddingHorizontal: view === "week" ? 3 : 7,
-                            paddingVertical: height >= 32 ? 7 : 0,
+                              ? colors.section
+                              : `${accent}22`,
+                            paddingHorizontal: compact ? 3 : 7,
+                            paddingTop: height >= 32 ? 5 : 0,
                           },
                           unanswered && {
                             borderColor: event.color ?? colors.muted,
@@ -546,23 +555,34 @@ export const CalendarTimeline = ({
                         ]}
                       >
                         <Text
-                          numberOfLines={height >= 36 ? 2 : 1}
-                          style={[styles.tileText, { color: colors.text }]}
+                          numberOfLines={
+                            height >= 56 || (compact && height >= 40) ? 2 : 1
+                          }
+                          style={[
+                            styles.tileText,
+                            { color: colors.text },
+                            height < 20 && styles.shortEvent,
+                          ]}
                         >
                           {multiple ? `${events.length} events` : event.title}
                         </Text>
-                        {dayMode && !multiple && height >= 54 && (
+                        {!compact && !multiple && height >= 42 && (
                           <Text
-                            numberOfLines={2}
-                            style={[styles.tileDetail, { color: colors.muted }]}
+                            numberOfLines={dayMode && height >= 72 ? 2 : 1}
+                            style={[styles.tileDetail, { color: colors.text }]}
                           >
-                            {[eventTimeLabel(event, clock), event.location]
-                              .filter(Boolean)
-                              .join("\n")}
+                            {dayMode
+                              ? [eventTimeLabel(event, clock), event.location]
+                                  .filter(Boolean)
+                                  .join("\n")
+                              : (starts.getMinutes() === 0
+                                  ? hoursFormat
+                                  : clock
+                                ).format(starts)}
                           </Text>
                         )}
-                      </Pressable>
-                    </View>
+                      </View>
+                    </Pressable>
                   );
                 }
               )}
@@ -572,7 +592,7 @@ export const CalendarTimeline = ({
                   style={[
                     styles.currentTime,
                     {
-                      backgroundColor: colors.danger,
+                      backgroundColor: colors.primary,
                       top: (minuteOfDay(now) * hourHeight) / 60,
                     },
                   ]}
@@ -580,7 +600,7 @@ export const CalendarTimeline = ({
                   <View
                     style={[
                       styles.currentDot,
-                      { backgroundColor: colors.danger },
+                      { backgroundColor: colors.primary },
                     ]}
                   />
                 </View>
@@ -594,7 +614,7 @@ export const CalendarTimeline = ({
 };
 
 const styles = StyleSheet.create({
-  agenda: { gap: 20, paddingHorizontal: 16, paddingTop: 16 },
+  agenda: { gap: 20, paddingHorizontal: 20, paddingTop: 8 },
   agendaCopy: { flex: 1, gap: 2 },
   agendaDay: { gap: 5 },
   agendaEvent: {
@@ -606,8 +626,8 @@ const styles = StyleSheet.create({
     paddingRight: 4,
     paddingVertical: 6,
   },
-  agendaHeading: { fontSize: 14, fontWeight: "700", marginBottom: 4 },
-  agendaTitle: { fontSize: 15, fontWeight: "600" },
+  agendaHeading: { fontSize: 15, fontWeight: "500" },
+  agendaTitle: { fontSize: 15, fontWeight: "400" },
   allDay: {
     alignItems: "flex-start",
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -615,39 +635,46 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingBottom: 4,
   },
-  allDayColumn: { flex: 1, gap: 3, paddingRight: 4 },
+  allDayColumn: { flex: 1, gap: 3, paddingHorizontal: 2 },
   allDayEvent: {
     borderRadius: 8,
-    height: 32,
     justifyContent: "center",
-    paddingHorizontal: 8,
+    minHeight: 40,
+    paddingHorizontal: 6,
   },
   currentDot: {
-    borderRadius: 5,
-    height: 10,
-    left: -5,
+    borderRadius: 3,
+    height: 6,
+    left: -3,
     position: "absolute",
-    top: -4,
-    width: 10,
+    top: -2.5,
+    width: 6,
   },
-  currentTime: { height: 2, position: "absolute", width: "100%", zIndex: 2 },
-  dateLabel: { fontSize: 14, lineHeight: 19, textAlign: "center" },
-  dateRow: { alignItems: "center", flexDirection: "row", minHeight: 48 },
+  currentTime: { height: 1, position: "absolute", width: "100%", zIndex: 2 },
+  dateLabel: {
+    flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "center",
+  },
+  dateRow: { alignItems: "center", flexDirection: "row", minHeight: 56 },
   dayCell: {
     alignItems: "center",
     flex: 1,
     justifyContent: "center",
-    minHeight: 48,
+    minHeight: 56,
   },
-  dayChip: {
+  dayChip: { alignItems: "center", gap: 2, maxWidth: "100%" },
+  dayColumn: { borderLeftWidth: StyleSheet.hairlineWidth, flex: 1 },
+  dayHeading: { justifyContent: "center", minHeight: 44 },
+  dayNumber: {
     alignItems: "center",
-    borderRadius: 12,
-    gap: 1,
-    minWidth: 36,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
+    borderRadius: 18,
+    justifyContent: "center",
+    minHeight: 28,
+    minWidth: 28,
   },
-  dayColumn: { flex: 1 },
+  dayText: { fontSize: 14, fontWeight: "500", lineHeight: 20 },
   eventMarker: { alignSelf: "stretch", borderRadius: 2, width: 3 },
   gutterLabel: {
     fontSize: 11,
@@ -659,9 +686,10 @@ const styles = StyleSheet.create({
   gutterStart: { paddingLeft: gutter },
   hourCell: { borderTopWidth: StyleSheet.hairlineWidth, height: hourHeight },
   hourLabel: {
-    fontSize: 12,
+    fontSize: 11,
+    lineHeight: 14,
     position: "absolute",
-    right: 6,
+    right: 8,
     transform: [{ translateY: -7 }],
   },
   monthCell: {
@@ -680,23 +708,28 @@ const styles = StyleSheet.create({
   },
   monthSelection: {
     alignItems: "center",
-    borderRadius: 14,
-    height: 44,
+    borderRadius: 18,
+    height: 36,
     justifyContent: "center",
     maxWidth: "100%",
-    width: 44,
+    width: 36,
   },
   schedule: { flexDirection: "row", height: hours.length * hourHeight },
-  tileDetail: { fontSize: 12, lineHeight: 15 },
-  tilePosition: { paddingRight: 4, position: "absolute" },
-  tileText: { fontSize: 13, fontWeight: "600", lineHeight: 16 },
+  shortEvent: { lineHeight: 14 },
+  tileDetail: { fontSize: 11, lineHeight: 14, marginTop: 2 },
+  tilePosition: {
+    paddingHorizontal: 2,
+    position: "absolute",
+  },
+  tileText: { fontSize: 12, fontWeight: "500", lineHeight: 16 },
   timeGutter: { width: gutter },
   timeline: { flex: 1 },
   timelineTile: {
-    borderRadius: 9,
+    borderRadius: 7,
     flex: 1,
     justifyContent: "flex-start",
     overflow: "hidden",
   },
-  weekday: { flex: 1, fontSize: 12, textAlign: "center" },
+  weekday: { flex: 1, fontSize: 13, textAlign: "center" },
+  wideDay: { flexDirection: "row", gap: 6 },
 });

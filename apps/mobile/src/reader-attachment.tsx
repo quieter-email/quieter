@@ -2,6 +2,7 @@ import type {
   MessageAttachment,
   MessageListItem,
 } from "@quieter/mail/messages";
+import { Text, Icon, useColors } from "@quieter/ui-native";
 import { useMutation } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
@@ -11,14 +12,12 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
 import { readBlobBytes } from "./reader-response";
-import { Icon, useColors } from "./ui";
 
 // On Android the chooser can finish before the receiving app opens the URI.
 export const clearExpiredAttachments = () => {
@@ -93,6 +92,13 @@ export const AttachmentRow = ({
       }
     },
   });
+  const extension =
+    attachment.mimeType.split(";")[0]?.trim().toLowerCase() ===
+    "application/pdf"
+      ? "PDF"
+      : /\.(?<ext>[a-z0-9]{1,10})$/iu
+          .exec(attachment.fileName.trim())
+          ?.groups?.ext?.toUpperCase();
   const size =
     attachment.size >= 1_000_000
       ? `${(attachment.size / 1_000_000).toFixed(1)} MB`
@@ -113,22 +119,28 @@ export const AttachmentRow = ({
         }}
         style={({ pressed }) => [
           styles.row,
-          { backgroundColor: pressed ? colors.control : colors.surface },
+          pressed && { backgroundColor: colors.section },
         ]}
       >
-        <Icon name="FileText" size={20} />
+        <View style={[styles.tile, { backgroundColor: colors.section }]}>
+          <Icon
+            name="FileText"
+            size={21}
+            color={extension === "PDF" ? colors.star : colors.muted}
+          />
+        </View>
         <View style={styles.file}>
           <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
             {attachment.fileName}
           </Text>
           <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-            {size}
+            {extension ? `${extension}, ${size}` : size}
           </Text>
         </View>
         {download.isPending ? (
           <ActivityIndicator color={colors.muted} />
         ) : (
-          <Icon name="Download" size={16} />
+          <Icon name="Download" size={17} color={colors.muted} />
         )}
       </Pressable>
       {download.isError ? (
@@ -146,13 +158,19 @@ export const AttachmentRow = ({
 const styles = StyleSheet.create({
   file: { flex: 1, minWidth: 0 },
   group: { gap: 6 },
-  name: { fontSize: 15, fontWeight: "500", lineHeight: 20 },
+  name: { fontSize: 14, fontWeight: "500", lineHeight: 20 },
   row: {
     alignItems: "center",
-    borderRadius: 14,
+    borderRadius: 8,
     flexDirection: "row",
     gap: 12,
-    minHeight: 60,
-    paddingHorizontal: 16,
+    minHeight: 48,
+  },
+  tile: {
+    alignItems: "center",
+    borderRadius: 8,
+    height: 48,
+    justifyContent: "center",
+    width: 40,
   },
 });

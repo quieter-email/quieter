@@ -1,3 +1,4 @@
+import { useColors } from "@quieter/ui-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Alert, Switch, useColorScheme } from "react-native";
@@ -17,7 +18,6 @@ import type {
   SettingsTeam,
   SettingsUser,
 } from "./settings-model";
-import { useColors } from "./ui";
 
 type WebSection = {
   tab:
@@ -496,6 +496,12 @@ export const ConnectedAppSettings = ({
   );
 };
 
+const accessLabels = {
+  manager: "Manager",
+  reader: "Reader",
+  responder: "Responder",
+};
+
 export const MailboxSettings = ({
   mailbox,
   openWeb,
@@ -505,24 +511,30 @@ export const MailboxSettings = ({
 }) => (
   <>
     <SettingsGroup>
-      {mailbox.displayName && (
-        <SettingsRow label="Name" value={mailbox.displayName} />
-      )}
       <SettingsRow label="Email address" subtitle={mailbox.emailAddress} />
-      <SettingsRow
-        label="Mail access"
-        value={
-          mailbox.connectionStatus === "needs_reconnect"
-            ? "Needs to reconnect"
-            : "Connected"
-        }
-      />
+      {mailbox.grantRole && (
+        <SettingsRow
+          label="Mail access"
+          value={accessLabels[mailbox.grantRole]}
+        />
+      )}
+      {(!mailbox.grantRole ||
+        mailbox.connectionStatus === "needs_reconnect") && (
+        <SettingsRow
+          label="Connection"
+          value={
+            mailbox.connectionStatus === "needs_reconnect"
+              ? "Needs to reconnect"
+              : "Connected"
+          }
+        />
+      )}
       {mailbox.divisionName && (
         <SettingsRow label="Division" value={mailbox.divisionName} />
       )}
     </SettingsGroup>
     {mailbox.provider === "gmail" || mailbox.grantRole === "manager" ? (
-      <SettingsGroup>
+      <SettingsGroup navigation>
         <SettingsRow
           external
           label="Manage mailbox on the web"

@@ -6,10 +6,10 @@ import {
   menuIndicator,
   menuOrder,
 } from "@expo/ui/swift-ui/modifiers";
+import { useColors } from "@quieter/ui-native";
 import { useColorScheme } from "react-native";
 
 import type { ReaderMenuProps } from "./reader-menu";
-import { useColors } from "./ui";
 
 export const ReaderMenu = ({
   disabled,
@@ -29,7 +29,7 @@ export const ReaderMenu = ({
           <Image
             color={colors.text}
             modifiers={[frame({ height: 50, width: 48 })]}
-            size={18}
+            size={17}
             systemName={trigger === "AlarmClock" ? "alarm" : "ellipsis"}
           />
         }

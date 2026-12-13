@@ -1,3 +1,4 @@
+import { useColors } from "@quieter/ui-native";
 import { useEffect, useRef, useState } from "react";
 import {
   BackHandler,
@@ -21,6 +22,7 @@ import { Composer } from "./compose";
 import type { ComposeDelivery, ComposeTarget } from "./compose-model";
 import type { MobileClient } from "./data";
 import { Mail } from "./mail";
+import { mailFolders } from "./mail-data";
 import { ConversationReader } from "./reader";
 import { Reminders } from "./reminders";
 import { SendNotice } from "./send-notice";
@@ -29,7 +31,6 @@ import { Sidebar } from "./sidebar";
 import type { Location, Mailbox } from "./sidebar";
 import { AppTabs } from "./tabs";
 import type { Tab } from "./tabs";
-import { useColors } from "./ui";
 
 type Reading = {
   threadId: string;
@@ -143,6 +144,14 @@ export const Workspace = ({
     };
   }, [drawerOpen, reading, page, searching, tab]);
 
+  let backLabel = location.label?.name ?? mailFolders[location.folder];
+  if (page === "reminders") {
+    backLabel = "Reminders";
+  } else if (tab === "Assistant") {
+    backLabel = "Assistant";
+  } else if (searching) {
+    backLabel = "Search";
+  }
   const index = reading?.queue.indexOf(reading.threadId) ?? -1;
   const step = (delta: number) => {
     const threadId = reading?.queue[index + delta];
@@ -161,7 +170,7 @@ export const Workspace = ({
     <DrawerLayout
       ref={drawer}
       drawerWidth={Math.min(354, width * 0.81)}
-      drawerBackgroundColor={colors.background}
+      drawerBackgroundColor={colors.canvas}
       overlayColor="rgba(0,0,0,0.54)"
       drawerLockMode={
         blocked ? DrawerLockMode.LOCKED_CLOSED : DrawerLockMode.UNLOCKED
@@ -189,6 +198,10 @@ export const Workspace = ({
           selectMailbox={(id) => {
             closeDrawer();
             selectMailbox(id);
+          }}
+          compose={() => {
+            closeDrawer();
+            setTarget({ kind: "new" });
           }}
           openSettings={() => {
             closeDrawer();
@@ -273,6 +286,8 @@ export const Workspace = ({
           accessibilityViewIsModal
         >
           <ConversationReader
+            backLabel={backLabel}
+            provider={mailbox.provider}
             {...mailProps}
             capabilities={mailbox.capabilities}
             folder={reading.folder}

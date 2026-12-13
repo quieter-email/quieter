@@ -1,24 +1,31 @@
 import type { ChangeReminder, Reminder } from "@quieter/mail/reminders";
 import type { RouterOutputs } from "@quieter/orpc-client";
-import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
+import {
+  Text,
+  TextInput,
+  Action,
+  Icon,
+  IconButton,
+  useColors,
+} from "@quieter/ui-native";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { addDays, calendarFormat, dateAtMidnight } from "./calendar-data";
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
 import { DateField, Sheet } from "./schedule-controls";
-import { Action, IconButton, useColors } from "./ui";
 
 const quickDate = (days: number) => {
   const date = new Date();
@@ -33,18 +40,18 @@ type Editor = {
   requestId: string;
   reminder?: Reminder;
 };
-const dateFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const weekday = new Intl.DateTimeFormat(undefined, { weekday: "long" });
 
-const heading = (time: Date) => {
-  if (time.getTime() <= Date.now()) {
-    return "Due now";
+const dayLabel = (time: Date, now: number) => {
+  const today = dateAtMidnight(new Date(now));
+  if (time < today || time >= addDays(today, 7)) {
+    return dateFormat.format(time);
   }
-  return time.toDateString() === new Date().toDateString()
-    ? "Later today"
-    : "Coming up";
+  if (time < addDays(today, 1)) {
+    return "Today";
+  }
+  return time < addDays(today, 2) ? "Tomorrow" : weekday.format(time);
 };
 
 export const Reminders = ({
@@ -61,6 +68,17 @@ export const Reminders = ({
   const colors = useColors();
   const [view, setView] = useState<"active" | "history">("active");
   const [editor, setEditor] = useState<Editor>();
+  const preferences = useQuery(
+    client.orpc.accountPreferences.get.queryOptions()
+  );
+  const { clock } = useMemo(
+    () =>
+      calendarFormat(
+        preferences.data?.weekStartsOn ?? 1,
+        preferences.data ? preferences.data.timeFormat === "12h" : undefined
+      ),
+    [preferences.data]
+  );
   const list = useInfiniteQuery({
     getNextPageParam: (page: RouterOutputs["reminders"]["list"]) =>
       page.nextCursor,
@@ -136,8 +154,8 @@ export const Reminders = ({
     setEditor(undefined);
   };
   return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <View style={styles.row}>
+    <SafeAreaView style={{ backgroundColor: colors.background, flex: 1 }}>
+      <View style={styles.header}>
         <IconButton name="ChevronLeft" label="Back" onPress={onBack} />
         <Text
           accessibilityRole="header"
@@ -145,6 +163,36 @@ export const Reminders = ({
         >
           Reminders
         </Text>
+      </View>
+      <View
+        accessibilityRole="tablist"
+        style={[styles.filters, { backgroundColor: colors.section }]}
+      >
+        {(["active", "history"] as const).map((key) => (
+          <Pressable
+            key={key}
+            hitSlop={{ bottom: 4, top: 4 }}
+            onPress={() => {
+              setView(key);
+            }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: view === key }}
+            style={[
+              styles.filter,
+              view === key && { backgroundColor: colors.control },
+            ]}
+          >
+            <Text
+              style={[
+                styles.filterText,
+                { color: view === key ? colors.text : colors.muted },
+                view === key && styles.selected,
+              ]}
+            >
+              {key === "active" ? "Upcoming" : "Past"}
+            </Text>
+          </Pressable>
+        ))}
       </View>
       <FlatList
         contentContainerStyle={styles.list}
@@ -175,82 +223,65 @@ export const Reminders = ({
             />
           ) : undefined
         }
-        renderItem={({ item, index }) => {
+        renderItem={({ item }) => {
           const date = new Date(item.dueAt);
-          const previous = reminders.at(index - 1);
-          const showHeading =
-            !history &&
-            (index === 0 ||
-              !previous ||
-              heading(new Date(previous.dueAt)) !== heading(date));
           const active = item.status === "active";
+          const overdue = active && date.getTime() <= list.dataUpdatedAt;
           return (
-            <>
-              {showHeading ? (
-                <Text style={[styles.group, { color: colors.muted }]}>
-                  {heading(date)}
-                </Text>
-              ) : null}
-              <View style={styles.row}>
-                <IconButton
-                  name={active ? "Circle" : "CircleCheck"}
-                  label={active ? "Complete reminder" : "Reactivate reminder"}
-                  disabled={save.isPending}
-                  onPress={() => {
-                    change(item, active ? "complete" : "reactivate");
-                  }}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setEditor({
-                      date,
-                      reminder: item,
-                      requestId: randomUUID(),
-                      title: item.title,
-                    });
-                  }}
-                  style={styles.item}
-                >
+            <View style={styles.itemRow}>
+              <IconButton
+                name={active ? "Circle" : "CircleCheck"}
+                color={colors.muted}
+                label={active ? "Complete reminder" : "Reactivate reminder"}
+                disabled={save.isPending}
+                onPress={() => {
+                  change(item, active ? "complete" : "reactivate");
+                }}
+              />
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setEditor({
+                    date,
+                    reminder: item,
+                    requestId: randomUUID(),
+                    title: item.title,
+                  });
+                }}
+                style={({ pressed }) => [
+                  styles.item,
+                  pressed && { backgroundColor: colors.section },
+                ]}
+              >
+                <View style={styles.copy}>
                   <Text style={[styles.title, { color: colors.text }]}>
                     {item.title}
                   </Text>
-                  <Text style={[styles.caption, { color: colors.muted }]}>
-                    {dateFormat.format(date)}
+                  <Text
+                    style={[
+                      styles.caption,
+                      { color: overdue ? colors.danger : colors.muted },
+                    ]}
+                  >
+                    {overdue ? "Due now, " : ""}
+                    {dayLabel(date, list.dataUpdatedAt)}, {clock.format(date)}
                     {item.status === "cancelled" ? ", cancelled" : ""}
                   </Text>
-                </Pressable>
-              </View>
-            </>
+                </View>
+                <Icon
+                  name={item.target.kind === "thread" ? "Mail" : "ChevronRight"}
+                  size={16}
+                  color={colors.muted}
+                />
+              </Pressable>
+            </View>
           );
         }}
       />
       <View style={styles.footer}>
-        <View style={[styles.filters, { backgroundColor: colors.surface }]}>
-          {(["active", "history"] as const).map((key) => (
-            <Pressable
-              key={key}
-              onPress={() => {
-                setView(key);
-              }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: view === key }}
-              style={[
-                styles.filter,
-                view === key && { backgroundColor: colors.active },
-              ]}
-            >
-              <Text
-                style={{ color: view === key ? colors.text : colors.muted }}
-              >
-                {key === "active" ? "Upcoming" : "History"}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        <IconButton
+        <Action
           label="New reminder"
-          name="Plus"
+          icon="Plus"
           onPress={() => {
             setEditor({
               date: quickDate(1),
@@ -266,72 +297,77 @@ export const Reminders = ({
           close={close}
           busy={save.isPending}
         >
-          <TextInput
-            accessibilityLabel="Reminder"
-            placeholder="What should I remind you about?"
-            placeholderTextColor={colors.muted}
-            style={[
-              styles.input,
-              { backgroundColor: colors.surface, color: colors.text },
-            ]}
-            value={editor.title}
-            onChangeText={(title) => {
-              setEditor({ ...editor, title });
-            }}
-            maxLength={240}
-          />
-          <View style={styles.row}>
-            {[1, 7].map((days) => (
-              <View key={days} className="flex-1">
-                <Action
-                  label={days === 1 ? "Tomorrow" : "Next week"}
-                  secondary
-                  onPress={() => {
-                    setEditor({ ...editor, date: quickDate(days) });
-                  }}
-                />
-              </View>
-            ))}
-          </View>
-          <DateField
-            label="When"
-            allDay={false}
-            date={editor.date}
-            onChange={(date) => {
-              setEditor({ ...editor, date });
-            }}
-          />
-          {linkedId ? (
-            <Action
-              secondary
-              label="Open linked mail"
-              onPress={() => {
-                close();
-                openMessage(linkedId);
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.editor}
+          >
+            <TextInput
+              accessibilityLabel="Reminder"
+              placeholder="What should I remind you about?"
+              placeholderTextColor={colors.muted}
+              style={[
+                styles.input,
+                { backgroundColor: colors.section, color: colors.text },
+              ]}
+              value={editor.title}
+              onChangeText={(title) => {
+                setEditor({ ...editor, title });
+              }}
+              maxLength={240}
+            />
+            <View style={styles.row}>
+              {[1, 7].map((days) => (
+                <View key={days} className="flex-1">
+                  <Action
+                    label={days === 1 ? "Tomorrow" : "Next week"}
+                    secondary
+                    onPress={() => {
+                      setEditor({ ...editor, date: quickDate(days) });
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+            <DateField
+              label="When"
+              allDay={false}
+              date={editor.date}
+              onChange={(date) => {
+                setEditor({ ...editor, date });
               }}
             />
-          ) : null}
-          {editor.reminder && !history && (
-            <Pressable
-              accessibilityRole="button"
-              style={styles.filter}
+            {linkedId ? (
+              <Action
+                secondary
+                label="Open linked mail"
+                onPress={() => {
+                  close();
+                  openMessage(linkedId);
+                }}
+              />
+            ) : null}
+            {editor.reminder && !history && (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.cancel}
+                onPress={() => {
+                  if (editor.reminder) {
+                    change(editor.reminder, "cancel");
+                  }
+                }}
+                disabled={save.isPending}
+              >
+                <Text style={{ color: colors.danger }}>Cancel reminder</Text>
+              </Pressable>
+            )}
+            <Action
+              label={editor.reminder ? "Save changes" : "Set reminder"}
+              disabled={save.isPending || !editor.title.trim()}
               onPress={() => {
-                if (editor.reminder) {
-                  change(editor.reminder, "cancel");
-                }
+                save.mutate(editor);
               }}
-              disabled={save.isPending}
-            >
-              <Text style={{ color: colors.danger }}>Cancel reminder</Text>
-            </Pressable>
-          )}
-          <Action
-            label={editor.reminder ? "Save changes" : "Set reminder"}
-            disabled={save.isPending || !editor.title.trim()}
-            onPress={() => {
-              save.mutate(editor);
-            }}
-          />
+            />
+          </ScrollView>
         </Sheet>
       )}
     </SafeAreaView>
@@ -339,22 +375,50 @@ export const Reminders = ({
 };
 
 const styles = StyleSheet.create({
-  caption: { fontSize: 14, lineHeight: 20 },
+  cancel: { alignItems: "center", justifyContent: "center", minHeight: 48 },
+  caption: { fontSize: 13, lineHeight: 18 },
+  copy: { flex: 1, gap: 3 },
+  editor: { gap: 12, paddingHorizontal: 20, paddingVertical: 12 },
   empty: { padding: 32, textAlign: "center" },
   filter: {
     alignItems: "center",
-    borderRadius: 13,
+    borderRadius: 8,
     flex: 1,
     justifyContent: "center",
-    minHeight: 50,
+    minHeight: 36,
+    paddingVertical: 6,
   },
-  filters: { borderRadius: 15, flex: 1, flexDirection: "row", padding: 3 },
-  footer: { alignItems: "center", flexDirection: "row", gap: 10, padding: 12 },
-  group: { fontSize: 14, paddingHorizontal: 14, paddingTop: 20 },
-  heading: { fontSize: 18, fontWeight: "600" },
-  input: { borderRadius: 14, fontSize: 18, minHeight: 52, padding: 14 },
-  item: { flex: 1, gap: 4, paddingRight: 20, paddingVertical: 14 },
-  list: { paddingBottom: 30, paddingHorizontal: 6 },
-  row: { alignItems: "center", flexDirection: "row", gap: 6 },
-  title: { fontSize: 16, fontWeight: "500" },
+  filterText: { fontSize: 14, lineHeight: 20 },
+  filters: {
+    borderRadius: 11,
+    flexDirection: "row",
+    marginBottom: 16,
+    marginHorizontal: 20,
+    marginTop: 12,
+    padding: 4,
+  },
+  footer: { paddingHorizontal: 20, paddingVertical: 12 },
+  header: {
+    alignItems: "center",
+    flexDirection: "row",
+    minHeight: 56,
+    paddingLeft: 4,
+    paddingRight: 20,
+  },
+  heading: { flex: 1, fontSize: 20, fontWeight: "500", lineHeight: 26 },
+  input: { borderRadius: 10, fontSize: 16, minHeight: 48, padding: 13 },
+  item: {
+    alignItems: "center",
+    borderRadius: 10,
+    flex: 1,
+    flexDirection: "row",
+    gap: 14,
+    minHeight: 76,
+    paddingVertical: 12,
+  },
+  itemRow: { alignItems: "center", flexDirection: "row" },
+  list: { paddingBottom: 30, paddingLeft: 4, paddingRight: 20 },
+  row: { alignItems: "center", flexDirection: "row", gap: 10 },
+  selected: { fontWeight: "500" },
+  title: { fontSize: 15, lineHeight: 21 },
 });

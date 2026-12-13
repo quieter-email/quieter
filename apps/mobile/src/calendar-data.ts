@@ -38,7 +38,7 @@ export type CalendarDay = {
   events: CalendarEvent[];
 };
 
-const fullDay = new Intl.DateTimeFormat(undefined, {
+export const fullDay = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   month: "long",
   weekday: "long",
@@ -57,7 +57,10 @@ export const calendarFormat = (weekStartsOn: number, hour12?: boolean) => ({
   weekStartsOn,
 });
 export const CalendarFormat = createContext(calendarFormat(1));
-const monthName = new Intl.DateTimeFormat(undefined, { month: "long" });
+const monthAndYear = new Intl.DateTimeFormat(undefined, {
+  month: "long",
+  year: "numeric",
+});
 const monthDay = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   month: "long",
@@ -128,29 +131,22 @@ export const calendarDateLabel = (
   if (view === "day") {
     return fullDay.format(selected);
   }
-  if (view === "month" || view === "agenda") {
-    return selected.getFullYear() === new Date().getFullYear()
-      ? monthName.format(selected)
-      : selected.toLocaleDateString(undefined, {
-          month: "long",
-          year: "numeric",
-        });
-  }
-  if (first.getFullYear() !== last.getFullYear()) {
-    const year = new Intl.DateTimeFormat(undefined, {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-    return `${year.format(first)} to ${year.format(last)}`;
-  }
   if (
-    first.getMonth() === last.getMonth() &&
-    fullDay.resolvedOptions().locale.startsWith("en")
+    view === "month" ||
+    view === "agenda" ||
+    first.getMonth() === last.getMonth()
   ) {
-    return `${dayOfMonth.format(first)} to ${dayOfMonth.format(last)} ${monthName.format(last)}`;
+    return monthAndYear.format(selected);
   }
-  return `${monthDay.format(first)} to ${monthDay.format(last)}`;
+  const shortMonth = new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    year: "numeric",
+  });
+  const start =
+    first.getFullYear() === last.getFullYear()
+      ? first.toLocaleDateString(undefined, { month: "short" })
+      : shortMonth.format(first);
+  return `${start} – ${shortMonth.format(last)}`;
 };
 export const datesForView = (
   view: CalendarView,
@@ -208,7 +204,7 @@ export const eventTimeLabel = (
   const start = new Date(event.time.start);
   const end = new Date(event.time.end);
   return calendarDateKey(start) === calendarDateKey(end)
-    ? `${clockTime.format(start)} to ${clockTime.format(end)}`
+    ? `${clockTime.format(start)} – ${clockTime.format(end)}`
     : `${monthDay.format(start)}, ${clockTime.format(start)} to ${monthDay.format(end)}, ${clockTime.format(end)}`;
 };
 
@@ -317,7 +313,13 @@ export const useCalendarData = ({
         if (event.status === "cancelled") {
           return [];
         }
-        return [{ ...event, color: event.color ?? visible[index]?.color }];
+        return [
+          {
+            ...event,
+            color: event.colorOverride ?? visible[index]?.color ?? event.color,
+            title: event.title || "Untitled event",
+          },
+        ];
       })
     )
     .toSorted(

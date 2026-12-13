@@ -1,3 +1,4 @@
+import { Text, IconButton, useColors } from "@quieter/ui-native";
 import DateTimePicker, {
   DateTimePickerAndroid,
 } from "@react-native-community/datetimepicker";
@@ -8,12 +9,9 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-import { IconButton, useColors } from "./ui";
 
 const clockTime = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
@@ -27,27 +25,34 @@ type SheetProps = {
 };
 const styles = StyleSheet.create({
   backdrop: {
-    backgroundColor: "rgba(0,0,0,0.42)",
+    backgroundColor: "rgba(10,10,11,0.34)",
     flex: 1,
     justifyContent: "flex-end",
+  },
+  handle: {
+    alignSelf: "center",
+    borderRadius: 4,
+    height: 4,
+    marginBottom: 10,
+    width: 36,
   },
   header: {
     alignItems: "center",
     flexDirection: "row",
-    paddingHorizontal: 6,
     paddingLeft: 20,
+    paddingRight: 6,
   },
   label: { fontSize: 14, lineHeight: 21 },
   row: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
     maxHeight: "96%",
-    paddingTop: 8,
+    paddingTop: 12,
   },
   stretch: { flex: 1 },
-  text: { fontSize: 16, lineHeight: 24 },
-  title: { flex: 1, fontSize: 21, fontWeight: "600", lineHeight: 27 },
+  text: { fontSize: 15, lineHeight: 22 },
+  title: { flex: 1, fontSize: 20, fontWeight: "500", lineHeight: 26 },
 });
 export const Sheet = ({ children, close, title, busy = false }: SheetProps) => {
   const colors = useColors();
@@ -72,10 +77,11 @@ export const Sheet = ({ children, close, title, busy = false }: SheetProps) => {
             styles.sheet,
             {
               backgroundColor: colors.background,
-              paddingBottom: Math.max(14, insets.bottom),
+              paddingBottom: Math.max(16, insets.bottom),
             },
           ]}
         >
+          <View style={[styles.handle, { backgroundColor: colors.border }]} />
           <View style={styles.header}>
             <Text
               accessibilityRole="header"
@@ -86,6 +92,7 @@ export const Sheet = ({ children, close, title, busy = false }: SheetProps) => {
             </Text>
             <IconButton
               name="X"
+              color={colors.muted}
               label="Close"
               disabled={busy}
               onPress={close}
@@ -100,11 +107,13 @@ export const Sheet = ({ children, close, title, busy = false }: SheetProps) => {
 
 export const DateField = ({
   date,
+  disabled = false,
   label,
   onChange,
   allDay,
 }: {
   date: Date;
+  disabled?: boolean;
   label: string;
   onChange: (date: Date) => void;
   allDay: boolean;
@@ -123,6 +132,7 @@ export const DateField = ({
             <DateTimePicker
               key={mode}
               accessibilityLabel={name}
+              disabled={disabled}
               mode={mode}
               value={date}
               display="compact"
@@ -137,6 +147,7 @@ export const DateField = ({
             key={mode}
             accessibilityRole="button"
             accessibilityLabel={name}
+            disabled={disabled}
             style={styles.row}
             onPress={() => {
               DateTimePickerAndroid.open({

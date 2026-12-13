@@ -1,5 +1,7 @@
+import { Text, Icon, IconButton, useColors } from "@quieter/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import type { ComponentRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   BackHandler,
@@ -7,8 +9,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  useColorScheme,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -34,9 +34,8 @@ import {
   TeamSettings,
 } from "./settings-details";
 import type { OpenWebSettings } from "./settings-details";
-import { formatPlan, personalSections, teamSections } from "./settings-model";
+import { personalSections, teamSections } from "./settings-model";
 import type { SettingsPage } from "./settings-model";
-import { Icon, IconButton, useColors } from "./ui";
 
 const openWeb: OpenWebSettings = (section) => {
   const url = new URL("/settings", mobileAPIOrigin);
@@ -69,7 +68,7 @@ export const Settings = ({
   signOut,
 }: SettingsProps) => {
   const colors = useColors();
-  const scheme = useColorScheme();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [page, setPage] = useState<SettingsPage>();
   const [search, setSearch] = useState("");
   const [switching, setSwitching] = useState(false);
@@ -77,7 +76,11 @@ export const Settings = ({
   const account = useQuery(
     client.orpc.onboarding.getState.queryOptions({ input: undefined })
   );
-  const billing = useQuery(client.orpc.billing.overview.queryOptions());
+  const billing = useQuery(
+    client.orpc.billing.overview.queryOptions({
+      enabled: page?.kind === "personal" && page.id === "billing",
+    })
+  );
   const mailboxes = useQuery(
     client.orpc.mail.listMailboxes.queryOptions({
       enabled: page?.kind === "mailbox" || page?.id === "mailboxes",
@@ -151,29 +154,19 @@ export const Settings = ({
     title = teamSections.find((item) => item.id === page.id)?.label ?? "Team";
   }
   if (page?.kind === "mailbox") {
-    title = "Mailbox";
+    title = "Mailboxes";
   }
-  const values: Record<string, string | undefined> = {
-    appearance: scheme === "dark" ? "Dark" : "Light",
-    billing: billing.data ? formatPlan(billing.data.account) : undefined,
-  };
   const displayName = profile?.name || "Account";
   const accountError = account.isError || account.data === null;
   let teamContent;
   if (page && page.kind !== "personal") {
     if (!team || page.teamId !== team.id || accountError) {
       teamContent = <SettingsStatus title="This team is no longer available" />;
-    } else if (page.kind === "mailbox") {
-      teamContent = selectedMailbox ? (
-        <MailboxSettings mailbox={selectedMailbox} openWeb={openWeb} />
-      ) : (
-        <SettingsStatus title="This mailbox is no longer available" />
-      );
-    } else if (page.id === "mailboxes") {
+    } else if (page.kind === "mailbox" || page.id === "mailboxes") {
       teamContent = (
         <>
           {mailboxes.data ? (
-            <SettingsGroup>
+            <SettingsGroup title={team.name}>
               {teamMailboxes.length === 0 && (
                 <SettingsRow label="No connected mailboxes" />
               )}
@@ -211,7 +204,29 @@ export const Settings = ({
               }
             />
           )}
-          <SettingsGroup>
+          {selectedMailbox && (
+            <View
+              key={selectedMailbox.id}
+              style={styles.details}
+              onLayout={({ nativeEvent }) => {
+                scroll.current?.scrollTo({
+                  y: Math.max(0, nativeEvent.layout.y - 20),
+                });
+              }}
+            >
+              <Text
+                accessibilityRole="header"
+                style={[styles.mailboxName, { color: colors.text }]}
+              >
+                {selectedMailbox.displayName || selectedMailbox.emailAddress}
+              </Text>
+              <MailboxSettings mailbox={selectedMailbox} openWeb={openWeb} />
+            </View>
+          )}
+          {page.kind === "mailbox" && mailboxes.data && !selectedMailbox && (
+            <SettingsStatus title="This mailbox is no longer available" />
+          )}
+          {page.kind === "team" && (
             <SettingsRow
               label="Manage mailboxes on the web"
               external
@@ -219,7 +234,7 @@ export const Settings = ({
                 openWeb({ organizationId: team.id, tab: "mailboxes" });
               }}
             />
-          </SettingsGroup>
+          )}
         </>
       );
     } else {
@@ -238,26 +253,24 @@ export const Settings = ({
     <SafeAreaView style={[styles.root, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
         <IconButton name="ChevronLeft" label="Back" onPress={back} />
-        <View className="flex-1">
-          {page && (
-            <SettingsText muted>
-              {page.kind === "personal" ? "Personal" : team?.name}
-            </SettingsText>
-          )}
-          <Text
-            accessibilityRole="header"
-            style={[styles.title, { color: colors.text }]}
-          >
-            {title}
-          </Text>
-        </View>
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, { color: colors.text }]}
+        >
+          {title}
+        </Text>
       </View>
       <ScrollView
         key={title}
+        ref={scroll}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, page && styles.detailPage]}
       >
+        {page?.kind === "team" &&
+          page.id !== "mailboxes" &&
+          team?.id === page.teamId &&
+          !accountError && <SettingsText muted>{team.name}</SettingsText>}
         {!page && (
           <>
             <SettingsSearchField
@@ -266,26 +279,23 @@ export const Settings = ({
               onChange={setSearch}
             />
             {showAccount && (
-              <SettingsGroup>
-                <SettingsRow
-                  avatar={displayName.slice(0, 1).toUpperCase()}
-                  label={displayName}
-                  strong
-                  subtitle={profile?.email}
-                  onPress={() => {
-                    setPage({ id: "account", kind: "personal" });
-                  }}
-                />
-              </SettingsGroup>
+              <SettingsRow
+                avatar
+                label={displayName}
+                strong
+                subtitle={profile?.email}
+                onPress={() => {
+                  setPage({ id: "account", kind: "personal" });
+                }}
+              />
             )}
             {personal.length > 0 && (
-              <SettingsGroup title={query ? "Personal" : undefined}>
+              <SettingsGroup title="Personal" navigation>
                 {personal.map((item) => (
                   <SettingsRow
                     key={item.id}
                     icon={item.icon}
                     label={item.label}
-                    value={values[item.id]}
                     onPress={() => {
                       setPage({ id: item.id, kind: "personal" });
                     }}
@@ -309,35 +319,35 @@ export const Settings = ({
               />
             )}
             {team && !accountError && (
-              <>
-                <View style={styles.team}>
-                  <View className="flex-1">
-                    <SettingsText strong>{team.name}</SettingsText>
-                    <SettingsText muted>Team, {team.role}</SettingsText>
-                  </View>
+              <View>
+                <Pressable
+                  accessibilityRole={teams.length > 1 ? "button" : "header"}
+                  accessibilityLabel={
+                    teams.length > 1
+                      ? `Switch team, ${team.name}, ${team.role}`
+                      : undefined
+                  }
+                  disabled={teams.length <= 1}
+                  onPress={() => {
+                    setSwitching(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.team,
+                    pressed && { backgroundColor: colors.active },
+                  ]}
+                >
+                  <Text style={[styles.teamName, { color: colors.text }]}>
+                    {team.name}
+                  </Text>
                   {teams.length > 1 && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Switch team"
-                      onPress={() => {
-                        setSwitching(true);
-                      }}
-                      style={({ pressed }) => [
-                        styles.switchButton,
-                        {
-                          backgroundColor: pressed
-                            ? colors.active
-                            : colors.control,
-                        },
-                      ]}
-                    >
-                      <SettingsText>Switch</SettingsText>
-                      <Icon name="ChevronDown" size={16} />
-                    </Pressable>
+                    <Icon name="ChevronDown" color={colors.muted} size={14} />
                   )}
-                </View>
+                  <Text style={[styles.role, { color: colors.muted }]}>
+                    {team.role}
+                  </Text>
+                </Pressable>
                 {teamResults.length > 0 && (
-                  <SettingsGroup>
+                  <SettingsGroup navigation>
                     {teamResults.map((item) => {
                       const { id } = item;
                       const external =
@@ -371,10 +381,10 @@ export const Settings = ({
                     })}
                   </SettingsGroup>
                 )}
-              </>
+              </View>
             )}
             {!team && !accountError && !account.isPending && !query && (
-              <SettingsGroup title="Team">
+              <SettingsGroup title="Team" navigation>
                 <SettingsRow
                   label="Manage teams and invitations"
                   external
@@ -454,33 +464,36 @@ export const Settings = ({
 };
 const styles = StyleSheet.create({
   content: {
-    gap: 14,
+    gap: 18,
     paddingBottom: 24,
     paddingHorizontal: 20,
-    paddingTop: 14,
+    paddingTop: 8,
   },
+  detailPage: { gap: 22, paddingTop: 22 },
+  details: { gap: 14, paddingTop: 8 },
   header: {
     alignItems: "center",
     flexDirection: "row",
-    minHeight: 50,
-    paddingLeft: 8,
+    minHeight: 56,
+    paddingLeft: 4,
     paddingRight: 20,
   },
-  root: { flex: 1 },
-  switchButton: {
-    alignItems: "center",
-    borderRadius: 14,
-    flexDirection: "row",
-    gap: 8,
-    minHeight: 48,
-    paddingHorizontal: 14,
+  mailboxName: { fontSize: 19, fontWeight: "500", lineHeight: 26 },
+  role: {
+    fontSize: 13,
+    marginLeft: "auto",
+    maxWidth: "45%",
+    textAlign: "right",
+    textTransform: "capitalize",
   },
+  root: { flex: 1 },
   team: {
     alignItems: "center",
+    borderRadius: 8,
     flexDirection: "row",
-    gap: 12,
-    paddingHorizontal: 4,
-    paddingTop: 14,
+    gap: 8,
+    minHeight: 44,
   },
-  title: { fontSize: 17, fontWeight: "600", lineHeight: 22 },
+  teamName: { flexShrink: 1, fontSize: 14, fontWeight: "500" },
+  title: { flex: 1, fontSize: 20, fontWeight: "500", lineHeight: 26 },
 });

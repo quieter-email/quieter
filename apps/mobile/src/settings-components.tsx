@@ -1,3 +1,12 @@
+import {
+  Avatar,
+  Text,
+  TextInput,
+  Icon,
+  IconButton,
+  useColors,
+} from "@quieter/ui-native";
+import type { IconName } from "@quieter/ui-native";
 import type { ReactNode } from "react";
 import {
   ActivityIndicator,
@@ -5,14 +14,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-import { Icon, IconButton, useColors } from "./ui";
-import type { IconName } from "./ui";
 
 export const SettingsText = ({
   children,
@@ -40,21 +44,30 @@ export const SettingsText = ({
 export const SettingsGroup = ({
   title,
   children,
+  navigation = false,
 }: {
   title?: string;
   children: ReactNode;
+  navigation?: boolean;
 }) => {
   const colors = useColors();
   return (
     <View style={styles.group}>
       {title ? (
-        <View style={styles.groupLabel}>
-          <SettingsText muted>{title}</SettingsText>
-        </View>
+        <Text
+          accessibilityRole="header"
+          style={[styles.groupLabel, { color: colors.muted }]}
+        >
+          {title}
+        </Text>
       ) : null}
-      <View style={[styles.card, { backgroundColor: colors.surface }]}>
-        {children}
-      </View>
+      {navigation ? (
+        <View>{children}</View>
+      ) : (
+        <View style={[styles.card, { backgroundColor: colors.section }]}>
+          {children}
+        </View>
+      )}
     </View>
   );
 };
@@ -70,7 +83,7 @@ export const SettingsRow = ({
   checked,
   external = false,
   danger = false,
-  avatar,
+  avatar = false,
   strong = false,
 }: {
   label: string;
@@ -83,22 +96,18 @@ export const SettingsRow = ({
   checked?: boolean;
   external?: boolean;
   danger?: boolean;
-  avatar?: string;
+  avatar?: boolean;
   strong?: boolean;
 }) => {
   const colors = useColors();
   const content = (
     <>
-      {avatar ? (
-        <View style={[styles.avatar, { backgroundColor: colors.active }]}>
-          <SettingsText strong>{avatar}</SettingsText>
-        </View>
-      ) : null}
+      {avatar && <Avatar label={label} muted={false} size={38} />}
       {icon && (
         <Icon
-          color={danger ? colors.danger : colors.text}
+          color={danger ? colors.danger : colors.muted}
           name={icon}
-          size={19}
+          size={17}
         />
       )}
       <View style={styles.rowLabel}>
@@ -106,6 +115,7 @@ export const SettingsRow = ({
           style={[
             styles.label,
             strong && styles.strong,
+            avatar && styles.profileLabel,
             { color: danger ? colors.danger : colors.text },
           ]}
         >
@@ -122,11 +132,10 @@ export const SettingsRow = ({
       {external && <Icon color={colors.muted} name="ExternalLink" size={16} />}
       {checked === true && <Icon color={colors.text} name="Check" size={18} />}
       {onPress &&
-        !value &&
         end === undefined &&
         !external &&
         checked === undefined &&
-        !danger && <Icon color={colors.text} name="ChevronRight" size={16} />}
+        !danger && <Icon color={colors.muted} name="ChevronRight" size={15} />}
     </>
   );
   if (!onPress) {
@@ -160,8 +169,8 @@ export const SettingsSearchField = ({
 }) => {
   const colors = useColors();
   return (
-    <View style={[styles.search, { backgroundColor: colors.control }]}>
-      <Icon name="Search" size={19} />
+    <View style={[styles.search, { backgroundColor: colors.section }]}>
+      <Icon name="Search" color={colors.muted} size={16} />
       <TextInput
         accessibilityLabel={label}
         autoCapitalize="none"
@@ -257,57 +266,70 @@ export const SettingsSheet = ({
 };
 
 const styles = StyleSheet.create({
-  avatar: {
-    alignItems: "center",
-    borderRadius: 13,
-    height: 44,
-    justifyContent: "center",
-    width: 44,
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "rgba(10,10,11,0.34)",
   },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.42)" },
-  caption: { fontSize: 14, lineHeight: 20 },
-  card: { borderRadius: 17, overflow: "hidden" },
+  caption: { fontSize: 13, lineHeight: 18 },
+  card: {
+    borderRadius: 13,
+    overflow: "hidden",
+    paddingHorizontal: 14,
+    paddingVertical: 3,
+  },
   grip: { alignSelf: "center", borderRadius: 3, height: 4, width: 36 },
   group: { gap: 8 },
-  groupLabel: { paddingHorizontal: 4 },
-  label: { fontSize: 16, lineHeight: 22 },
+  groupLabel: { fontSize: 13, fontWeight: "500", lineHeight: 18 },
+  label: { fontSize: 15, lineHeight: 21 },
   modal: { flex: 1, justifyContent: "flex-end" },
-  profile: { minHeight: 72 },
+  profile: { gap: 12, minHeight: 48, paddingVertical: 0 },
+  profileLabel: { fontSize: 16, lineHeight: 22 },
   row: {
     alignItems: "center",
+    borderRadius: 8,
     flexDirection: "row",
     gap: 14,
-    minHeight: 52,
-    paddingHorizontal: 16,
+    minHeight: 50,
     paddingVertical: 12,
   },
-  rowLabel: { flex: 1, minWidth: 0 },
+  rowLabel: { flex: 1, gap: 3, minWidth: 0 },
   search: {
     alignItems: "center",
-    borderRadius: 14,
+    borderRadius: 10,
     flexDirection: "row",
-    gap: 12,
-    minHeight: 48,
-    paddingLeft: 16,
+    gap: 10,
+    minHeight: 44,
+    paddingLeft: 13,
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
-    minHeight: 48,
+    fontSize: 15,
+    minHeight: 44,
     paddingRight: 12,
     paddingVertical: 8,
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
     gap: 8,
     maxHeight: "75%",
-    paddingHorizontal: 16,
-    paddingTop: 10,
+    paddingHorizontal: 20,
+    paddingTop: 12,
   },
   sheetBody: { flexGrow: 0 },
-  sheetTitle: { fontSize: 21, fontWeight: "600", marginTop: 8 },
+  sheetTitle: {
+    fontSize: 20,
+    fontWeight: "500",
+    lineHeight: 26,
+    marginVertical: 12,
+  },
   status: { alignItems: "center", gap: 10, padding: 18 },
-  strong: { fontWeight: "600" },
-  value: { flexShrink: 1, maxWidth: "42%", textAlign: "right" },
+  strong: { fontWeight: "500" },
+  value: {
+    flexShrink: 1,
+    fontSize: 14,
+    lineHeight: 20,
+    maxWidth: "46%",
+    textAlign: "right",
+  },
 });

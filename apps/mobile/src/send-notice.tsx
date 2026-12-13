@@ -1,11 +1,11 @@
+import { Text, useColors } from "@quieter/ui-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { ComposeDelivery } from "./compose-model";
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
-import { useColors } from "./ui";
 
 export const SendNotice = ({
   client,
@@ -161,7 +161,16 @@ export const SendNotice = ({
   }
   const pendingText = undo.isPending ? "Undoing send…" : "Sending…";
   return (
-    <View style={[styles.notice, { backgroundColor: colors.control, bottom }]}>
+    <View
+      style={[
+        styles.notice,
+        {
+          backgroundColor: colors.floating,
+          borderColor: colors.border,
+          bottom,
+        },
+      ]}
+    >
       <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>
         {status === "accepted" ? "Message sent" : pendingText}
       </Text>
@@ -179,10 +188,12 @@ export const SendNotice = ({
 };
 const styles = StyleSheet.create({
   button: { justifyContent: "center", minHeight: 50, paddingHorizontal: 12 },
-  label: { fontSize: 16, fontWeight: "600" },
+  label: { fontSize: 15, fontWeight: "500" },
   notice: {
     alignItems: "center",
-    borderRadius: 18,
+    borderRadius: 13,
+    borderWidth: StyleSheet.hairlineWidth,
+    boxShadow: "0 5px 16px rgba(0,0,0,0.10)",
     flexDirection: "row",
     justifyContent: "space-between",
     left: 20,

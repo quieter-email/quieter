@@ -1,6 +1,8 @@
 # Quieter mobile
 
-The Expo app uses the same typed oRPC client and TanStack Query policy as Quieter on the web. It targets Android and iOS. The [mobile designs in Paper](https://app.paper.design/file/01M67920912B7N0WCQ8N924QN0/Pa12) show the platform controls and interaction states.
+The Expo app uses the same typed oRPC client and TanStack Query policy as Quieter on the web. It targets Android and iOS. The [mobile designs in Paper](https://app.paper.design/file/01M67920912B7N0WCQ8N924QN0/Pb22) show the platform controls and interaction states.
+
+Shared native controls live in `packages/ui/native` (`@quieter/ui-native`). They use the web design system’s Geist type scale and semantic colors while keeping React aligned with the Expo SDK. Screen layouts, mailbox state and platform menus live in `apps/mobile/src`.
 
 ## Run locally
 

@@ -1,24 +1,23 @@
+import { Text, Icon, useColors } from "@quieter/ui-native";
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { viewLabels, viewOptions } from "./calendar-data";
 import type { CalendarView } from "./calendar-data";
-import { Icon, useColors } from "./ui";
 
 export type ViewMenuProps = {
   view: CalendarView;
   onPick: (view: CalendarView) => void;
-  showCalendars?: () => void;
 };
 const styles = StyleSheet.create({
-  buttonText: { fontSize: 15, fontWeight: "600" },
+  buttonText: { fontSize: 15, fontWeight: "500" },
   menu: {
-    borderRadius: 22,
+    borderRadius: 15,
     borderWidth: StyleSheet.hairlineWidth,
     boxShadow: "0 8px 24px #00000030",
     elevation: 8,
-    left: 16,
+    left: 20,
     paddingVertical: 8,
     position: "absolute",
     width: 232,
@@ -33,15 +32,13 @@ const styles = StyleSheet.create({
   },
   viewButton: {
     alignItems: "center",
-    borderRadius: 13,
     flexDirection: "row",
     gap: 8,
-    height: 44,
-    paddingLeft: 16,
+    minHeight: 46,
     paddingRight: 12,
   },
 });
-export const ViewMenu = ({ view, onPick, showCalendars }: ViewMenuProps) => {
+export const ViewMenu = ({ view, onPick }: ViewMenuProps) => {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -54,12 +51,15 @@ export const ViewMenu = ({ view, onPick, showCalendars }: ViewMenuProps) => {
         accessibilityRole="button"
         accessibilityLabel={`Calendar view, ${viewLabels[view]}`}
         accessibilityState={{ expanded: menuOpen }}
-        style={[styles.viewButton, { backgroundColor: colors.control }]}
+        style={({ pressed }) => [
+          styles.viewButton,
+          pressed && { opacity: 0.5 },
+        ]}
       >
         <Text style={[styles.buttonText, { color: colors.text }]}>
           {viewLabels[view]}
         </Text>
-        <Icon name="ChevronDown" size={16} color={colors.muted} />
+        <Icon name="ChevronDown" size={15} color={colors.muted} />
       </Pressable>
       <Modal
         transparent
@@ -81,9 +81,9 @@ export const ViewMenu = ({ view, onPick, showCalendars }: ViewMenuProps) => {
           style={[
             styles.menu,
             {
-              backgroundColor: colors.control,
+              backgroundColor: colors.background,
               borderColor: colors.border,
-              top: insets.top + 108,
+              top: insets.top + 102,
             },
           ]}
         >
@@ -108,29 +108,6 @@ export const ViewMenu = ({ view, onPick, showCalendars }: ViewMenuProps) => {
               </Text>
             </Pressable>
           ))}
-          {showCalendars && (
-            <Pressable
-              accessibilityRole="menuitem"
-              style={[
-                styles.menuItem,
-                {
-                  borderTopColor: colors.border,
-                  borderTopWidth: StyleSheet.hairlineWidth,
-                },
-              ]}
-              onPress={() => {
-                setMenuOpen(false);
-                showCalendars();
-              }}
-            >
-              <View style={styles.menuIcon}>
-                <Icon name="CalendarDays" size={16} color={colors.muted} />
-              </View>
-              <Text style={[styles.buttonText, { color: colors.text }]}>
-                Calendars
-              </Text>
-            </Pressable>
-          )}
         </View>
       </Modal>
     </>

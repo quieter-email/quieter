@@ -1,4 +1,13 @@
 import { composeMessageInputSchema } from "@quieter/mail/compose/schema";
+import { composeSenderAddressSchema } from "@quieter/mail/compose/sender";
+import {
+  Text,
+  TextInput,
+  Action,
+  Icon,
+  IconButton,
+  useColors,
+} from "@quieter/ui-native";
 import { onlineManager, useMutation, useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { getDocumentAsync } from "expo-document-picker";
@@ -13,8 +22,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -50,7 +57,6 @@ import {
 } from "./compose-model";
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
-import { Action, Icon, IconButton, useColors } from "./ui";
 
 type Props = {
   client: MobileClient;
@@ -157,12 +163,19 @@ const Editor = ({
     Boolean(draft.recipients.cc || draft.recipients.bcc)
   );
   const [quoted, setQuoted] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(target.kind === "new");
   const [error, setError] = useState("");
   const [uncertain, setUncertain] = useState(false);
   const [picking, setPicking] = useState(false);
   const locked = useRef(false);
   const dirty = draft.saveStatus === "dirty";
+  const sender = draft.senderAddress?.trim().toLowerCase();
+  const invalidSender = Boolean(
+    senderDomain &&
+    sender &&
+    (!sender.endsWith(`@${senderDomain}`) ||
+      !composeSenderAddressSchema.safeParse(sender).success)
+  );
   const refresh = async () => {
     await client.queryClient.invalidateQueries({
       queryKey: ["mail", mailboxId],
@@ -437,6 +450,10 @@ const Editor = ({
       setError("You’re offline. Reconnect and tap Send to send this message.");
       return;
     }
+    if (invalidSender || (!sender && mailboxAddress.startsWith("*@"))) {
+      setError("Choose a valid From address before sending.");
+      return;
+    }
     const message = composePayload(draft, original);
     const parsed = composeMessageInputSchema.safeParse(message);
     if (!parsed.success) {
@@ -453,7 +470,14 @@ const Editor = ({
   const persist = save.mutate;
   useEffect(() => {
     const timeout = setTimeout(() => {
-      if (!dirty || busy || error || uncertain || locked.current) {
+      if (
+        !dirty ||
+        busy ||
+        error ||
+        invalidSender ||
+        uncertain ||
+        locked.current
+      ) {
         return;
       }
       locked.current = true;
@@ -462,7 +486,7 @@ const Editor = ({
     return () => {
       clearTimeout(timeout);
     };
-  }, [busy, dirty, draft, error, persist, uncertain]);
+  }, [busy, dirty, draft, error, invalidSender, persist, uncertain]);
   const dismiss = () => {
     if (locked.current || busy) {
       return;
@@ -486,6 +510,10 @@ const Editor = ({
     }
     if (!dirty) {
       onClose();
+      return;
+    }
+    if (invalidSender) {
+      setError("Correct or clear the From address to save your draft.");
       return;
     }
     const saveAndClose = () => {
@@ -612,9 +640,9 @@ const Editor = ({
     }
   };
   const top = insets.top + 6;
-  const rest = Math.min(height * 0.16, 132);
-  const offset = useSharedValue(1);
-  const start = useSharedValue(1);
+  const travel = Math.min(164, (height - top) * 0.21);
+  const offset = useSharedValue(expanded ? 0 : 1);
+  const start = useSharedValue(expanded ? 0 : 1);
   const expand = (value: boolean) => {
     setExpanded(value);
     offset.value = withSpring(value ? 0 : 1, { damping: 24, stiffness: 260 });
@@ -635,17 +663,14 @@ const Editor = ({
       "worklet";
       offset.value = Math.max(
         0,
-        Math.min(
-          1.35,
-          start.value + event.translationY / Math.max(1, rest - top)
-        )
+        Math.min(1.35, start.value + event.translationY / Math.max(1, travel))
       );
     },
   });
   const sheetStyle = useAnimatedStyle(() => ({
-    marginTop: top + offset.value * Math.max(0, rest - top),
+    marginTop: top + offset.value * travel,
   }));
-  let status = draft.senderAddress || mailboxAddress;
+  let status = "";
   if (draft.saveStatus === "saved") {
     status = "Draft saved";
   }
@@ -674,13 +699,13 @@ const Editor = ({
       <Animated.View
         style={[
           styles.sheet,
-          { backgroundColor: colors.background },
+          { backgroundColor: expanded ? colors.background : colors.section },
           sheetStyle,
         ]}
       >
         <GestureDetector gesture={gesture}>
           <View style={styles.gripArea}>
-            <View style={[styles.grip, { backgroundColor: colors.active }]} />
+            <View style={[styles.grip, { backgroundColor: colors.muted }]} />
           </View>
         </GestureDetector>
         <View style={styles.header}>
@@ -690,20 +715,22 @@ const Editor = ({
             disabled={busy}
             onPress={dismiss}
           />
-          <View style={styles.fill}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.title, styles.fill, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            {titles[target.kind]}
+          </Text>
+          {status ? (
             <Text
-              style={[styles.title, { color: colors.text }]}
-              numberOfLines={1}
-            >
-              {titles[target.kind]}
-            </Text>
-            <Text
+              accessibilityLiveRegion="polite"
               style={[styles.status, { color: colors.muted }]}
               numberOfLines={1}
             >
               {status}
             </Text>
-          </View>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uncertain ? "Check delivery" : "Send"}
@@ -720,10 +747,10 @@ const Editor = ({
             >
               <Icon
                 name={uncertain ? "Search" : "ArrowUp"}
-                size={16}
+                size={15}
                 color={colors.onPrimary}
               />
-              <Text style={[styles.title, { color: colors.onPrimary }]}>
+              <Text style={[styles.sendText, { color: colors.onPrimary }]}>
                 {uncertain ? "Check" : "Send"}
               </Text>
             </View>
@@ -736,6 +763,45 @@ const Editor = ({
           style={styles.fill}
           automaticallyAdjustKeyboardInsets={false}
         >
+          <View style={[styles.row, styles.from]}>
+            <Text style={[styles.recipient, { color: colors.muted }]}>
+              From
+            </Text>
+            {senderDomain ? (
+              <TextInput
+                accessibilityLabel="From address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={editable}
+                keyboardType="email-address"
+                placeholder={
+                  mailboxAddress.startsWith("*@")
+                    ? `Address at ${senderDomain}`
+                    : mailboxAddress
+                }
+                placeholderTextColor={colors.muted}
+                style={[styles.fill, styles.input, { color: colors.text }]}
+                value={draft.senderAddress ?? ""}
+                onFocus={() => {
+                  expand(true);
+                }}
+                onChangeText={(senderAddress) => {
+                  edit({ senderAddress });
+                }}
+              />
+            ) : (
+              <Text
+                selectable
+                style={[
+                  styles.fill,
+                  styles.fromAddress,
+                  { color: colors.text },
+                ]}
+              >
+                {draft.senderAddress || mailboxAddress}
+              </Text>
+            )}
+          </View>
           {recipientFields.map((field) => (
             <View key={field} style={styles.row}>
               <Text style={[styles.recipient, { color: colors.muted }]}>
@@ -745,7 +811,9 @@ const Editor = ({
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
-
+                onFocus={() => {
+                  expand(true);
+                }}
                 accessibilityLabel={field}
                 placeholder={field === "to" ? "Recipients" : undefined}
                 placeholderTextColor={colors.muted}
@@ -757,23 +825,33 @@ const Editor = ({
                 }}
               />
               {field === "to" ? (
-                <IconButton
-                  name={copy ? "ChevronUp" : "ChevronDown"}
-                  label={copy ? "Hide Cc and Bcc" : "Show Cc and Bcc"}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    copy ? "Hide Cc and Bcc" : "Show Cc and Bcc"
+                  }
+                  accessibilityState={{ expanded: copy }}
+                  style={({ pressed }) => [styles.cc, pressed && styles.dim]}
                   onPress={() => {
                     setCopy(!copy);
                   }}
-                />
+                >
+                  {copy ? (
+                    <Icon name="ChevronUp" size={16} color={colors.muted} />
+                  ) : (
+                    <Text style={{ color: colors.muted, fontSize: 13 }}>
+                      Cc Bcc
+                    </Text>
+                  )}
+                </Pressable>
               ) : null}
             </View>
           ))}
-          {copy ? (
-            <Text style={[styles.from, { color: colors.muted }]}>
-              From {draft.senderAddress || mailboxAddress}
-            </Text>
-          ) : null}
           <TextInput
             accessibilityLabel="Subject"
+            onFocus={() => {
+              expand(true);
+            }}
             placeholder="Subject"
             editable={editable}
             placeholderTextColor={colors.muted}
@@ -785,7 +863,9 @@ const Editor = ({
           />
           <TextInput
             accessibilityLabel="Message"
-
+            onFocus={() => {
+              expand(true);
+            }}
             multiline
             editable={editable}
             placeholder="Write a message"
@@ -807,7 +887,8 @@ const Editor = ({
                 accessibilityRole="button"
                 accessibilityState={{ expanded: quoted }}
               >
-                <Text style={{ color: colors.muted }}>
+                <Icon name="Ellipsis" color={colors.muted} size={17} />
+                <Text style={{ color: colors.muted, fontSize: 13 }}>
                   {quoted ? "Hide quoted message" : "Show quoted message"}
                 </Text>
               </Pressable>
@@ -823,7 +904,7 @@ const Editor = ({
               <Icon name="FileText" color={colors.muted} />
               <Text
                 numberOfLines={1}
-                style={[styles.fill, { color: colors.text }]}
+                style={[styles.fill, { color: colors.text, fontSize: 14 }]}
               >
                 {item.name}
               </Text>
@@ -898,13 +979,19 @@ const Editor = ({
 const styles = StyleSheet.create({
   body: {
     fontSize: 16,
-    lineHeight: 25,
+    lineHeight: 24,
     minHeight: 140,
-    paddingTop: 15,
+    paddingTop: 14,
     textAlignVertical: "top",
   },
   bottom: { alignItems: "center", flexDirection: "row", paddingHorizontal: 6 },
-  content: { paddingHorizontal: 20, paddingVertical: 8 },
+  cc: {
+    alignItems: "flex-end",
+    justifyContent: "center",
+    minHeight: 48,
+    minWidth: 48,
+  },
+  content: { paddingHorizontal: 20, paddingVertical: 12 },
   dim: { opacity: 0.5 },
   error: {
     fontSize: 14,
@@ -913,48 +1000,50 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   fill: { flex: 1 },
-  from: { fontSize: 14, lineHeight: 22 },
-  grip: { borderRadius: 3, height: 5, width: 36 },
+  from: { minHeight: 40 },
+  fromAddress: { fontSize: 14, lineHeight: 20 },
+  grip: { borderRadius: 3, height: 4, width: 36 },
   gripArea: { alignItems: "center", height: 22, justifyContent: "center" },
   header: {
     alignItems: "center",
     flexDirection: "row",
-    gap: 4,
+    minHeight: 52,
     paddingRight: 20,
   },
   input: {
-    fontSize: 16,
+    fontSize: 15,
     minHeight: 48,
     paddingHorizontal: 0,
     paddingVertical: 8,
   },
   loading: {
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
     gap: 12,
     marginTop: "auto",
     padding: 32,
     paddingBottom: 54,
   },
-  overlay: { backgroundColor: "rgba(0,0,0,0.54)", flex: 1 },
+  overlay: { backgroundColor: "rgba(0,0,0,0.29)", flex: 1 },
   recipient: { fontSize: 14, width: 36 },
-  row: { alignItems: "center", flexDirection: "row", gap: 8, minHeight: 50 },
+  row: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 48 },
   send: {
     alignItems: "center",
-    borderRadius: 12,
+    borderRadius: 9,
     flexDirection: "row",
-    gap: 6,
-    minHeight: 38,
+    gap: 5,
+    minHeight: 34,
     paddingHorizontal: 12,
   },
-  sendTarget: { justifyContent: "center", minHeight: 50 },
+  sendTarget: { justifyContent: "center", minHeight: 50, paddingLeft: 12 },
+  sendText: { fontSize: 14, fontWeight: "500" },
   sheet: {
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
     flex: 1,
     overflow: "hidden",
   },
-  status: { fontSize: 13, marginTop: 3 },
-  subject: { fontSize: 19, fontWeight: "600", marginTop: 4 },
-  title: { fontSize: 16, fontWeight: "600" },
+  status: { fontSize: 12, maxWidth: "28%" },
+  subject: { fontSize: 17, fontWeight: "500", marginTop: 4 },
+  title: { fontSize: 17, fontWeight: "500" },
 });

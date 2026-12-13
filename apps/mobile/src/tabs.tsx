@@ -1,15 +1,14 @@
+import { Text, FloatingBar, Icon, useColors } from "@quieter/ui-native";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Tabs } from "react-native-screens";
-
-import { FloatingBar, Icon, useColors } from "./ui";
 
 const tabs = [
   { icon: "Mail", name: "Mail", symbol: "envelope" },
   { icon: "CalendarDays", name: "Calendar", symbol: "calendar" },
-  { icon: "MessageCircle", name: "Assistant", symbol: "bubble.left" },
+  { icon: "Sparkles", name: "Assistant", symbol: "sparkles" },
 ] as const;
 export type Tab = (typeof tabs)[number]["name"];
 
@@ -114,15 +113,15 @@ const styles = StyleSheet.create({
   hidden: { display: "none" },
   label: { fontSize: 12 },
   position: { left: 20, position: "absolute", right: 20 },
-  selected: { fontWeight: "600" },
+  selected: { fontWeight: "500" },
   shown: { flex: 1 },
   tab: {
     alignItems: "center",
-    borderRadius: 17,
+    borderRadius: 15,
     flex: 1,
-    gap: 4,
+    gap: 3,
     justifyContent: "center",
-    minHeight: 54,
+    minHeight: 50,
     paddingVertical: 6,
   },
 });

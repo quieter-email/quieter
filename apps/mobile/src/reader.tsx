@@ -15,13 +15,25 @@ import type {
   MailConversationFolder,
   MessageListItem,
 } from "@quieter/mail/messages";
+import type { MailboxProvider } from "@quieter/mail/search";
 import type { MailSnoozeCommand } from "@quieter/mail/snooze";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import {
   formatMessageListDate,
   getParsedMessageDate,
+  getThreadLabelIds,
   parseSender,
 } from "@quieter/mail/thread-list";
+import {
+  Avatar,
+  Text,
+  Action,
+  FloatingBar,
+  Icon,
+  IconButton,
+  useColors,
+} from "@quieter/ui-native";
+import type { IconName } from "@quieter/ui-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
@@ -31,7 +43,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   useColorScheme,
   View,
 } from "react-native";
@@ -40,16 +51,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ComposeAction, ComposeTarget } from "./compose-model";
 import { getReplyEnvelope } from "./compose-model";
 import type { MobileClient } from "./data";
-import { MailAvatar } from "./mail-row";
+import { labelColor } from "./label-color";
 import { AttachmentRow } from "./reader-attachment";
 import { readBodyText } from "./reader-content";
 import { mailErrorMessage } from "./reader-error";
 import { ReaderMenu } from "./reader-menu";
 import type { ReaderMenuItem } from "./reader-menu";
-import { Action, FloatingBar, Icon, IconButton, useColors } from "./ui";
-import type { IconName } from "./ui";
 
 type ReaderProps = {
+  backLabel: string;
+  provider: MailboxProvider;
   capabilities: MailboxCapabilities;
   client: MobileClient;
   folder?: MailConversationFolder;
@@ -98,13 +109,15 @@ const ReaderMessage = ({
   mailboxAddress,
   mailboxId,
   message,
-  onCompose,
+  onReply,
+  earlier = false,
 }: {
   client: MobileClient;
   mailboxAddress: string;
   mailboxId: string;
   message: MessageListItem;
-  onCompose?: (target: ComposeTarget) => void;
+  earlier?: boolean;
+  onReply?: () => void;
 }) => {
   const colors = useColors();
   const scheme = useColorScheme() ?? "light";
@@ -115,17 +128,48 @@ const ReaderMessage = ({
   const recipients = splitMailAddressList(message.to).map((recipient) => {
     const { display, email, name } = parseSender(recipient);
     return getMailAddressKey(recipient) === getMailAddressKey(mailboxAddress)
-      ? "you"
+      ? "me"
       : name || email || display;
   });
-  const detail = [
-    ...(recipients.length > 0 ? [`to ${recipients.join(", ")}`] : []),
-    date,
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const detail = recipients.length > 0 ? `To ${recipients.join(", ")}` : "";
+  const [expanded, setExpanded] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [linkError, setLinkError] = useState("");
+  if (earlier && !expanded) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Expand message from ${title}, ${date}`}
+        accessibilityState={{ expanded: false }}
+        onPress={() => {
+          setExpanded(true);
+        }}
+        style={({ pressed }) => [styles.summaryRow, pressed && styles.dim]}
+      >
+        <Avatar
+          label={title}
+          muted={false}
+          size={24}
+          uri={message.senderAvatarUrls?.[scheme]}
+        />
+        <Text
+          numberOfLines={1}
+          style={[styles.caption, styles.previewSender, { color: colors.text }]}
+        >
+          {title}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={[styles.caption, styles.fill, { color: colors.muted }]}
+        >
+          {message.snippet}
+        </Text>
+        <Text numberOfLines={1} style={[styles.stamp, { color: colors.muted }]}>
+          {date}
+        </Text>
+      </Pressable>
+    );
+  }
   const body = readBodyText(message);
   const followLink = async (url: string) => {
     try {
@@ -136,40 +180,65 @@ const ReaderMessage = ({
   };
   return (
     <View style={styles.message}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Message from ${title}, ${detail}`}
-        accessibilityState={{ expanded: showDetails }}
-        onPress={() => {
-          setShowDetails(!showDetails);
-        }}
-        style={styles.senderHeader}
-      >
-        <MailAvatar
-          label={title}
-          muted={false}
-          searchResult={false}
-          uri={message.senderAvatarUrls?.[scheme]}
-        />
-        <View style={styles.fill}>
-          <Text
-            numberOfLines={1}
-            style={[styles.senderName, { color: colors.text }]}
-          >
-            {title}
-          </Text>
-          {detail ? (
+      <View style={styles.senderHeader}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Message from ${title}, ${detail}, ${date}`}
+          accessibilityState={{ expanded: showDetails }}
+          onPress={() => {
+            setShowDetails(!showDetails);
+          }}
+          style={[styles.sender, styles.fill]}
+        >
+          <Avatar
+            label={title}
+            muted={false}
+            uri={message.senderAvatarUrls?.[scheme]}
+          />
+          <View style={styles.fill}>
             <Text
               numberOfLines={1}
-              style={[styles.caption, { color: colors.muted }]}
+              style={[styles.senderName, { color: colors.text }]}
             >
-              {detail}
+              {title}
             </Text>
-          ) : null}
-        </View>
-      </Pressable>
+            {detail ? (
+              <Text
+                numberOfLines={1}
+                style={[styles.caption, { color: colors.muted }]}
+              >
+                {detail}
+              </Text>
+            ) : null}
+          </View>
+          <Text
+            numberOfLines={1}
+            style={[styles.stamp, { color: colors.muted }]}
+          >
+            {date}
+          </Text>
+        </Pressable>
+        {onReply ? (
+          <IconButton
+            name="Reply"
+            color={colors.muted}
+            label={`Reply to ${title}`}
+            onPress={onReply}
+          />
+        ) : null}
+        {earlier ? (
+          <IconButton
+            name="ChevronUp"
+            color={colors.muted}
+            label="Collapse message"
+            onPress={() => {
+              setExpanded(false);
+            }}
+          />
+        ) : null}
+      </View>
       {showDetails ? (
-        <View style={[styles.details, { backgroundColor: colors.surface }]}>
+        <View style={[styles.details, { backgroundColor: colors.section }]}>
           {[
             ["From", message.from],
             ["To", message.to],
@@ -234,18 +303,6 @@ const ReaderMessage = ({
           message={message}
         />
       ))}
-      {onCompose ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            onCompose({ kind: "reply", message });
-          }}
-          style={styles.messageReply}
-        >
-          <Icon color={colors.muted} name="Reply" size={16} />
-          <Text style={{ color: colors.muted, fontSize: 14 }}>Reply</Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 };
@@ -258,6 +315,8 @@ export const ConversationReader = (props: ReaderProps) => (
 );
 
 const Conversation = ({
+  backLabel,
+  provider,
   capabilities,
   client,
   folder = "active",
@@ -272,7 +331,7 @@ const Conversation = ({
 }: ReaderProps) => {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const [showEarlier, setShowEarlier] = useState(false);
+  const [showAllEarlier, setShowAllEarlier] = useState(false);
   const [error, setError] = useState("");
   const hasMarkedRead = useRef(false);
   const { canSend } = capabilities;
@@ -288,6 +347,29 @@ const Conversation = ({
     .toSorted(latestFirst);
   const latest = messages.at(0);
   const earlier = messages.slice(1).toReversed();
+  const participants = new Set(
+    messages.flatMap((message) =>
+      [message.from, message.to, message.cc]
+        .flatMap(splitMailAddressList)
+        .map(getMailAddressKey)
+        .filter(Boolean)
+    )
+  );
+  const threadLabelIds = getThreadLabelIds(messages);
+  const labels = useQuery(
+    client.orpc.mail.listLabels.queryOptions({
+      enabled: provider !== "api" && threadLabelIds.length > 0,
+      input: { mailboxId },
+      staleTime: 60_000,
+    })
+  );
+  const visibleLabels =
+    labels.data?.filter(
+      (label) =>
+        label.visible &&
+        label.type === "user" &&
+        threadLabelIds.includes(label.id)
+    ) ?? [];
   const incoming = messages.filter(isIncomingConversationMessage);
   const unread = messages.some(isMessageUnread);
   const important = messages.some(
@@ -442,9 +524,9 @@ const Conversation = ({
     ...(capabilities.canSetImportance
       ? [
           {
-            icon: "Flag" as const,
+            icon: "Star" as const,
             label: important ? "Remove importance" : "Mark as important",
-            nativeIcon: "flag" as const,
+            nativeIcon: "star" as const,
             onPress: () => {
               mutate({
                 command: { important: !important, kind: "set-importance" },
@@ -552,10 +634,13 @@ const Conversation = ({
           numberOfLines={1}
           style={[styles.navTitle, { color: colors.muted }]}
         >
-          {navigation?.label ?? "Conversation"}
+          {backLabel}
         </Text>
         {navigation ? (
           <>
+            <Text style={[styles.caption, { color: colors.muted }]}>
+              {navigation.label}
+            </Text>
             <IconButton
               disabled={navigation.onPrevious === undefined}
               label="Previous conversation"
@@ -594,58 +679,99 @@ const Conversation = ({
             >
               {subject}
             </Text>
-            {earlier.length > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: showEarlier }}
-                onPress={() => {
-                  setShowEarlier(!showEarlier);
-                }}
-                style={styles.earlier}
-              >
-                <Text style={{ color: colors.muted, fontSize: 14 }}>
-                  {earlier.length} earlier{" "}
-                  {earlier.length === 1 ? "message" : "messages"}
-                </Text>
-                <Icon
-                  color={colors.muted}
-                  name={showEarlier ? "ChevronUp" : "ChevronDown"}
-                  size={14}
-                />
-              </Pressable>
+            {earlier.length > 0 || visibleLabels.length > 0 || important ? (
+              <View style={styles.metadata}>
+                {important && (
+                  <Icon name="Star" size={14} color={colors.star} filled />
+                )}
+                {visibleLabels.map((label) => (
+                  <View key={label.id} style={styles.label}>
+                    <View
+                      style={[
+                        styles.dot,
+                        { backgroundColor: labelColor(label.color) },
+                      ]}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.caption,
+                        { color: colors.muted, flexShrink: 1 },
+                      ]}
+                    >
+                      {label.name}
+                    </Text>
+                  </View>
+                ))}
+                {earlier.length > 0 && (
+                  <Text style={[styles.caption, { color: colors.muted }]}>
+                    {messages.length} messages
+                  </Text>
+                )}
+                {earlier.length > 0 && participants.size > 0 && (
+                  <Text style={[styles.caption, { color: colors.muted }]}>
+                    {participants.size}{" "}
+                    {participants.size === 1 ? "person" : "people"}
+                  </Text>
+                )}
+              </View>
             ) : null}
           </View>
-          {showEarlier
-            ? earlier.map((message) => (
-                <View
-                  key={message.id}
-                  style={[
-                    styles.earlierMessage,
-                    { borderColor: colors.border },
-                  ]}
+          {earlier.length > 0 && (
+            <View>
+              {earlier.length > 2 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showAllEarlier }}
+                  onPress={() => {
+                    setShowAllEarlier(!showAllEarlier);
+                  }}
+                  style={styles.earlier}
                 >
-                  <ReaderMessage
-                    client={client}
-                    mailboxAddress={mailboxAddress}
-                    mailboxId={mailboxId}
-                    message={message}
-                    onCompose={
-                      canSend
-                        ? () => {
-                            openCompose("reply", message);
-                          }
-                        : undefined
-                    }
+                  <Text style={[styles.caption, { color: colors.muted }]}>
+                    {showAllEarlier
+                      ? "Show fewer messages"
+                      : `Show ${earlier.length - 2} older ${earlier.length === 3 ? "message" : "messages"}`}
+                  </Text>
+                  <Icon
+                    color={colors.muted}
+                    name={showAllEarlier ? "ChevronUp" : "ChevronDown"}
+                    size={14}
                   />
-                </View>
-              ))
-            : null}
+                </Pressable>
+              )}
+              {(showAllEarlier ? earlier : earlier.slice(-2)).map((message) => (
+                <ReaderMessage
+                  earlier
+                  key={message.id}
+                  client={client}
+                  mailboxAddress={mailboxAddress}
+                  mailboxId={mailboxId}
+                  message={message}
+                  onReply={
+                    canSend
+                      ? () => {
+                          openCompose("reply", message);
+                        }
+                      : undefined
+                  }
+                />
+              ))}
+            </View>
+          )}
           <ReaderMessage
             client={client}
             key={latest.id}
             mailboxAddress={mailboxAddress}
             mailboxId={mailboxId}
             message={latest}
+            onReply={
+              canSend
+                ? () => {
+                    openCompose("reply", latest);
+                  }
+                : undefined
+            }
           />
         </ScrollView>
       ) : null}
@@ -676,7 +802,7 @@ const Conversation = ({
           style={[
             styles.error,
             {
-              backgroundColor: colors.surface,
+              backgroundColor: colors.section,
               bottom: insets.bottom + (showBar ? 88 : 12),
             },
           ]}
@@ -711,7 +837,7 @@ const Conversation = ({
                   pressed && styles.dim,
                 ]}
               >
-                <Icon name={actionIcons[replyAction]} size={18} />
+                <Icon name={actionIcons[replyAction]} size={17} />
                 <Text
                   numberOfLines={1}
                   style={[styles.barText, { color: colors.text }]}
@@ -756,7 +882,7 @@ const Conversation = ({
                   (pressed || action.isPending) && styles.dim,
                 ]}
               >
-                <Icon name={done ? "Inbox" : "CircleCheck"} size={18} />
+                <Icon name={done ? "Inbox" : "CircleCheck"} size={17} />
                 <Text
                   numberOfLines={1}
                   style={[styles.barText, { color: colors.text }]}
@@ -783,21 +909,18 @@ const styles = StyleSheet.create({
     minHeight: 50,
     paddingHorizontal: 4,
   },
-  barText: { flexShrink: 1, fontSize: 15, fontWeight: "600", lineHeight: 20 },
+  barText: { flexShrink: 1, fontSize: 15, fontWeight: "500", lineHeight: 20 },
   caption: { fontSize: 13, lineHeight: 18 },
   content: { gap: 18, paddingHorizontal: 20, paddingTop: 14 },
   details: { borderRadius: 12, gap: 4, padding: 12 },
   dim: { opacity: 0.45 },
+  dot: { borderRadius: 3, height: 6, width: 6 },
   earlier: {
     alignItems: "center",
     alignSelf: "flex-start",
     flexDirection: "row",
     gap: 6,
     minHeight: 48,
-  },
-  earlierMessage: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingBottom: 18,
   },
   empty: {
     alignItems: "center",
@@ -816,30 +939,49 @@ const styles = StyleSheet.create({
     right: 20,
   },
   fill: { flex: 1, minWidth: 0 },
-  message: { gap: 22 },
-  messageBody: { fontSize: 16, lineHeight: 25 },
-  messageReply: {
+  label: {
     alignItems: "center",
-    alignSelf: "flex-start",
     flexDirection: "row",
     gap: 6,
-    minHeight: 44,
+    maxWidth: "100%",
+  },
+  message: { gap: 22 },
+  messageBody: { fontSize: 16, lineHeight: 25 },
+  metadata: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    rowGap: 4,
   },
   navTitle: { flex: 1, fontSize: 14, lineHeight: 20 },
+  previewSender: { maxWidth: "35%" },
   screen: { flex: 1 },
+  sender: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+    minHeight: 48,
+  },
   senderHeader: {
     alignItems: "center",
     flexDirection: "row",
-    gap: 14,
+    marginRight: -10,
+  },
+  senderName: { fontSize: 15, fontWeight: "500", lineHeight: 20 },
+  stamp: { fontSize: 12, lineHeight: 17, maxWidth: "40%" },
+  subject: { fontSize: 22, fontWeight: "500", lineHeight: 28 },
+  subjectSection: { gap: 12 },
+  summaryRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
     minHeight: 44,
   },
-  senderName: { fontSize: 15, fontWeight: "600", lineHeight: 20 },
-  subject: { fontSize: 22, fontWeight: "600", lineHeight: 28 },
-  subjectSection: { gap: 2 },
   top: {
     alignItems: "center",
     flexDirection: "row",
-    minHeight: 50,
-    paddingHorizontal: 3,
+    minHeight: 56,
+    paddingHorizontal: 4,
   },
 });

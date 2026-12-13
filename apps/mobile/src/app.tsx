@@ -1,4 +1,5 @@
 import "../global.css";
+import { Text, Action, Typography, useColors } from "@quieter/ui-native";
 import { addEventListener } from "@react-native-community/netinfo";
 import {
   focusManager,
@@ -15,7 +16,6 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
   useColorScheme,
   View,
 } from "react-native";
@@ -26,7 +26,6 @@ import { Path, Svg } from "react-native-svg";
 import type { MobileClient } from "./data";
 import { clearExpiredAttachments } from "./reader-attachment";
 import { mobileAPIOrigin, useMobileSession } from "./session";
-import { Action, useColors } from "./ui";
 import { Workspace } from "./workspace";
 
 onlineManager.setEventListener((setOnline) =>
@@ -47,10 +46,10 @@ const Welcome = ({ session }: { session: Session }) => {
         contentContainerStyle={styles.welcome}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.brand}>
+        <View style={styles.welcomeIntro}>
           <Svg
-            width={54}
-            height={54}
+            width={48}
+            height={48}
             viewBox="90 90 820 820"
             accessible={false}
           >
@@ -59,16 +58,16 @@ const Welcome = ({ session }: { session: Session }) => {
               d="M721.882 305.554C932.706 516.378 932.706 538.57 721.882 749.356C584.322 886.916 415.678 886.916 278.118 749.356C67.294 538.57 67.294 516.378 278.118 305.554C488.904 94.768 511.096 94.768 721.882 305.554Z"
             />
           </Svg>
+          <Text
+            accessibilityRole="header"
+            style={[styles.title, { color: colors.text }]}
+          >
+            Continue to quieter
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.muted }]}>
+            Your mail, calendar and assistant.
+          </Text>
         </View>
-        <Text
-          accessibilityRole="header"
-          style={[styles.title, { color: colors.text }]}
-        >
-          Continue to quieter
-        </Text>
-        <Text style={[styles.subtitle, { color: colors.muted }]}>
-          Your mail, calendar and assistant.
-        </Text>
         {session.error ? (
           <Text accessibilityRole="alert" style={{ color: colors.danger }}>
             {session.error}
@@ -204,57 +203,64 @@ export const App = () => {
     <GestureHandlerRootView
       style={{ backgroundColor: colors.background, flex: 1 }}
     >
-      <SafeAreaProvider>
-        <StatusBar
-          barStyle={scheme === "dark" ? "light-content" : "dark-content"}
-        />
-        {session.client ? (
-          <QueryClientProvider client={session.client.queryClient}>
-            {session.user?.needsOnboarding === true ? (
-              <SafeAreaView style={styles.center}>
-                <Text style={[styles.title, { color: colors.text }]}>
-                  Finish setting up Quieter
-                </Text>
-                <Text style={[styles.subtitle, { color: colors.muted }]}>
-                  Connect your first mailbox in the browser, then come back
-                  here.
-                </Text>
-                <Action
-                  label="Continue setup"
-                  onPress={() =>
-                    void Linking.openURL(
-                      new URL("/onboarding", mobileAPIOrigin).href
-                    )
-                  }
+      <Typography>
+        <SafeAreaProvider>
+          <StatusBar
+            barStyle={scheme === "dark" ? "light-content" : "dark-content"}
+          />
+          {session.client ? (
+            <QueryClientProvider client={session.client.queryClient}>
+              {session.user?.needsOnboarding === true ? (
+                <SafeAreaView style={styles.center}>
+                  <Text style={[styles.title, { color: colors.text }]}>
+                    Finish setting up Quieter
+                  </Text>
+                  <Text style={[styles.subtitle, { color: colors.muted }]}>
+                    Connect your first mailbox in the browser, then come back
+                    here.
+                  </Text>
+                  <Action
+                    label="Continue setup"
+                    onPress={() =>
+                      void Linking.openURL(
+                        new URL("/onboarding", mobileAPIOrigin).href
+                      )
+                    }
+                  />
+                  <Action
+                    label="Sign out"
+                    secondary
+                    onPress={() => void session.signOut()}
+                  />
+                </SafeAreaView>
+              ) : (
+                <Account
+                  key={session.user?.sessionId}
+                  client={session.client}
+                  session={session}
                 />
-                <Action
-                  label="Sign out"
-                  secondary
-                  onPress={() => void session.signOut()}
-                />
-              </SafeAreaView>
-            ) : (
-              <Account
-                key={session.user?.sessionId}
-                client={session.client}
-                session={session}
-              />
-            )}
-          </QueryClientProvider>
-        ) : (
-          <Welcome session={session} />
-        )}
-      </SafeAreaProvider>
+              )}
+            </QueryClientProvider>
+          ) : (
+            <Welcome session={session} />
+          )}
+        </SafeAreaProvider>
+      </Typography>
     </GestureHandlerRootView>
   );
 };
 
 const styles = StyleSheet.create({
-  brand: { marginBottom: 16 },
   center: { flex: 1, gap: 16, justifyContent: "center", padding: 24 },
-  hint: { fontSize: 14, lineHeight: 21, textAlign: "center" },
-  subtitle: { fontSize: 16, lineHeight: 24, marginBottom: 22 },
-  title: { fontSize: 32, fontWeight: "600", letterSpacing: -0.8 },
+  hint: { fontSize: 13, lineHeight: 19, textAlign: "center" },
+  subtitle: { fontSize: 16, lineHeight: 24, marginTop: 7 },
+  title: {
+    fontSize: 25,
+    fontWeight: "500",
+    letterSpacing: -0.8,
+    lineHeight: 32,
+    marginTop: 24,
+  },
   welcome: {
     alignSelf: "center",
     flexGrow: 1,
@@ -262,7 +268,8 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     maxWidth: 520,
     padding: 24,
-    paddingBottom: 48,
+    paddingBottom: 26,
     width: "100%",
   },
+  welcomeIntro: { flexGrow: 1, justifyContent: "center", paddingVertical: 40 },
 });

@@ -4,6 +4,14 @@ import type {
   MailSearchFilter,
   StructuredMailSearch,
 } from "@quieter/mail/search";
+import {
+  Text,
+  TextInput,
+  Action,
+  Icon,
+  IconButton,
+  useColors,
+} from "@quieter/ui-native";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -15,8 +23,6 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -25,7 +31,6 @@ import type { MobileClient } from "./data";
 import { mailFolders } from "./mail-data";
 import type { MailFolder } from "./mail-data";
 import { mailErrorMessage } from "./reader-error";
-import { Action, Icon, IconButton, useColors } from "./ui";
 
 export type SearchState = StructuredMailSearch & { folder: MailFolder };
 export const emptySearch: SearchState = {
@@ -34,16 +39,24 @@ export const emptySearch: SearchState = {
   text: "",
 };
 const fields = [
-  { name: "From", type: "from" },
-  { name: "To", type: "to" },
-  { name: "Subject", type: "subject" },
-  { name: "Label", type: "label" },
-  { name: "After", type: "after" },
-  { name: "Before", type: "before" },
+  { icon: "UserRound", name: "From", type: "from" },
+  { icon: "AtSign", name: "To", type: "to" },
+  { icon: "Mail", name: "Subject", type: "subject" },
+  { icon: "Folder", name: "Label", type: "label" },
+  { icon: "Calendar", name: "After", type: "after" },
+  { icon: "Calendar", name: "Before", type: "before" },
 ] as const;
 const switches = [
-  { filter: { type: "has", value: "attachment" }, name: "With files" },
-  { filter: { type: "is", value: "unread" }, name: "Unread only" },
+  {
+    filter: { type: "has", value: "attachment" },
+    icon: "Paperclip",
+    name: "With files",
+  },
+  {
+    filter: { type: "is", value: "unread" },
+    icon: "MailOpen",
+    name: "Unread only",
+  },
 ] as const;
 
 const chipTitle = (filter: MailSearchFilter) => {
@@ -71,19 +84,20 @@ const Filters = ({
   folders,
   provider,
   close,
-}: SearchProps & { close: () => void }) => {
+  submit,
+  children,
+}: SearchProps & {
+  close: () => void;
+  submit: () => void;
+  children: React.ReactNode;
+}) => {
   const colors = useColors();
-  const [draft, setDraft] = useState(state);
-  const replace = (index: number, filter: MailSearchFilter) => {
-    const filters = [...draft.filters];
-    if (index === -1) {
-      filters.push(filter);
-    } else if (filter.value) {
-      filters[index] = filter;
-    } else {
-      filters.splice(index, 1);
-    }
-    setDraft({ ...draft, filters });
+  const [choosingFolder, setChoosingFolder] = useState(false);
+  const replace = (index: number, next: MailSearchFilter) => {
+    setState({
+      ...state,
+      filters: state.filters.map((item, i) => (i === index ? next : item)),
+    });
   };
   return (
     <Modal animationType="slide" onRequestClose={close}>
@@ -94,7 +108,7 @@ const Filters = ({
           style={styles.grow}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <View style={styles.line}>
+          <View style={styles.toolbar}>
             <IconButton
               label="Back to search"
               name="ChevronLeft"
@@ -102,173 +116,231 @@ const Filters = ({
             />
             <Text
               accessibilityRole="header"
-              style={[styles.grow, styles.bold, { color: colors.text }]}
+              style={[styles.grow, styles.title, { color: colors.text }]}
             >
-              Filters
+              Search
             </Text>
             <Pressable
               accessibilityRole="button"
               onPress={() => {
-                setDraft(emptySearch);
+                setChoosingFolder(false);
+                setState(emptySearch);
               }}
               style={styles.clear}
             >
-              <Text style={[styles.bold, { color: colors.text }]}>
-                Clear all
-              </Text>
+              <Text style={{ color: colors.muted }}>Clear</Text>
             </Pressable>
           </View>
           <ScrollView
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
           >
-            <View style={styles.line}>
-              <Text style={[styles.key, { color: colors.muted }]}>Content</Text>
-              <TextInput
-                value={draft.text}
-                accessibilityLabel="Content"
-                onChangeText={(text) => {
-                  setDraft({ ...draft, text });
-                }}
-                placeholder="Anything"
-                placeholderTextColor={colors.muted}
-                style={[styles.input, { color: colors.text }]}
+            {children}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: choosingFolder }}
+              onPress={() => {
+                Keyboard.dismiss();
+                setChoosingFolder(!choosingFolder);
+              }}
+              style={[styles.line, styles.folder]}
+            >
+              <Icon name="Folder" color={colors.muted} />
+              <Text style={[styles.grow, styles.body, { color: colors.text }]}>
+                Folder
+              </Text>
+              <Text style={{ color: colors.muted }}>
+                {mailFolders[state.folder]}
+              </Text>
+              <Icon
+                name={choosingFolder ? "ChevronUp" : "ChevronDown"}
+                size={15}
+                color={colors.muted}
               />
-            </View>
-            {provider !== "api" &&
-              fields.map(({ name, type }) => {
-                const index = draft.filters.findIndex(
-                  (filter) => filter.type === type
-                );
-                const current = index === -1 ? undefined : draft.filters[index];
-                return (
-                  <View style={styles.line} key={type}>
-                    <Text style={[styles.key, { color: colors.muted }]}>
-                      {name}
-                    </Text>
-                    <TextInput
-                      value={current?.value ?? ""}
-                      accessibilityLabel={name}
-                      onChangeText={(value) => {
-                        replace(index, { ...current, type, value });
-                      }}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      placeholder={
-                        type === "after" || type === "before"
-                          ? "YYYY-MM-DD"
-                          : "Any"
-                      }
-                      placeholderTextColor={colors.muted}
-                      style={[styles.input, { color: colors.text }]}
-                    />
-                    {current && type === "label" && (
-                      <Pressable
-                        accessibilityRole="switch"
-                        accessibilityState={{
-                          checked: current.negated === true,
-                        }}
-                        accessibilityLabel="Exclude label"
-                        style={styles.exclude}
-                        onPress={() => {
-                          replace(index, {
-                            ...current,
-                            negated: current.negated !== true,
-                          });
-                        }}
-                      >
-                        <Text style={{ color: colors.primary }}>
-                          {current.negated === true ? "Exclude" : "Include"}
-                        </Text>
-                      </Pressable>
-                    )}
-                    {current && (
-                      <IconButton
-                        name="X"
-                        label={`Clear ${name}`}
-                        onPress={() => {
-                          replace(index, { type, value: "" });
-                        }}
-                      />
-                    )}
-                  </View>
-                );
-              })}
-            <Text style={[styles.section, { color: colors.muted }]}>
-              Folder
-            </Text>
-            <View style={styles.options}>
-              {folders.map((folder) => (
+            </Pressable>
+            {choosingFolder &&
+              folders.map((folder) => (
                 <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: draft.folder === folder }}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor:
-                        draft.folder === folder
-                          ? colors.primary
-                          : colors.control,
-                    },
-                  ]}
                   key={folder}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: folder === state.folder }}
+                  style={[styles.line, styles.folderOption]}
                   onPress={() => {
-                    setDraft({ ...draft, folder });
+                    setState({ ...state, folder });
+                    setChoosingFolder(false);
                   }}
                 >
                   <Text
-                    style={{
-                      color:
-                        draft.folder === folder
-                          ? colors.onPrimary
-                          : colors.text,
-                    }}
+                    style={[styles.grow, styles.body, { color: colors.text }]}
                   >
                     {mailFolders[folder]}
                   </Text>
+                  {folder === state.folder && (
+                    <Icon name="Check" color={colors.primary} />
+                  )}
                 </Pressable>
               ))}
-            </View>
-            {provider !== "api" &&
-              switches.map(({ filter, name }) => {
-                const index = draft.filters.findIndex(
-                  (item) =>
-                    item.type === filter.type &&
-                    item.value === filter.value &&
-                    item.negated !== true
-                );
-                return (
-                  <View key={name} style={styles.line}>
+            {state.filters.length > 0 && (
+              <Text style={[styles.section, { color: colors.muted }]}>
+                Applied
+              </Text>
+            )}
+            {state.filters.map((filter, index) => {
+              const field = fields.find((item) => item.type === filter.type);
+              const choice = switches.find(
+                (item) =>
+                  item.filter.type === filter.type &&
+                  item.filter.value === filter.value
+              );
+              return (
+                <View
+                  key={filter.type + String(index)}
+                  style={[styles.line, styles.applied]}
+                >
+                  <Icon
+                    name={field?.icon ?? choice?.icon ?? "SlidersHorizontal"}
+                    color={colors.muted}
+                    size={17}
+                  />
+                  {field ? (
+                    <>
+                      <Text style={[styles.body, { color: colors.text }]}>
+                        {filter.negated === true && field.type !== "label"
+                          ? `Not ${field.name}`
+                          : field.name}
+                      </Text>
+                      <TextInput
+                        value={filter.value}
+                        accessibilityLabel={field.name}
+                        // oxlint-disable-next-line jsx-a11y/no-autofocus -- Focus the filter just added by the user.
+                        autoFocus={filter.value === ""}
+                        onChangeText={(value) => {
+                          replace(index, { ...filter, value });
+                        }}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        placeholder={
+                          field.type === "after" || field.type === "before"
+                            ? "YYYY-MM-DD"
+                            : "Any"
+                        }
+                        placeholderTextColor={colors.muted}
+                        style={[
+                          styles.input,
+                          styles.value,
+                          { color: colors.text },
+                        ]}
+                      />
+                      {field.type === "label" && (
+                        <Pressable
+                          accessibilityRole="switch"
+                          accessibilityState={{
+                            checked: filter.negated === true,
+                          }}
+                          accessibilityLabel="Exclude label"
+                          style={styles.exclude}
+                          onPress={() => {
+                            replace(index, {
+                              ...filter,
+                              negated: filter.negated !== true,
+                            });
+                          }}
+                        >
+                          <Text style={{ color: colors.primary }}>
+                            {filter.negated === true ? "Exclude" : "Include"}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </>
+                  ) : (
                     <Text
                       style={[styles.grow, styles.body, { color: colors.text }]}
                     >
-                      {name}
+                      {chipTitle(filter)}
                     </Text>
-                    <Switch
-                      accessibilityLabel={name}
-                      value={index !== -1}
-                      onValueChange={(value) => {
-                        replace(
-                          index,
-                          value ? filter : { ...filter, value: "" }
-                        );
+                  )}
+                  <IconButton
+                    name="X"
+                    color={colors.muted}
+                    label={`Remove ${chipTitle(filter)}`}
+                    onPress={() => {
+                      setState({
+                        ...state,
+                        filters: state.filters.filter((_, i) => i !== index),
+                      });
+                    }}
+                  />
+                </View>
+              );
+            })}
+            {provider !== "api" && (
+              <>
+                <Text style={[styles.section, { color: colors.muted }]}>
+                  Add filter
+                </Text>
+                {fields.map(({ type, icon, name }) =>
+                  state.filters.some((item) => item.type === type) ? null : (
+                    <Pressable
+                      key={type}
+                      accessibilityRole="button"
+                      style={styles.line}
+                      onPress={() => {
+                        setState({
+                          ...state,
+                          filters: [...state.filters, { type, value: "" }],
+                        });
                       }}
-                    />
-                  </View>
-                );
-              })}
+                    >
+                      <Icon name={icon} size={17} color={colors.muted} />
+                      <Text
+                        style={[
+                          styles.grow,
+                          styles.body,
+                          { color: colors.text },
+                        ]}
+                      >
+                        {name}
+                      </Text>
+                      <Icon name="Plus" size={15} color={colors.muted} />
+                    </Pressable>
+                  )
+                )}
+                {switches.map(({ filter, name, icon }) =>
+                  state.filters.some(
+                    (item) =>
+                      item.type === filter.type &&
+                      item.value === filter.value &&
+                      item.negated !== true
+                  ) ? null : (
+                    <View key={name} style={styles.line}>
+                      <Icon name={icon} size={17} color={colors.muted} />
+                      <Text
+                        style={[
+                          styles.grow,
+                          styles.body,
+                          { color: colors.text },
+                        ]}
+                      >
+                        {name}
+                      </Text>
+                      <Switch
+                        accessibilityLabel={name}
+                        value={false}
+                        onValueChange={() => {
+                          setState({
+                            ...state,
+                            filters: [...state.filters, filter],
+                          });
+                        }}
+                      />
+                    </View>
+                  )
+                )}
+              </>
+            )}
           </ScrollView>
           <View style={styles.footer}>
-            <Action
-              label="Show results"
-              onPress={() => {
-                setState({
-                  ...draft,
-                  filters: draft.filters.filter((f) => f.value.trim()),
-                });
-                close();
-              }}
-            />
+            <Action label="Search" onPress={submit} />
           </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -292,7 +364,8 @@ export const SearchControls = ({
   labels: string[];
 }) => {
   const colors = useColors();
-  const [showFilters, setShowFilters] = useState(false);
+  const [draft, setDraft] = useState<SearchState>();
+  const queryState = draft ?? state;
   const interpret = useMutation(
     client.orpc.ai.interpretSearchQuery.mutationOptions()
   );
@@ -300,18 +373,26 @@ export const SearchControls = ({
   const change = (next: SearchState) => {
     interpret.reset();
     setFeedback("");
-    setState(next);
+    if (draft) {
+      setDraft(next);
+    } else {
+      setState(next);
+    }
   };
   const apply = ({ text, filters }: StructuredMailSearch) => {
     if (filters.length === 0) {
       setFeedback("No filters recognized. Try adding them manually.");
       return;
     }
-    change({ ...state, filters: [...state.filters, ...filters], text });
+    change({
+      ...queryState,
+      filters: [...queryState.filters, ...filters],
+      text,
+    });
   };
   const convert = () => {
     Keyboard.dismiss();
-    const query = state.text.trim();
+    const query = queryState.text.trim();
     const local = parseNaturalLanguageMailSearch({ labels, text: query });
     if (local.filters.length) {
       apply(local);
@@ -322,52 +403,92 @@ export const SearchControls = ({
         availableLabels: labels
           .filter((name) => name.length <= 120)
           .slice(0, 100),
-        category: state.folder === "all" ? undefined : state.folder,
+        category: queryState.folder === "all" ? undefined : queryState.folder,
         mailboxId,
         query,
       },
       { onSuccess: apply }
     );
   };
+  const queryField = (
+    <View style={[styles.field, { backgroundColor: colors.section }]}>
+      <Icon name="Search" size={16} color={colors.muted} />
+      <TextInput
+        accessibilityLabel="Search mail"
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- The user explicitly opened mobile search to type.
+        autoFocus={!draft}
+        autoCorrect={false}
+        autoCapitalize="none"
+        onChangeText={(text) => {
+          change({ ...queryState, text });
+        }}
+        placeholder="Search mail"
+        placeholderTextColor={colors.muted}
+        returnKeyType="search"
+        value={queryState.text}
+        style={[styles.input, { color: colors.text }]}
+      />
+      {provider !== "api" && (
+        <IconButton
+          name="Sparkles"
+          label={
+            interpret.isPending
+              ? "Finding filters"
+              : "Turn my words into filters"
+          }
+          color={colors.muted}
+          disabled={!queryState.text.trim() || interpret.isPending}
+          onPress={convert}
+        />
+      )}
+      {queryState.text.length > 0 && (
+        <IconButton
+          name="X"
+          label="Clear search text"
+          color={colors.muted}
+          onPress={() => {
+            change({ ...queryState, text: "" });
+          }}
+        />
+      )}
+    </View>
+  );
+  const message =
+    interpret.error || feedback ? (
+      <Text
+        accessibilityRole="alert"
+        style={[styles.message, { color: colors.muted }]}
+      >
+        {interpret.error
+          ? mailErrorMessage(
+              interpret.error,
+              "Couldn’t read this search. Try again."
+            )
+          : feedback}
+      </Text>
+    ) : null;
+  const close = () => {
+    interpret.reset();
+    setFeedback("");
+    setDraft(undefined);
+  };
   return (
     <>
-      <View style={styles.line}>
+      <View style={styles.toolbar}>
         <IconButton name="ChevronLeft" label="Close search" onPress={onBack} />
-        <View style={[styles.field, { backgroundColor: colors.control }]}>
-          <TextInput
-            accessibilityLabel="Search mail"
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- The user explicitly opened mobile search to type.
-            autoFocus
-            autoCorrect={false}
-            autoCapitalize="none"
-            onChangeText={(text) => {
-              change({ ...state, text });
-            }}
-            placeholder="Search mail"
-            placeholderTextColor={colors.muted}
-            returnKeyType="search"
-            value={state.text}
-            style={[styles.input, { color: colors.text }]}
-          />
-          {state.text.length > 0 && (
-            <IconButton
-              name="X"
-              label="Clear search text"
-              onPress={() => {
-                change({ ...state, text: "" });
-              }}
-            />
-          )}
-        </View>
+        <View style={styles.grow}>{queryField}</View>
         <IconButton
           name="SlidersHorizontal"
           label="Search filters"
           onPress={() => {
             Keyboard.dismiss();
-            setShowFilters(true);
+            interpret.reset();
+            setFeedback("");
+            setDraft(state);
           }}
         />
       </View>
+      {!draft && message}
       {(state.folder !== "all" || state.filters.length > 0) && (
         <ScrollView
           style={styles.chips}
@@ -410,86 +531,66 @@ export const SearchControls = ({
           ))}
         </ScrollView>
       )}
-      {provider !== "api" && state.text.trim().includes(" ") && (
-        <Pressable
-          accessibilityRole="button"
-          style={styles.interpret}
-          disabled={interpret.isPending}
-          onPress={convert}
-        >
-          <Icon name="Sparkles" size={16} />
-          <Text style={{ color: colors.text }}>
-            {interpret.isPending
-              ? "Finding filters…"
-              : "Turn my words into filters"}
-          </Text>
-        </Pressable>
-      )}
-      {interpret.error || feedback ? (
-        <Text
-          accessibilityRole="alert"
-          style={[styles.message, { color: colors.muted }]}
-        >
-          {interpret.error
-            ? mailErrorMessage(
-                interpret.error,
-                "Couldn’t read this search. Try again."
-              )
-            : feedback}
-        </Text>
-      ) : null}
-      {showFilters && (
+      {draft && (
         <Filters
-          state={state}
+          state={draft}
           provider={provider}
           folders={folders}
-          close={() => {
-            setShowFilters(false);
-          }}
+          close={close}
           setState={change}
-        />
+          submit={() => {
+            setState({
+              ...draft,
+              filters: draft.filters.filter((filter) => filter.value.trim()),
+            });
+            close();
+          }}
+        >
+          {queryField}
+          {message}
+        </Filters>
       )}
     </>
   );
 };
 
 const styles = StyleSheet.create({
-  body: { fontSize: 16 },
-  bold: { fontSize: 16, fontWeight: "600" },
+  applied: { marginRight: -14 },
+  body: { fontSize: 15 },
   chip: {
     alignItems: "center",
-    borderRadius: 13,
+    borderRadius: 10,
     flexDirection: "row",
-    gap: 9,
+    gap: 8,
     justifyContent: "center",
     minHeight: 44,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
   },
   chips: { flexGrow: 0, flexShrink: 0 },
   clear: { justifyContent: "center", minHeight: 50, paddingHorizontal: 20 },
-  content: { paddingBottom: 20, paddingHorizontal: 20 },
+  content: { paddingBottom: 20, paddingHorizontal: 20, paddingTop: 12 },
   exclude: { justifyContent: "center", minHeight: 48 },
   field: {
     alignItems: "center",
-    borderRadius: 15,
-    flex: 1,
+    borderRadius: 10,
     flexDirection: "row",
-    paddingLeft: 14,
+    paddingLeft: 13,
   },
-  filters: { gap: 8, paddingHorizontal: 20, paddingVertical: 12 },
+  filters: { gap: 8, paddingHorizontal: 20, paddingTop: 8 },
+  folder: { marginTop: 18 },
+  folderOption: { paddingLeft: 31 },
   footer: { padding: 20 },
-  grow: { flex: 1 },
-  input: { flex: 1, fontSize: 16, minHeight: 50 },
-  interpret: {
+  grow: { flex: 1, minWidth: 0 },
+  input: { flex: 1, fontSize: 15, minHeight: 44, minWidth: 0, paddingLeft: 10 },
+  line: { alignItems: "center", flexDirection: "row", gap: 14, minHeight: 50 },
+  message: { paddingHorizontal: 20, paddingVertical: 10 },
+  section: { fontSize: 13, fontWeight: "500", marginBottom: 8, marginTop: 22 },
+  title: { fontSize: 19, fontWeight: "500", letterSpacing: -0.55 },
+  toolbar: {
     alignItems: "center",
     flexDirection: "row",
-    gap: 10,
-    minHeight: 48,
-    paddingHorizontal: 20,
+    minHeight: 56,
+    paddingLeft: 4,
   },
-  key: { fontSize: 14, width: 84 },
-  line: { alignItems: "center", flexDirection: "row", minHeight: 54 },
-  message: { padding: 20 },
-  options: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 },
-  section: { fontSize: 14, marginBottom: 12, marginTop: 20 },
+  value: { paddingLeft: 0, textAlign: "right" },
 });

@@ -1,3 +1,4 @@
+import { Text, TextInput, Action, Icon, useColors } from "@quieter/ui-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useContext, useRef, useState } from "react";
@@ -8,8 +9,6 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
   View,
 } from "react-native";
 
@@ -22,7 +21,8 @@ import {
   calendarQueryKey,
   calendarTimeZone,
   dateAtMidnight,
-  eventDayLabel,
+  eventTimeLabel,
+  fullDay,
   eventRef,
   startOfEvent,
 } from "./calendar-data";
@@ -34,7 +34,6 @@ import type {
 } from "./calendar-data";
 import type { MobileClient } from "./data";
 import { DateField, Sheet } from "./schedule-controls";
-import { Action, Icon, useColors } from "./ui";
 
 type EventProps = {
   client: MobileClient;
@@ -48,30 +47,33 @@ type EditorMode =
 const styles = StyleSheet.create({
   choice: {
     alignItems: "center",
-    borderRadius: 13,
+    borderRadius: 10,
     flex: 1,
     justifyContent: "center",
-    minHeight: 48,
+    minHeight: 44,
   },
-  content: { gap: 18, padding: 20 },
+  content: { gap: 20, paddingHorizontal: 20, paddingVertical: 16 },
+  detail: { flex: 1, gap: 3 },
   field: {
-    borderRadius: 14,
+    borderRadius: 10,
     fontSize: 16,
-    minHeight: 50,
+    minHeight: 46,
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
   footer: {
     flexDirection: "row",
     gap: 10,
+    paddingBottom: 4,
     paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingTop: 16,
   },
-  label: { fontSize: 14, lineHeight: 21 },
-  row: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 },
+  guests: { gap: 11 },
+  label: { fontSize: 13, lineHeight: 19 },
+  row: { alignItems: "center", flexDirection: "row", gap: 14, minHeight: 44 },
   stretch: { flex: 1 },
-  text: { fontSize: 16, lineHeight: 24 },
-  title: { flex: 1, fontSize: 21, fontWeight: "600", lineHeight: 27 },
+  text: { fontSize: 15, lineHeight: 23 },
+  title: { fontSize: 18, fontWeight: "500", lineHeight: 24 },
 });
 const answers: { label: string; value: CalendarResponse }[] = [
   { label: "No", value: "declined" },
@@ -80,6 +82,7 @@ const answers: { label: string; value: CalendarResponse }[] = [
 ];
 
 export const CalendarEventSheet = ({
+  calendarName,
   client,
   mailboxId,
   event,
@@ -87,6 +90,7 @@ export const CalendarEventSheet = ({
   close,
   edit,
 }: EventProps & {
+  calendarName?: string;
   event: CalendarEvent;
   edit: (event: CalendarEvent) => void;
 }) => {
@@ -137,11 +141,31 @@ export const CalendarEventSheet = ({
     }
   };
   return (
-    <Sheet title={current.title} close={close} busy={response.isPending}>
+    <Sheet
+      title={current.title || "Untitled event"}
+      close={close}
+      busy={response.isPending}
+    >
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.text, { color: colors.muted }]}>
-          {eventDayLabel(current, clock)}
-        </Text>
+        <View style={styles.row}>
+          <Icon name="Clock" size={17} color={colors.muted} />
+          <View style={styles.detail}>
+            <Text style={[styles.text, { color: colors.text }]}>
+              {fullDay.format(startOfEvent(current.time))}
+            </Text>
+            <Text style={[styles.label, { color: colors.muted }]}>
+              {eventTimeLabel(current, clock)}
+            </Text>
+          </View>
+        </View>
+        {calendarName ? (
+          <View style={styles.row}>
+            <Icon name="Calendar" size={17} color={colors.muted} />
+            <Text style={[styles.text, styles.stretch, { color: colors.text }]}>
+              {calendarName}
+            </Text>
+          </View>
+        ) : null}
         {detail.isError && (
           <Action
             secondary
@@ -173,7 +197,7 @@ export const CalendarEventSheet = ({
                     {
                       backgroundColor: selected
                         ? colors.active
-                        : colors.surface,
+                        : colors.section,
                     },
                   ]}
                 >
@@ -191,13 +215,34 @@ export const CalendarEventSheet = ({
           </Text>
         )}
         {current.attendees.length > 0 && (
-          <View style={styles.row}>
-            <Icon name="Users" color={colors.muted} />
-            <Text style={[styles.text, styles.stretch, { color: colors.text }]}>
-              {current.attendees
-                .map((person) => person.name || person.email)
-                .join(", ")}
+          <View style={styles.guests}>
+            <Text
+              style={[styles.label, { color: colors.muted }]}
+              accessibilityRole="header"
+            >
+              Guests
             </Text>
+            {current.attendees.map((person) => (
+              <View style={styles.row} key={person.email}>
+                <Icon name="UserRound" size={17} color={colors.muted} />
+                <View style={styles.detail}>
+                  <Text
+                    selectable
+                    style={[styles.text, { color: colors.text }]}
+                  >
+                    {person.name || person.email}
+                  </Text>
+                  {person.name && person.email !== person.name ? (
+                    <Text
+                      selectable
+                      style={[styles.label, { color: colors.muted }]}
+                    >
+                      {person.email}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            ))}
           </View>
         )}
         {current.location ? (
@@ -226,6 +271,7 @@ export const CalendarEventSheet = ({
         {current.permissions.edit && (
           <View style={styles.stretch}>
             <Action
+              icon="PenLine"
               label="Edit"
               secondary={canJoin}
               disabled={!editable}
@@ -238,6 +284,7 @@ export const CalendarEventSheet = ({
         {meeting && canJoin ? (
           <View style={styles.stretch}>
             <Action
+              icon="Video"
               label="Join call"
               onPress={() => {
                 void openMeeting();
@@ -375,7 +422,7 @@ export const CalendarEditor = ({
   });
   const field = [
     styles.field,
-    { backgroundColor: colors.surface, color: colors.text },
+    { backgroundColor: colors.section, color: colors.text },
   ];
   const changed = original
     ? Object.keys(changes).length > 0
@@ -406,16 +453,18 @@ export const CalendarEditor = ({
           </Text>
         ) : null}
         <TextInput
+          editable={!submit.isPending}
           value={title}
           onChangeText={setTitle}
           accessibilityLabel="Event title"
           placeholder="Event title"
           placeholderTextColor={colors.muted}
           maxLength={1000}
-          style={[...field, styles.title, { flex: 0 }]}
+          style={[...field, styles.title]}
         />
         <View>
           <DateField
+            disabled={submit.isPending}
             label="Starts"
             date={start}
             allDay={allDay}
@@ -432,6 +481,7 @@ export const CalendarEditor = ({
             }}
           />
           <DateField
+            disabled={submit.isPending}
             label="Ends"
             date={end}
             allDay={allDay}
@@ -442,6 +492,7 @@ export const CalendarEditor = ({
               All day
             </Text>
             <Switch
+              disabled={submit.isPending}
               accessibilityLabel="All day"
               value={allDay}
               onValueChange={(value) => {
@@ -466,7 +517,7 @@ export const CalendarEditor = ({
         {calendar && (
           <Pressable
             accessibilityRole="button"
-            disabled={Boolean(original)}
+            disabled={Boolean(original) || submit.isPending}
             style={styles.row}
             onPress={() => {
               setChooseCalendar(!chooseCalendar);
@@ -488,6 +539,7 @@ export const CalendarEditor = ({
           calendars.map((candidate) => (
             <Pressable
               key={calendarKey(candidate)}
+              disabled={submit.isPending}
               accessibilityRole="button"
               style={styles.row}
               onPress={() => {
@@ -513,6 +565,7 @@ export const CalendarEditor = ({
           ))}
         {!original && (
           <TextInput
+            editable={!submit.isPending}
             value={guests}
             onChangeText={setGuests}
             keyboardType="email-address"
@@ -533,6 +586,7 @@ export const CalendarEditor = ({
           </Text>
         ) : null}
         <TextInput
+          editable={!submit.isPending}
           value={location}
           onChangeText={setLocation}
           accessibilityLabel="Location"
@@ -547,6 +601,7 @@ export const CalendarEditor = ({
               Video call link
             </Text>
             <Switch
+              disabled={submit.isPending}
               accessibilityLabel="Video call link"
               value={addMeeting}
               onValueChange={setAddMeeting}
@@ -555,6 +610,7 @@ export const CalendarEditor = ({
         )}
         {original?.permissions.editMeetingDetails !== false && (
           <TextInput
+            editable={!submit.isPending}
             multiline
             value={description}
             onChangeText={setDescription}

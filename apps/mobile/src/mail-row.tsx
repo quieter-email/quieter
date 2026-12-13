@@ -1,27 +1,20 @@
 import { formatMessageListDate, parseSender } from "@quieter/mail/thread-list";
 import type { ThreadListEntry } from "@quieter/mail/thread-list";
+import { Avatar, Text, Icon, useColors } from "@quieter/ui-native";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { useEffect, useId, useState } from "react";
-import {
-  Image,
-  Pressable,
-  StyleSheet,
-  Text,
-  useColorScheme,
-  View,
-} from "react-native";
+import { useEffect, useState } from "react";
+import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 
+import { labelColor } from "./label-color";
 import type { MailAction, MailFolder } from "./mail-data";
-import { Icon, useColors } from "./ui";
 
 const acknowledge = async () => {
   try {
@@ -30,80 +23,9 @@ const acknowledge = async () => {
     // Some hardware does not provide haptic feedback.
   }
 };
-const revealWidth = 112;
+const revealWidth = 96;
 const commitDistance = 166;
-const avatarTones = {
-  dark: [
-    "#BC9CFA",
-    "#77C9DB",
-    "#F5AD78",
-    "#8CB9FA",
-    "#92C99D",
-    "#ECA2C9",
-    "#E3C677",
-  ],
-  light: [
-    "#7241AF",
-    "#236878",
-    "#914911",
-    "#2459A1",
-    "#346848",
-    "#993E70",
-    "#765B17",
-  ],
-};
-
-export const MailAvatar = ({
-  label,
-  muted,
-  searchResult,
-  uri,
-}: {
-  label: string;
-  muted: boolean;
-  searchResult: boolean;
-  uri?: string;
-}) => {
-  const colors = useColors();
-  const scheme = useColorScheme() ?? "light";
-  const [failedUri, setFailedUri] = useState<string>();
-  let index = 0;
-  for (const character of label.toLocaleLowerCase()) {
-    index =
-      (index * 31 + (character.codePointAt(0) ?? 0)) %
-      avatarTones[scheme].length;
-  }
-  const tone = avatarTones[scheme][index];
-  return (
-    <View
-      style={[
-        styles.avatar,
-        searchResult && styles.searchAvatar,
-        {
-          backgroundColor: muted
-            ? colors.control
-            : `${tone}${scheme === "dark" ? "39" : "23"}`,
-        },
-      ]}
-    >
-      {!muted && uri && failedUri !== uri ? (
-        <Image
-          accessible={false}
-          onError={() => {
-            setFailedUri(uri);
-          }}
-          source={{ uri }}
-          style={styles.logo}
-        />
-      ) : (
-        <Text style={[styles.initial, { color: muted ? colors.muted : tone }]}>
-          {(label.charAt(0) || "?").toLocaleUpperCase()}
-        </Text>
-      )}
-    </View>
-  );
-};
-
+const maxDrag = commitDistance * 1.4;
 const Highlighted = ({ value, match }: { value: string; match?: string }) => {
   const index = match
     ? value.toLocaleLowerCase().indexOf(match.toLocaleLowerCase())
@@ -138,7 +60,7 @@ export const MailRow = ({
   action?: MailAction;
   active: boolean;
   category: MailFolder;
-  label?: string;
+  label?: { name: string; color?: string | null };
   match?: string;
   onAct: () => void;
   onCopyError: () => void;
@@ -149,7 +71,6 @@ export const MailRow = ({
 }) => {
   const colors = useColors();
   const scheme = useColorScheme() ?? "light";
-  const gradientId = useId();
   const offset = useSharedValue(0);
   const armed = useSharedValue(false);
   const start = useSharedValue(0);
@@ -188,8 +109,8 @@ export const MailRow = ({
     code === undefined
       ? thread.subject
       : `Your sign-in code${date ? `, ${date}` : ""}`;
-  const success = scheme === "dark" ? "#75D99A" : "#246640";
-  const onSuccess = scheme === "dark" ? "#111612" : "#FFFFFF";
+  const preview = searchResult && code === undefined ? thread.preview : "";
+  const important = thread.isImportant && !mutedAvatar;
 
   useEffect(() => {
     if (!active) {
@@ -228,9 +149,7 @@ export const MailRow = ({
       scheduleOnRN(onReveal, open);
     },
     onUpdate: ({ translationX }) => {
-      offset.set(
-        Math.max(-commitDistance * 1.4, Math.min(0, start.get() + translationX))
-      );
+      offset.set(Math.max(-maxDrag, Math.min(0, start.get() + translationX)));
       const next = offset.get() <= -commitDistance;
       if (next && !armed.get()) {
         scheduleOnRN(acknowledge);
@@ -243,69 +162,50 @@ export const MailRow = ({
   }));
   const animatedAction = useAnimatedStyle(() => ({
     opacity: offset.get() < -1 ? 1 : 0,
-    transform: [{ translateX: offset.get() }],
+    transform: [{ translateX: offset.get() + maxDrag }],
   }));
 
   return (
     <View style={styles.swipeViewport}>
       {action && (
-        <Animated.View
-          style={[
-            styles.actionTray,
-            { backgroundColor: success },
-            animatedAction,
-          ]}
-        >
-          <Pressable
-            accessibilityElementsHidden={!active}
-            accessibilityLabel={action.label}
-            accessibilityRole="button"
-            importantForAccessibility={active ? "yes" : "no-hide-descendants"}
-            onPress={onAct}
-            style={styles.swipeAction}
+        <View style={styles.trayClip}>
+          <Animated.View
+            style={[
+              styles.actionTray,
+              { backgroundColor: colors.success },
+              animatedAction,
+            ]}
           >
-            <Icon color={onSuccess} name={action.icon} size={18} />
-            <Text style={[styles.swipeLabel, { color: onSuccess }]}>
-              {action.label}
-            </Text>
-          </Pressable>
-        </Animated.View>
+            <Pressable
+              accessibilityElementsHidden={!active}
+              accessibilityLabel={action.label}
+              accessibilityRole="button"
+              importantForAccessibility={active ? "yes" : "no-hide-descendants"}
+              onPress={onAct}
+              style={styles.swipeAction}
+            >
+              <Icon color={colors.onPrimary} name={action.icon} size={18} />
+              <Text style={[styles.swipeLabel, { color: colors.onPrimary }]}>
+                {action.label}
+              </Text>
+            </Pressable>
+          </Animated.View>
+        </View>
       )}
       <GestureDetector gesture={gesture}>
         <Animated.View
           style={[{ backgroundColor: colors.background }, animatedRow]}
         >
-          <View style={[styles.row, searchResult && styles.searchRow]}>
-            {thread.isImportant && !mutedAvatar && (
-              <View
-                pointerEvents="none"
-                style={[StyleSheet.absoluteFill, styles.gradient]}
-              >
-                <Svg width="100%" height="100%">
-                  <Defs>
-                    <LinearGradient
-                      id={gradientId}
-                      x1="0%"
-                      x2="70%"
-                      y1="0%"
-                      y2="0%"
-                    >
-                      <Stop offset="0" stopColor="#F5AD78" stopOpacity={0.09} />
-                      <Stop offset="1" stopColor="#F5AD78" stopOpacity={0} />
-                    </LinearGradient>
-                  </Defs>
-                  <Rect
-                    fill={`url(#${gradientId})`}
-                    height="100%"
-                    width="100%"
-                  />
-                </Svg>
-              </View>
-            )}
+          <View
+            style={[
+              styles.row,
+              (label !== undefined || Boolean(preview)) && styles.withMetadata,
+            ]}
+          >
             {unread && (
               <View
                 pointerEvents="none"
-                style={[styles.rail, { backgroundColor: colors.primary }]}
+                style={[styles.unreadDot, { backgroundColor: colors.primary }]}
               />
             )}
             <Pressable
@@ -315,7 +215,19 @@ export const MailRow = ({
                   : undefined
               }
               accessibilityHint={unread ? "Unread conversation" : undefined}
-              accessibilityLabel={[person, subject, date]
+              accessibilityLabel={[
+                person,
+                important ? "Important" : undefined,
+                subject,
+                date,
+                label?.name,
+                thread.messageCount > 1
+                  ? `${thread.messageCount} messages`
+                  : undefined,
+                thread.attachmentCount > 0
+                  ? `${thread.attachmentCount} attachments`
+                  : undefined,
+              ]
                 .filter(Boolean)
                 .join(", ")}
               accessibilityRole="button"
@@ -344,94 +256,89 @@ export const MailRow = ({
                 pressed && styles.pressed,
               ]}
             >
-              <MailAvatar
+              <Avatar
                 label={person}
                 muted={mutedAvatar}
-                searchResult={searchResult}
                 uri={outgoing ? undefined : avatarUri}
               />
               <View style={styles.rowText}>
                 <View style={styles.line}>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.sender,
-                      styles.grow,
-                      { color: colors.text },
-                      unread && styles.unread,
-                    ]}
-                  >
-                    {category === "sent" ? `To ${person}` : person}
-                  </Text>
+                  <View style={[styles.inline, styles.grow]}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.sender,
+                        { color: colors.text },
+                        unread && styles.unread,
+                      ]}
+                    >
+                      {category === "sent" ? `To ${person}` : person}
+                    </Text>
+                    {thread.messageCount > 1 && (
+                      <Text style={[styles.meta, { color: colors.muted }]}>
+                        {thread.messageCount}
+                      </Text>
+                    )}
+                  </View>
+                  {important && (
+                    <Icon color={colors.star} name="Star" size={13} filled />
+                  )}
+                  {thread.attachmentCount > 0 && (
+                    <Icon color={colors.muted} name="Paperclip" size={13} />
+                  )}
                   {code === undefined && date !== "" && (
-                    <View style={styles.inline}>
+                    <>
                       {(scheduledAt || snoozedUntil) && (
-                        <Icon color={colors.muted} name="Clock" size={14} />
+                        <Icon color={colors.muted} name="Clock" size={13} />
                       )}
                       <Text
+                        numberOfLines={1}
                         style={[
+                          styles.meta,
                           styles.date,
-                          { color: unread ? colors.text : colors.muted },
-                          unread && styles.unread,
+                          { color: colors.muted },
                         ]}
                       >
                         {placement ? `${date}, ${placement}` : date}
                       </Text>
-                    </View>
+                    </>
                   )}
                 </View>
                 <Text
                   numberOfLines={1}
-                  style={[styles.subject, { color: colors.text }]}
+                  style={[
+                    styles.subject,
+                    { color: unread ? colors.text : colors.muted },
+                  ]}
                 >
                   <Highlighted match={match} value={subject} />
                 </Text>
-                {code === undefined && (
-                  <View style={styles.line}>
+                {preview ? (
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.preview, { color: colors.muted }]}
+                  >
+                    <Highlighted match={match} value={preview} />
+                  </Text>
+                ) : null}
+                {label && (
+                  <View style={styles.inline}>
+                    <View
+                      style={[
+                        styles.dot,
+                        { backgroundColor: labelColor(label.color) },
+                      ]}
+                    />
                     <Text
                       numberOfLines={1}
                       style={[
-                        styles.preview,
+                        styles.meta,
                         styles.grow,
                         { color: colors.muted },
                       ]}
                     >
-                      <Highlighted match={match} value={thread.preview} />
+                      {label.name}
                     </Text>
-                    {thread.attachmentCount > 0 && (
-                      <View style={styles.inline}>
-                        <Icon color={colors.muted} name="Paperclip" size={13} />
-                        <Text style={[styles.count, { color: colors.muted }]}>
-                          {thread.attachmentCount}
-                        </Text>
-                      </View>
-                    )}
-                    {thread.messageCount > 1 && (
-                      <View style={styles.inline}>
-                        <Icon
-                          color={colors.muted}
-                          name="MessageSquare"
-                          size={13}
-                        />
-                        <Text style={[styles.count, { color: colors.muted }]}>
-                          {thread.messageCount}
-                        </Text>
-                      </View>
-                    )}
-                    {label && (
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.badge,
-                          {
-                            backgroundColor: colors.active,
-                            color: colors.text,
-                          },
-                        ]}
-                      >
-                        {label}
-                      </Text>
-                    )}
                   </View>
                 )}
               </View>
@@ -477,27 +384,10 @@ export const MailRow = ({
 
 const styles = StyleSheet.create({
   actionTray: {
-    bottom: 0,
-    left: "100%",
-    position: "absolute",
-    top: 0,
-    width: 240,
-  },
-  avatar: {
-    alignItems: "center",
-    borderRadius: 11,
-    height: 36,
-    justifyContent: "center",
-    overflow: "hidden",
-    width: 36,
-  },
-  badge: {
-    borderRadius: 6,
-    fontSize: 11,
-    lineHeight: 16,
-    maxWidth: 75,
-    overflow: "hidden",
-    paddingHorizontal: 7,
+    alignSelf: "flex-end",
+    borderRadius: 12,
+    height: "100%",
+    width: maxDrag,
   },
   code: {
     flexShrink: 1,
@@ -514,39 +404,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
   },
   copyTouch: { justifyContent: "center", maxWidth: "42%", minHeight: 44 },
-  count: { fontSize: 12, lineHeight: 16 },
-  date: { fontSize: 13, lineHeight: 17 },
-  gradient: { borderRadius: 14, overflow: "hidden" },
+  date: { fontVariant: ["tabular-nums"], maxWidth: "45%" },
+  dot: { borderRadius: 3, height: 6, width: 6 },
   grow: { flex: 1, minWidth: 0 },
-  highlight: { fontWeight: "700" },
-  initial: { fontSize: 14, fontWeight: "600", lineHeight: 19 },
-  inline: { alignItems: "center", flexDirection: "row", gap: 4 },
-  line: { alignItems: "center", flexDirection: "row", gap: 8 },
-  logo: { height: "100%", width: "100%" },
+  highlight: { fontWeight: "600" },
+  inline: { alignItems: "center", flexDirection: "row", gap: 6 },
+  line: { alignItems: "center", flexDirection: "row", gap: 7 },
+  meta: { fontSize: 12, lineHeight: 17 },
   pressed: { opacity: 0.6 },
-  preview: { fontSize: 14, lineHeight: 19 },
-  rail: {
-    borderRadius: 2,
-    height: 20,
-    left: 0,
-    position: "absolute",
-    top: 24,
-    width: 3,
-  },
+  preview: { fontSize: 13, lineHeight: 18 },
   row: {
-    alignItems: "flex-start",
-    borderRadius: 14,
+    alignItems: "center",
     flexDirection: "row",
     gap: 10,
-    marginHorizontal: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 16,
+    minHeight: 72,
+    paddingHorizontal: 20,
   },
-  rowBody: { alignItems: "flex-start", flex: 1, flexDirection: "row", gap: 14 },
-  rowText: { flex: 1, gap: 2, minWidth: 0 },
-  searchAvatar: { height: 40, width: 40 },
-  searchRow: { minHeight: 94 },
-  sender: { fontSize: 15, lineHeight: 20 },
+  rowBody: {
+    alignItems: "center",
+    alignSelf: "stretch",
+    flex: 1,
+    flexDirection: "row",
+    gap: 12,
+    paddingVertical: 10,
+  },
+  rowText: { flex: 1, gap: 3, minWidth: 0 },
+  sender: { flexShrink: 1, fontSize: 15, lineHeight: 21 },
   subject: { fontSize: 14, lineHeight: 19 },
   swipeAction: {
     alignItems: "center",
@@ -555,7 +438,29 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: revealWidth,
   },
-  swipeLabel: { fontSize: 12, fontWeight: "600", lineHeight: 16 },
-  swipeViewport: { borderRadius: 14, overflow: "hidden" },
+  swipeLabel: {
+    fontSize: 13,
+    fontWeight: "500",
+    lineHeight: 18,
+    textAlign: "center",
+  },
+  swipeViewport: { overflow: "hidden" },
+  trayClip: {
+    borderRadius: 12,
+    bottom: 3,
+    left: 0,
+    overflow: "hidden",
+    position: "absolute",
+    right: 0,
+    top: 3,
+  },
   unread: { fontWeight: "600" },
+  unreadDot: {
+    borderRadius: 3,
+    height: 6,
+    left: 7,
+    position: "absolute",
+    width: 6,
+  },
+  withMetadata: { minHeight: 86 },
 });

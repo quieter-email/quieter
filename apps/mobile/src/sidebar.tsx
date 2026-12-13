@@ -1,13 +1,14 @@
 import type { MailListCategory } from "@quieter/mail/data-plane";
 import type { RouterOutputs } from "@quieter/orpc-client";
+import { Avatar, Text, Action, Icon, useColors } from "@quieter/ui-native";
+import type { IconName } from "@quieter/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { MobileClient } from "./data";
-import { Icon, useColors } from "./ui";
-import type { IconName } from "./ui";
+import { labelColor } from "./label-color";
 
 export type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
@@ -17,8 +18,8 @@ export type Location = {
 };
 
 const folders: { id: MailListCategory; title: string; icon: IconName }[] = [
-  { icon: "Flag", id: "important", title: "Important" },
   { icon: "Inbox", id: "inbox", title: "Inbox" },
+  { icon: "Star", id: "important", title: "Important" },
   { icon: "CircleCheck", id: "done", title: "Done" },
   { icon: "Send", id: "sent", title: "Sent" },
   { icon: "FileText", id: "drafts", title: "Drafts" },
@@ -31,12 +32,14 @@ const folders: { id: MailListCategory; title: string; icon: IconName }[] = [
 
 const Row = ({
   icon,
+  dot,
   label,
   onPress,
   selected = false,
   detail,
 }: {
-  icon: IconName;
+  icon?: IconName;
+  dot?: string;
   label: string;
   onPress: () => void;
   selected?: boolean;
@@ -53,7 +56,13 @@ const Row = ({
         (pressed || selected) && { backgroundColor: colors.active },
       ]}
     >
-      <Icon name={icon} color={selected ? colors.text : colors.muted} />
+      {icon ? (
+        <Icon name={icon} color={selected ? colors.text : colors.muted} />
+      ) : (
+        <View style={styles.marker}>
+          <View style={[styles.dot, { backgroundColor: dot }]} />
+        </View>
+      )}
       <Text
         numberOfLines={1}
         style={[
@@ -76,6 +85,7 @@ export const Sidebar = ({
   selectMailbox,
   location,
   navigate,
+  compose,
   openSettings,
   openReminders,
   visible,
@@ -86,6 +96,7 @@ export const Sidebar = ({
   selectMailbox: (id: string) => void;
   location: Location;
   navigate: (location: Location) => void;
+  compose: () => void;
   openSettings: () => void;
   openReminders: () => void;
   visible: boolean;
@@ -96,7 +107,7 @@ export const Sidebar = ({
   const input = { mailboxId: mailbox.id };
   const labels = useQuery(
     client.orpc.mail.listLabels.queryOptions({
-      enabled: visible && mailbox.capabilities.canManageLabels,
+      enabled: visible && mailbox.provider !== "api",
       input,
     })
   );
@@ -125,11 +136,7 @@ export const Sidebar = ({
           accessibilityState={{ expanded: accounts }}
           style={styles.account}
         >
-          <View style={[styles.avatar, { backgroundColor: colors.control }]}>
-            <Text style={[styles.selected, { color: colors.text }]}>
-              {name.slice(0, 1).toUpperCase()}
-            </Text>
-          </View>
+          <Avatar label={name} muted={false} />
           <View className="flex-1">
             <Text
               style={[styles.selected, { color: colors.text }]}
@@ -164,6 +171,11 @@ export const Sidebar = ({
           ))
         ) : (
           <>
+            {mailbox.capabilities.canSend && (
+              <View style={styles.compose}>
+                <Action label="Compose" icon="SquarePen" onPress={compose} />
+              </View>
+            )}
             {folders.map(({ id, title, icon }, index) => {
               if (
                 (index >= 5 && !expanded && id !== location.folder) ||
@@ -184,7 +196,7 @@ export const Sidebar = ({
               );
             })}
             <Row
-              icon={expanded ? "ChevronUp" : "ChevronDown"}
+              icon={expanded ? "ChevronUp" : "Ellipsis"}
               label={expanded ? "Fewer folders" : "More folders"}
               onPress={() => {
                 setExpanded(!expanded);
@@ -194,7 +206,7 @@ export const Sidebar = ({
             {customLabels?.map((label) => (
               <Row
                 key={label.id}
-                icon="Tag"
+                dot={labelColor(label.color)}
                 label={label.name}
                 selected={location.label?.id === label.id}
                 onPress={() => {
@@ -232,32 +244,28 @@ const styles = StyleSheet.create({
     minHeight: 72,
     paddingHorizontal: 12,
   },
-  avatar: {
-    alignItems: "center",
-    borderRadius: 13,
-    height: 36,
-    justifyContent: "center",
-    width: 36,
-  },
-  content: { paddingBottom: 20, paddingHorizontal: 14 },
+  compose: { marginBottom: 14, marginTop: 8 },
+  content: { flexGrow: 1, paddingBottom: 20, paddingHorizontal: 14 },
+  dot: { borderRadius: 4, height: 8, width: 8 },
   email: { fontSize: 13, marginTop: 3 },
   heading: {
     fontSize: 13,
     fontWeight: "500",
     paddingBottom: 8,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingTop: 20,
   },
-  name: { flex: 1, fontSize: 16 },
+  marker: { alignItems: "center", width: 17 },
+  name: { flex: 1, fontSize: 15, lineHeight: 21 },
   row: {
     alignItems: "center",
-    borderRadius: 14,
+    borderRadius: 10,
     flexDirection: "row",
     gap: 14,
     minHeight: 50,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  selected: { fontSize: 16, fontWeight: "600" },
-  separation: { height: 20 },
+  selected: { fontSize: 15, fontWeight: "500" },
+  separation: { flexGrow: 1, minHeight: 20 },
 });

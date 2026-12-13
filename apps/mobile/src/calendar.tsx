@@ -1,3 +1,10 @@
+import {
+  Text,
+  TextInput,
+  Icon,
+  IconButton,
+  useColors,
+} from "@quieter/ui-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNetInfo } from "@react-native-community/netinfo";
 import { useQuery } from "@tanstack/react-query";
@@ -9,8 +16,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
   useWindowDimensions,
 } from "react-native";
@@ -41,7 +46,6 @@ import {
 } from "./calendar-views";
 import type { MobileClient } from "./data";
 import { Sheet } from "./schedule-controls";
-import { Icon, IconButton, useColors } from "./ui";
 
 type CalendarProps = {
   client: MobileClient;
@@ -238,7 +242,6 @@ const CalendarWorkspace = ({
         {searchOpen ? (
           <TextInput
             accessibilityLabel="Search calendar"
-
             onChangeText={setSearchDraft}
             onSubmitEditing={() => {
               setSearch(searchDraft.trim());
@@ -250,12 +253,12 @@ const CalendarWorkspace = ({
             value={searchDraft}
             style={[
               styles.searchInput,
-              { backgroundColor: colors.control, color: colors.text },
+              { backgroundColor: colors.section, color: colors.text },
             ]}
           />
         ) : (
           <Text
-            numberOfLines={1}
+            numberOfLines={2}
             accessibilityRole="header"
             style={[styles.title, { color: colors.text }]}
           >
@@ -273,6 +276,15 @@ const CalendarWorkspace = ({
             setSearchOpen(!searchOpen);
           }}
         />
+        {data.available.length > 0 && (
+          <IconButton
+            name="Ellipsis"
+            label="Choose calendars"
+            onPress={() => {
+              setSheet({ kind: "calendars" });
+            }}
+          />
+        )}
       </View>
       {!search && (
         <View style={styles.controls}>
@@ -281,13 +293,6 @@ const CalendarWorkspace = ({
             onPick={(value) => {
               void pickView(value);
             }}
-            showCalendars={
-              data.available.length > 0
-                ? () => {
-                    setSheet({ kind: "calendars" });
-                  }
-                : undefined
-            }
           />
           <View style={styles.spacer} />
           <Pressable
@@ -296,24 +301,26 @@ const CalendarWorkspace = ({
             onPress={() => {
               navigate(-1);
             }}
-            style={styles.chevronTarget}
+            style={({ pressed }) => [
+              styles.chevronTarget,
+              pressed && styles.pressed,
+            ]}
           >
-            <View style={[styles.chevron, { backgroundColor: colors.control }]}>
-              <Icon name="ChevronLeft" size={16} color={colors.text} />
-            </View>
+            <Icon name="ChevronLeft" size={16} color={colors.text} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={() => {
               setDate(dateAtMidnight(new Date()));
             }}
-            style={styles.todayTarget}
+            style={({ pressed }) => [
+              styles.todayTarget,
+              pressed && styles.pressed,
+            ]}
           >
-            <View style={[styles.today, { backgroundColor: colors.control }]}>
-              <Text style={[styles.buttonText, { color: colors.text }]}>
-                Today
-              </Text>
-            </View>
+            <Text style={[styles.buttonText, { color: colors.text }]}>
+              Today
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -321,11 +328,12 @@ const CalendarWorkspace = ({
             onPress={() => {
               navigate(1);
             }}
-            style={styles.chevronTarget}
+            style={({ pressed }) => [
+              styles.chevronTarget,
+              pressed && styles.pressed,
+            ]}
           >
-            <View style={[styles.chevron, { backgroundColor: colors.control }]}>
-              <Icon name="ChevronRight" size={16} color={colors.text} />
-            </View>
+            <Icon name="ChevronRight" size={16} color={colors.text} />
           </Pressable>
         </View>
       )}
@@ -408,7 +416,7 @@ const CalendarWorkspace = ({
             styles.fab,
             {
               backgroundColor: colors.primary,
-              bottom: bottomInset + 20,
+              bottom: bottomInset + 4,
               opacity: pressed ? 0.8 : 1,
             },
           ]}
@@ -422,7 +430,7 @@ const CalendarWorkspace = ({
             create(start);
           }}
         >
-          <Icon name="Plus" size={22} color={colors.onPrimary} />
+          <Icon name="Plus" size={18} color={colors.onPrimary} />
         </Pressable>
       )}
       {sheet?.kind === "calendars" && (
@@ -498,6 +506,11 @@ const CalendarWorkspace = ({
           client={client}
           mailboxId={mailboxId}
           event={sheet.event}
+          calendarName={
+            data.available.find(
+              (calendar) => calendarKey(calendar) === calendarKey(sheet.event)
+            )?.name
+          }
           online={online}
           close={() => {
             setSheet(undefined);
@@ -541,50 +554,43 @@ const CalendarWorkspace = ({
 
 const styles = StyleSheet.create({
   body: { flex: 1 },
-  buttonText: { fontSize: 15, fontWeight: "600" },
+  buttonText: { fontSize: 14, fontWeight: "500" },
   calendarDot: { borderRadius: 5, height: 9, width: 9 },
   calendarItem: {
     alignItems: "center",
     flexDirection: "row",
     gap: 12,
     minHeight: 52,
-    paddingHorizontal: 18,
-  },
-  chevron: {
-    alignItems: "center",
-    borderRadius: 10,
-    height: 34,
-    justifyContent: "center",
-    width: 34,
+    paddingHorizontal: 20,
   },
   chevronTarget: {
     alignItems: "center",
-    height: 50,
     justifyContent: "center",
+    minHeight: 46,
     width: 44,
   },
   controls: {
     alignItems: "center",
     flexDirection: "row",
-    gap: 4,
-    height: 64,
-    paddingHorizontal: 16,
+    minHeight: 46,
+    paddingLeft: 20,
+    paddingRight: 6,
   },
   fab: {
     alignItems: "center",
-    borderRadius: 16,
-    height: 44,
+    borderRadius: 15,
+    boxShadow: "0 3px 8px rgba(0,0,0,0.13)",
+    height: 46,
     justifyContent: "center",
     position: "absolute",
-    right: 24,
-    width: 44,
+    right: 20,
+    width: 46,
   },
   header: {
     alignItems: "center",
     flexDirection: "row",
-    gap: 5,
-    height: 56,
-    paddingHorizontal: 4,
+    minHeight: 56,
+    paddingHorizontal: 5,
   },
   loading: { position: "absolute", right: 12, top: "23%", zIndex: 1 },
   notice: {
@@ -593,27 +599,26 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 12,
     marginBottom: 8,
-    marginHorizontal: 16,
+    marginHorizontal: 20,
     padding: 12,
   },
-  noticeCopy: { flex: 1, fontSize: 14 },
+  noticeCopy: { flex: 1, fontSize: 15 },
+  pressed: { opacity: 0.5 },
   root: { flex: 1 },
   searchInput: {
-    borderRadius: 12,
+    borderRadius: 10,
     flex: 1,
     fontSize: 16,
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 12,
   },
   spacer: { flex: 1 },
-  title: { flex: 1, fontSize: 17, fontWeight: "600", lineHeight: 24 },
-  today: {
-    borderRadius: 10,
-    height: 38,
+  title: { flex: 1, fontSize: 20, fontWeight: "500", lineHeight: 26 },
+  todayTarget: {
     justifyContent: "center",
-    paddingHorizontal: 12,
+    minHeight: 46,
+    paddingHorizontal: 4,
   },
-  todayTarget: { height: 50, justifyContent: "center" },
 });
 
 export const Calendar = (props: CalendarProps) => {

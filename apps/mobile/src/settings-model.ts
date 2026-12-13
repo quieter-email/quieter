@@ -1,6 +1,5 @@
 import type { RouterOutputs } from "@quieter/orpc-client";
-
-import type { IconName } from "./ui";
+import type { IconName } from "@quieter/ui-native";
 
 export type SettingsUser = { email: string; name: string };
 export type SettingsMailbox =

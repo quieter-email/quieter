@@ -1,17 +1,15 @@
+import { Text, Icon, useColors } from "@quieter/ui-native";
+import type { IconName } from "@quieter/ui-native";
 import { useState } from "react";
 import {
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-import { Icon, useColors } from "./ui";
-import type { IconName } from "./ui";
 
 export type ReaderMenuItem = {
   icon: IconName;
@@ -20,7 +18,7 @@ export type ReaderMenuItem = {
     | "arrowshape.turn.up.right"
     | "arrowshape.turn.up.left"
     | "arrowshape.turn.up.left.2"
-    | "flag"
+    | "star"
     | "envelope"
     | "tray"
     | "trash"
@@ -33,6 +31,7 @@ export type ReaderMenuItem = {
 export type ReaderMenuProps = {
   disabled?: boolean;
   groups: ReaderMenuItem[][];
+  side?: "above" | "below";
   label: string;
   trigger: IconName;
 };
@@ -41,6 +40,7 @@ export const ReaderMenu = ({
   disabled,
   groups,
   label,
+  side = "above",
   trigger,
 }: ReaderMenuProps) => {
   const colors = useColors();
@@ -88,9 +88,11 @@ export const ReaderMenu = ({
             style={[
               styles.panel,
               {
-                backgroundColor: colors.control,
+                backgroundColor: colors.floating,
                 borderColor: colors.border,
-                bottom: insets.bottom + 76,
+                ...(side === "below"
+                  ? { top: insets.top + 56 }
+                  : { bottom: insets.bottom + 80 }),
                 maxHeight: Math.max(
                   100,
                   height - insets.bottom - insets.top - 96
@@ -133,7 +135,7 @@ export const ReaderMenu = ({
                           <Icon color={color} name={item.icon} size={16} />
                           <View style={styles.itemText}>
                             <Text
-                              style={{ color, fontSize: 15, fontWeight: "500" }}
+                              style={{ color, fontSize: 15, lineHeight: 20 }}
                             >
                               {item.label}
                             </Text>
@@ -177,8 +179,9 @@ const styles = StyleSheet.create({
   itemText: { flex: 1, gap: 2 },
   overlay: { flex: 1 },
   panel: {
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
+    boxShadow: "0 6px 16px rgba(0,0,0,0.12)",
     maxWidth: "90%",
     padding: 8,
     position: "absolute",

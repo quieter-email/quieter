@@ -7,6 +7,7 @@ import type { MailConversationFolder } from "@quieter/mail/messages";
 import { serializeStructuredSearchState } from "@quieter/mail/search";
 import type { MailboxProvider } from "@quieter/mail/search";
 import { buildThreadListEntries } from "@quieter/mail/thread-list";
+import { Text, Action, Icon, IconButton, useColors } from "@quieter/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -16,7 +17,6 @@ import {
   Keyboard,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -33,7 +33,6 @@ import { emptySearch, SearchControls } from "./mail-search";
 import type { SearchState } from "./mail-search";
 import { mailErrorMessage } from "./reader-error";
 import { ReaderMenu } from "./reader-menu";
-import { Action, Icon, IconButton, useColors } from "./ui";
 
 type MailProps = {
   bottomInset: number;
@@ -223,6 +222,7 @@ export const Mail = ({
             <View style={styles.menu}>
               <ReaderMenu
                 label="Mailbox actions"
+                side="below"
                 trigger="Ellipsis"
                 groups={[
                   [
@@ -247,9 +247,9 @@ export const Mail = ({
                     ...(capabilities.categories.includes("important")
                       ? [
                           {
-                            icon: "Flag" as const,
+                            icon: "Star" as const,
                             label: "Show important",
-                            nativeIcon: "flag" as const,
+                            nativeIcon: "star" as const,
                             onPress: () => {
                               enterSearch({
                                 ...emptySearch,
@@ -264,7 +264,12 @@ export const Mail = ({
               />
             </View>
           </View>
-          <View style={styles.heading}>
+          <Pressable
+            accessibilityHint="Refresh mail"
+            accessibilityRole="button"
+            onPress={refresh}
+            style={styles.heading}
+          >
             <Text
               accessibilityRole="header"
               numberOfLines={1}
@@ -278,7 +283,7 @@ export const Mail = ({
                 {list.hasNextPage ? "+" : ""} unread
               </Text>
             )}
-          </View>
+          </Pressable>
         </>
       )}
       <FlatList
@@ -331,11 +336,9 @@ export const Mail = ({
               action={action}
               category={category}
               thread={item}
-              label={
-                visibleLabels.find((label) =>
-                  item.threadLabelIds.includes(label.id)
-                )?.name
-              }
+              label={visibleLabels.find((label) =>
+                item.threadLabelIds.includes(label.id)
+              )}
               active={revealed === item.threadId}
               match={searching ? debouncedText : undefined}
               searchResult={searching}
@@ -415,7 +418,7 @@ export const Mail = ({
             }}
           >
             <View style={[styles.compose, { backgroundColor: colors.primary }]}>
-              <Icon name="PenLine" color={colors.onPrimary} size={17} />
+              <Icon name="SquarePen" color={colors.onPrimary} size={18} />
             </View>
           </Pressable>
         )
@@ -429,17 +432,17 @@ const styles = StyleSheet.create({
   compose: {
     alignItems: "center",
     borderRadius: 15,
-    boxShadow: "0 4px 16px rgba(0,0,0,0.12)",
-    height: 42,
+    boxShadow: "0 3px 8px rgba(0,0,0,0.13)",
+    height: 46,
     justifyContent: "center",
-    width: 42,
+    width: 46,
   },
   composeTouch: {
     alignItems: "center",
     height: 56,
     justifyContent: "center",
     position: "absolute",
-    right: 13,
+    right: 15,
     width: 56,
   },
   content: { flexGrow: 1 },
@@ -453,10 +456,11 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 17, fontWeight: "500", textAlign: "center" },
   footer: { gap: 10, padding: 20 },
   heading: {
-    alignItems: "baseline",
+    alignItems: "center",
     flexDirection: "row",
     gap: 10,
-    paddingBottom: 14,
+    marginBottom: 4,
+    minHeight: 48,
     paddingHorizontal: 20,
   },
   menu: { height: 50, width: 50 },
@@ -471,18 +475,19 @@ const styles = StyleSheet.create({
   },
   noticeText: { flex: 1, fontSize: 15, paddingVertical: 14 },
   root: { flex: 1 },
-  subtitle: { fontSize: 14 },
-  summary: { fontSize: 14, paddingHorizontal: 20, paddingVertical: 12 },
+  subtitle: { fontSize: 13, lineHeight: 18 },
+  summary: { fontSize: 13, paddingHorizontal: 20, paddingVertical: 12 },
   title: {
     flexShrink: 1,
-    fontSize: 24,
-    fontWeight: "600",
-    letterSpacing: -0.6,
+    fontSize: 22,
+    fontWeight: "500",
+    letterSpacing: -0.77,
+    lineHeight: 28,
   },
   toolbar: {
     alignItems: "center",
     flexDirection: "row",
-    minHeight: 54,
+    minHeight: 56,
     paddingHorizontal: 4,
   },
   undo: {

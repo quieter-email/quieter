@@ -1,7 +1,6 @@
 import type { RouterOutputs } from "@quieter/orpc-client";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-
-import { Icon, useColors } from "./ui";
+import { Text, Icon, useColors } from "@quieter/ui-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 type SavedMessage = RouterOutputs["chat"]["get"]["messages"][number];
 type Reply = NonNullable<RouterOutputs["chat"]["reply"]["reply"]>;
@@ -125,7 +124,7 @@ export const Message = ({
   if (message.role === "user") {
     return text ? (
       <View style={[styles.bubble, { backgroundColor: colors.control }]}>
-        <Text selectable style={[styles.body, { color: colors.text }]}>
+        <Text selectable style={[styles.question, { color: colors.text }]}>
           {text}
         </Text>
       </View>
@@ -169,7 +168,9 @@ export const Message = ({
       {activity ? (
         <View style={styles.activity}>
           <Icon color={colors.muted} name="Check" size={16} />
-          <Text style={{ color: colors.muted }}>{activity}</Text>
+          <Text style={[styles.metadata, { color: colors.muted }]}>
+            {activity}
+          </Text>
         </View>
       ) : null}
       {body ? (
@@ -203,9 +204,10 @@ export const Message = ({
             }
             style={({ pressed }) => [
               styles.source,
-              { backgroundColor: pressed ? colors.active : colors.surface },
+              pressed && { backgroundColor: colors.active },
             ]}
           >
+            <Icon name="Mail" color={colors.muted} size={17} />
             <View style={styles.sourceLabel}>
               <Text
                 numberOfLines={2}
@@ -214,13 +216,16 @@ export const Message = ({
                 {source.title}
               </Text>
               {source.from ? (
-                <Text numberOfLines={1} style={{ color: colors.muted }}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.metadata, { color: colors.muted }]}
+                >
                   {source.from}
                 </Text>
               ) : null}
             </View>
             {canOpen ? (
-              <Icon color={colors.muted} name="ChevronRight" size={18} />
+              <Icon color={colors.muted} name="ChevronRight" size={15} />
             ) : null}
           </Pressable>
         );
@@ -229,7 +234,7 @@ export const Message = ({
         <Text
           style={[
             styles.notice,
-            { backgroundColor: colors.surface, color: colors.text },
+            { backgroundColor: colors.section, color: colors.text },
           ]}
         >
           Open this conversation on the web to review and approve the proposed
@@ -250,26 +255,27 @@ const styles = StyleSheet.create({
     gap: 10,
     minHeight: 36,
   },
-  body: { fontSize: 16, lineHeight: 24 },
+  body: { fontSize: 16, lineHeight: 25 },
   bubble: {
     alignSelf: "flex-end",
-    borderRadius: 20,
-    maxWidth: "84%",
-    paddingHorizontal: 16,
+    borderRadius: 14,
+    maxWidth: "90%",
+    paddingHorizontal: 15,
     paddingVertical: 12,
   },
-  notice: { borderRadius: 17, fontSize: 14, lineHeight: 20, padding: 16 },
-  reply: { gap: 8 },
+  metadata: { fontSize: 13, lineHeight: 18 },
+  notice: { borderRadius: 12, fontSize: 14, lineHeight: 20, padding: 16 },
+  question: { fontSize: 15, lineHeight: 21 },
+  reply: { gap: 14 },
   source: {
     alignItems: "center",
-    borderRadius: 17,
+    borderRadius: 10,
     flexDirection: "row",
-    gap: 12,
-    minHeight: 60,
-    paddingHorizontal: 16,
+    gap: 14,
+    minHeight: 64,
     paddingVertical: 8,
   },
-  sourceLabel: { flex: 1, gap: 2 },
-  sourceTitle: { fontSize: 15, fontWeight: "500", lineHeight: 20 },
+  sourceLabel: { flex: 1, gap: 3 },
+  sourceTitle: { fontSize: 15, lineHeight: 21 },
   strong: { fontWeight: "600" },
 });

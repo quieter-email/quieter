@@ -1,4 +1,11 @@
 import type { RouterOutputs } from "@quieter/orpc-client";
+import {
+  Text,
+  TextInput,
+  Icon,
+  IconButton,
+  useColors,
+} from "@quieter/ui-native";
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useRef, useState } from "react";
@@ -10,8 +17,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,7 +24,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AssistantMessage } from "./assistant-message";
 import { Message, messageSuggestions, messageText } from "./assistant-message";
 import type { MobileClient } from "./data";
-import { Icon, IconButton, useColors } from "./ui";
 
 type AssistantProps = {
   bottomInset: number;
@@ -170,8 +174,8 @@ const ConversationHistory = ({
             ) : null}
           </ScrollView>
           <View style={styles.historyFooter}>
-            <View style={[styles.search, { backgroundColor: colors.control }]}>
-              <Icon color={colors.muted} name="Search" size={18} />
+            <View style={[styles.search, { backgroundColor: colors.section }]}>
+              <Icon color={colors.muted} name="Search" size={16} />
               <TextInput
                 accessibilityLabel="Search conversations"
                 onChangeText={setSearch}
@@ -190,7 +194,7 @@ const ConversationHistory = ({
                 { backgroundColor: colors.primary },
               ]}
             >
-              <Icon color={colors.onPrimary} name="Plus" size={22} />
+              <Icon color={colors.onPrimary} name="Plus" size={18} />
             </Pressable>
           </View>
         </View>
@@ -368,43 +372,28 @@ const MailboxAssistant = ({
     >
       <View style={styles.header}>
         <IconButton label="Open navigation" name="Menu" onPress={openDrawer} />
-        <View style={styles.headerContent}>
-          <Pressable
-            accessibilityLabel={`${title}, conversation history`}
-            accessibilityRole="button"
-            disabled={ask.isPending}
-            onPress={() => {
-              setShowHistory(true);
-            }}
+        <Pressable
+          accessibilityLabel={
+            mailboxLabel
+              ? `Assistant, ${mailboxLabel}, choose mailbox`
+              : "Assistant, choose mailbox"
+          }
+          accessibilityRole="button"
+          onPress={openDrawer}
+          style={styles.headerContent}
+        >
+          <Text
+            numberOfLines={1}
+            style={[styles.title, { color: colors.text }]}
           >
-            <Text
-              numberOfLines={1}
-              style={[styles.title, { color: colors.text }]}
-            >
-              {title}
-            </Text>
-          </Pressable>
-          {mailboxLabel ? (
-            <Pressable
-              accessibilityLabel={`${mailboxLabel}, choose mailbox`}
-              accessibilityRole="button"
-              onPress={openDrawer}
-              style={styles.mailbox}
-            >
-              <Text
-                numberOfLines={1}
-                style={[styles.mailboxLabel, { color: colors.muted }]}
-              >
-                {mailboxLabel}
-              </Text>
-              <Icon color={colors.muted} name="ChevronDown" size={14} />
-            </Pressable>
-          ) : null}
-        </View>
+            Assistant
+          </Text>
+          <Icon color={colors.muted} name="ChevronDown" size={14} />
+        </Pressable>
         <IconButton
           disabled={ask.isPending}
-          label="Conversation history"
-          name="History"
+          label={`Conversation history, ${title}`}
+          name="Clock"
           onPress={() => {
             setShowHistory(true);
           }}
@@ -497,7 +486,7 @@ const MailboxAssistant = ({
           </Pressable>
         ) : null}
         {!ask.isPending && needsRetry && !awaitingReply ? (
-          <View style={[styles.retry, { backgroundColor: colors.surface }]}>
+          <View style={[styles.retry, { backgroundColor: colors.section }]}>
             <Text
               accessibilityLiveRegion="polite"
               style={[styles.retryText, { color: colors.text }]}
@@ -538,7 +527,7 @@ const MailboxAssistant = ({
                 }}
                 style={({ pressed }) => [
                   styles.starter,
-                  { backgroundColor: pressed ? colors.active : colors.surface },
+                  { backgroundColor: pressed ? colors.active : colors.section },
                 ]}
               >
                 <Text style={[styles.promptText, { color: colors.text }]}>
@@ -566,7 +555,7 @@ const MailboxAssistant = ({
                 }}
                 style={({ pressed }) => [
                   styles.suggestion,
-                  { backgroundColor: pressed ? colors.active : colors.surface },
+                  { backgroundColor: pressed ? colors.active : colors.section },
                 ]}
               >
                 <Text style={[styles.suggestionText, { color: colors.text }]}>
@@ -576,7 +565,12 @@ const MailboxAssistant = ({
             ))}
           </View>
         ) : null}
-        <View style={[styles.composer, { backgroundColor: colors.control }]}>
+        <View
+          style={[
+            styles.composer,
+            { backgroundColor: colors.section, borderColor: colors.border },
+          ]}
+        >
           <TextInput
             accessibilityLabel="Ask about your mail"
             editable={canSend || ask.isPending}
@@ -588,29 +582,33 @@ const MailboxAssistant = ({
             style={[styles.input, { color: colors.text }]}
             value={draft}
           />
-          <View style={styles.composerFooter}>
-            {ask.isPending ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  request.current?.abort();
-                }}
-                style={[styles.stop, { backgroundColor: colors.primary }]}
-              >
+          {ask.isPending ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                request.current?.abort();
+              }}
+              style={styles.composerButton}
+            >
+              <View style={[styles.stop, { backgroundColor: colors.primary }]}>
                 <Icon color={colors.onPrimary} name="Square" size={13} />
                 <Text style={[styles.actionText, { color: colors.onPrimary }]}>
                   Stop
                 </Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                accessibilityLabel="Send question"
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !canSend || !draft.trim() }}
-                disabled={!canSend || !draft.trim()}
-                onPress={() => {
-                  submit(draft);
-                }}
+              </View>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityLabel="Send question"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !canSend || !draft.trim() }}
+              disabled={!canSend || !draft.trim()}
+              onPress={() => {
+                submit(draft);
+              }}
+              style={styles.composerButton}
+            >
+              <View
                 style={[
                   styles.send,
                   {
@@ -624,11 +622,11 @@ const MailboxAssistant = ({
                     canSend && draft.trim() ? colors.onPrimary : colors.muted
                   }
                   name="ArrowUp"
-                  size={20}
+                  size={17}
                 />
-              </Pressable>
-            )}
-          </View>
+              </View>
+            </Pressable>
+          )}
         </View>
       </View>
       {showHistory ? (
@@ -660,19 +658,27 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 10,
   },
-  composer: { borderRadius: 24, padding: 4 },
-  composerArea: { gap: 12, marginHorizontal: 8 },
-  composerFooter: {
+  composer: {
     alignItems: "flex-end",
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    minHeight: 54,
+    paddingLeft: 16,
+    paddingRight: 3,
+  },
+  composerArea: { gap: 12, marginHorizontal: 20 },
+  composerButton: {
+    alignItems: "center",
     justifyContent: "center",
-    minHeight: 50,
-    paddingHorizontal: 4,
+    minHeight: 53,
+    minWidth: 48,
+    paddingHorizontal: 7,
   },
   emptyTranscript: {
     flexGrow: 1,
     justifyContent: "flex-end",
-    paddingBottom: 8,
-    paddingHorizontal: 8,
+    paddingBottom: 18,
   },
   header: {
     alignItems: "center",
@@ -680,14 +686,26 @@ const styles = StyleSheet.create({
     minHeight: 56,
     paddingHorizontal: 4,
   },
-  headerContent: { flex: 1, minWidth: 0 },
+  headerContent: {
+    alignItems: "center",
+    flex: 1,
+    flexDirection: "row",
+    gap: 10,
+    minHeight: 48,
+    minWidth: 0,
+  },
   history: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
     height: "64%",
     padding: 8,
   },
-  historyFooter: { flexDirection: "row", gap: 6, paddingTop: 8 },
+  historyFooter: {
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+  },
   historyHeader: {
     alignItems: "center",
     flexDirection: "row",
@@ -697,32 +715,31 @@ const styles = StyleSheet.create({
   historyList: { flex: 1 },
   historyNotice: { fontSize: 14, padding: 12 },
   historyRow: {
-    borderRadius: 15,
+    borderRadius: 10,
     justifyContent: "center",
     minHeight: 48,
     paddingHorizontal: 12,
   },
-  historyTitle: { fontSize: 16, lineHeight: 22 },
+  historyTitle: { fontSize: 15, lineHeight: 21 },
   input: {
-    fontSize: 16,
-    lineHeight: 22,
+    flex: 1,
+    fontSize: 15,
+    lineHeight: 21,
     maxHeight: 132,
-    minHeight: 48,
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    textAlignVertical: "top",
+    minHeight: 53,
+    paddingRight: 4,
+    paddingVertical: 16,
+    textAlignVertical: "center",
   },
-  mailbox: { alignItems: "center", flexDirection: "row", gap: 4 },
-  mailboxLabel: { flexShrink: 1, fontSize: 14, lineHeight: 20 },
   modal: { flex: 1, justifyContent: "flex-end" },
   newHistoryChat: {
     alignItems: "center",
-    borderRadius: 16,
+    borderRadius: 10,
     justifyContent: "center",
     minHeight: 48,
-    width: 62,
+    width: 48,
   },
-  promptText: { fontSize: 16, lineHeight: 22 },
+  promptText: { fontSize: 15, lineHeight: 21 },
   retry: {
     alignItems: "center",
     borderRadius: 16,
@@ -736,43 +753,42 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   search: {
     alignItems: "center",
-    borderRadius: 16,
+    borderRadius: 10,
     flex: 1,
     flexDirection: "row",
     gap: 10,
     paddingHorizontal: 12,
   },
-  searchText: { flex: 1, fontSize: 16, minHeight: 48 },
-  sectionTitle: { fontSize: 20, fontWeight: "600", lineHeight: 26 },
+  searchText: { flex: 1, fontSize: 15, minHeight: 48 },
+  sectionTitle: { fontSize: 20, fontWeight: "500", lineHeight: 26 },
   send: {
     alignItems: "center",
-    borderRadius: 15,
-    height: 44,
+    borderRadius: 10,
+    height: 34,
     justifyContent: "center",
-    width: 44,
+    width: 34,
   },
   starter: {
-    borderRadius: 17,
+    borderRadius: 12,
     justifyContent: "center",
     minHeight: 56,
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
   starterTitle: {
-    fontSize: 22,
-    fontWeight: "600",
-    lineHeight: 28,
+    fontSize: 20,
+    fontWeight: "500",
+    lineHeight: 26,
     paddingBottom: 8,
-    paddingHorizontal: 12,
   },
-  starters: { gap: 4 },
+  starters: { gap: 8 },
   stop: {
     alignItems: "center",
-    borderRadius: 16,
+    borderRadius: 10,
     flexDirection: "row",
-    gap: 8,
-    minHeight: 44,
-    paddingHorizontal: 16,
+    gap: 6,
+    minHeight: 34,
+    paddingHorizontal: 10,
   },
   suggestion: {
     alignItems: "center",
@@ -789,9 +805,9 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: "center",
   },
-  suggestions: { flexDirection: "row", gap: 10, paddingHorizontal: 8 },
-  title: { fontSize: 17, fontWeight: "600", lineHeight: 22 },
-  transcript: { gap: 16, padding: 20, paddingTop: 16 },
+  suggestions: { flexDirection: "row", gap: 10 },
+  title: { flexShrink: 1, fontSize: 20, fontWeight: "500", lineHeight: 26 },
+  transcript: { gap: 24, padding: 20, paddingTop: 36 },
   waiting: {
     alignItems: "center",
     flexDirection: "row",
