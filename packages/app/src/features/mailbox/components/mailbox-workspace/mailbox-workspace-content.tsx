@@ -308,7 +308,7 @@ const SubviewLoading = ({
   onOpenSidebar: () => void;
   title: string;
 }) => (
-  <WorkspaceSection className="lg:col-span-2">
+  <WorkspaceSection className="lg:left-0 lg:col-span-2">
     <WorkspaceHeader>
       <MailSubviewHeader onOpenSidebar={onOpenSidebar} title={title} />
     </WorkspaceHeader>
@@ -1009,7 +1009,7 @@ const MailboxWorkspaceContentInner = ({
     );
   } else if (!selectedMailboxId && isMailboxesError) {
     mailboxContent = (
-      <WorkspaceSection>
+      <WorkspaceSection className="lg:left-0">
         <MobileHeader
           leading="sidebar"
           onLeadingClick={onOpenSidebar}
@@ -1092,7 +1092,7 @@ const MailboxWorkspaceContentInner = ({
     );
   } else if (today && !selectedMailboxNeedsReconnect && reading.showAgenda) {
     mailboxContent = (
-      <WorkspaceSection>
+      <WorkspaceSection className="lg:left-0">
         <Suspense fallback={<PanelLoading label="Today" />}>
           <TodayAgenda
             replyStatus={replyStatus}
@@ -1199,7 +1199,7 @@ const MailboxWorkspaceContentInner = ({
       .find((mailbox) => mailbox.id === selectedMailboxId);
     const isReconnecting = reconnectingMailboxId === selectedMailboxId;
     mailboxContent = (
-      <WorkspaceSection>
+      <WorkspaceSection className="lg:left-0">
         <MobileHeader
           leading="sidebar"
           onLeadingClick={onOpenSidebar}
@@ -1264,7 +1264,7 @@ const MailboxWorkspaceContentInner = ({
           />
         }
       >
-        <WorkspaceSection>
+        <WorkspaceSection className="lg:left-0">
           <MailboxOrganizer
             canManage={composeMailbox?.grantRole === "manager"}
             key={selectedMailboxId}
@@ -1290,7 +1290,7 @@ const MailboxWorkspaceContentInner = ({
           />
         }
       >
-        <WorkspaceSection>
+        <WorkspaceSection className="lg:left-0">
           <MailActionsWorkspace
             key={selectedMailboxId}
             mailboxId={selectedMailboxId}
@@ -1311,7 +1311,7 @@ const MailboxWorkspaceContentInner = ({
         }
         key="labels-panel"
       >
-        <WorkspaceSection>
+        <WorkspaceSection className="lg:left-0">
           <LabelsWorkspacePanel
             canManage={
               selectedMailboxProvider !== "managed" ||
@@ -1618,7 +1618,8 @@ const MailboxWorkspaceContentInner = ({
                           : reading.openInFiles
                       }
                     >
-                      <div className="relative flex min-h-0 flex-1">
+                      {/* Both activities can occupy the dock while Motion measures the returning sidebar. */}
+                      <div className="absolute inset-0 flex">
                         {selectedMailboxId ||
                         isMailboxesPending ||
                         isMailboxesError ? (

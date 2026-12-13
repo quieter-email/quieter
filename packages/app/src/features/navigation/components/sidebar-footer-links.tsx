@@ -62,7 +62,7 @@ const SidebarHelpMenu = ({
   onRequestClose?: () => void;
 }) => {
   const mode = use(SidebarMode);
-  const stacked = mode === "rail" || mode === "preview";
+  const rail = mode === "rail";
   const [isOpen, setIsOpen] = useState(false);
   const { openKeyboardShortcuts } = useKeyboardShortcuts();
 
@@ -83,9 +83,7 @@ const SidebarHelpMenu = ({
         <IconButtonTooltip label="Help and legal">
           <DropdownMenuTrigger
             aria-label="Help and legal"
-            render={
-              <Button size={stacked ? "icon" : "icon-sm"} variant="ghost" />
-            }
+            render={<Button size={rail ? "icon" : "icon-sm"} variant="ghost" />}
           >
             <Icon aria-hidden icon={HelpCircleIcon} />
           </DropdownMenuTrigger>
@@ -156,7 +154,7 @@ export const SidebarFooterLinks = ({
   expand?: ReactElement;
 }) => {
   const mode = use(SidebarMode);
-  const stacked = mode === "rail" || mode === "preview";
+  const rail = mode === "rail";
   const queryClient = useQueryClient();
   const router = useRouter();
   const preview = usePreviewPersona();
@@ -190,7 +188,7 @@ export const SidebarFooterLinks = ({
       <Button
         aria-label="Customize sidebar"
         onClick={onCustomize}
-        size={stacked ? "icon" : "icon-sm"}
+        size={rail ? "icon" : "icon-sm"}
         variant="ghost"
       >
         <Icon aria-hidden icon={SlidersHorizontalIcon} />
@@ -198,7 +196,7 @@ export const SidebarFooterLinks = ({
     </IconButtonTooltip>
   );
   const help = <SidebarHelpMenu onRequestClose={onRequestClose} />;
-  const items = stacked
+  const items = rail
     ? [
         { id: "help", node: help },
         { id: "expand", node: expand },
@@ -213,8 +211,8 @@ export const SidebarFooterLinks = ({
   return (
     <div
       className={cn("flex gap-1", {
-        "flex-col items-start": stacked,
-        "items-center": !stacked,
+        "flex-col items-start": rail,
+        "items-center": !rail,
       })}
     >
       {items.map(({ id, node }) =>

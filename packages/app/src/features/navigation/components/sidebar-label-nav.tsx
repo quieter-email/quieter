@@ -303,7 +303,7 @@ export const SidebarLabelNav = ({
   };
 
   return (
-    <Collapsible className="mt-5" defaultOpen>
+    <Collapsible defaultOpen>
       <div>
         <SidebarContextMenu
           actions={
