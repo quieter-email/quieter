@@ -217,7 +217,9 @@ const ScheduledSentRow = ({
           />
           <MailListRowDetails
             actions={actions}
-            badge={source.badge}
+            senderSuffix={
+              source.mailboxName ? `from ${source.mailboxName}` : undefined
+            }
             footer={
               undoHeld ? undefined : (
                 <>

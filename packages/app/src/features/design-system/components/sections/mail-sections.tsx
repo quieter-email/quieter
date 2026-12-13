@@ -49,6 +49,7 @@ export const MailListRowsShowcase = () => (
         }
         messageCount={2}
         sender="Nora Patel"
+        senderSuffix="to Studio"
         senderEmail="nora@example.test"
         subject="The updated project files are ready for your review"
         timestamp="10:42"

@@ -163,7 +163,6 @@ type MessageRowProps = {
   searchQuery: string;
   wideCompactRows?: boolean;
   activeMailbox: MessageListProps["activeMailbox"];
-  badge?: ReactNode;
   deliveryStatus?: MessageDeliveryStatus | null;
   gmailLabels: MailboxLabel[];
   isActive: boolean;
@@ -439,7 +438,6 @@ const MessageRowAvatar = ({
 const MessageRowDetails = ({
   wideCompactRows,
   actions,
-  badge,
   deliveryStatus,
   isActive,
   isDraftMailbox,
@@ -447,6 +445,7 @@ const MessageRowDetails = ({
   searchQuery,
   senderEmail,
   senderLabel,
+  mailboxName,
   subject,
   thread,
   touchActions,
@@ -455,13 +454,13 @@ const MessageRowDetails = ({
   verificationCode,
 }: {
   actions?: ReactNode;
-  badge?: ReactNode;
   deliveryStatus?: MessageDeliveryStatus | null;
   isActive: boolean;
   isDraftMailbox: boolean;
   labels?: ReactNode;
   searchQuery: string;
   senderEmail: string;
+  mailboxName?: string;
   senderLabel: string;
   subject: string;
   thread: ThreadListEntry;
@@ -471,6 +470,10 @@ const MessageRowDetails = ({
   verificationCode?: MessageRowProps["verificationCode"];
   wideCompactRows?: boolean;
 }) => {
+  const outgoing =
+    isDraftMailbox ||
+    thread.anchorMessage.direction === "outbound" ||
+    thread.anchorMessage.labelIds?.includes(MAILBOX_LABELS.sent) === true;
   const search = wideCompactRows !== true && searchQuery !== "";
   const { timeFormat } = useDateTimePreferences();
   const timestamp = getParsedMessageDate(thread.anchorMessage);
@@ -507,7 +510,14 @@ const MessageRowDetails = ({
       inset="list"
       actions={actions}
       active={isActive}
-      badge={badge}
+      badge={
+        thread.anchorMessage.wasRetainedInSearch === true ? (
+          <span className="text-caption text-muted-fg">Previous match</span>
+        ) : undefined
+      }
+      senderSuffix={
+        mailboxName ? `${outgoing ? "from" : "to"} ${mailboxName}` : undefined
+      }
       layout={wideCompactRows === true ? "adaptive" : "stacked"}
       labels={labels}
       messageCount={thread.messageCount}
@@ -598,7 +608,6 @@ type MessageRowSurfaceProps = {
   wideCompactRows?: boolean;
   activeMailbox: MessageListProps["activeMailbox"];
   anchorMessage: ThreadListEntry["anchorMessage"];
-  badge?: ReactNode;
   deliveryStatus?: MessageDeliveryStatus | null;
   gmailLabels: MailboxLabel[];
   isActive: boolean;
@@ -636,7 +645,6 @@ const MessageRowSurface = ({
   wideCompactRows,
   activeMailbox,
   anchorMessage,
-  badge,
   deliveryStatus,
   gmailLabels,
   isActive,
@@ -859,9 +867,9 @@ const MessageRowSurface = ({
           <button
             aria-label={`${openAriaLabel}${thread.anchorMessage.wasRetainedInSearch === true ? ", Previous match" : ""}${thread.isImportant ? ", Important" : ""}${liveSnooze === undefined ? "" : `, ${getMailSnoozeStatusText(liveSnooze)}`}${scheduledLabel === undefined ? "" : `, ${scheduledLabel}`}`}
             title={
-              badge !== undefined && badge !== null
-                ? [openAriaLabel, scheduledLabel].filter(Boolean).join(", ")
-                : scheduledLabel
+              mailboxContext === undefined
+                ? scheduledLabel
+                : [openAriaLabel, scheduledLabel].filter(Boolean).join(", ")
             }
             aria-current={isActive ? "true" : undefined}
             className={mailListRowParts.listTrigger}
@@ -913,17 +921,9 @@ const MessageRowSurface = ({
                 </Button>
               ) : undefined
             }
-            badge={
-              thread.anchorMessage.wasRetainedInSearch === true ? (
-                <>
-                  {badge}
-                  <span className="text-caption text-muted-fg">
-                    Previous match
-                  </span>
-                </>
-              ) : (
-                badge
-              )
+            mailboxName={
+              mailboxContext?.displayName?.trim() ||
+              mailboxContext?.emailAddress
             }
             deliveryStatus={deliveryStatus}
             labels={
