@@ -82,16 +82,18 @@ export const TabsAndToolbarsShowcase = () => {
                   History
                 </TabsTab>
               </TabsList>
-              <TabsPanel value="upcoming">
-                <Text size="sm" tone="muted">
-                  Four reminders are due today.
-                </Text>
-              </TabsPanel>
-              <TabsPanel value="history">
-                <Text size="sm" tone="muted">
-                  No reminder history yet.
-                </Text>
-              </TabsPanel>
+              <div className="grid">
+                <TabsPanel value="upcoming" variant="crossfade">
+                  <Text size="sm" tone="muted">
+                    Four reminders are due today.
+                  </Text>
+                </TabsPanel>
+                <TabsPanel value="history" variant="crossfade">
+                  <Text size="sm" tone="muted">
+                    No reminder history yet.
+                  </Text>
+                </TabsPanel>
+              </div>
             </Tabs>
           </TabsPanel>
         </Tabs>
