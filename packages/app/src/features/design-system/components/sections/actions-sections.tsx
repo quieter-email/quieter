@@ -21,6 +21,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@quieter/ui/popover";
+import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { toast } from "@quieter/ui/toast";
 import { useState } from "react";
 
@@ -87,6 +88,13 @@ export const ButtonsShowcase = ({
         <IconButtonTooltip label="Delete">
           <Button aria-label="Delete" size="icon-sm" variant="destructive">
             <Icon aria-hidden icon={Delete02Icon} />
+          </Button>
+        </IconButtonTooltip>
+      </ShowcaseRow>
+      <ShowcaseRow label="Graphic button">
+        <IconButtonTooltip label="View sender">
+          <Button aria-label="View sender" size="graphic" variant="ghost">
+            <SenderAvatar fallbackLabel="AM" />
           </Button>
         </IconButtonTooltip>
       </ShowcaseRow>
