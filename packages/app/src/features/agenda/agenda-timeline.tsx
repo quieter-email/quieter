@@ -312,7 +312,7 @@ export const AgendaTimeline = ({
                       onClick={() => {
                         onOpenEvent(item.event);
                       }}
-                      size="text"
+                      size="graphic"
                       variant="ghost"
                     >
                       <span className="truncate px-1 text-micro text-fg">

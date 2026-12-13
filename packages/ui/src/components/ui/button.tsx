@@ -20,7 +20,7 @@ export const buttonVariants = cva(
     compoundVariants: [
       {
         className: "[&_[data-slot=shortcut-hint]]:hidden",
-        size: ["icon", "icon-sm", "icon-xs", "text", "xs"],
+        size: ["graphic", "icon", "icon-sm", "icon-xs", "text", "xs"],
       },
       {
         auxiliaryPress: false,
@@ -95,7 +95,7 @@ export const buttonVariants = cva(
         variant: "secondary",
       },
       {
-        className: "min-h-6 text-body-sm",
+        className: "p-0 text-body-sm",
         size: "text",
         variant: "link",
       },
@@ -123,11 +123,12 @@ export const buttonVariants = cva(
         auto: "h-auto justify-start px-3 py-2 text-left text-body-sm whitespace-normal [&_svg]:size-4",
         default: "h-8 px-3 text-body-sm [&_svg]:size-4",
         field: "h-10 px-3 text-body-sm [&_svg]:size-4",
+        graphic: "h-auto p-0 font-normal",
         icon: "size-8 p-0 [&_svg]:size-4",
         "icon-sm": "size-7 p-0 [&_svg]:size-3.5",
         "icon-xs": "size-6 p-0 [&_svg]:size-3.5",
         sm: "h-7 px-2.5 text-body-sm [&_svg]:size-3.5",
-        text: "h-auto min-h-4 p-0 text-caption font-normal",
+        text: "h-auto min-h-6 px-1.5 py-0.5 text-caption font-normal",
         xs: "h-6 gap-1.5 px-2 text-caption [&_svg]:size-3",
       },
       variant: {
