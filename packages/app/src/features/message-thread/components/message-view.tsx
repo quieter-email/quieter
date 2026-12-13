@@ -88,7 +88,6 @@ import {
 } from "@quieter/ui/composer-chrome";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import { reorderAnimation } from "@quieter/ui/reorder-motion";
 import { Separator } from "@quieter/ui/separator";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
@@ -111,6 +110,8 @@ import { MailSearchHighlight } from "../../message-list/components/mail-search-h
 import { ReplySource } from "./reply-source";
 import { useMessageViewHotkeys } from "./use-message-view-hotkeys";
 import { useQueuedReply } from "./use-queued-reply";
+
+const composeReveal = { duration: 320, easing: "ease-in-out" };
 
 const InlineComposeSurface = (props: ComposeSurfaceProps) => {
   const module = useWorkspaceModule(loadComposeWorkspace);
@@ -265,6 +266,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
       replyStatus?.pending === true ||
       replyStatus?.failed === true);
   const inlineComposerRef = useRef<HTMLDivElement | null>(null);
+  const replyBarRef = useRef<HTMLDivElement>(null);
   const replyBarBounds = useRef<DOMRect | null>(null);
   const composeRevisionRef = useRef(0);
   if (threadScope.threadId !== message.threadId) {
@@ -291,14 +293,15 @@ const MessageViewContent = (props: MessageViewContentProps) => {
       setActionDraft(draft);
     } else {
       replyBarBounds.current =
-        inlineComposerRef.current?.getBoundingClientRect() ?? null;
+        replyBarRef.current?.getBoundingClientRect() ?? null;
       setInlineDraft(draft);
     }
   };
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const composer = inlineComposerRef.current;
-    if (!inlineDraft || !viewport || !composer) {
+    const actions = replyBarRef.current;
+    if (!inlineDraft || !viewport || !composer || !actions) {
       return;
     }
     const bar = replyBarBounds.current;
@@ -330,19 +333,52 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         composer.getBoundingClientRect().bottom - bar.bottom;
       const shift = viewport.scrollTop - scrollTop;
       ({ scrollTop } = viewport);
-      if (reducedMotion || animations.length > 0) {
+      const mask = composer.firstElementChild;
+      const editor = mask?.firstElementChild;
+      if (reducedMotion || animations.length > 0 || !mask || !editor) {
         return;
       }
 
-      animations.push(
-        composer.animate(
-          [
-            {
-              clipPath: `inset(calc(100% - ${bar.height}px) 0 0 round var(--radius-lg))`,
-            },
-            { clipPath: "inset(0 0 0 round var(--radius-lg))" },
+      // Move the rounded mask over the editor without moving its toolbar.
+      composer.dataset.revealing = "";
+      const reveal = mask.animate(
+        {
+          transform: [
+            `translateY(calc(100% - ${bar.height}px))`,
+            "translateY(0)",
           ],
-          reorderAnimation
+        },
+        composeReveal
+      );
+      reveal.onfinish = () => {
+        delete composer.dataset.revealing;
+      };
+      animations.push(
+        reveal,
+        editor.animate(
+          {
+            transform: [
+              `translateY(calc(${bar.height}px - 100%))`,
+              "translateY(0)",
+            ],
+          },
+          composeReveal
+        ),
+        actions.animate(
+          { opacity: [1, 0] },
+          {
+            duration: 150,
+            easing: "ease-out",
+          }
+        ),
+        editor.animate(
+          { opacity: [0, 1] },
+          {
+            delay: 80,
+            duration: 200,
+            easing: "ease-in-out",
+            fill: "backwards",
+          }
         )
       );
       // Offset the scroll before paint so the messages move with the reveal.
@@ -355,7 +391,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
           animations.push(
             item.animate(
               [{ translate: `0 ${shift}px` }, { translate: "0 0" }],
-              reorderAnimation
+              composeReveal
             )
           );
         }
@@ -364,6 +400,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     observer.observe(composer);
     return () => {
       observer.disconnect();
+      delete composer.dataset.revealing;
       for (const animation of animations) {
         animation.cancel();
       }
@@ -1291,31 +1328,43 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                 })}
               >
                 <div
+                  className="group/composer relative data-revealing:overflow-clip data-revealing:rounded-lg"
                   data-inline-compose-host={inlineDraft ? true : undefined}
                   ref={inlineComposerRef}
                 >
                   {inlineDraft ? (
-                    <InlineComposeSurface
-                      actionDraft={actionDraft}
-                      demoMode={composeDemoMode}
-                      initialDraft={inlineDraft}
-                      key={inlineDraft.localId}
-                      mailboxId={mailboxId}
-                      managedDemoMode={composeManagedDemoMode}
-                      onClose={() => {
-                        setInlineDraft(null);
-                        setActionDraft(null);
-                      }}
-                      onSendConfirmed={queue.handleSendConfirmed}
-                      onManageSnippets={onManageSnippets}
-                      placementGuard={queue.placementGuard}
-                      onRestoreUndoneSend={restoreUndoneSend}
-                      persistDrafts={composePersistDrafts}
-                      senderEmail={currentUserEmail}
-                      senderMailbox={composeSenderMailbox}
-                      variant="inline"
-                    />
-                  ) : (
+                    <div className="group-data-revealing/composer:overflow-clip group-data-revealing/composer:rounded-lg group-data-revealing/composer:bg-section">
+                      <div>
+                        <InlineComposeSurface
+                          actionDraft={actionDraft}
+                          demoMode={composeDemoMode}
+                          initialDraft={inlineDraft}
+                          key={inlineDraft.localId}
+                          mailboxId={mailboxId}
+                          managedDemoMode={composeManagedDemoMode}
+                          onClose={() => {
+                            setInlineDraft(null);
+                            setActionDraft(null);
+                          }}
+                          onSendConfirmed={queue.handleSendConfirmed}
+                          onManageSnippets={onManageSnippets}
+                          placementGuard={queue.placementGuard}
+                          onRestoreUndoneSend={restoreUndoneSend}
+                          persistDrafts={composePersistDrafts}
+                          senderEmail={currentUserEmail}
+                          senderMailbox={composeSenderMailbox}
+                          variant="inline"
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                  <div
+                    className={cn({
+                      "absolute inset-x-0 bottom-0 opacity-0": inlineDraft,
+                    })}
+                    inert={!!inlineDraft}
+                    ref={replyBarRef}
+                  >
                     <ComposerActionBar
                       onFocus={() => {
                         void loadComposeWorkspace();
@@ -1460,7 +1509,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                         </Button>
                       </IconButtonTooltip>
                     </ComposerActionBar>
-                  )}
+                  </div>
                 </div>
                 {replyQueue && inlineDraft ? (
                   <ReplySource
