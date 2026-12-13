@@ -108,6 +108,7 @@
     "./features/mailbox/components/mailbox-workspace/workspace-component-loaders": "./src/features/mailbox/components/mailbox-workspace/workspace-component-loaders.ts",
     "./features/mailbox/components/recent-conversations-provider": "./src/features/mailbox/components/recent-conversations-provider.tsx",
     "./features/mailbox/components/unified-inbox-actions": "./src/features/mailbox/components/unified-inbox-actions.ts",
+    "./features/mailbox/components/unified-inbox-header": "./src/features/mailbox/components/unified-inbox-header.tsx",
     "./features/mailbox/components/unified-inbox-panel": "./src/features/mailbox/components/unified-inbox-panel.tsx",
     "./features/mailbox/domain/mailbox-workspace-view": "./src/features/mailbox/domain/mailbox-workspace-view.ts",
     "./features/mailbox/domain/recent-conversations": "./src/features/mailbox/domain/recent-conversations.ts",
