@@ -214,7 +214,7 @@ export const UnifiedSidebarLabelNav = ({
   }, [navItemsKey, onItemsChange]);
 
   return (
-    <Collapsible className="mt-5" defaultOpen>
+    <Collapsible defaultOpen>
       <SidebarContextMenu
         actions={manageLinks.map((link) => ({
           label: link.label,

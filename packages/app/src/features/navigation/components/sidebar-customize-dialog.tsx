@@ -306,9 +306,20 @@ export const SidebarCustomizeDialog = ({
           >
             <div className="space-y-4">
               {orderedSections.map((section, index) => {
-                const { layout, orderKey } = section;
+                if (!section.group) {
+                  return (
+                    <SidebarSortEntry
+                      key={section.id}
+                      entry={section}
+                      group={SIDEBAR_SECTIONS}
+                      ids={sectionIds}
+                      index={index}
+                    />
+                  );
+                }
+                const { items: entries, layout, orderKey } = section.group;
                 const { primary, secondary } = groupSidebarEntries(
-                  section.items,
+                  entries,
                   layout
                 );
                 const items = [...primary, null, ...secondary];
@@ -347,12 +358,7 @@ export const SidebarCustomizeDialog = ({
                                 />
                               )
                             }
-                          >
-                            {item !== null &&
-                              item.id === layout.separateAfter && (
-                                <div aria-hidden className="h-3.5" />
-                              )}
-                          </SidebarSortEntry>
+                          />
                         ))}
                       </div>
                     </SettingsCard>

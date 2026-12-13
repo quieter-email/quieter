@@ -303,7 +303,7 @@ export const SidebarLabelNav = ({
   };
 
   return (
-    <Collapsible className="mt-5" defaultOpen>
+    <Collapsible defaultOpen>
       <div>
         <SidebarContextMenu
           actions={
@@ -350,7 +350,7 @@ export const SidebarLabelNav = ({
                       />
                     )
                   }
-                  className="-me-1.25"
+                  className="-me-1.25 cursor-default"
                   role={embedded ? "button" : "link"}
                   size="icon-xs"
                   type="button"
