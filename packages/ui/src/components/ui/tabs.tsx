@@ -61,7 +61,20 @@ export const TabsTab = ({
 
 export const TabsPanel = ({
   className,
+  variant = "default",
   ...props
-}: ComponentPropsWithoutRef<typeof TabsPrimitive.Panel>) => (
-  <TabsPrimitive.Panel className={cn("mt-4", className)} {...props} />
+}: ComponentPropsWithoutRef<typeof TabsPrimitive.Panel> & {
+  variant?: "crossfade" | "default";
+}) => (
+  <TabsPrimitive.Panel
+    className={cn(
+      "mt-4",
+      {
+        "col-start-1 row-start-1 min-h-0 min-w-0 transition-opacity duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out) motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0":
+          variant === "crossfade",
+      },
+      className
+    )}
+    {...props}
+  />
 );
