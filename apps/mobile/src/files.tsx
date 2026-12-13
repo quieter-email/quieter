@@ -43,23 +43,26 @@ const listFiles = async (
   mailboxId: string,
   query: string,
   pageToken: string | undefined,
-  signal: AbortSignal
+  signal: AbortSignal,
+  sourceThreadId?: string
 ) => {
-  const page = await client.rpc.mail.listThreads(
-    {
-      category: "all",
-      includeThreadFiles: true,
-      mailboxId,
-      maxResults: 25,
-      pageToken,
-      query,
-      scope: "all_mail",
-    },
-    { signal }
-  );
+  const page = sourceThreadId
+    ? undefined
+    : await client.rpc.mail.listThreads(
+        {
+          category: "all",
+          includeThreadFiles: true,
+          mailboxId,
+          maxResults: 25,
+          pageToken,
+          query,
+          scope: "all_mail",
+        },
+        { signal }
+      );
   const items: FileEntry[] = [];
-  const missing: string[] = [];
-  for (const { threadId, threadFiles } of page.messages) {
+  const missing = sourceThreadId ? [sourceThreadId] : [];
+  for (const { threadId, threadFiles } of page?.messages ?? []) {
     if (!threadFiles) {
       missing.push(threadId);
       continue;
@@ -69,8 +72,8 @@ const listFiles = async (
     }
   }
 
-  // Older web deployments only return filenames. Get the actual source IDs
-  // before enabling downloads, without issuing a whole page of concurrent reads.
+  // Resolve only the requested conversation, oversized threads, or rows from a
+  // server predating file metadata. Limit simultaneous full conversation reads.
   for (let index = 0; index < missing.length; index += 3) {
     const threads = await Promise.all(
       missing
@@ -97,7 +100,7 @@ const listFiles = async (
       }
     }
   }
-  return { items, nextPageToken: page.nextPageToken };
+  return { items, nextPageToken: page?.nextPageToken };
 };
 
 export const Files = ({
@@ -108,10 +111,12 @@ export const Files = ({
   onBack,
   openDrawer,
   openThread,
+  threadId,
 }: {
   bottomInset: number;
   client: MobileClient;
   filename: string;
+  threadId?: string;
   mailbox: Mailbox;
   onBack?: () => void;
   openDrawer: () => void;
@@ -137,22 +142,17 @@ export const Files = ({
       page.nextPageToken,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) =>
-      await listFiles(client, mailbox.id, query, pageParam, signal),
-    queryKey: ["mail", mailbox.id, "files", query],
+      await listFiles(client, mailbox.id, query, pageParam, signal, threadId),
+    queryKey: ["mail", mailbox.id, "files", threadId ? { threadId } : query],
     staleTime: 30_000,
   });
   const { rows, queue } = useMemo(() => {
-    const term = search.replaceAll(/\s+/gu, " ").toLocaleLowerCase();
+    const terms = search.toLocaleLowerCase().split(/\s+/u);
     const seen = new Map<string, FileEntry>();
     for (const page of files.data?.pages ?? []) {
       for (const file of page.items) {
-        if (
-          !term ||
-          file.fileName
-            .replaceAll(/\s+/gu, " ")
-            .toLocaleLowerCase()
-            .includes(term)
-        ) {
+        const name = file.fileName.toLocaleLowerCase();
+        if (terms.every((term) => name.includes(term))) {
           seen.set(JSON.stringify([file.messageId, file.attachmentId]), file);
         }
       }
@@ -166,6 +166,9 @@ export const Files = ({
     };
   }, [search, files.data]);
   const pending = waiting || files.isPending;
+  const emptyLabel = threadId
+    ? "No files in this conversation."
+    : "No files in this mailbox.";
   const more = () => {
     if (files.hasNextPage && !files.isFetching && !waiting) {
       void files.fetchNextPage();
@@ -192,7 +195,7 @@ export const Files = ({
           accessibilityRole="header"
           style={[styles.title, { color: colors.text }]}
         >
-          Files
+          {threadId ? "Conversation files" : "Files"}
         </Text>
         <View style={styles.menu}>
           <ReaderMenu
@@ -273,9 +276,7 @@ export const Files = ({
               !files.isError &&
               !files.hasNextPage && (
                 <Text style={{ color: colors.muted }}>
-                  {search
-                    ? "No files match that name."
-                    : "No files in this mailbox."}
+                  {search ? "No files match that name." : emptyLabel}
                 </Text>
               )}
             {files.isError && !waiting && (

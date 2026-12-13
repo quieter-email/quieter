@@ -89,7 +89,7 @@ const ScheduledEditor = ({
   message: ScheduledSend;
   close: (result?: string) => void;
 }) => {
-  const [sendAt, setSendAt] = useState(new Date(message.sendAt));
+  const [edit, setEdit] = useState<{ original: string; date: Date }>();
   const mailboxId = mailbox.id;
   const input = { id: message.id, mailboxId };
   const preview = useQuery({
@@ -103,7 +103,9 @@ const ScheduledEditor = ({
     restore ||
     message.status === "preparing" ||
     (message.status === "scheduled" && (!held || message.canUndo));
+  const sendAt = canReschedule && edit ? edit.date : new Date(message.sendAt);
   const changed = sendAt.getTime() !== Date.parse(message.sendAt);
+  const conflict = changed && edit?.original !== message.sendAt;
   const mutation = useMutation({
     mutationFn: async (action: "reschedule" | "cancel") => {
       if (action === "reschedule") {
@@ -158,7 +160,7 @@ const ScheduledEditor = ({
       dirty={changed}
       action="Reschedule"
       save={
-        canReschedule && changed
+        canReschedule && changed && !conflict
           ? () => {
               if (sendAt.getTime() <= Date.now()) {
                 Alert.alert("Choose a future time.");
@@ -187,11 +189,26 @@ const ScheduledEditor = ({
           label="Send at"
           date={sendAt}
           allDay={false}
-          onChange={setSendAt}
+          onChange={(date) => {
+            setEdit(
+              date.getTime() === Date.parse(message.sendAt)
+                ? undefined
+                : { date, original: edit?.original ?? message.sendAt }
+            );
+          }}
           disabled={mutation.isPending}
         />
       ) : (
         <SettingsText muted>{sendAt.toLocaleString()}</SettingsText>
+      )}
+      {conflict && (
+        <SettingsRow
+          label="Send time changed elsewhere"
+          subtitle={`Use the latest time, ${new Date(message.sendAt).toLocaleString()}, before editing again.`}
+          onPress={() => {
+            setEdit(undefined);
+          }}
+        />
       )}
       <ToolStatus query={preview} />
       {preview.data && (

@@ -65,13 +65,18 @@ import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
 import type { Mailbox } from "./sidebar";
 
+export type ReplyAnchor = Pick<
+  NonNullable<ComposeDraft["draftAnchor"]>,
+  "sourceMessageId" | "sourceThreadId"
+>;
+
 type Props = {
   client: MobileClient;
   mailbox: Mailbox;
   target: ComposeTarget;
   onClose: () => void;
-  onSent: (delivery: ComposeDelivery, sourceMessageId?: string) => void;
-  onConfirmed?: (sourceMessageId?: string) => void;
+  onSent: (delivery: ComposeDelivery, reply?: ReplyAnchor) => void;
+  onConfirmed?: (reply?: ReplyAnchor) => void;
 };
 
 const titles = {
@@ -178,9 +183,9 @@ const Editor = ({
   const [uncertain, setUncertain] = useState<"send" | "schedule">();
   const selection = useRef<{ start: number; end: number } | null>(null);
   const anchor = draft.draftAnchor;
-  const sourceMessageId =
+  const replyAnchor =
     anchor?.seededBy === "reply" || anchor?.seededBy === "reply-all"
-      ? anchor.sourceMessageId
+      ? anchor
       : undefined;
   const { canSend } = mailbox.capabilities;
   const [picking, setPicking] = useState(false);
@@ -330,7 +335,7 @@ const Editor = ({
       return;
     }
     void refresh();
-    onSent(result, sourceMessageId);
+    onSent(result, replyAnchor);
     onClose();
   };
   const receiveSchedule = (
@@ -347,7 +352,7 @@ const Editor = ({
       result.status === "sending" ||
       result.status === "sent"
     ) {
-      onConfirmed?.(sourceMessageId);
+      onConfirmed?.(replyAnchor);
     }
     const time = new Date(result.sendAt).toLocaleString(undefined, {
       dateStyle: "medium",
@@ -500,7 +505,7 @@ const Editor = ({
       receiveDelivery(data.held);
     } else if (data.status === "sent") {
       void refresh();
-      onConfirmed?.(sourceMessageId);
+      onConfirmed?.(replyAnchor);
       onClose();
       Alert.alert("Message sent");
     } else if (data.status === "rejected") {

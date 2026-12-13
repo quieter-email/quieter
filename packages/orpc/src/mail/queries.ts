@@ -957,7 +957,7 @@ export const queriesMailOperations = {
     input,
   }: {
     context: MailRequestContext;
-    input: MailInputs["listThreads"] & { includeThreadFiles?: boolean };
+    input: MailInputs["listThreads"];
   }) => {
     // Kept out of the zod schema: refined object schemas break .omit() callers
     // such as the chat mail tools, and this funnel sees every caller anyway.

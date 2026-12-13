@@ -262,6 +262,7 @@ export const mailInputSchemas = {
       .toLowerCase()
       .pipe(z.email())
       .optional(),
+    includeThreadFiles: z.boolean().optional(),
     mailboxId: z.string().trim().min(1),
     maxResults: z.number().int().positive().max(100).optional(),
     pageToken: z.string().optional(),

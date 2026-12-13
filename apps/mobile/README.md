@@ -28,7 +28,7 @@ These builds register `com.quieter.mobile://auth/callback`. Expo Go can display 
 
 The system browser opens Quieter’s sign-in page and asks the user to approve the handoff. The mobile app exchanges a single-use code using its PKCE verifier. The signed session cookie stays in SecureStore, scoped to the configured origin. Each authenticated session gets its own query client. Signing out retires the mobile session and clears its cache. Onboarding and advanced administration open in the browser.
 
-The Mail, Calendar and Assistant tabs share the active mailbox. Open the left drawer for folders, labels, mailbox switching, Reminders and Settings. Calendar starts on three days and remembers the chosen view. Assistant can read mail and answer questions. Review pending assistant actions in the web app.
+The Mail, Calendar and Assistant tabs share the active mailbox. The left drawer opens Today, Reply First, Files, mail tools, folders, labels, mailbox switching, Reminders and Settings. All inboxes combines connected mailboxes with a session-only selection. Reading, replying, opening attachments and undoing a send stay scoped to the source mailbox. Advanced automation editing opens in the browser. Calendar starts on three days and remembers the chosen view. Assistant can read mail and answer questions. Review pending assistant actions in the web app.
 
 ## Verify
 
@@ -38,6 +38,6 @@ vp run @quieter/mobile#export
 vp run check:boundaries
 ```
 
-For a device check, sign in, close and reopen the app, switch mailboxes, and verify that search results and drafts stay with the correct mailbox. Try swipe-to-Done and Undo, open a conversation, expand the composer, and save a draft. Check native menus, system Back, keyboard insets, and light and dark appearance. Sign out and confirm that the browser session remains available.
+For a device check, sign in, close and reopen the app, switch mailboxes, and verify that search results and drafts stay with the correct mailbox. Try swipe-to-Done and Undo, open a conversation, expand the composer, and save a draft. In Reply First, undo a held send and confirm the draft and queue return to the same conversation. Open Files from a message, share a file and go back to that message. Check native menus, system Back, keyboard insets, and light and dark appearance. Sign out and confirm that the browser session remains available.
 
 Keep React, React Native, Gesture Handler, Reanimated and Worklets aligned with the installed Expo SDK. Uniwind patches Metro, so keep its `metro` and `metro-cache` versions aligned with the copies used by `@expo/metro`. The Expo dependency check skips the separate Metro peer because its recommendation differs from the version Expo loads.

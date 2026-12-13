@@ -126,7 +126,12 @@ export const createMailReadChatTools = (input: {
       };
     },
     inputSchema: mailInputSchemas.listThreads
-      .omit({ correspondentEmail: true, mailboxId: true, scope: true })
+      .omit({
+        correspondentEmail: true,
+        includeThreadFiles: true,
+        mailboxId: true,
+        scope: true,
+      })
       .extend({
         category: mailInputSchemas.listThreads.shape.category.optional(),
       }),

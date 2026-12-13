@@ -168,11 +168,7 @@ export const mailRouter = {
     }),
   listThreads: protectedProcedure
     .route({ method: "GET" })
-    .input(
-      mailInputSchemas.listThreads.extend({
-        includeThreadFiles: z.boolean().optional(),
-      })
-    )
+    .input(mailInputSchemas.listThreads)
     .handler(queriesMailOperations.listThreads),
   markMessageAsRead: protectedProcedure
     .input(mailInputSchemas.markMessageAsRead)

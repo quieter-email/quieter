@@ -365,6 +365,10 @@ const selectManagedThreadAnchors = (
     )
     .as("matched_messages");
 
+// Group by thread before limiting the extra metadata so only overflow threads
+// require a direct conversation read. Never advertise a partial file list.
+const FILE_METADATA_PAGE_LIMIT = 500;
+
 const projectManagedThreadAnchors = async (
   mailboxId: string,
   pageRecords: ManagedMessagePresentationRecord[],
@@ -458,9 +462,15 @@ const projectManagedThreadAnchors = async (
               )
             )
           )
+          .orderBy(asc(managedMailMessage.threadId))
+          .limit(FILE_METADATA_PAGE_LIMIT + 1)
       : undefined,
   ]);
   const filesByThread = files && Map.groupBy(files, ({ threadId }) => threadId);
+  const overflow = files?.[FILE_METADATA_PAGE_LIMIT];
+  if (overflow) {
+    filesByThread?.delete(overflow.threadId);
+  }
   const labelIdsByThreadId = new Map<string, string[]>();
   const threadLabelIdsByThreadId = new Map<string, Set<string>>();
   for (const aggregate of aggregates) {
@@ -574,19 +584,20 @@ const projectManagedThreadAnchors = async (
         const folder = getMailConversationFolder(row);
         return {
           ...row,
-          ...(filesByThread && {
-            threadFiles: (filesByThread.get(record.threadId) ?? []).map(
-              (file) => ({
-                attachmentId: file.attachmentId,
-                fileName: file.fileName,
-                from: file.from,
-                messageId: file.messageId,
-                mimeType: file.mimeType,
-                size: file.size,
-                timestamp: file.sentAt.getTime(),
-              })
-            ),
-          }),
+          ...(filesByThread &&
+            (!overflow || filesByThread.has(record.threadId)) && {
+              threadFiles: (filesByThread.get(record.threadId) ?? []).map(
+                (file) => ({
+                  attachmentId: file.attachmentId,
+                  fileName: file.fileName,
+                  from: file.from,
+                  messageId: file.messageId,
+                  mimeType: file.mimeType,
+                  size: file.size,
+                  timestamp: file.sentAt.getTime(),
+                })
+              ),
+            }),
           threadHasIncoming: members.some(
             (member) =>
               member.direction === "inbound" && member.mailboxState !== "draft"

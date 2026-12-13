@@ -226,7 +226,7 @@ export const Sidebar = ({
                       navigate({ folder: id, view: "mail" });
                     }}
                   />
-                  {id === "done" && supportsMail && destination("files")}
+                  {id === "inbox" && supportsMail && destination("files")}
                 </View>
               );
             })}

@@ -79,7 +79,7 @@ type ReaderProps = {
   onBack: () => void;
   onDone?: () => void;
   onCompose: (target: ComposeTarget) => void;
-  onFiles: (filename: string) => void;
+  onFiles: (filename?: string) => void;
   onSearch: (query: SearchState) => void;
   replyMessageId?: string;
   replyPending?: boolean;
@@ -642,13 +642,13 @@ const Conversation = ({
       },
     });
     const files = messages.flatMap((message) => message.attachments ?? []);
-    if (files.length > 0) {
+    if (folder === "active" && files.length > 0) {
       tools.push({
         icon: "FileText",
         label: "Open in Files",
         nativeIcon: "doc.text",
         onPress: () => {
-          onFiles(files.length === 1 ? files[0].fileName : "");
+          onFiles(files.length === 1 ? files[0].fileName : undefined);
         },
       });
     }

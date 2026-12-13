@@ -21,6 +21,7 @@ import { AllInboxes } from "./all-inboxes";
 import { Assistant } from "./assistant";
 import { Calendar } from "./calendar";
 import { Composer } from "./compose";
+import type { ReplyAnchor } from "./compose";
 import type { ComposeDelivery, ComposeTarget } from "./compose-model";
 import type { MobileClient } from "./data";
 import { Files } from "./files";
@@ -49,11 +50,13 @@ type Reading = {
 
 type Lookup = { mailboxId: string } & (
   | { kind: "search"; query: SearchState }
-  | { kind: "files"; filename: string }
+  | { kind: "files"; filename: string; threadId?: string }
 );
+type LookupLayer = Lookup & { reading?: Reading };
+
 type Delivery = {
   delivery: ComposeDelivery;
-  sourceMessageId?: string;
+  reply?: ReplyAnchor;
   reading?: Reading;
 };
 
@@ -67,7 +70,8 @@ const finishReply = (
   if (
     !messageId ||
     !current?.replies ||
-    current.replies !== source?.replies ||
+    current.mailboxId !== source?.mailboxId ||
+    current.replies !== source.replies ||
     source.replies.get(source.threadId) !== messageId
   ) {
     return current;
@@ -120,11 +124,24 @@ export const Workspace = ({
     () => new Map()
   );
   const [searching, setSearching] = useState(false);
-  const [lookup, setLookup] = useState<Lookup>();
-  const [reading, setReading] = useState<Reading>();
+  const [lookups, setLookups] = useState<LookupLayer[]>([]);
+  const [baseReading, setBaseReading] = useState<Reading>();
+  const lookup = lookups.at(-1);
+  const reading = lookup ? lookup.reading : baseReading;
+  const setReading = (next: Reading | undefined) => {
+    if (lookup) {
+      setLookups((stack) => [
+        ...stack.slice(0, -1),
+        { ...lookup, reading: next },
+      ]);
+    } else {
+      setBaseReading(next);
+    }
+  };
   const [compose, setCompose] = useState<{
     mailboxId: string;
     target: ComposeTarget;
+    origin?: Reading;
   }>();
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [keyboard, setKeyboard] = useState(false);
@@ -137,6 +154,10 @@ export const Workspace = ({
   const readerMailbox = owner(reading?.mailboxId);
   const composeMailbox = owner(compose?.mailboxId);
   const lookupMailbox = owner(lookup?.mailboxId);
+  const composeSource =
+    compose?.origin && compose.origin.mailboxId === compose.mailboxId
+      ? compose.origin
+      : undefined;
   if (reading && !readerMailbox) {
     setReading(undefined);
   }
@@ -144,7 +165,7 @@ export const Workspace = ({
     setCompose(undefined);
   }
   if (lookup && !lookupMailbox) {
-    setLookup(undefined);
+    setLookups([]);
   }
   const blocked = !!page || !!reading || !!compose || !!lookup || searching;
   const bottomInset =
@@ -194,12 +215,11 @@ export const Workspace = ({
     closeDrawer();
   };
   const closeLookup = () => {
-    setLookup(undefined);
+    setLookups((stack) => stack.slice(0, -1));
   };
   const openLookup = (next: Lookup) => {
     Keyboard.dismiss();
-    closeReader();
-    setLookup(next);
+    setLookups((stack) => [...stack, next]);
   };
   const openReminders = () => {
     closeDrawer();
@@ -259,8 +279,6 @@ export const Workspace = ({
     backLabel = "Assistant";
   } else if (searching) {
     backLabel = "Search";
-  } else if (reading?.replies) {
-    backLabel = "Reply First";
   }
   const index = reading?.queue.indexOf(reading.threadId) ?? -1;
   const step = (delta: number) => {
@@ -510,7 +528,11 @@ export const Workspace = ({
           >
             {lookup.kind === "files" ? (
               <Files
-                key={JSON.stringify([lookup.mailboxId, lookup.filename])}
+                key={JSON.stringify([
+                  lookup.mailboxId,
+                  lookup.filename,
+                  lookup.threadId,
+                ])}
                 mailbox={lookupMailbox}
                 client={client}
                 bottomInset={insets.bottom}
@@ -519,6 +541,7 @@ export const Workspace = ({
                   openThread(id, queue, "active", lookup.mailboxId);
                 }}
                 filename={lookup.filename}
+                threadId={lookup.threadId}
                 onBack={closeLookup}
               />
             ) : (
@@ -553,20 +576,25 @@ export const Workspace = ({
                 deliveries.some(
                   (item) =>
                     item.delivery.mailboxId === reading.mailboxId &&
-                    item.sourceMessageId === replyId
+                    item.reply?.sourceThreadId === reading.threadId &&
+                    item.reply.sourceMessageId === replyId
                 )
               }
               onDone={
                 reading.replies
                   ? () => {
-                      setReading((current) =>
+                      setBaseReading((current) =>
                         finishReply(current, reading, replyId)
                       );
                     }
                   : (step(1) ?? closeReader)
               }
               onCompose={(target) => {
-                setCompose({ mailboxId: readerMailbox.id, target });
+                setCompose({
+                  mailboxId: readerMailbox.id,
+                  origin: reading.replies ? reading : undefined,
+                  target,
+                });
               }}
               onSearch={(query) => {
                 openLookup({
@@ -577,9 +605,10 @@ export const Workspace = ({
               }}
               onFiles={(filename) => {
                 openLookup({
-                  filename,
+                  filename: filename ?? "",
                   kind: "files",
                   mailboxId: readerMailbox.id,
+                  threadId: filename ? undefined : reading.threadId,
                 });
               }}
               navigation={
@@ -603,68 +632,76 @@ export const Workspace = ({
             onClose={() => {
               setCompose(undefined);
             }}
-            onConfirmed={(id) => {
-              setReading((current) => finishReply(current, reading, id));
+            onConfirmed={(reply) => {
+              if (reply && reply.sourceThreadId === composeSource?.threadId) {
+                setBaseReading((current) =>
+                  finishReply(current, composeSource, reply.sourceMessageId)
+                );
+              }
             }}
-            onSent={(delivery, sourceMessageId) => {
+            onSent={(delivery, reply) => {
+              const source =
+                delivery.mailboxId === composeSource?.mailboxId &&
+                reply?.sourceThreadId === composeSource.threadId
+                  ? composeSource
+                  : undefined;
               if (delivery.status === "accepted") {
-                setReading((current) =>
-                  finishReply(current, reading, sourceMessageId)
+                setBaseReading((current) =>
+                  finishReply(current, source, reply?.sourceMessageId)
                 );
               }
               setDeliveries((current) => [
                 ...current,
-                { delivery, reading, sourceMessageId },
+                { delivery, reading: source, reply },
               ]);
             }}
           />
         )}
-        {deliveries.map(
-          ({ delivery, sourceMessageId, reading: source }, position) => (
-            <SendNotice
-              key={delivery.sendOperationId}
-              client={client}
-              delivery={delivery}
-              visible={position === deliveries.length - 1}
-              bottom={Math.max(insets.bottom, 12) + 76}
-              restore={(draftId) => {
-                if (
-                  source?.replies &&
-                  sourceMessageId === source.replies.get(source.threadId)
-                ) {
-                  setReading((current) =>
-                    current &&
-                    current.replies === source.replies &&
-                    current.queue.includes(source.threadId)
-                      ? { ...current, threadId: source.threadId }
-                      : current
-                  );
-                }
-                setCompose(
-                  (current) =>
-                    current ?? {
-                      mailboxId: delivery.mailboxId,
-                      target: { draftId, kind: "draft" },
-                    }
+        {deliveries.map(({ delivery, reply, reading: source }, position) => (
+          <SendNotice
+            key={JSON.stringify([delivery.mailboxId, delivery.sendOperationId])}
+            client={client}
+            delivery={delivery}
+            visible={position === deliveries.length - 1}
+            bottom={Math.max(insets.bottom, 12) + 76}
+            restore={(draftId) => {
+              if (
+                source?.replies &&
+                reply?.sourceMessageId === source.replies.get(source.threadId)
+              ) {
+                setBaseReading((current) =>
+                  current &&
+                  current.replies === source.replies &&
+                  current.queue.includes(source.threadId)
+                    ? { ...current, threadId: source.threadId }
+                    : current
                 );
-              }}
-              close={(accepted) => {
-                if (accepted && delivery.status !== "accepted") {
-                  setReading((current) =>
-                    finishReply(current, source, sourceMessageId)
-                  );
-                }
-                setDeliveries((current) =>
-                  current.filter(
-                    (entry) =>
-                      entry.delivery.sendOperationId !==
-                      delivery.sendOperationId
-                  )
+              }
+              setCompose(
+                (current) =>
+                  current ?? {
+                    mailboxId: delivery.mailboxId,
+                    origin: source,
+                    target: { draftId, kind: "draft" },
+                  }
+              );
+            }}
+            close={(accepted) => {
+              if (accepted && delivery.status !== "accepted") {
+                setBaseReading((current) =>
+                  finishReply(current, source, reply?.sourceMessageId)
                 );
-              }}
-            />
-          )
-        )}
+              }
+              setDeliveries((current) =>
+                current.filter(
+                  (entry) =>
+                    entry.delivery.mailboxId !== delivery.mailboxId ||
+                    entry.delivery.sendOperationId !== delivery.sendOperationId
+                )
+              );
+            }}
+          />
+        ))}
       </DrawerLayout>
     </MailLabelProvider>
   );

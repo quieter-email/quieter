@@ -2026,13 +2026,14 @@ const buildMailboxThreadRows = async (
     const threadFiles: MessageListItem["threadFiles"] =
       options?.includeThreadFiles === true ? [] : undefined;
     const attachments = summaryMessages.flatMap((message) => {
-      const files = extractMessageAttachments(
-        message.payload,
-        undefined,
-        !!threadFiles
-      );
       if (threadFiles && getMailConversationFolder(message) === "active") {
-        for (const file of files) {
+        // Files excludes likely inline content. Keep the existing inbox summary
+        // independent of that stricter rule for metadata without HTML bodies.
+        for (const file of extractMessageAttachments(
+          message.payload,
+          undefined,
+          true
+        )) {
           threadFiles.push({
             ...file,
             from: getHeader(message, "From"),
@@ -2044,7 +2045,7 @@ const buildMailboxThreadRows = async (
           });
         }
       }
-      return files;
+      return extractMessageAttachments(message.payload);
     });
     return [
       {
