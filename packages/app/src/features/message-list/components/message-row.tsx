@@ -27,6 +27,7 @@ import {
 } from "@quieter/app/lib/gmail/message-utils";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
+import { describeMailAttachments } from "@quieter/app/lib/mail/attachments";
 import { splitMailAddressList } from "@quieter/mail/compose/schema";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { getMailConversationFolder } from "@quieter/mail/messages";
@@ -481,14 +482,17 @@ const MessageRowDetails = ({
   const date = timestamp
     ? (getMessageDayLabel(timestamp, "short") ?? time)
     : "--";
+  const attachmentNames = describeMailAttachments(thread.attachmentNames).map(
+    (item) => item.title
+  );
   const attachmentName =
     thread.attachmentCount === 1
-      ? thread.attachmentNames[0] || "1 attachment"
+      ? attachmentNames[0] || "1 attachment"
       : `${thread.attachmentCount} attachments`;
   const attachment = thread.attachmentCount > 0 && (
     <span
       className="flex min-w-0 items-center gap-1.5 text-micro text-muted-fg"
-      title={thread.attachmentNames.join(", ") || attachmentName}
+      title={attachmentNames.join(", ") || attachmentName}
     >
       <Icon aria-hidden icon={Attachment01Icon} size={12} />
       <span
