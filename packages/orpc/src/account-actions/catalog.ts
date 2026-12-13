@@ -498,7 +498,7 @@ export const orpcActions = {
     count: "internal",
     create: [
       "send",
-      "Schedule a full message using a new message.sendOperationId UUID.",
+      "Schedule a full message using a new message.sendOperationId UUID. If interrupted, check scheduledSends.getByOperation with the same mailboxId and sendOperationId before retrying.",
     ],
     getByOperation: ["read", "Look up a scheduled send by operation ID."],
     list: ["read", "List queued and failed scheduled sends for a mailbox."],

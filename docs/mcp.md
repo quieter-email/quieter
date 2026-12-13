@@ -48,6 +48,8 @@ To reply, copy the parent message's `replyContext` from `mail.getThread` into `i
 
 If the call stops before a receipt arrives, use `quieter_read` with `mail.getComposeSendStatus`. Put `mailboxId` and the original `sendOperationId` directly in `input`. A `pending` or `unknown` send may still complete. Check Sent and recheck the status. If it stays `unknown` and the message is absent, retry the same request with the same UUID. A `rejected` result indicates a confirmed failure or cancellation.
 
+If a `scheduledSends.create` call stops early, check `scheduledSends.getByOperation` with the original `mailboxId` and `sendOperationId` before retrying.
+
 ## Authorize other changes
 
 Small deletions the user requested can proceed directly with `explicit` authorization. Ambiguous targets, deletions with ten or more messages, collection-level deletions, and mail-forwarding rules require confirmation. Quieter binds each approval token to the client, account, and action payload.

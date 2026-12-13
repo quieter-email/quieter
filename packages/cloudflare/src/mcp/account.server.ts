@@ -10,7 +10,6 @@ import {
 } from "@quieter/orpc/account-actions";
 import { createOrpcContext } from "@quieter/orpc/context";
 
-import { reportServerError } from "../public-http/runtime";
 import { mcpToolRegistrar } from "./tool-registrar";
 
 export const registerAccountTools = (
@@ -61,7 +60,6 @@ export const registerAccountTools = (
       }),
     mailOnly,
     principal,
-    reportFailure: reportServerError,
     webOrigin,
   });
   registerBulkMailTools(registrar, {

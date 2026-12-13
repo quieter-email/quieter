@@ -177,6 +177,15 @@ const permitsMcpAction = (
   );
 };
 
+const actionInputOverrides = new Map<string, z.ZodObject>([
+  ["mail.listThreads", listThreadsInputSchema],
+  ["mail.startManagedRuleBackfill", backfillScopeSchema],
+]);
+const uncertainSendSchema = z.object({
+  definitiveRejection: z.literal(false).optional(),
+  status: z.literal("rejected"),
+});
+
 const mailboxInputSchema = z.object({ mailboxId: z.string().nullish() });
 
 const accountActions = new Map(
@@ -242,9 +251,6 @@ const errorResult = (message: string): ActionResult => ({
 });
 
 const describeInput = (action: string, schema: z.ZodType) => {
-  if (action === "mail.listThreads") {
-    return z.toJSONSchema(listThreadsInputSchema, { io: "input" });
-  }
   const field = composeFields.get(action);
   return z.toJSONSchema(schema, {
     io: "input",
@@ -375,7 +381,6 @@ export const registerAccountActionTools = (
     account: { access?: McpAccess; id: string };
     context: OrpcContext | (() => OrpcContext);
     mailOnly?: boolean;
-    reportFailure?: (error: unknown, boundary: string) => void;
     webOrigin: string;
   }
 ) => {
@@ -438,7 +443,6 @@ export const registerAccountActionTools = (
         ? { principal: options.principal }
         : { confirmChange: options.confirmChange }),
       mcpPermissions: access?.permissions,
-      reportFailure: options.reportFailure,
       userId: account.id,
     };
     if (access?.permissions.send !== false) {
@@ -479,9 +483,7 @@ export const registerAccountActionTools = (
       ...entry,
       inputSchema: describeInput(
         action,
-        action === "mail.startManagedRuleBackfill"
-          ? backfillScopeSchema
-          : operation.schema
+        actionInputOverrides.get(action) ?? operation.schema
       ),
       ...(!usesAppConfirmation && entry.policy === "send"
         ? { approval: mcpSendApproval }
@@ -626,10 +628,10 @@ export const registerAccountActionTools = (
       const prepared = prepareMailInput(args.action, args.input);
       let { input, preview } = prepared;
       let approvalPayload: unknown = args.input;
-      let parsed =
-        args.action === "mail.startManagedRuleBackfill"
-          ? parseActionInput(backfillScopeSchema, input)
-          : parseActionInput(operation.schema, input);
+      let parsed = parseActionInput(
+        actionInputOverrides.get(args.action) ?? operation.schema,
+        input
+      );
       if (
         access !== undefined &&
         access.mailboxes.kind !== "all" &&
@@ -763,7 +765,20 @@ export const registerAccountActionTools = (
           completeInBrowser: true,
         });
       }
-      const result = await operation.run(input, context);
+      const result = await operation.run(
+        args.action === "mail.listThreads" ? parsed : input,
+        context
+      );
+      if (
+        args.action === "mail.getComposeSendStatus" &&
+        uncertainSendSchema.safeParse(result).success
+      ) {
+        return toResult({
+          message:
+            "The send may still complete. Check Sent and call mail.getComposeSendStatus again. If the result stays unknown and the message is absent, retry only the original request with the same mailboxId and sendOperationId.",
+          status: "unknown",
+        });
+      }
       if (args.action === "mail.getAttachment") {
         return toResult(
           await serializeMailAttachment(
@@ -791,6 +806,11 @@ export const registerAccountActionTools = (
       reportError(error, {
         boundary: `${usesAppConfirmation ? "chat-account-action" : "mcp"}:${args.action}`,
       });
+      if (args.action === "scheduledSends.create") {
+        return errorResult(
+          "Quieter could not confirm the scheduled send. Check scheduledSends.getByOperation with the same mailboxId and sendOperationId before retrying."
+        );
+      }
       if (
         args.action === "mail.sendMessage" ||
         args.action === "mail.sendDraft"

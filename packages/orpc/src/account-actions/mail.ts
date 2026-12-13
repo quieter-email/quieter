@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { managedMailboxRuleDefinitionSchema } from "@quieter/mail/mailbox-organization";
 import { buildReplyContext } from "@quieter/mail/message-id";
+import { MAILBOX_LABELS } from "@quieter/mail/messages";
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 import { z } from "zod";
 
@@ -121,9 +122,6 @@ export const prepareMailInput = (
   action: string,
   input: Record<string, unknown>
 ): { input: Record<string, unknown>; preview?: Record<string, unknown> } => {
-  if (action === "mail.listThreads") {
-    return { input: parseActionInput(listThreadsInputSchema, input) };
-  }
   const field = composeFields.get(action);
   if (field === undefined) {
     return { input };
@@ -329,17 +327,16 @@ const mailResultsSchema = z.looseObject({
   messages: z.array(z.unknown()).optional(),
 });
 const messageReferenceSchema = z.looseObject({
+  draftId: z.string().optional(),
   id: z.string().optional(),
+  inReplyTo: z.string().optional(),
+  labelIds: z.array(z.string()).optional(),
   messageHeaderId: z.string().optional(),
   messageId: z.string().optional(),
   references: z.string().optional(),
   threadId: z.string().optional(),
 });
 
-const uncertainSendSchema = z.looseObject({
-  definitiveRejection: z.literal(false).optional(),
-  status: z.literal("rejected"),
-});
 const replyInputSchema = z.object({
   replyContext: z.object({ threadId: z.string() }),
 });
@@ -366,18 +363,6 @@ export const withMailLinks = (
   const { mailboxId } = input;
   if (typeof mailboxId !== "string") {
     return result;
-  }
-
-  if (action === "mail.getComposeSendStatus") {
-    const uncertain = uncertainSendSchema.safeParse(result);
-    if (uncertain.success) {
-      return {
-        ...uncertain.data,
-        message:
-          "The send may still complete. Check Sent and call mail.getComposeSendStatus again. If the result stays unknown and the message is absent, retry only the original request with the same mailboxId and sendOperationId.",
-        status: "unknown",
-      };
-    }
   }
 
   if (
@@ -444,7 +429,15 @@ export const withMailLinks = (
         ...reference.data,
         ...(action === "mail.getThread"
           ? {
-              replyContext: buildReplyContext({ ...reference.data, threadId }),
+              replyContext: buildReplyContext(
+                { ...reference.data, threadId },
+                {
+                  useInReplyTo:
+                    Boolean(reference.data.draftId) ||
+                    reference.data.labelIds?.includes(MAILBOX_LABELS.drafts) ===
+                      true,
+                }
+              ),
             }
           : {}),
         webUrl: getMessageWebUrl(webOrigin, { mailboxId, messageId, threadId }),
