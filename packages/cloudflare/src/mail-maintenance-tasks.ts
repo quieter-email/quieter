@@ -298,7 +298,7 @@ export const runMailMaintenance = async (
       break;
     }
     case "agent-webhooks": {
-      return await deliverAgentWebhooks();
+      return await deliverAgentWebhooks(cursor);
     }
     case "agent-runs": {
       await drainMailAgentRuns({ concurrency: 2, limit: 8, ...scope });

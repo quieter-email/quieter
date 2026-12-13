@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import {
+  agentInbox,
   mailbox,
   mailboxDivisionGrant,
   mailboxGrant,
@@ -71,7 +72,13 @@ export const managedMailboxSoleOwner = sql<string | null>`(
   limit 1
 )`;
 
+export const agentMailbox = sql<boolean>`exists (
+  select 1 from ${agentInbox}
+  where ${agentInbox.mailboxId} = ${mailbox.id}
+)`;
+
 export const mailboxPersonalContextOwner = sql<string | null>`case
   when ${mailbox.provider} = 'gmail' then ${mailbox.ownerUserId}
+  when ${agentMailbox} then null
   else ${managedMailboxSoleOwner}
 end`;

@@ -5,12 +5,13 @@ import { agentInboxInputs } from "@quieter/mail/agent-inboxes";
 import { composeMessageInputSchema } from "@quieter/mail/compose/schema";
 import { buildReplyContext } from "@quieter/mail/message-id";
 import type { MessageListItem } from "@quieter/mail/messages";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { queriesMailOperations } from "../mail/queries";
 import { getManagedMessageAttachment } from "../managed-mail/messages/attachments";
 import { sendManagedMailboxMessage } from "../managed-mail/messages/send";
 import { getManagedThread } from "../managed-mail/messages/service";
+import { managedAllMailCondition } from "../managed-mail/messages/visibility";
 import { listVerificationCodes } from "../verification-codes";
 import type { AgentActor } from "./access";
 
@@ -28,7 +29,7 @@ const messageSummary = (message: MessageListItem) => ({
   to: message.to,
 });
 
-const loadPublishedMessage = async (mailboxId: string, messageId: string) => {
+const loadReplyParent = async (mailboxId: string, messageId: string) => {
   const [message] = await db
     .select({
       messageHeaderId: managedMailMessage.messageHeaderId,
@@ -40,7 +41,7 @@ const loadPublishedMessage = async (mailboxId: string, messageId: string) => {
       and(
         eq(managedMailMessage.mailboxId, mailboxId),
         eq(managedMailMessage.id, messageId),
-        ne(managedMailMessage.mailboxState, "draft")
+        managedAllMailCondition
       )
     )
     .limit(1);
@@ -58,10 +59,20 @@ export const executeAgentMailAction = async (
   const { mailboxId, userId } = actor;
   switch (action) {
     case "search": {
-      const { pageToken, query } = agentInboxInputs.search.parse(input);
+      const {
+        inboxOnly = false,
+        pageToken,
+        query,
+      } = agentInboxInputs.search.parse(input);
       const page = await queriesMailOperations.listThreads({
         context: { userId },
-        input: { category: "inbox", mailboxId, pageToken, query },
+        input: {
+          category: inboxOnly ? "inbox" : "all",
+          mailboxId,
+          pageToken,
+          query,
+          scope: inboxOnly ? undefined : "all_mail",
+        },
       });
       return {
         messages: page.messages.map(messageSummary),
@@ -70,15 +81,12 @@ export const executeAgentMailAction = async (
     }
     case "thread": {
       const { threadId } = agentInboxInputs.thread.parse(input);
-      const thread = await getManagedThread({ mailboxId, threadId, userId });
-      const messages = thread.messages.filter(
-        (message) => message.draftId === undefined
-      );
-      if (messages.length === 0) {
-        throw new ORPCError("NOT_FOUND", {
-          message: "Message thread not found.",
-        });
-      }
+      const { messages } = await getManagedThread({
+        mailboxId,
+        scope: "all_mail",
+        threadId,
+        userId,
+      });
       const { items } = await listVerificationCodes({
         mailboxId,
         scope: { mode: "threads", threadIds: [threadId] },
@@ -109,11 +117,16 @@ export const executeAgentMailAction = async (
     case "attachment": {
       const { attachmentId, messageId } =
         agentInboxInputs.attachment.parse(input);
-      await loadPublishedMessage(mailboxId, messageId);
       const { file, size } = await getManagedMessageAttachment({
         attachmentId,
+        // The Worker holds the raw MIME, decoded parts and a base64 JSON response.
+        limits: {
+          maxAttachmentBytes: 4 * 1024 * 1024,
+          maxRawBytes: 8 * 1024 * 1024,
+        },
         mailboxId,
         messageId,
+        scope: "all_mail",
         userId,
       });
       return {
@@ -135,7 +148,7 @@ export const executeAgentMailAction = async (
       const parent =
         replyToMessageId === undefined
           ? undefined
-          : await loadPublishedMessage(mailboxId, replyToMessageId);
+          : await loadReplyParent(mailboxId, replyToMessageId);
       const message = composeMessageInputSchema.safeParse({
         attachments: [],
         bodyHtml: "",

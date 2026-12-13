@@ -54,13 +54,15 @@ if (file) {
 }
 ```
 
-Use `inbox.emailAddress` to receive mail. By default, Quieter generates a unique address like `research-x7k2pa@agents.quieter.dev`. Add `domain: "example.com"` to request `research@example.com` on an authorized domain. If that address is taken, choose another name.
+Use `inbox.emailAddress` to receive mail. By default, Quieter generates a unique address like `research-27c32af80e61@agents.quieter.dev`. Add `domain: "example.com"` to request `research@example.com` on an authorized domain. If that address is taken, choose another name.
 
 Omit `expiresIn` for a permanent inbox. For a temporary inbox, use whole hours or days from `1h` to `30d`. Call `agent.inboxes.update({ mailboxId, expiresIn: "7d" })` to extend its life or pass `expiresIn: null` to keep it. Use `agent.inboxes.retire({ mailboxId })` to stop delivery and agent access. The human owner keeps the mail history.
 
 ### Read mail and reply
 
-Use `agent.inboxes.list()` to retrieve your inboxes. Call `agent.inboxes.search({ mailboxId, query })` to find conversations. Pass `nextPageToken` as `pageToken` with the same search terms for another page. Use `agent.inboxes.thread({ mailboxId, threadId })` for message bodies, attachments and available verification codes.
+Use `agent.inboxes.list()` to retrieve your inboxes. Call `agent.inboxes.search({ mailboxId, query })` to find conversations, including sent and archived mail. Add `inboxOnly: true` to search the current inbox. Pass `nextPageToken` as `pageToken` with the same search options for another page. Use `agent.inboxes.thread({ mailboxId, threadId })` for message bodies, attachment details and the latest unexpired verification code.
+
+Agents cannot access drafts, spam or trash. Attachment downloads support files up to 4 MiB when the entire original email, including encoded attachments, fits within 8 MiB. Larger downloads return HTTP 413.
 
 `waitForMessage` polls the first page of matching incoming mail and returns the full message. Existing mail can match. To wait for new mail in an existing inbox, capture `after` before triggering the expected message.
 
@@ -101,6 +103,8 @@ Call `agent.inboxes.subscribe({ mailboxId, url })` with a public HTTPS endpoint 
 For each POST, reject timestamps more than five minutes from the current time. Compute HMAC-SHA256 with the UTF-8 secret over the exact `X-Quieter-Timestamp` value, a period and the raw body bytes. Compare the lowercase hex digest with `X-Quieter-Signature` in constant time before parsing the JSON. The timestamp is in Unix seconds.
 
 A `message.received` event contains `id`, `mailboxId`, `messageId` and `threadId`. Deduplicate events by `id`. Return a 2xx response after recording the event. Use `agent.inboxes.thread` to retrieve the message.
+
+Notifications are best effort. A subscription holds up to 100 pending events. New events can be skipped while the queue is full. Use search to catch up after outages. Return HTTP 410 to unsubscribe.
 
 ## Recover a transactional send
 

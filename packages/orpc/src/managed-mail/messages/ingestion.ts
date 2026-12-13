@@ -43,6 +43,7 @@ import {
 } from "../../mail-importance";
 import { runReceiveStage } from "../../mail-receive";
 import { publishMailboxChange } from "../../mailbox-changes";
+import { currentAgentReservation } from "../../mailbox/agent-restrictions";
 import { observeReminderMail } from "../../reminders/service";
 import { handleSnoozeInbound } from "../../snooze/service";
 import {
@@ -606,7 +607,9 @@ const resolveInboundManagedTargets = async (
         activeReceiptRoute
       )
     )
-    .where(inArray(agentInbox.emailAddress, envelope));
+    .where(
+      and(inArray(agentInbox.emailAddress, envelope), currentAgentReservation)
+    );
   const reserved = new Set(reservations.map((entry) => entry.emailAddress));
   const recipients = envelope.filter(
     (address) =>

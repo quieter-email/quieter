@@ -1,0 +1,2 @@
+-- quieter:no-transaction
+CREATE INDEX CONCURRENTLY "organization_mail_send_agent_budget_idx" ON "organizationMailSendIdempotency" ("organizationId","attemptedAt") WHERE "snapshot"->>'agentRecipientCount' is not null;

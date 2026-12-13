@@ -42,11 +42,12 @@ export default withPublicWorkerReporting({
         ctx.waitUntil(task);
       });
     });
-    response.headers.set("cache-control", "private, no-store");
     if (route.kind === "agent-inbox") {
       const stamped = stampApiCompatibility(response);
+      stamped.headers.set("cache-control", "private, no-store");
       return request.method === "HEAD" ? new Response(null, stamped) : stamped;
     }
+    response.headers.set("cache-control", "private, no-store");
     return request.headers.has(API_VERSION_HEADER)
       ? withCors(stampApiCompatibility(response))
       : response;

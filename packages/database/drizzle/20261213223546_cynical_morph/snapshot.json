@@ -1,0 +1,62 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "c21895ad-e9a5-4d54-be5e-b55d1a9e9a3d",
+  "prevIds": ["88ce4818-6de3-491c-ba12-a2ced6e46173"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "organizationMailSendIdempotency",
+        "organization_mail_send_agent_budget_idx"
+      ],
+      "writes": [
+        "s|idx|public.organization_mail_send_agent_budget_idx",
+        "n|idx|public.organization_mail_send_agent_budget_idx",
+        "e|idx|public.organization_mail_send_agent_budget_idx",
+        "n|rel|public.organization_mail_send_agent_budget_idx"
+      ],
+      "reads": [
+        "n|tbl|public.organizationMailSendIdempotency",
+        "n|sch|public",
+        "n|col|public.organizationMailSendIdempotency.organizationId",
+        "n|col|public.organizationMailSendIdempotency.attemptedAt"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailSendIdempotency",
+        "name": "organization_mail_send_agent_budget_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organizationId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "attemptedAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"snapshot\"->>'agentRecipientCount' is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

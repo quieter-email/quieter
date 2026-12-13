@@ -2,6 +2,16 @@ import { z } from "zod";
 
 export const AGENT_INBOX_DOMAIN = "agents.quieter.dev";
 
+export const hostedAgentPrefix = (name: string): string =>
+  name
+    .trim()
+    .toLowerCase()
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
+    .replaceAll(/[^a-z0-9]+/gu, "-")
+    .slice(0, 48)
+    .replaceAll(/^-+|-+$/gu, "");
+
 const mailboxId = z.string().trim().min(1).max(128);
 const messageId = z.string().min(1).max(512);
 const expiresIn = z
@@ -36,6 +46,7 @@ export const agentInboxInputs = {
   list: z.strictObject({}),
   retire: z.strictObject({ mailboxId }),
   search: z.strictObject({
+    inboxOnly: z.boolean().optional(),
     mailboxId,
     pageToken: z.string().max(4096).optional(),
     query: z.string().max(1000).optional(),

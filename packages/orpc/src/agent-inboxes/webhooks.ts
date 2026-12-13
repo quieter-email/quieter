@@ -3,6 +3,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import {
+  agentCredential,
   agentInbox,
   agentWebhook,
   agentWebhookDelivery,
@@ -182,14 +183,24 @@ const sendNotification = async (
   if (authorized === undefined) {
     return "discard";
   }
-  const { secret, url } = endpoint.parse(
-    JSON.parse(
-      decryptGmailCredentialSecret(
-        subscription.encryptedEndpoint,
-        encryptionKeys(subscription)
+  let config: z.infer<typeof endpoint>;
+  let target: string;
+  try {
+    config = endpoint.parse(
+      JSON.parse(
+        decryptGmailCredentialSecret(
+          subscription.encryptedEndpoint,
+          encryptionKeys(subscription)
+        )
       )
-    )
-  );
+    );
+    target = checkedEndpoint(config.url);
+  } catch {
+    reportError(new Error("Agent webhook configuration is unreadable."), {
+      operation: "agent-webhook-delivery",
+    });
+    return "discard";
+  }
   const body = JSON.stringify({
     id: delivery.id,
     mailboxId,
@@ -198,10 +209,9 @@ const sendNotification = async (
     type: "message.received",
   });
   const timestamp = String(Math.floor(Date.now() / 1000));
-  const signature = createHmac("sha256", secret)
+  const signature = createHmac("sha256", config.secret)
     .update(`${timestamp}.${body}`)
     .digest("hex");
-  const target = checkedEndpoint(url);
   try {
     const response = await fetch(target, {
       body,
@@ -215,13 +225,95 @@ const sendNotification = async (
       signal: AbortSignal.timeout(5000),
     });
     await response.body?.cancel();
-    return response.ok ? "delivered" : "retry";
+    if (response.ok) {
+      return "delivered";
+    }
+    if (response.status === 410) {
+      return "unsubscribe";
+    }
+    if (response.status >= 500 || [408, 425, 429].includes(response.status)) {
+      return "retry";
+    }
+    reportError(new Error("Agent webhook endpoint rejected notification."), {
+      operation: "agent-webhook-delivery",
+      status: response.status,
+    });
+    return "discard";
   } catch {
     return "retry";
   }
 };
 
-export const deliverAgentWebhooks = async () => {
+const claimDeliveries = async (cursor: string | null) => {
+  const now = new Date();
+  // Give each team a turn before a second inbox, and each endpoint one in-flight request per batch.
+  const heads = db
+    .selectDistinctOn([agentWebhookDelivery.webhookId], {
+      dueAt: agentWebhookDelivery.dueAt,
+      id: agentWebhookDelivery.id,
+      webhookId: agentWebhookDelivery.webhookId,
+    })
+    .from(agentWebhookDelivery)
+    .where(lte(agentWebhookDelivery.dueAt, now))
+    .orderBy(
+      agentWebhookDelivery.webhookId,
+      agentWebhookDelivery.dueAt,
+      agentWebhookDelivery.id
+    )
+    .as("heads");
+  const ranked = db
+    .select({
+      id: heads.id,
+      organizationId: agentCredential.organizationId,
+      position:
+        sql<number>`row_number() over (partition by ${agentCredential.organizationId} order by ${heads.dueAt}, ${heads.id})`.as(
+          "position"
+        ),
+    })
+    .from(heads)
+    .innerJoin(agentWebhook, eq(agentWebhook.id, heads.webhookId))
+    .innerJoin(
+      agentCredential,
+      eq(agentCredential.id, agentWebhook.credentialId)
+    )
+    .as("ranked");
+  return await db.transaction(async (tx) => {
+    const rows = await tx
+      .select({
+        id: agentWebhookDelivery.id,
+        organizationId: ranked.organizationId,
+      })
+      .from(agentWebhookDelivery)
+      .innerJoin(ranked, eq(agentWebhookDelivery.id, ranked.id))
+      .where(lte(agentWebhookDelivery.dueAt, now))
+      .orderBy(
+        ranked.position,
+        sql`case when ${ranked.organizationId} > ${cursor ?? ""} then 0 else 1 end`,
+        ranked.organizationId
+      )
+      .limit(5)
+      .for("update", { of: agentWebhookDelivery, skipLocked: true });
+    const claimed =
+      rows.length === 0
+        ? []
+        : await tx
+            .update(agentWebhookDelivery)
+            .set({
+              attempts: sql`${agentWebhookDelivery.attempts} + 1`,
+              dueAt: new Date(Date.now() + 60_000),
+            })
+            .where(
+              inArray(
+                agentWebhookDelivery.id,
+                rows.map(({ id }) => id)
+              )
+            )
+            .returning();
+    return { claimed, cursor: rows.at(-1)?.organizationId ?? null };
+  });
+};
+
+export const deliverAgentWebhooks = async (cursor: string | null) => {
   // Only the production maintenance Worker has strictly public fetch routing.
   if (
     serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" ||
@@ -229,31 +321,10 @@ export const deliverAgentWebhooks = async () => {
   ) {
     return { nextWakeAt: null };
   }
-  const due = db
-    .$with("due")
-    .as(
-      db
-        .select({ id: agentWebhookDelivery.id })
-        .from(agentWebhookDelivery)
-        .where(lte(agentWebhookDelivery.dueAt, new Date()))
-        .orderBy(agentWebhookDelivery.dueAt)
-        .limit(5)
-        .for("update", { skipLocked: true })
-    );
-  const claimed = await db
-    .with(due)
-    .update(agentWebhookDelivery)
-    .set({
-      attempts: sql`${agentWebhookDelivery.attempts} + 1`,
-      dueAt: new Date(Date.now() + 60_000),
-    })
-    .where(
-      inArray(agentWebhookDelivery.id, db.select({ id: due.id }).from(due))
-    )
-    .returning();
+  const batch = await claimDeliveries(cursor);
 
   await Promise.all(
-    claimed.map(async (delivery) => {
+    batch.claimed.map(async (delivery) => {
       const lease = and(
         eq(agentWebhookDelivery.id, delivery.id),
         eq(agentWebhookDelivery.attempts, delivery.attempts)
@@ -264,6 +335,12 @@ export const deliverAgentWebhooks = async () => {
         });
         return "retry";
       });
+      if (result === "unsubscribe") {
+        await db
+          .delete(agentWebhook)
+          .where(eq(agentWebhook.id, delivery.webhookId));
+        return;
+      }
       if (result === "retry" && delivery.attempts < 8) {
         await db
           .update(agentWebhookDelivery)
@@ -286,5 +363,5 @@ export const deliverAgentWebhooks = async () => {
     .from(agentWebhookDelivery)
     .orderBy(agentWebhookDelivery.dueAt)
     .limit(1);
-  return { nextWakeAt: next?.dueAt.getTime() ?? null };
+  return { cursor: batch.cursor, nextWakeAt: next?.dueAt.getTime() ?? null };
 };

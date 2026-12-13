@@ -30,7 +30,6 @@ import {
 } from "@quieter/mail/messages";
 import type {
   ListMessagesPageResult,
-  MailboxCategory,
   MessageInspectorResult,
   MessageListItem,
   ThreadMessagesResult,
@@ -71,6 +70,7 @@ import {
 } from "../search/compiler";
 import { parseManagedSearchQuery } from "../search/normalization";
 import { getManagedDeliveredTo } from "./delivery-address";
+import { managedAllMailCondition } from "./visibility";
 
 type ManagedMessagePresentationRecord = Pick<
   typeof managedMailMessage.$inferSelect,
@@ -241,8 +241,15 @@ const toMessageListItem = async (
 });
 
 export const getManagedMessageCategoryCondition = (
-  category: MailboxCategory
+  category: MailListCategory
 ) => {
+  if (category === "all") {
+    return inArray(managedMailMessage.mailboxState, [
+      "active",
+      "done",
+      "draft",
+    ]);
+  }
   if (category === "important") {
     return and(
       mailboxAllowsImportance(managedMailMessage.mailboxId),
@@ -584,13 +591,8 @@ export const listManagedMessages = async (input: {
 
   const { category, scope } = input;
   const categoryCondition =
-    scope === "all_mail" || category === "all"
-      ? inArray(
-          managedMailMessage.mailboxState,
-          scope === "all_mail"
-            ? ["active", "done"]
-            : ["active", "done", "draft"]
-        )
+    scope === "all_mail"
+      ? managedAllMailCondition
       : getManagedMessageCategoryCondition(category);
   if (!categoryCondition) {
     return { messages: [], resultSizeEstimate: 0 };
@@ -689,6 +691,7 @@ export const listManagedConversationRows = async (input: {
 
 export const getManagedThread = async (input: {
   mailboxId: string;
+  scope?: "all_mail";
   threadId: string;
   userId: string;
 }): Promise<ThreadMessagesResult> => {
@@ -702,7 +705,8 @@ export const getManagedThread = async (input: {
     .where(
       and(
         eq(managedMailMessage.mailboxId, input.mailboxId),
-        eq(managedMailMessage.threadId, input.threadId)
+        eq(managedMailMessage.threadId, input.threadId),
+        input.scope === "all_mail" ? managedAllMailCondition : undefined
       )
     )
     .orderBy(asc(managedMailMessage.sentAt), asc(managedMailMessage.id));

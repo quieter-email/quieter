@@ -18,6 +18,7 @@ import {
   activeInbox,
   ownedInboxQuery,
 } from "./agent-inboxes/access";
+import { currentAgentReservation } from "./mailbox/agent-restrictions";
 
 export class OrganizationMailSendError extends Error {
   readonly status: number;
@@ -122,7 +123,7 @@ export const assertOrganizationOwnsVerifiedSenderDomain = async (
     .from(agentInbox)
     .where(
       or(
-        eq(agentInbox.emailAddress, address),
+        and(eq(agentInbox.emailAddress, address), currentAgentReservation),
         input.mailboxId === undefined
           ? undefined
           : eq(agentInbox.mailboxId, input.mailboxId)

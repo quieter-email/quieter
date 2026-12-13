@@ -6,7 +6,9 @@ import type { DatabaseTransaction } from "@quieter/database/client";
 import { inboundMailDomainReady } from "@quieter/database/mail-domain-state";
 import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import {
+  agentMailbox,
   mailboxDepartureOwnerIds,
+  mailboxPersonalContextOwner,
   managedMailboxSoleOwner,
 } from "@quieter/database/mailbox-ownership";
 import type { MailboxGrantRole } from "@quieter/database/schema";
@@ -37,7 +39,7 @@ import {
   getStrongestMailboxGrantRole,
   MAILBOX_PROVIDER_MANAGED,
 } from "./access";
-import { agentMailbox, unretiredAgentMailbox } from "./agent-restrictions";
+import { unretiredAgentMailbox } from "./agent-restrictions";
 import {
   effectiveMailboxPreference,
   mailboxPreferenceOverrides,
@@ -297,7 +299,7 @@ export const enqueueManagedMailboxMemory = async (
       public.mail_maintenance_enqueue('memory-enroll', extract(epoch from statement_timestamp()) * 1000, ${mailboxId}),
       public.mail_maintenance_enqueue('memory-bootstrap', extract(epoch from statement_timestamp()) * 1000)
     from (
-      select ${managedMailboxSoleOwner} as owner_id
+      select ${mailboxPersonalContextOwner} as owner_id
       from ${mailbox}
       where ${mailbox.id} = ${mailboxId} and ${mailbox.status} = 'connected'
     ) as eligibility
@@ -388,7 +390,6 @@ export const insertManagedMailbox = async (
       grant
     );
   }
-  await enqueueManagedMailboxMemory(tx, mailboxId, null);
 };
 
 export const createManagedMailboxInputSchema =
@@ -504,6 +505,7 @@ export const createManagedMailbox = async (
       organizationId: input.organizationId,
       userId: input.userId,
     });
+    await enqueueManagedMailboxMemory(tx, mailboxId, null);
     if (input.receiveWholeDomain === true) {
       await tx
         .update(mailDomain)

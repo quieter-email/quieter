@@ -84,7 +84,10 @@ export const createAgentInboxClient = (request: Request) => {
       signal.throwIfAborted();
       let delay = 3000;
       try {
-        const { messages } = await search({ mailboxId, query }, { signal });
+        const { messages } = await search(
+          { inboxOnly: true, mailboxId, query },
+          { signal }
+        );
         const match = messages.find(
           (message) =>
             message.direction !== "outbound" &&

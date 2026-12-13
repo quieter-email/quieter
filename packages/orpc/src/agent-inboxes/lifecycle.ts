@@ -15,9 +15,12 @@ import {
   member,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
-import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
+import {
+  AGENT_INBOX_DOMAIN,
+  hostedAgentPrefix,
+} from "@quieter/mail/agent-inboxes";
 import type { agentInboxInputs } from "@quieter/mail/agent-inboxes";
-import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { notifyMailboxAccess } from "../mail-updates";
@@ -26,6 +29,7 @@ import {
   activeCredential,
   activeInbox,
   agentInboxLimit,
+  agentInboxUsage,
   agentMembership,
   ownedInboxQuery,
 } from "./access";
@@ -70,19 +74,13 @@ const expiration = (now: Date, duration: string | null | undefined) => {
 const mailboxAddress = (name: string, domain: string) => {
   const hosted = domain === AGENT_INBOX_DOMAIN;
   const local = name.toLowerCase();
-  const prefix = hosted
-    ? local
-        .normalize("NFKD")
-        .replaceAll(/\p{M}/gu, "")
-        .replaceAll(/[^a-z0-9]+/gu, "-")
-        .slice(0, 48)
-        .replaceAll(/^-+|-+$/gu, "")
-    : local;
+  const prefix = hosted ? hostedAgentPrefix(name) : local;
   if (
     !prefix ||
-    /^(?:abuse|admin|administrator|mailer-daemon|postmaster|security|support|quieter|dmarc|hostmaster|webmaster)(?:[._+-]|$)/u.test(
+    /^(?:abuse|admin|administrator|mailer-daemon|postmaster|security|dmarc|hostmaster|webmaster)(?:[._+-]|$)/u.test(
       prefix
-    )
+    ) ||
+    (hosted && /^(?:quieter|support)(?:-|$)/u.test(prefix))
   ) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Choose a different inbox name.",
@@ -168,19 +166,7 @@ export const createAgentInbox = async (
       return inboxSummary(existing);
     }
     const now = new Date();
-    const [usage] = await tx
-      .select({
-        active:
-          sql<number>`count(*) filter (where ${activeInbox} and ${agentInbox.mailboxId} is not null)`.mapWith(
-            Number
-          ),
-        created:
-          sql<number>`count(*) filter (where ${gte(agentInbox.createdAt, new Date(now.getTime() - 86_400_000))})`.mapWith(
-            Number
-          ),
-      })
-      .from(agentInbox)
-      .where(eq(agentInbox.organizationId, organizationId));
+    const usage = await agentInboxUsage(organizationId, tx);
     if (usage.active >= limit) {
       throw new ORPCError("FORBIDDEN", {
         message: "Your team has reached its active agent inbox limit.",
@@ -297,6 +283,14 @@ export const changeAgentInbox = async (
     if (!(await agentInboxLimit(owner.organizationId, tx))) {
       throw new ORPCError("FORBIDDEN", {
         message: "Agent inboxes require Managed or Pro.",
+      });
+    }
+    if (
+      row.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`) &&
+      serverEnv.QUIETER_AGENT_INBOXES_ENABLED !== true
+    ) {
+      throw new ORPCError("FORBIDDEN", {
+        message: "Extensions for Quieter addresses are paused.",
       });
     }
     const expiresAt = expiration(now, input.expiresIn);

@@ -371,6 +371,9 @@ importers:
 
   .:
     devDependencies:
+      '@aws-sdk/client-sesv2':
+        specifier: 'catalog:'
+        version: 3.1175.0
       '@quieter/cloudflare':
         specifier: workspace:*
         version: link:packages/cloudflare

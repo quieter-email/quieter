@@ -1,11 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
+import { agentMailbox } from "@quieter/database/mailbox-ownership";
 import { mailbox, mailboxAutomationSettings } from "@quieter/database/schema";
 import { eq } from "drizzle-orm";
 
 import { getAuthorizedManagedMailbox } from "./access";
-import { agentMailbox } from "./agent-restrictions";
 import { enqueueImportanceBackfill } from "./importance-preference";
 import type {
   MailboxAutomationPreferenceKey,

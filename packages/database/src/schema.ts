@@ -4475,6 +4475,9 @@ export const organizationMailSendIdempotency = pgTable(
       table.organizationId,
       table.createdAt
     ),
+    index("organization_mail_send_agent_budget_idx")
+      .on(table.organizationId, table.attemptedAt)
+      .where(sql`${table.snapshot}->>'agentRecipientCount' is not null`),
     index("organization_mail_send_transactional_provider_idx")
       .on(table.organizationId, sql`(${table.response}->>'messageId')`)
       .where(

@@ -12,11 +12,14 @@ import {
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { agentInboxInputs } from "@quieter/mail/agent-inboxes";
-import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import {
   activeCredential,
+  activeAgentKeyCount,
+  agentInboxUsage,
+  isTeamManager,
   agentInboxLimit,
   ownedInboxQuery,
 } from "../agent-inboxes/access";
@@ -55,7 +58,10 @@ export const agentInboxesRouter = {
     team.extend({
       allowPlatform: z.boolean().default(true),
       canSend: z.boolean().default(false),
-      domainIds: z.array(z.string().min(1)).max(100),
+      domainIds: z
+        .array(z.string().min(1))
+        .max(100)
+        .transform((ids) => [...new Set(ids)]),
       expiresAt: z.iso.datetime().nullish(),
       name: z.string().trim().min(1).max(80),
     })
@@ -70,16 +76,24 @@ export const agentInboxesRouter = {
             message: "Agent inboxes require Managed or Pro.",
           });
         }
-        const [usage] = await tx
-          .select({ keys: count() })
-          .from(agentCredential)
+        const [issuer] = await tx
+          .select({ id: member.id })
+          .from(member)
           .where(
             and(
-              eq(agentCredential.organizationId, organizationId),
-              activeCredential
+              eq(member.id, memberId),
+              eq(member.organizationId, organizationId),
+              eq(member.userId, owner.userId),
+              isTeamManager
             )
-          );
-        if (usage.keys >= limit) {
+          )
+          .for("share");
+        if (issuer === undefined) {
+          throw new ORPCError("FORBIDDEN", {
+            message: "Only team owners and admins can create agent keys.",
+          });
+        }
+        if ((await activeAgentKeyCount(organizationId, tx)) >= limit) {
           throw new ORPCError("FORBIDDEN", {
             message: "Your team has reached its active agent key limit.",
           });
@@ -164,7 +178,10 @@ export const agentInboxesRouter = {
         and(eq(mailDomain.organizationId, organizationId), availableDomain)
       )
       .orderBy(asc(mailDomain.domain));
+    const usage = await agentInboxUsage(organizationId);
     return {
+      activeInboxCount: usage.active,
+      activeKeyCount: await activeAgentKeyCount(organizationId),
       credentials: credentials.map((row) => ({
         ...row,
         allowPlatform: row.allowPlatform === true,

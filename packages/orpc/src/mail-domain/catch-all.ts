@@ -1,12 +1,14 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { readMailDomainStatus } from "@quieter/database/mail-domain-state";
-import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
+import {
+  agentMailbox,
+  managedMailboxSoleOwner,
+} from "@quieter/database/mailbox-ownership";
 import { mailbox, mailDomain } from "@quieter/database/schema";
 import { and, eq, not } from "drizzle-orm";
 
 import { MAILBOX_PROVIDER_MANAGED } from "../mailbox/access";
-import { agentMailbox } from "../mailbox/agent-restrictions";
 import { assertDomainBillingAccess } from "./billing";
 import { assertCustomerMailDomain } from "./ownership";
 

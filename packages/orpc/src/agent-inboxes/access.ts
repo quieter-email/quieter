@@ -12,7 +12,7 @@ import {
   mailboxGrant,
   mailboxOwnership,
 } from "@quieter/database/schema";
-import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, count, isNull, or, sql } from "drizzle-orm";
 
 export type AgentOwner = { organizationId: string; userId: string };
 export type AgentActor = AgentOwner & {
@@ -35,11 +35,13 @@ export const agentInboxLimit = async (
   return plan.product === "pro" ? 50 : 10;
 };
 
+export const isTeamManager = sql`string_to_array(${member.role}, ',') && array['owner', 'admin']`;
+
 export const agentMembership = and(
   eq(member.id, agentCredential.memberId),
   eq(member.organizationId, agentCredential.organizationId),
   eq(member.userId, agentCredential.userId),
-  inArray(member.role, ["admin", "owner"])
+  isTeamManager
 );
 
 export const activeCredential = and(
@@ -93,6 +95,41 @@ export const activeInbox = and(
     gt(agentInbox.expiresAt, sql`clock_timestamp()`)
   )
 );
+export const activeAgentKeyCount = async (
+  organizationId: string,
+  database: Pick<DatabaseTransaction, "select"> = db
+) => {
+  const [usage] = await database
+    .select({ keys: count() })
+    .from(agentCredential)
+    .innerJoin(member, agentMembership)
+    .where(
+      and(eq(agentCredential.organizationId, organizationId), activeCredential)
+    );
+  return usage.keys;
+};
+
+export const agentInboxUsage = async (
+  organizationId: string,
+  database: Pick<DatabaseTransaction, "select"> = db
+) => {
+  const now = new Date();
+  const [usage] = await database
+    .select({
+      active:
+        sql<number>`count(*) filter (where ${activeInbox} and ${agentInbox.mailboxId} is not null)`.mapWith(
+          Number
+        ),
+      created:
+        sql<number>`count(*) filter (where ${gte(agentInbox.createdAt, new Date(now.getTime() - 86_400_000))})`.mapWith(
+          Number
+        ),
+    })
+    .from(agentInbox)
+    .where(eq(agentInbox.organizationId, organizationId));
+  return usage;
+};
+
 export const ownedInboxQuery = (
   database: Pick<DatabaseTransaction, "select"> = db
 ) =>

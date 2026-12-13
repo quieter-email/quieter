@@ -25,16 +25,35 @@ export const prepareAgentInboxDomain = async (
     );
   }
   if (rollout === "active") {
-    const identity = await aws.sesv2.getEmailIdentity({
-      emailIdentity: domain,
-    });
-    if (
-      !identity.verifiedForSendingStatus ||
-      identity.dkimSigningAttributes[0]?.status !== "SUCCESS"
-    ) {
-      throw new Error(
-        `Verify ${domain} and DKIM before enabling agent inboxes.`
+    // The provider exposes the configured MAIL FROM domain but omits its verification status.
+    const { GetEmailIdentityCommand, SESv2Client } =
+      await import("@aws-sdk/client-sesv2");
+    const client = new SESv2Client({ region: active.region });
+    try {
+      const identity = await client.send(
+        new GetEmailIdentityCommand({ EmailIdentity: domain })
       );
+      if (
+        identity.VerifiedForSendingStatus !== true ||
+        identity.DkimAttributes?.SigningEnabled !== true ||
+        identity.DkimAttributes.Status !== "SUCCESS"
+      ) {
+        throw new Error(
+          `Verify ${domain} and enable DKIM signing before enabling agent inboxes.`
+        );
+      }
+      const sender = identity.MailFromAttributes;
+      if (
+        sender?.MailFromDomain !== mailFromDomain ||
+        sender.MailFromDomainStatus !== "SUCCESS" ||
+        sender.BehaviorOnMxFailure !== "REJECT_MESSAGE"
+      ) {
+        throw new Error(
+          `Verify MAIL FROM for ${mailFromDomain} with rejection on MX failure before enabling agent inboxes.`
+        );
+      }
+    } finally {
+      client.destroy();
     }
   }
   return zone.id;
