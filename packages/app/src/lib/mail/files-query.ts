@@ -1,21 +1,6 @@
-import {
-  parseStructuredSearchQuery,
-  serializeStructuredSearchState,
-} from "@quieter/mail/search";
+import { parseStructuredSearchQuery } from "@quieter/mail/search";
 
-export const buildFilesQuery = (fileName: string) => {
-  const name = fileName.trim();
-  if (!name) {
-    return "has:attachment";
-  }
-  return serializeStructuredSearchState({
-    filters: [
-      { type: "has", value: "attachment" },
-      { type: "filename", value: name },
-    ],
-    text: "",
-  });
-};
+export { buildFilesQuery } from "@quieter/mail/search";
 
 export const isFilesQuery = (query: string) => {
   if (query === "has:attachment") {

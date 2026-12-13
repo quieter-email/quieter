@@ -1,20 +1,16 @@
 import { reportActionError } from "@quieter/app/lib/error-toast";
 import { GMAIL_QUERY_STALE_TIME_MS } from "@quieter/app/lib/mail";
-import type { MessageListItem } from "@quieter/app/lib/mail";
 import type { MessagesQueryData } from "@quieter/app/lib/mail/inbox-query/data";
 import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { getCachedMessagesQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import { refreshLoadedMessagesPages } from "@quieter/app/lib/mail/inbox-query/sync";
 import { orpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import { isOrganizationApiMailboxId } from "@quieter/mail/messages";
 import {
-  isOrganizationApiMailboxId,
-  getMessageSortTimestamp,
-  isIncomingConversationMessage,
-  isIncomingInboxMessage,
-  isMessageInMailbox,
-} from "@quieter/mail/messages";
-import { buildThreadListEntries, parseSender } from "@quieter/mail/thread-list";
+  getAgendaThreads,
+  getScheduledReplyIds,
+} from "@quieter/mail/thread-list";
 import {
   hashKey,
   useQueryClient,
@@ -23,39 +19,7 @@ import {
 } from "@tanstack/react-query";
 import { useMemo, useSyncExternalStore, useRef, useLayoutEffect } from "react";
 
-export const getAgendaThreads = (
-  messages: readonly MessageListItem[],
-  canReply: boolean,
-  scheduledReplies: ReadonlySet<string>
-) =>
-  buildThreadListEntries(messages).flatMap((thread) => {
-    const message = thread.anchorMessage;
-    if (
-      !isIncomingInboxMessage(message) ||
-      !isIncomingConversationMessage(message) ||
-      isMessageInMailbox(message, "later") ||
-      message.threadInboxIncomingMessageIds?.includes(message.id) === false
-    ) {
-      return [];
-    }
-    const recipient = message.replyTo
-      ? parseSender(message.replyTo).email
-      : thread.participants[0].email;
-    const priority =
-      canReply &&
-      message.threadLatestMessageId === message.id &&
-      !scheduledReplies.has(message.id) &&
-      !!recipient &&
-      !/^(?:(?:no|do[._-]?not)[._-]?reply|notifications?|alerts?)@/iu.test(
-        recipient
-      ) &&
-      (thread.isImportant || thread.unreadCount > 0) &&
-      !message.otpToken &&
-      message.unsubscribeKey?.startsWith("list:") !== true &&
-      !message.unsubscribeUrl &&
-      !message.unsubscribeMailto;
-    return [{ priority, thread, timestamp: getMessageSortTimestamp(message) }];
-  });
+export { getAgendaThreads } from "@quieter/mail/thread-list";
 
 export type ReplyStatus = {
   pending: boolean;
@@ -117,19 +81,7 @@ export const useTodayReplies = ({
   });
   const rows = enabled ? scheduled.data : undefined;
   const messageIds = useMemo(
-    () =>
-      new Set(
-        rows?.flatMap((row) =>
-          row.mailboxId === mailboxId &&
-          row.replySourceMessageId &&
-          (row.status === "preparing" ||
-            row.status === "scheduled" ||
-            row.status === "sending" ||
-            row.status === "uncertain")
-            ? [row.replySourceMessageId]
-            : []
-        )
-      ),
+    () => getScheduledReplyIds(mailboxId, rows),
     [rows, mailboxId]
   );
 

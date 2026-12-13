@@ -11,3 +11,8 @@ export const orpcQueryDefaults = {
     retry: shouldRetryOrpcError,
   },
 } satisfies DefaultOptions;
+
+export {
+  verificationCodesQueryOptions,
+  type VerificationScope,
+} from "./verification-codes";

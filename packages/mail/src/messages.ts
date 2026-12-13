@@ -99,6 +99,7 @@ export type MessageListItem = {
   threadMessageCount?: number;
   threadAttachmentCount?: number;
   threadAttachmentNames?: string[];
+  threadFiles?: ThreadFile[];
   draftId?: string;
   baseRevision?: string;
   sourceRevision?: string;
@@ -185,6 +186,24 @@ export type MessageAttachment = {
   fileName: string;
   mimeType: string;
   size: number;
+};
+
+export const formatAttachmentSize = (size: number): string => {
+  if (size < 1024) {
+    return `${size} B`;
+  }
+  if (size < 1024 * 1024) {
+    return `${Math.max(1, Math.round(size / 1024))} KB`;
+  }
+
+  const megabytes = size / (1024 * 1024);
+  return `${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`;
+};
+
+export type ThreadFile = MessageAttachment & {
+  messageId: string;
+  from?: string;
+  timestamp: number;
 };
 
 export type MessageInspectorResult = {

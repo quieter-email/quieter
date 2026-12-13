@@ -33,6 +33,7 @@
     "./sender-avatar": "./src/sender-avatar.ts",
     "./tracking": "./src/tracking.ts",
     "./messages": "./src/messages.ts",
+    "./unified-inbox": "./src/unified-inbox.ts",
     "./thread-list": "./src/thread-list.ts",
     "./updates": "./src/updates.ts",
     "./dispatch": "./src/dispatch.ts",

@@ -1,5 +1,12 @@
-import { isMessageUnread } from "./messages";
+import {
+  getMessageSortTimestamp,
+  isIncomingConversationMessage,
+  isIncomingInboxMessage,
+  isMessageInMailbox,
+  isMessageUnread,
+} from "./messages";
 import type { MessageListItem } from "./messages";
+import type { ScheduledSendStatus } from "./scheduled-send";
 import { extractSenderEmail } from "./sender-avatar";
 
 type MessageTimeFormat = "12h" | "24h";
@@ -318,3 +325,60 @@ export const buildThreadListEntries = (
     return nextThread;
   });
 };
+
+export const getAgendaThreads = (
+  messages: readonly MessageListItem[],
+  canReply: boolean,
+  scheduledReplies: ReadonlySet<string>
+): { thread: ThreadListEntry; priority: boolean; timestamp: number }[] =>
+  buildThreadListEntries(messages).flatMap((thread) => {
+    const message = thread.anchorMessage;
+    if (
+      !isIncomingInboxMessage(message) ||
+      !isIncomingConversationMessage(message) ||
+      isMessageInMailbox(message, "later") ||
+      message.threadInboxIncomingMessageIds?.includes(message.id) === false
+    ) {
+      return [];
+    }
+    const recipient = message.replyTo
+      ? parseSender(message.replyTo).email
+      : thread.participants[0].email;
+    const priority =
+      canReply &&
+      message.threadLatestMessageId === message.id &&
+      !scheduledReplies.has(message.id) &&
+      !!recipient &&
+      !/^(?:(?:no|do[._-]?not)[._-]?reply|notifications?|alerts?)@/iu.test(
+        recipient
+      ) &&
+      (thread.isImportant || thread.unreadCount > 0) &&
+      !message.otpToken &&
+      message.unsubscribeKey?.startsWith("list:") !== true &&
+      !message.unsubscribeUrl &&
+      !message.unsubscribeMailto;
+    return [{ priority, thread, timestamp: getMessageSortTimestamp(message) }];
+  });
+
+export const getScheduledReplyIds = (
+  mailboxId: string | null,
+  rows:
+    | readonly {
+        mailboxId: string;
+        replySourceMessageId: string | null;
+        status: ScheduledSendStatus;
+      }[]
+    | undefined
+): ReadonlySet<string> =>
+  new Set(
+    rows?.flatMap((row) =>
+      row.mailboxId === mailboxId &&
+      row.replySourceMessageId &&
+      (row.status === "preparing" ||
+        row.status === "scheduled" ||
+        row.status === "sending" ||
+        row.status === "uncertain")
+        ? [row.replySourceMessageId]
+        : []
+    )
+  );
