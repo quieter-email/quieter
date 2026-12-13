@@ -41,7 +41,9 @@ import {
   loadMailboxOrganizer,
   loadSnippetWorkspace,
   loadTodayAgenda,
+  useWorkspaceModule,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
+import type { WorkspaceModuleResource } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import { MessageListHeader } from "@quieter/app/features/message-list/components/message-list-header";
 import { MailSidebar } from "@quieter/app/features/navigation/components/mail-sidebar";
@@ -105,10 +107,6 @@ import {
   OpenInFilesContext,
 } from "../../../message-thread/components/attachment-proof";
 import { useMailReading } from "./use-mail-reading";
-
-type WorkspaceModuleResource<Module> = (() => Promise<Module>) & {
-  getModule: () => Module | undefined;
-};
 
 const createWorkspaceComponent = <Props extends object>(
   load: WorkspaceModuleResource<{ default: ComponentType<Props> }>
@@ -348,49 +346,6 @@ const MailPanelsLoading = ({
     />
   </div>
 );
-
-// Keep module loading in state so Suspense cannot postpone a ready workspace.
-const useWorkspaceModule = <Module,>(
-  resource: WorkspaceModuleResource<Module>
-) => {
-  const [loadState, setLoadState] = useState<
-    { module: Module } | { error: unknown } | null
-  >(() => {
-    const module = resource.getModule();
-    return module === undefined ? null : { module };
-  });
-
-  useEffect((): (() => void) | undefined => {
-    if (loadState !== null) {
-      return undefined;
-    }
-    let active = true;
-    const load = async () => {
-      try {
-        const module = await resource();
-        if (active) {
-          setLoadState({ module });
-        }
-      } catch (error) {
-        if (active) {
-          setLoadState({ error });
-        }
-      }
-    };
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [loadState, resource]);
-
-  if (loadState === null) {
-    return null;
-  }
-  if ("error" in loadState) {
-    throw loadState.error;
-  }
-  return loadState.module;
-};
 
 const ComposeWorkspace = (
   props: ComponentProps<

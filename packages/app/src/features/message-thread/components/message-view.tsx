@@ -22,6 +22,7 @@ import {
 import type { InlineComposeBridge } from "@quieter/app/features/chat/components/agent-workspace";
 import { AssistantSidebarTrigger } from "@quieter/app/features/chat/components/assistant-sidebar-context";
 import { useAgentWorkspace } from "@quieter/app/features/chat/domain/workspace-context";
+import type { ComposeSurfaceProps } from "@quieter/app/features/compose/components/compose-workspace";
 import type { RestoreUndoneDraft } from "@quieter/app/features/compose/components/held-send-toast";
 import {
   buildComposeDraftFromMessageAction,
@@ -31,6 +32,10 @@ import {
 } from "@quieter/app/features/compose/domain/compose-actions";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
+import {
+  loadComposeWorkspace,
+  useWorkspaceModule,
+} from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import { ConversationLabels } from "@quieter/app/features/message-labels/components/conversation-labels";
 import { ConversationPlacementAction } from "@quieter/app/features/message-thread/components/conversation-placement-action";
 import { CorrespondentHistoryAction } from "@quieter/app/features/message-thread/components/correspondent-history-action";
@@ -88,15 +93,6 @@ import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  AnimatePresence,
-  LazyMotion,
-  domMax,
-  m,
-  useReducedMotion,
-} from "motion/react";
-import {
-  lazy,
-  Suspense,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -115,26 +111,24 @@ import { ReplySource } from "./reply-source";
 import { useMessageViewHotkeys } from "./use-message-view-hotkeys";
 import { useQueuedReply } from "./use-queued-reply";
 
-const InlineComposeSurface = lazy(
-  async () =>
-    await import("@quieter/app/features/compose/components/compose-workspace").then(
-      ({ ComposeSurface: Component }) => ({ default: Component })
-    )
-);
+const composeReveal = { duration: 320, easing: "ease-in-out" };
 
-const inlineComposeTransition = {
-  damping: 34,
-  mass: 0.7,
-  stiffness: 420,
-  type: "spring",
-} as const;
-
-const inlineComposeFadeTransition = {
-  duration: 0.12,
-  ease: "easeOut",
-} as const;
-
-const INLINE_REPLY_BAR_HEIGHT = 44;
+const InlineComposeSurface = (props: ComposeSurfaceProps) => {
+  const module = useWorkspaceModule(loadComposeWorkspace);
+  if (!module) {
+    return (
+      <ComposerEditorFrame className="min-h-42">
+        <output
+          aria-live="polite"
+          className="grid flex-1 place-items-center text-body-sm text-muted-fg"
+        >
+          Loading composer…
+        </output>
+      </ComposerEditorFrame>
+    );
+  }
+  return <module.ComposeSurface {...props} />;
+};
 
 type MessageViewContentProps = MessageViewProps &
   ReturnType<typeof useMessageViewData> & {
@@ -143,7 +137,6 @@ type MessageViewContentProps = MessageViewProps &
 
 const MessageViewContent = (props: MessageViewContentProps) => {
   const mobileDoneAction = useMobileDoneActionForViewport();
-  const reducedMotion = useReducedMotion() === true;
   // Frozen when opened, because the cache can gain the schedule mid-attempt.
   const [snoozeDialog, setSnoozeDialog] = useState<{
     action: MailSnoozeAction;
@@ -273,6 +266,8 @@ const MessageViewContent = (props: MessageViewContentProps) => {
       replyStatus?.pending === true ||
       replyStatus?.failed === true);
   const inlineComposerRef = useRef<HTMLDivElement | null>(null);
+  const replyBarRef = useRef<HTMLDivElement>(null);
+  const replyBarBounds = useRef<DOMRect | null>(null);
   const composeRevisionRef = useRef(0);
   if (threadScope.threadId !== message.threadId) {
     setThreadScope({ threadId: message.threadId });
@@ -297,21 +292,120 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     if (inlineDraft) {
       setActionDraft(draft);
     } else {
+      replyBarBounds.current =
+        replyBarRef.current?.getBoundingClientRect() ?? null;
       setInlineDraft(draft);
     }
-    const revision = composeRevisionRef.current;
-    requestAnimationFrame(() => {
-      if (composeRevisionRef.current !== revision) {
-        return;
-      }
-      inlineComposerRef.current?.scrollIntoView({
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
+  };
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const composer = inlineComposerRef.current;
+    const actions = replyBarRef.current;
+    if (!inlineDraft || !viewport || !composer || !actions) {
+      return;
+    }
+    const bar = replyBarBounds.current;
+    replyBarBounds.current = null;
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (!bar || bar.bottom > viewport.getBoundingClientRect().bottom) {
+      composer.scrollIntoView({
+        behavior: reducedMotion ? "instant" : "smooth",
         block: "nearest",
       });
+      return;
+    }
+
+    const animations: Animation[] = [];
+    let { scrollTop } = viewport;
+    const { clientHeight } = viewport;
+    const observer = new ResizeObserver(() => {
+      // The editor and forwarded attachments can finish loading after the first layout.
+      if (
+        viewport.scrollTop !== scrollTop ||
+        viewport.clientHeight !== clientHeight
+      ) {
+        observer.disconnect();
+        return;
+      }
+      viewport.scrollTop +=
+        composer.getBoundingClientRect().bottom - bar.bottom;
+      const shift = viewport.scrollTop - scrollTop;
+      ({ scrollTop } = viewport);
+      const mask = composer.firstElementChild;
+      const editor = mask?.firstElementChild;
+      if (reducedMotion || animations.length > 0 || !mask || !editor) {
+        return;
+      }
+
+      // Move the rounded mask over the editor without moving its toolbar.
+      composer.dataset.revealing = "";
+      const reveal = mask.animate(
+        {
+          transform: [
+            `translateY(calc(100% - ${bar.height}px))`,
+            "translateY(0)",
+          ],
+        },
+        composeReveal
+      );
+      reveal.onfinish = () => {
+        delete composer.dataset.revealing;
+      };
+      animations.push(
+        reveal,
+        editor.animate(
+          {
+            transform: [
+              `translateY(calc(${bar.height}px - 100%))`,
+              "translateY(0)",
+            ],
+          },
+          composeReveal
+        ),
+        actions.animate(
+          { opacity: [1, 0] },
+          {
+            duration: 150,
+            easing: "ease-out",
+          }
+        ),
+        editor.animate(
+          { opacity: [0, 1] },
+          {
+            delay: 80,
+            duration: 200,
+            easing: "ease-in-out",
+            fill: "backwards",
+          }
+        )
+      );
+      // Offset the scroll before paint so the messages move with the reveal.
+      if (shift) {
+        for (
+          let item = composer.parentElement?.previousElementSibling;
+          item;
+          item = item.previousElementSibling
+        ) {
+          animations.push(
+            item.animate(
+              [{ translate: `0 ${shift}px` }, { translate: "0 0" }],
+              composeReveal
+            )
+          );
+        }
+      }
     });
-  };
+    observer.observe(composer);
+    return () => {
+      observer.disconnect();
+      delete composer.dataset.revealing;
+      for (const animation of animations) {
+        animation.cancel();
+      }
+    };
+  }, [inlineDraft, actionDraft]);
   // Undo can finish after the inline composer closed, so the restore callback
   // reads the latest thread state instead of its closure.
   const restoreTargetRef = useRef({
@@ -1224,238 +1318,199 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                 Checking for scheduled replies…
               </output>
             ) : null}
-            {showInlineCompose && !focused && !replyQueue && (
-              <div
-                aria-hidden
-                className={cn(
-                  // oxlint-disable-next-line shadcn/no-arbitrary-values -- Only the unused space above the composer should animate.
-                  "shrink-0 basis-0 duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-safe:transition-[flex-grow]",
-                  { grow: !inlineDraft }
-                )}
-              />
-            )}
             {showInlineCompose ? (
               <div
-                className={cn("pt-6", {
-                  "-mx-1 @2xl:-mx-2": !inlineDraft && !focused && !replyQueue,
+                className={cn("shrink-0 pt-6", {
+                  "-mx-1 @2xl:-mx-2": !focused && !replyQueue,
+                  "mt-auto": !replyQueue,
                   "pt-9": focused,
                   relative: replyQueue,
                 })}
               >
-                <LazyMotion features={domMax} key={message.threadId}>
-                  <AnimatePresence initial={false} mode="popLayout">
-                    {inlineDraft ? (
-                      <m.div
-                        animate={{ height: "auto", opacity: 1 }}
-                        className="overflow-hidden"
-                        data-inline-compose-host
-                        exit={
-                          reducedMotion ? undefined : { height: 0, opacity: 0 }
+                <div
+                  className="group/composer relative data-revealing:overflow-clip data-revealing:rounded-lg"
+                  data-inline-compose-host={inlineDraft ? true : undefined}
+                  ref={inlineComposerRef}
+                >
+                  {inlineDraft ? (
+                    <div className="group-data-revealing/composer:overflow-clip group-data-revealing/composer:rounded-lg group-data-revealing/composer:bg-section">
+                      <div>
+                        <InlineComposeSurface
+                          actionDraft={actionDraft}
+                          demoMode={composeDemoMode}
+                          initialDraft={inlineDraft}
+                          key={inlineDraft.localId}
+                          mailboxId={mailboxId}
+                          managedDemoMode={composeManagedDemoMode}
+                          onClose={() => {
+                            setInlineDraft(null);
+                            setActionDraft(null);
+                          }}
+                          onSendConfirmed={queue.handleSendConfirmed}
+                          onManageSnippets={onManageSnippets}
+                          placementGuard={queue.placementGuard}
+                          onRestoreUndoneSend={restoreUndoneSend}
+                          persistDrafts={composePersistDrafts}
+                          senderEmail={currentUserEmail}
+                          senderMailbox={composeSenderMailbox}
+                          variant="inline"
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                  <div
+                    className={cn({
+                      "absolute inset-x-0 bottom-0 opacity-0": inlineDraft,
+                    })}
+                    inert={!!inlineDraft}
+                    ref={replyBarRef}
+                  >
+                    <ComposerActionBar
+                      onFocus={() => {
+                        void loadComposeWorkspace();
+                      }}
+                      onPointerEnter={() => {
+                        void loadComposeWorkspace();
+                      }}
+                    >
+                      <Button
+                        disabled={
+                          !hotkeyLinkedDraftMessage && isBodyRefreshPending
                         }
-                        initial={
-                          reducedMotion
-                            ? false
-                            : {
-                                height: INLINE_REPLY_BAR_HEIGHT,
-                                opacity: 0,
-                              }
-                        }
-                        key="inline-compose"
-                        ref={inlineComposerRef}
-                        transition={{
-                          ...inlineComposeTransition,
-                          opacity: inlineComposeFadeTransition,
+                        className="min-w-32 flex-1"
+                        onClick={() => {
+                          replyToMessage(hotkeyMessage);
                         }}
+                        type="button"
+                        size="auto"
+                        variant="ghost"
                       >
-                        <Suspense
-                          fallback={
-                            <ComposerEditorFrame className="min-h-42">
-                              <output
-                                aria-live="polite"
-                                className="grid flex-1 place-items-center text-body-sm text-muted-fg"
-                              >
-                                Loading composer…
-                              </output>
-                            </ComposerEditorFrame>
+                        <Icon
+                          aria-hidden
+                          icon={
+                            hotkeyLinkedDraftMessage ? Edit01Icon : ReplyIcon
                           }
+                        />
+                        <Text
+                          as="span"
+                          className="min-w-0"
+                          size="sm"
+                          tone="muted"
+                          truncate
                         >
-                          <InlineComposeSurface
-                            actionDraft={actionDraft}
-                            demoMode={composeDemoMode}
-                            initialDraft={inlineDraft}
-                            key={inlineDraft.localId}
-                            mailboxId={mailboxId}
-                            managedDemoMode={composeManagedDemoMode}
-                            onClose={() => {
-                              setInlineDraft(null);
-                              setActionDraft(null);
-                            }}
-                            onSendConfirmed={queue.handleSendConfirmed}
-                            onManageSnippets={onManageSnippets}
-                            placementGuard={queue.placementGuard}
-                            onRestoreUndoneSend={restoreUndoneSend}
-                            persistDrafts={composePersistDrafts}
-                            senderEmail={currentUserEmail}
-                            senderMailbox={composeSenderMailbox}
-                            variant="inline"
+                          {hotkeyLinkedDraftMessage
+                            ? "Continue draft"
+                            : `Reply to ${replyTargetLabel}`}
+                        </Text>
+                        {hotkeyLinkedDraftMessage ? null : (
+                          <ShortcutHint
+                            className="ml-2 hidden @sm:inline-flex"
+                            shortcutId="detail-reply"
                           />
-                        </Suspense>
-                      </m.div>
-                    ) : (
-                      <m.div
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        initial={{ opacity: 0 }}
-                        key="inline-reply-bar"
-                        transition={
-                          reducedMotion
-                            ? { duration: 0 }
-                            : inlineComposeFadeTransition
-                        }
-                      >
-                        <ComposerActionBar>
+                        )}
+                      </Button>
+                      {showReplyAll ? (
+                        <IconButtonTooltip label="Reply all">
                           <Button
-                            disabled={
-                              !hotkeyLinkedDraftMessage && isBodyRefreshPending
-                            }
-                            className="min-w-32 flex-1"
+                            aria-label="Reply all"
+                            disabled={isBodyRefreshPending}
                             onClick={() => {
-                              replyToMessage(hotkeyMessage);
+                              openInlineCompose(
+                                buildComposeDraftFromMessageAction({
+                                  action: "reply-all",
+                                  currentUserEmail,
+                                  existingDraftMessage:
+                                    findLinkedDraftForMessage(
+                                      threadMessages,
+                                      hotkeyMessage,
+                                      "reply-all"
+                                    ),
+                                  message: hotkeyMessage,
+                                  senderDomain,
+                                })
+                              );
                             }}
+                            size="sm"
                             type="button"
-                            size="auto"
                             variant="ghost"
                           >
-                            <Icon
-                              aria-hidden
-                              icon={
-                                hotkeyLinkedDraftMessage
-                                  ? Edit01Icon
-                                  : ReplyIcon
-                              }
-                            />
-                            <Text
-                              as="span"
-                              className="min-w-0"
-                              size="sm"
-                              tone="muted"
-                              truncate
-                            >
-                              {hotkeyLinkedDraftMessage
-                                ? "Continue draft"
-                                : `Reply to ${replyTargetLabel}`}
-                            </Text>
-                            {hotkeyLinkedDraftMessage ? null : (
+                            <Icon aria-hidden icon={ReplyAllIcon} />
+                            <span className="hidden items-center @sm:inline-flex">
+                              Reply all
                               <ShortcutHint
-                                className="ml-2 hidden @sm:inline-flex"
-                                shortcutId="detail-reply"
+                                className="ml-4"
+                                shortcutId="detail-reply-all"
                               />
-                            )}
+                            </span>
                           </Button>
-                          {showReplyAll ? (
-                            <IconButtonTooltip label="Reply all">
-                              <Button
-                                aria-label="Reply all"
-                                disabled={isBodyRefreshPending}
-                                onClick={() => {
-                                  openInlineCompose(
-                                    buildComposeDraftFromMessageAction({
-                                      action: "reply-all",
-                                      currentUserEmail,
-                                      existingDraftMessage:
-                                        findLinkedDraftForMessage(
-                                          threadMessages,
-                                          hotkeyMessage,
-                                          "reply-all"
-                                        ),
-                                      message: hotkeyMessage,
-                                      senderDomain,
-                                    })
-                                  );
-                                }}
-                                size="sm"
-                                type="button"
-                                variant="ghost"
-                              >
-                                <Icon aria-hidden icon={ReplyAllIcon} />
-                                <span className="hidden items-center @sm:inline-flex">
-                                  Reply all
-                                  <ShortcutHint
-                                    className="ml-4"
-                                    shortcutId="detail-reply-all"
-                                  />
-                                </span>
-                              </Button>
-                            </IconButtonTooltip>
-                          ) : null}
-                          {hotkeyMessage.id === latestMessage.id &&
-                          !hotkeyLinkedDraftMessage &&
-                          composeDemoMode !== true &&
-                          composeManagedDemoMode !== true ? (
-                            <Button
-                              disabled={
-                                suggestReply.isPending || isBodyRefreshPending
-                              }
-                              onClick={requestSuggestedReply}
-                              size="sm"
-                              type="button"
-                              variant="ghost"
-                            >
-                              <Icon
-                                aria-hidden
-                                animation={
-                                  suggestReply.isPending ? "spin" : undefined
-                                }
-                                icon={
-                                  suggestReply.isPending
-                                    ? Loading03Icon
-                                    : SparklesIcon
-                                }
-                              />
-                              <span aria-live="polite">
-                                {suggestReply.isPending
-                                  ? "Suggesting reply…"
-                                  : "Suggest reply"}
-                              </span>
-                            </Button>
-                          ) : null}
-                          <IconButtonTooltip
-                            label={
-                              forwardDraftMessage
-                                ? "Continue forward draft"
-                                : "New forward"
+                        </IconButtonTooltip>
+                      ) : null}
+                      {hotkeyMessage.id === latestMessage.id &&
+                      !hotkeyLinkedDraftMessage &&
+                      composeDemoMode !== true &&
+                      composeManagedDemoMode !== true ? (
+                        <Button
+                          disabled={
+                            suggestReply.isPending || isBodyRefreshPending
+                          }
+                          onClick={requestSuggestedReply}
+                          size="sm"
+                          type="button"
+                          variant="ghost"
+                        >
+                          <Icon
+                            aria-hidden
+                            animation={
+                              suggestReply.isPending ? "spin" : undefined
                             }
-                          >
-                            <Button
-                              aria-label={
-                                forwardDraftMessage
-                                  ? "Continue forward draft"
-                                  : "New forward"
-                              }
-                              disabled={isBodyRefreshPending}
-                              onClick={() => {
-                                openInlineCompose(
-                                  buildComposeDraftFromMessageAction({
-                                    action: "forward",
-                                    currentUserEmail,
-                                    existingDraftMessage: forwardDraftMessage,
-                                    message: hotkeyMessage,
-                                    senderDomain,
-                                  })
-                                );
-                              }}
-                              size="icon-sm"
-                              type="button"
-                              variant="ghost"
-                            >
-                              <Icon aria-hidden icon={ArrowTurnForwardIcon} />
-                            </Button>
-                          </IconButtonTooltip>
-                        </ComposerActionBar>
-                      </m.div>
-                    )}
-                  </AnimatePresence>
-                </LazyMotion>
+                            icon={
+                              suggestReply.isPending
+                                ? Loading03Icon
+                                : SparklesIcon
+                            }
+                          />
+                          <span aria-live="polite">
+                            {suggestReply.isPending
+                              ? "Suggesting reply…"
+                              : "Suggest reply"}
+                          </span>
+                        </Button>
+                      ) : null}
+                      <IconButtonTooltip
+                        label={
+                          forwardDraftMessage
+                            ? "Continue forward draft"
+                            : "New forward"
+                        }
+                      >
+                        <Button
+                          aria-label={
+                            forwardDraftMessage
+                              ? "Continue forward draft"
+                              : "New forward"
+                          }
+                          disabled={isBodyRefreshPending}
+                          onClick={() => {
+                            openInlineCompose(
+                              buildComposeDraftFromMessageAction({
+                                action: "forward",
+                                currentUserEmail,
+                                existingDraftMessage: forwardDraftMessage,
+                                message: hotkeyMessage,
+                                senderDomain,
+                              })
+                            );
+                          }}
+                          size="icon-sm"
+                          type="button"
+                          variant="ghost"
+                        >
+                          <Icon aria-hidden icon={ArrowTurnForwardIcon} />
+                        </Button>
+                      </IconButtonTooltip>
+                    </ComposerActionBar>
+                  </div>
+                </div>
                 {replyQueue && inlineDraft ? (
                   <ReplySource
                     anchor={(actionDraft ?? inlineDraft).draftAnchor}
