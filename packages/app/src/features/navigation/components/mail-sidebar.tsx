@@ -391,6 +391,58 @@ const SidebarInboxSection = ({
   };
   const sections: (SidebarSection & { content: ReactNode })[] = [];
   const mailboxItems: MailNavigationEntry[] = [];
+  const compose = (
+    <WorkspaceSidebarButton
+      mode={mode}
+      treatment="primary"
+      aria-label={rail ? "Compose" : undefined}
+      disabled={
+        !selectedMailboxId ||
+        embedded === true ||
+        selectedMailboxProvider === "api" ||
+        (allInboxesActive
+          ? !groups.some((group) =>
+              group.mailboxes.some(
+                (mailbox) =>
+                  mailbox.provider !== "api" &&
+                  mailbox.connectionStatus === "connected" &&
+                  mailbox.grantRole !== "reader"
+              )
+            )
+          : selectedMailboxGrantRole === "reader")
+      }
+      onClick={handleComposeNewMail}
+      onFocus={preloadCompose}
+      onMouseEnter={preloadCompose}
+      onPointerDown={(event) => {
+        if (event.button !== 0) {
+          event.preventDefault();
+          return;
+        }
+        preloadCompose();
+      }}
+      type="button"
+    >
+      <Icon icon={Edit01Icon} />
+      {!rail && <span className={sidebarLabelMotionClassName}>Compose</span>}
+      {!rail &&
+      embedded !== true &&
+      selectedMailboxProvider !== "api" &&
+      selectedMailboxId ? (
+        <ShortcutHint className="ml-auto" shortcutId="compose" />
+      ) : null}
+    </WorkspaceSidebarButton>
+  );
+  sections.push({
+    content: rail ? (
+      <IconButtonTooltip label="Compose">{compose}</IconButtonTooltip>
+    ) : (
+      compose
+    ),
+    icon: Edit01Icon,
+    id: "compose",
+    label: "Compose",
+  });
   if (embedded !== true) {
     const destinations = [
       {
@@ -434,16 +486,16 @@ const SidebarInboxSection = ({
         ),
       });
     }
-    const calendar = {
+    const calendarEntry = {
       icon: Calendar03Icon,
       id: "calendar",
       label: "Calendar",
     };
-    mailboxItems.push({
-      ...calendar,
+    sections.push({
+      ...calendarEntry,
       content: (
         <SidebarMailboxNavItem
-          entry={calendar}
+          entry={calendarEntry}
           mailboxSearch={{
             mailboxId: selectedMailboxId,
             workspace: "calendar",
@@ -467,8 +519,6 @@ const SidebarInboxSection = ({
   const mailLayout = {
     more: preferences.more[SIDEBAR_MAIL],
     order: preferences.order[SIDEBAR_MAIL],
-    separateAfter:
-      preferences.order[SIDEBAR_MAIL] === undefined ? "calendar" : undefined,
   };
   sections.push({
     content: (
@@ -487,11 +537,9 @@ const SidebarInboxSection = ({
         selectedMailbox={activeDestination ? null : selectedMailbox}
       />
     ),
+    group: { items: mailboxItems, layout: mailLayout, orderKey: SIDEBAR_MAIL },
     id: SIDEBAR_MAIL,
-    items: mailboxItems,
     label: "Mail",
-    layout: mailLayout,
-    orderKey: SIDEBAR_MAIL,
   });
   if (embedded !== true && selectedMailboxId !== null) {
     const toolLayout = {
@@ -500,7 +548,7 @@ const SidebarInboxSection = ({
     };
     sections.push({
       content: (
-        <Collapsible defaultOpen className="mt-5 w-full">
+        <Collapsible defaultOpen className="w-full">
           <div className="flex h-6 items-center px-2.5">
             <CollapsibleTrigger variant="navigation">Tools</CollapsibleTrigger>
           </div>
@@ -516,11 +564,9 @@ const SidebarInboxSection = ({
           </CollapsiblePanel>
         </Collapsible>
       ),
+      group: { items: toolItems, layout: toolLayout, orderKey: SIDEBAR_TOOLS },
       id: SIDEBAR_TOOLS,
-      items: toolItems,
       label: "Tools",
-      layout: toolLayout,
-      orderKey: SIDEBAR_TOOLS,
     });
   }
   if (allInboxesActive || selectedMailboxProvider !== "api") {
@@ -560,102 +606,53 @@ const SidebarInboxSection = ({
           searchQuery={searchQuery}
         />
       ),
+      group: {
+        items: labelItems[labelOrderKey] ?? [],
+        layout: labelLayout,
+        orderKey: labelOrderKey,
+      },
       id: "labels",
-      items: labelItems[labelOrderKey] ?? [],
       label: "Labels",
-      layout: labelLayout,
-      orderKey: labelOrderKey,
     });
   }
 
-  const compose = (
-    <WorkspaceSidebarButton
-      mode={mode}
-      treatment="primary"
-      aria-label={rail ? "Compose" : undefined}
-      disabled={
-        !selectedMailboxId ||
-        embedded === true ||
-        selectedMailboxProvider === "api" ||
-        (allInboxesActive
-          ? !groups.some((group) =>
-              group.mailboxes.some(
-                (mailbox) =>
-                  mailbox.provider !== "api" &&
-                  mailbox.connectionStatus === "connected" &&
-                  mailbox.grantRole !== "reader"
-              )
-            )
-          : selectedMailboxGrantRole === "reader")
-      }
-      onClick={handleComposeNewMail}
-      onFocus={preloadCompose}
-      onMouseEnter={preloadCompose}
-      onPointerDown={(event) => {
-        if (event.button !== 0) {
-          event.preventDefault();
-          return;
-        }
-        preloadCompose();
-      }}
-      type="button"
-    >
-      <Icon icon={Edit01Icon} />
-      {!rail && <span className={sidebarLabelMotionClassName}>Compose</span>}
-      {!rail &&
-      embedded !== true &&
-      selectedMailboxProvider !== "api" &&
-      selectedMailboxId ? (
-        <ShortcutHint className="ml-auto" shortcutId="compose" />
-      ) : null}
-    </WorkspaceSidebarButton>
-  );
   return (
     <>
       <LazyMotion features={domMax}>
         <LayoutGroup>
-          <m.div
-            className={cn({
-              "justify-center": rail,
-              "mt-2": mode === "expanded",
-              "mt-3 p-1": mode === "standard",
-              "mt-4 flex": rail || mode === "preview",
-            })}
-            layout="position"
-            transition={reorderLayoutTransition}
-          >
-            {rail ? (
-              <IconButtonTooltip label="Compose">{compose}</IconButtonTooltip>
-            ) : (
-              compose
-            )}
-          </m.div>
           <SidebarCustomizeMotionContext value={customizing}>
             <m.div
-              className={cn("relative min-h-0 flex-1 overflow-y-auto", {
-                "mt-2 p-1": mode === "standard",
-                "mt-4": mode === "expanded",
-                "mt-4.5": rail || mode === "preview",
-              })}
+              className={cn(
+                "relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto",
+                {
+                  "mt-2": mode === "expanded",
+                  "mt-3 p-1": mode === "standard",
+                  "mt-4": rail,
+                }
+              )}
               layoutScroll
             >
               {orderSidebarEntries(
                 sections,
                 preferences.order[SIDEBAR_SECTIONS]
-              ).map((section) => (
-                <m.div
-                  key={section.id}
-                  className={cn({
-                    [sidebarLabelMotionClassName]:
-                      section.orderKey !== SIDEBAR_MAIL,
-                  })}
-                  hidden={rail && section.orderKey !== SIDEBAR_MAIL}
-                  layout="position"
-                  transition={reorderLayoutTransition}
-                >
-                  {section.content}
-                </m.div>
-              ))}
+              ).map((section) => {
+                const expandedOnly =
+                  section.group !== undefined && section.id !== SIDEBAR_MAIL;
+                return (
+                  <m.div
+                    key={section.id}
+                    className={cn("shrink-0", {
+                      "flex justify-center": rail && !section.group,
+                      [sidebarLabelMotionClassName]: expandedOnly,
+                    })}
+                    hidden={rail && expandedOnly}
+                    layout="position"
+                    transition={reorderLayoutTransition}
+                  >
+                    {section.content}
+                  </m.div>
+                );
+              })}
             </m.div>
           </SidebarCustomizeMotionContext>
         </LayoutGroup>
@@ -733,7 +730,7 @@ const SidebarContent = ({
   switcherSide = "right",
 }: SidebarContentProps) => {
   const mode = use(SidebarMode);
-  const stacked = mode === "rail" || mode === "preview";
+  const rail = mode === "rail";
   const [customizing, setCustomizing] = useState(false);
   const handleCustomize = useCallback(() => {
     setCustomizing(true);
@@ -788,7 +785,7 @@ const SidebarContent = ({
               );
             }
           }}
-          size={stacked ? "icon" : "icon-sm"}
+          size={rail ? "icon" : "icon-sm"}
           variant="ghost"
         >
           <Icon aria-hidden icon={SidebarLeftIcon} />
@@ -802,7 +799,7 @@ const SidebarContent = ({
         <div
           className={cn("flex min-h-0 flex-1 flex-col", {
             "px-3.5 pt-7 pb-4": mode === "expanded",
-            "px-4 pt-8 pb-4.5": stacked,
+            "px-4 pt-8 pb-4.5": rail,
             "px-4 py-6": mode === "standard",
           })}
         >
@@ -834,7 +831,7 @@ const SidebarContent = ({
               unifiedInboxExcludedIds={excludedIds}
             />
 
-            {!stacked && toggle}
+            {!rail && toggle}
             {embedded && (
               <IconButtonTooltip label="Customize sidebar">
                 <Button
@@ -905,7 +902,7 @@ const SidebarContent = ({
               })}
             >
               <SidebarFooterLinks
-                expand={stacked ? toggle : undefined}
+                expand={rail ? toggle : undefined}
                 onRequestClose={onRequestClose}
                 onCustomize={handleCustomize}
               />
@@ -925,22 +922,11 @@ export const MailSidebar = ({
   const { preferences, updatePreferences } = useSidebarPreferences(
     sidebarProps.userId
   );
-  const agenda = sidebarProps.activeDestination === "today";
-  const [agendaExpanded, setAgendaExpanded] = useState(false);
-  if (!agenda && agendaExpanded) {
-    setAgendaExpanded(false);
-  }
-  const collapsed = agenda ? !agendaExpanded : preferences.collapsed === true;
+  const collapsed = preferences.collapsed === true;
   const resizeSidebar = (next: SidebarSize) => {
-    if (agenda) {
-      setAgendaExpanded(!next.collapsed);
-      if (next.width === undefined) {
-        return;
-      }
-    }
     updatePreferences((current) => ({
       ...current,
-      collapsed: agenda ? current.collapsed : next.collapsed,
+      collapsed: next.collapsed,
       width: next.width ?? current.width,
     }));
   };

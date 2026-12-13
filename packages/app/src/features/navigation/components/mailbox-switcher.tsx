@@ -28,7 +28,10 @@ import {
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { loadCombinedMailPanels } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
-import { appEaseOut } from "@quieter/app/features/motion/app-motion";
+import {
+  appEaseOut,
+  appMotionDuration,
+} from "@quieter/app/features/motion/app-motion";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { Button, LinkButton } from "@quieter/ui/button";
@@ -48,13 +51,17 @@ import {
   reorderAnimation,
   reorderTransition,
 } from "@quieter/ui/reorder-motion";
-import {
-  sidebarLabelMotionClassName,
-  WorkspaceSidebarButton,
-} from "@quieter/ui/workspace-sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
+import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { animate, m, useMotionValue, useReducedMotion } from "motion/react";
+import {
+  animate,
+  AnimatePresence,
+  m,
+  useMotionValue,
+  useReducedMotion,
+} from "motion/react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -998,6 +1005,16 @@ export const MailboxSwitcherDropdown = ({
     setOrderAnnouncement(`${from.label} moved to position ${to.index + 1}.`);
   };
 
+  const reducedMotion = useReducedMotion();
+  const switcherMotion = {
+    animate: { opacity: 1 },
+    exit: { opacity: 0 },
+    initial: { opacity: 0 },
+    transition: {
+      duration: reducedMotion === true ? 0 : appMotionDuration.feedback,
+      ease: appEaseOut,
+    },
+  };
   const trigger = (
     <DropdownMenuTrigger
       disabled={loadingEmpty}
@@ -1006,40 +1023,41 @@ export const MailboxSwitcherDropdown = ({
       nativeButton
     >
       <span className="sr-only">
-        Switch mailbox, {rail ? currentLabel : null}
+        Switch mailbox, {currentLabel}
+        {!rail && `, ${currentSecondaryLabel}`}
       </span>
-      {rail ? (
-        <span
-          aria-hidden
-          className="flex size-7.5 items-center justify-center rounded-md bg-fg text-body-lg font-semibold text-bg"
-        >
-          {new Intl.Segmenter()
-            .segment(currentLabel)
-            .containing(0)
-            ?.segment.toUpperCase()}
-        </span>
-      ) : (
-        <div className={cn("min-w-0 flex-1", sidebarLabelMotionClassName)}>
-          <div className="flex items-center gap-1.5">
-            <p
-              className={cn("truncate text-body-sm/5 font-medium text-fg", {
-                "leading-4": mode === "preview",
-              })}
-            >
-              {currentLabel}
-            </p>
-            <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
-          </div>
-          <p
-            className={cn("truncate text-caption text-muted-fg", {
-              "leading-3.5": mode === "preview",
-              "mt-1": mode !== "preview",
-            })}
+      <AnimatePresence initial={false} mode="popLayout">
+        {rail ? (
+          <m.span
+            key="avatar"
+            {...switcherMotion}
+            aria-hidden
+            className="flex size-7.5 items-center justify-center rounded-md bg-fg text-body-lg font-semibold text-bg"
           >
-            {currentSecondaryLabel}
-          </p>
-        </div>
-      )}
+            {new Intl.Segmenter()
+              .segment(currentLabel)
+              .containing(0)
+              ?.segment.toUpperCase()}
+          </m.span>
+        ) : (
+          <m.div
+            key="summary"
+            {...switcherMotion}
+            aria-hidden
+            className="min-w-0 flex-1 text-left"
+          >
+            <div className="flex items-center gap-1.5">
+              <p className="truncate text-body-sm/5 font-medium text-fg">
+                {currentLabel}
+              </p>
+              <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
+            </div>
+            <p className="mt-1 truncate text-caption text-muted-fg">
+              {currentSecondaryLabel}
+            </p>
+          </m.div>
+        )}
+      </AnimatePresence>
       {hasOtherUnread && (
         <span className="sr-only">, unread mail in other mailboxes</span>
       )}
@@ -1073,11 +1091,10 @@ export const MailboxSwitcherDropdown = ({
       open={isOpen}
     >
       <div className="relative min-w-0 flex-1 rounded-md hover:bg-control-hover">
-        {rail ? (
-          <IconButtonTooltip label={currentLabel}>{trigger}</IconButtonTooltip>
-        ) : (
-          trigger
-        )}
+        <Tooltip disabled={!rail}>
+          <TooltipTrigger render={<div />}>{trigger}</TooltipTrigger>
+          <TooltipContent>{currentLabel}</TooltipContent>
+        </Tooltip>
       </div>
 
       <DropdownMenuContent

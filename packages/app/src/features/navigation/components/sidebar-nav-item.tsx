@@ -79,7 +79,6 @@ export const SidebarNavItem = ({
       className={cn("group relative flex w-full items-center", {
         "hover:bg-control-hover [[data-popover-popup]_&]:hover:bg-popover-highlight":
           active !== true,
-        "my-0.5 rounded-sm": mode === "preview",
         "my-px rounded-sm": mode === "expanded",
         "rounded-md py-px": mode === "standard",
       })}

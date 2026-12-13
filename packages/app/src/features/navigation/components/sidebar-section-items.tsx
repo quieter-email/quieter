@@ -40,7 +40,6 @@ export const SidebarSectionItems = <T extends { id: string }>({
   const reducedMotion = useReducedMotion() === true;
   const animateVisibility = customizing && !reducedMotion;
   const { primary, secondary } = groupSidebarEntries(items, layout);
-  const mode = use(SidebarMode);
 
   return (
     <AnimatePresence initial={false} mode="popLayout">
@@ -55,12 +54,6 @@ export const SidebarSectionItems = <T extends { id: string }>({
           transition={rowTransition}
         >
           {renderItem(item)}
-          {item.id === layout.separateAfter &&
-            (mode === "rail" || mode === "preview" ? (
-              <div className="mx-auto my-3 h-px w-5 bg-fg/10" />
-            ) : (
-              <div className="h-3.5" />
-            ))}
         </m.div>
       ))}
       {secondary.length > 0 && (

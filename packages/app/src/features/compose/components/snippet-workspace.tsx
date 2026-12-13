@@ -476,7 +476,7 @@ export const SnippetWorkspace = ({
   }
 
   return (
-    <WorkspaceSection>
+    <WorkspaceSection className="lg:left-0">
       <WorkspaceHeader className="@container">
         <MailSubviewHeader
           onOpenSidebar={onOpenSidebar}
