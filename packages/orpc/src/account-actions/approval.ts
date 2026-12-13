@@ -8,6 +8,7 @@ import type {
   AccountChange,
   ActionResult,
 } from "./contracts";
+import { mcpSendApproval } from "./guide";
 
 export const mcpAuthorizationSchema = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("explicit") }),
@@ -83,7 +84,7 @@ const requireMcpApproval = (input: {
       "Show the user what will be removed, then repeat with the returned authorization once they confirm.",
     delete:
       "Show the user what will be removed, then repeat with the returned authorization once they confirm.",
-    send: "Show the user the recipients, subject, body, and any attachments, then repeat with the returned authorization once they confirm. If the user in chat already asked to send directly, or this is a test or non-human email, pass send_without_review.",
+    send: mcpSendApproval,
   };
   const structuredContent = {
     action: input.action,

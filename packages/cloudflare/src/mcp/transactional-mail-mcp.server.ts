@@ -14,10 +14,7 @@ import {
   registerTransactionalMailDeliveryTools,
   registerTransactionalMailSendTool,
 } from "@quieter/orpc/account-actions";
-import type {
-  SendTransactionalMail,
-  TransactionalMailAccess,
-} from "@quieter/orpc/account-actions";
+import type { SendTransactionalMail } from "@quieter/orpc/account-actions";
 import { z } from "zod";
 
 import { authorizeOrganizationApiKey } from "../public-http/organization-api-auth";
@@ -33,23 +30,6 @@ const serverInfo = {
 const serverInstructions =
   "Use send_email to send transactional mail from this team's verified domains. Use transactional_get_delivery with the returned message ID to check delivery. Use transactional_list_suppressions to see which addresses are blocked.";
 
-export const registerTransactionalMailTools = (
-  server: McpServer,
-  access: TransactionalMailAccess,
-  sendTransactionalMail?: SendTransactionalMail
-) => {
-  const registrar = mcpToolRegistrar(server);
-  const reportingAccess = { ...access, reportFailure: reportServerError };
-  if (!("mcpPermissions" in access) || access.mcpPermissions?.send !== false) {
-    registerTransactionalMailSendTool(
-      registrar,
-      reportingAccess,
-      sendTransactionalMail
-    );
-  }
-  registerTransactionalMailDeliveryTools(registrar, reportingAccess);
-};
-
 export const buildTransactionalMailMcpServer = (input: {
   organizationId: string;
   sendTransactionalMail?: SendTransactionalMail;
@@ -57,11 +37,17 @@ export const buildTransactionalMailMcpServer = (input: {
   const server = new McpServer(serverInfo, {
     instructions: serverInstructions,
   });
-  registerTransactionalMailTools(
-    server,
-    { organizationId: input.organizationId },
+  const registrar = mcpToolRegistrar(server);
+  const access = {
+    organizationId: input.organizationId,
+    reportFailure: reportServerError,
+  };
+  registerTransactionalMailSendTool(
+    registrar,
+    access,
     input.sendTransactionalMail
   );
+  registerTransactionalMailDeliveryTools(registrar, access);
   return server;
 };
 

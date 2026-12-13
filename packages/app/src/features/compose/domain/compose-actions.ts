@@ -3,10 +3,7 @@ import {
   createEmptyComposeDraft,
   textToComposeBodyHtml,
 } from "@quieter/app/features/compose/domain/draft";
-import type {
-  ComposeDraftState,
-  ComposeReplyContext,
-} from "@quieter/app/features/compose/domain/draft";
+import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { parseSender } from "@quieter/app/lib/gmail/message-utils";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 import { buildComposeMessageQuotes } from "@quieter/mail/compose/message-quote";
@@ -20,7 +17,7 @@ import {
   composeSenderAddressSchema,
   pickReplySenderAddress,
 } from "@quieter/mail/compose/sender";
-import { extractMessageIds } from "@quieter/mail/message-id";
+import { buildReplyContext } from "@quieter/mail/message-id";
 
 type ComposeActionType = "reply" | "reply-all" | "forward";
 
@@ -107,34 +104,6 @@ const withSubjectPrefix = (
     return normalizedSubject;
   }
   return `${prefix} ${normalizedSubject}`;
-};
-
-const buildReplyContext = (
-  message: MessageListItem,
-  options?: { useInReplyTo?: boolean }
-): ComposeReplyContext | null => {
-  const threadId = message.threadId?.trim();
-  if (!threadId) {
-    return null;
-  }
-
-  const messageHeaderId = (
-    options?.useInReplyTo === true ? message.inReplyTo : message.messageHeaderId
-  )?.trim();
-  const references = [
-    ...new Set([
-      ...extractMessageIds(message.references),
-      ...(messageHeaderId !== undefined && messageHeaderId !== ""
-        ? [messageHeaderId]
-        : []),
-    ]),
-  ];
-
-  return {
-    messageHeaderId,
-    references,
-    threadId,
-  };
 };
 
 const buildDraftAnchor = (

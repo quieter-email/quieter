@@ -186,7 +186,7 @@ export const orpcActions = {
     getComposeDelivery: "internal",
     getComposeSendStatus: [
       "read",
-      "Check whether a send is pending, sent, or rejected. A definitive rejection includes refusals, failures, and cancellations.",
+      "Check a send using mailboxId and sendOperationId. Pending or unknown sends may still complete. Rejected means a confirmed failure or cancellation.",
     ],
     getDraft: ["read", "Read a saved draft and attachment references."],
     getGmailMailboxPreferences: "internal",
@@ -214,7 +214,7 @@ export const orpcActions = {
     getMessageInspector: ["read", "Inspect a message's headers and metadata."],
     getThread: [
       "read",
-      "Read a conversation and its full message bodies. Use the mailboxId and threadId from listThreads.",
+      "Read a conversation and its full message bodies. Use mailboxId and threadId from listThreads. To reply, copy the parent message's replyContext.",
     ],
     listConversationRows: "internal",
     listDomainCatchAllTargets: [
@@ -251,7 +251,7 @@ export const orpcActions = {
     listRecipientSuggestions: "internal",
     listThreads: [
       "read",
-      "Search or browse one Gmail, managed, or transactional mailbox. Pass query, category, and optional pageToken.",
+      'Browse or search a mailbox with optional query and pageToken. Category defaults to inbox. Use category "all" for broader searches, "trash" for Trash or "spam" for Spam.',
     ],
     listVerificationCodes: [
       "read",
@@ -290,11 +290,11 @@ export const orpcActions = {
     ],
     sendDraft: [
       "send",
-      "Send a draft with the full message content and a new sendOperationId UUID.",
+      "Send the full draft with a new draft.sendOperationId UUID. Reuse it for retries.",
     ],
     sendMessage: [
       "send",
-      "Send a new mail message, reply, or forward with a new sendOperationId UUID.",
+      "Send a new message, reply, or forward with a new message.sendOperationId UUID. Reuse it for retries. For replies, copy message.replyContext from mail.getThread.",
     ],
     setDefaultMailbox: ["write", "Set the default mailbox."],
     setGmailAutoLabeling: ["write", "Change automatic labeling for Gmail."],
@@ -498,7 +498,7 @@ export const orpcActions = {
     count: "internal",
     create: [
       "send",
-      "Schedule a full message using a new sendOperationId UUID.",
+      "Schedule a full message using a new message.sendOperationId UUID. If interrupted, check scheduledSends.getByOperation with the same mailboxId and sendOperationId before retrying.",
     ],
     getByOperation: ["read", "Look up a scheduled send by operation ID."],
     list: ["read", "List queued and failed scheduled sends for a mailbox."],
@@ -540,11 +540,20 @@ export const resolveOrpcAction = async (name: string) => {
   };
 };
 
-export const parseActionInput = (schema: z.ZodType, input: unknown) => {
-  const parsed = schema.safeParse(input);
+export const parseActionInput = <Schema extends z.ZodType>(
+  schema: Schema,
+  input: unknown,
+  field?: string
+): z.output<Schema> => {
+  const parsed = z.safeParse(schema, input);
   if (!parsed.success) {
     throw new ORPCError("BAD_REQUEST", {
-      message: z.prettifyError(parsed.error),
+      message: z.prettifyError({
+        issues: parsed.error.issues.map(({ message, path }) => ({
+          message,
+          path: ["input", ...(field ? [field] : []), ...path],
+        })),
+      }),
     });
   }
   return parsed.data;
