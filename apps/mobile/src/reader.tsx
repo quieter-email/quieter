@@ -65,6 +65,7 @@ import { ReaderLabels, ReaderReminder, ReaderSnooze } from "./reader-tools";
 
 type ReaderProps = {
   backLabel: string;
+  showMailbox?: boolean;
   provider: MailboxProvider;
   capabilities: MailboxCapabilities;
   client: MobileClient;
@@ -337,6 +338,7 @@ export const ConversationReader = (props: ReaderProps) => (
 
 const Conversation = ({
   backLabel,
+  showMailbox = false,
   provider,
   capabilities,
   client,
@@ -877,6 +879,14 @@ const Conversation = ({
             >
               {subject}
             </Text>
+            {showMailbox && (
+              <Text
+                style={[styles.caption, { color: colors.muted }]}
+                selectable
+              >
+                {mailboxAddress}
+              </Text>
+            )}
             {earlier.length > 0 || visibleLabels.length > 0 || important ? (
               <View style={styles.metadata}>
                 {important && (
@@ -1078,7 +1088,7 @@ const Conversation = ({
                 }}
                 style={({ pressed }) => [
                   styles.barLabel,
-                  pressed && styles.dim,
+                  (pressed || checking) && styles.dim,
                 ]}
               >
                 <Icon name={actionIcons[replyAction]} size={17} />
@@ -1121,7 +1131,7 @@ const Conversation = ({
                 }}
                 style={({ pressed }) => [
                   styles.barLabel,
-                  (pressed || action.isPending) && styles.dim,
+                  (pressed || checking || action.isPending) && styles.dim,
                 ]}
               >
                 <Icon name={done ? "Inbox" : "CircleCheck"} size={17} />

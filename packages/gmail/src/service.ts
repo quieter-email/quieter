@@ -17,6 +17,7 @@ import {
 } from "@quieter/mail/message-content";
 import {
   isIncomingInboxMessage,
+  FILE_METADATA_PAGE_LIMIT,
   MAILBOX_LABELS,
   MAIL_UNREAD_LABEL,
   getLatestConversationMessageId,
@@ -1967,6 +1968,7 @@ const buildMailboxThreadRows = async (
     preferredAnchorIds,
     signal,
   } = options ?? {};
+  let remainingFiles = FILE_METADATA_PAGE_LIMIT;
   const rows = threads.flatMap((thread) => {
     if (!thread) {
       return [];
@@ -2023,30 +2025,40 @@ const buildMailboxThreadRows = async (
     const folder = getMailConversationFolder(anchor);
     const summaryMessages =
       draftIds?.has(anchor.id) === true ? threadMessages : messages;
-    const threadFiles: MessageListItem["threadFiles"] =
+    let threadFiles: MessageListItem["threadFiles"] =
       options?.includeThreadFiles === true ? [] : undefined;
     const attachments = summaryMessages.flatMap((message) => {
-      if (threadFiles && getMailConversationFolder(message) === "active") {
-        // Files excludes likely inline content. Keep the existing inbox summary
-        // independent of that stricter rule for metadata without HTML bodies.
-        for (const file of extractMessageAttachments(
-          message.payload,
-          undefined,
-          true
-        )) {
-          threadFiles.push({
-            ...file,
-            from: getHeader(message, "From"),
-            messageId: message.id,
-            timestamp: getMessageSortTimestamp({
-              date: getHeader(message, "Date"),
-              internalDate: message.internalDate,
-            }),
-          });
-        }
+      if (!threadFiles || getMailConversationFolder(message) !== "active") {
+        return extractMessageAttachments(message.payload);
       }
-      return extractMessageAttachments(message.payload);
+      // Only a full conversation has HTML to distinguish referenced inline
+      // parts from named downloads with a Content-ID. Omit incomplete lists.
+      let needsBody = false;
+      const files = extractMessageAttachments(
+        message.payload,
+        undefined,
+        () => {
+          needsBody = true;
+        }
+      );
+      if (needsBody || threadFiles.length + files.length > remainingFiles) {
+        threadFiles = undefined;
+        return files;
+      }
+      for (const file of files) {
+        threadFiles.push({
+          ...file,
+          from: getHeader(message, "From"),
+          messageId: message.id,
+          timestamp: getMessageSortTimestamp({
+            date: getHeader(message, "Date"),
+            internalDate: message.internalDate,
+          }),
+        });
+      }
+      return files;
     });
+    remainingFiles -= threadFiles?.length ?? 0;
     return [
       {
         anchor,

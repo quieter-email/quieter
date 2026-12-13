@@ -24,6 +24,7 @@ import type {
   MailListCategory,
 } from "@quieter/mail/data-plane";
 import {
+  FILE_METADATA_PAGE_LIMIT,
   MAILBOX_LABELS,
   getLatestConversationMessageId,
   getMailConversationFolder,
@@ -365,10 +366,6 @@ const selectManagedThreadAnchors = (
     )
     .as("matched_messages");
 
-// Group by thread before limiting the extra metadata so only overflow threads
-// require a direct conversation read. Never advertise a partial file list.
-const FILE_METADATA_PAGE_LIMIT = 500;
-
 const projectManagedThreadAnchors = async (
   mailboxId: string,
   pageRecords: ManagedMessagePresentationRecord[],
@@ -467,6 +464,7 @@ const projectManagedThreadAnchors = async (
       : undefined,
   ]);
   const filesByThread = files && Map.groupBy(files, ({ threadId }) => threadId);
+  // Ordered by thread, so the final group may be partial. Resolve it on demand.
   const overflow = files?.[FILE_METADATA_PAGE_LIMIT];
   if (overflow) {
     filesByThread?.delete(overflow.threadId);
@@ -585,7 +583,9 @@ const projectManagedThreadAnchors = async (
         return {
           ...row,
           ...(filesByThread &&
-            (!overflow || filesByThread.has(record.threadId)) && {
+            (!overflow ||
+              row.threadAttachmentCount === 0 ||
+              filesByThread.has(record.threadId)) && {
               threadFiles: (filesByThread.get(record.threadId) ?? []).map(
                 (file) => ({
                   attachmentId: file.attachmentId,

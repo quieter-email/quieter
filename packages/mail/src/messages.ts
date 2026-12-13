@@ -200,6 +200,8 @@ export const formatAttachmentSize = (size: number): string => {
   return `${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`;
 };
 
+export const FILE_METADATA_PAGE_LIMIT = 500;
+
 export type ThreadFile = MessageAttachment & {
   messageId: string;
   from?: string;

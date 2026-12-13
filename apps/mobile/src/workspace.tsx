@@ -77,14 +77,13 @@ const finishReply = (
     return current;
   }
   const position = current.queue.findIndex(
-    (entry) => entry.threadId === source.threadId
+    (entry) =>
+      entry.mailboxId === source.mailboxId && entry.threadId === source.threadId
   );
   if (position === -1) {
     return current;
   }
-  const queue = current.queue.filter(
-    (entry) => entry.threadId !== source.threadId
-  );
+  const queue = current.queue.filter((_, index) => index !== position);
   const threadId =
     source.threadId === current.threadId
       ? (queue[position] ?? queue[0])?.threadId
@@ -134,10 +133,12 @@ export const Workspace = ({
   const reading = lookup ? lookup.reading : baseReading;
   const setReading = (next: Reading | undefined) => {
     if (lookup) {
-      setLookups((stack) => [
-        ...stack.slice(0, -1),
-        { ...lookup, reading: next },
-      ]);
+      setLookups((stack) => {
+        const top = stack.at(-1);
+        return top === lookup
+          ? [...stack.slice(0, -1), { ...top, reading: next }]
+          : stack;
+      });
     } else {
       setBaseReading(next);
     }
@@ -585,6 +586,7 @@ export const Workspace = ({
               client={client}
               mailboxId={readerMailbox.id}
               mailboxAddress={readerMailbox.emailAddress}
+              showMailbox={location.view === "unified" && tab === "Mail"}
               senderDomain={readerMailbox.senderDomain}
               capabilities={readerMailbox.capabilities}
               folder={reading.folder}
@@ -693,7 +695,9 @@ export const Workspace = ({
                   current &&
                   current.replies === source.replies &&
                   current.queue.some(
-                    (entry) => entry.threadId === source.threadId
+                    (entry) =>
+                      entry.mailboxId === source.mailboxId &&
+                      entry.threadId === source.threadId
                   )
                     ? { ...current, threadId: source.threadId }
                     : current

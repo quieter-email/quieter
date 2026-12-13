@@ -423,7 +423,7 @@ export const extractMessageContent = (
 export const extractMessageAttachments = (
   payload: MessagePart | undefined,
   resolvedHtml?: string,
-  metadataOnly = false
+  onContentId?: () => void
 ): MessageAttachment[] => {
   const attachments: MessageAttachment[] = [];
   const seenAttachments = new Set<string>();
@@ -447,14 +447,11 @@ export const extractMessageAttachments = (
     }
 
     const contentId = normalizeContentId(getHeader(part, "Content-ID"));
-    // List metadata has no HTML body to resolve inline content references.
-    if (
-      contentId !== undefined &&
-      (referencedInlineContentIds.has(contentId) ||
-        (metadataOnly &&
-          getContentDisposition(part)?.startsWith("attachment") !== true))
-    ) {
-      continue;
+    if (contentId !== undefined) {
+      if (referencedInlineContentIds.has(contentId)) {
+        continue;
+      }
+      onContentId?.();
     }
 
     const fileName = getAttachmentFileName(part, index);
