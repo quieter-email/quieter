@@ -215,20 +215,6 @@ export const MessageListSearchView = ({
                     />
                   )}
                 </Button>
-                {canOpenFilters && (
-                  <IconButtonTooltip label="Search filters">
-                    <Button
-                      aria-haspopup="dialog"
-                      aria-label="Search filters"
-                      chrome="toolbar"
-                      onClick={focusSearch}
-                      size="icon-sm"
-                      variant="ghost"
-                    >
-                      <Icon aria-hidden icon={FilterHorizontalIcon} />
-                    </Button>
-                  </IconButtonTooltip>
-                )}
               </>
             )}
             {expanded && (
