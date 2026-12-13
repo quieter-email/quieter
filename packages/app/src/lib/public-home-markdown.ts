@@ -9,7 +9,7 @@ Bring your Gmail or share an inbox on your own domain. Send mail from your produ
 ## Features
 
 - Connect Gmail: Two-way sync with the mailbox you already use.
-- Today: See today’s mail, meetings and reminders together.
+- Focus mode: Read a conversation with the inbox out of view.
 - Files: Preview attachments alongside the conversation.
 - Team mailboxes: support@, billing@ and press@ on your own domain, with roles.
 - Sending: Send from verified domains over the API, MCP or SDK.

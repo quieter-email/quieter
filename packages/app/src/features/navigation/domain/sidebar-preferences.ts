@@ -44,13 +44,6 @@ const sidebarPreferencesSchema = z.object({
     if (mail === undefined) {
       return order;
     }
-    if (!mail.includes("today")) {
-      mail.unshift("today");
-    }
-    if (!mail.includes("files")) {
-      const anchor = mail.includes("inbox") ? "inbox" : "today";
-      mail.splice(mail.indexOf(anchor) + 1, 0, "files");
-    }
     order[SIDEBAR_MAIL] = mail.filter((id) => id !== "calendar");
     return order;
   }),

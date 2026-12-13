@@ -61,7 +61,7 @@ Use the relevant sections for a focused change. Use all sections and an explicit
 - Virtualized lists retain measurement, focus, and scroll anchors after width changes.
 - Empty reading panes show useful dynamic context without duplicating nearby navigation.
 - New message has a full panel. Inline reply is visibly distinct. Both preserve editor alignment, recipients, shortcuts and all toolbar actions.
-- Today, reply queue, focus reader and file previews preserve context, return paths and accurate counts.
+- Focus mode and file previews preserve the original conversation and return path.
 - Snippets use list-style grouping rather than inconsistent row cards.
 - Calendar date headers, all-day cells, hour grid and events align. The grid remains readable while scrolling.
 - Calendar arrows remain stationary across changing date labels.

@@ -53,8 +53,6 @@ type MessageAttachmentsProps = {
   mailboxId: string;
   className?: string;
   focused?: boolean;
-  replyQueue?: boolean;
-  senderName?: string;
 };
 
 const imageExtensions = new Set([
@@ -205,9 +203,7 @@ const AttachmentCard = ({
   attachment,
   focused = false,
   invitationTitle,
-  replyQueue = false,
-  senderName,
-}: Pick<MessageAttachmentsProps, "focused" | "replyQueue" | "senderName"> & {
+}: Pick<MessageAttachmentsProps, "focused"> & {
   attachment: ProofAttachment;
   invitationTitle?: string;
 }) => {
@@ -249,21 +245,18 @@ const AttachmentCard = ({
   const thumbnailClassName = cn(
     "block overflow-hidden rounded-sm bg-section text-muted-fg shadow-surface",
     {
-      "h-24 w-19": !focused && !replyQueue,
-      "h-28 w-22": replyQueue,
-      "h-32 w-25": focused && !replyQueue,
+      "h-24 w-19": !focused,
+      "h-32 w-25": focused,
     }
   );
   const invitation = invitationTitle !== undefined;
   const title = invitationTitle ?? fileName;
   const titleId = useId();
   const typeLabel = invitation ? null : extension;
-  const metadata = replyQueue && senderName ? `From ${senderName}` : typeLabel;
   const card = (
     <div
       className={cn("flex max-w-full min-w-0 items-center gap-4", {
-        "flex-col gap-2 text-center": replyQueue,
-        "gap-5": focused && !replyQueue,
+        "gap-5": focused,
       })}
     >
       {invitation ? (
@@ -325,7 +318,7 @@ const AttachmentCard = ({
           <MailSearchHighlight field="filename" text={title} />
         </p>
         <p className="mt-1 truncate text-caption text-muted-fg">
-          {[metadata, size > 0 ? formatAttachmentSize(size) : null]
+          {[typeLabel, size > 0 ? formatAttachmentSize(size) : null]
             .filter(Boolean)
             .join(", ")}
         </p>
@@ -335,11 +328,7 @@ const AttachmentCard = ({
           </p>
         )}
         {(!unavailable || openInFiles) && (
-          <div
-            className={cn("-mx-1.5 mt-2 flex flex-wrap items-center gap-1", {
-              "justify-center": replyQueue,
-            })}
-          >
+          <div className="-mx-1.5 mt-2 flex flex-wrap items-center gap-1">
             {!unavailable && invitation && (
               <DropdownMenuTrigger
                 aria-busy={pending}
@@ -350,7 +339,7 @@ const AttachmentCard = ({
                 <Icon aria-hidden icon={ArrowDown01Icon} size={14} />
               </DropdownMenuTrigger>
             )}
-            {!unavailable && !invitation && previewable && !replyQueue && (
+            {!unavailable && !invitation && previewable && (
               <Button onClick={preview} size="text" variant="ghost">
                 <Icon aria-hidden icon={ViewIcon} size={14} /> Preview
               </Button>
@@ -434,8 +423,6 @@ export const MessageAttachments = ({
   className,
   focused,
   mailboxId,
-  replyQueue,
-  senderName,
 }: MessageAttachmentsProps) => {
   if (attachments.length === 0) {
     return null;
@@ -460,8 +447,6 @@ export const MessageAttachments = ({
             attachment={{ ...attachment, mailboxId }}
             focused={focused}
             invitationTitle={invitation ? title : undefined}
-            replyQueue={replyQueue}
-            senderName={senderName}
           />
         )
       )}

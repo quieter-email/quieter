@@ -26,7 +26,6 @@ export const showHeldSendToast = ({
   notifyOnAccepted = true,
   onRestore,
   onReview,
-  onReverted,
   reply,
   queryClient,
   remainingMs,
@@ -39,7 +38,6 @@ export const showHeldSendToast = ({
   notifyOnAccepted?: boolean;
   onRestore?: RestoreUndoneDraft;
   onReview: (id: string) => void;
-  onReverted?: (() => void) | null;
   reply?: boolean;
   queryClient: QueryClient;
   remainingMs: number;
@@ -85,7 +83,6 @@ export const showHeldSendToast = ({
       return;
     }
     if (current?.status === "canceled") {
-      onReverted?.();
       await refresh("drafts");
       return;
     }
@@ -97,7 +94,6 @@ export const showHeldSendToast = ({
       return;
     }
     if (current?.status === "failed") {
-      onReverted?.();
       toast.error("Message could not be sent.", {
         action: {
           label: "Review message",
@@ -156,7 +152,6 @@ export const showHeldSendToast = ({
       void checkDelivery(0);
       return;
     }
-    onReverted?.();
     try {
       if (undone.draftId === null) {
         toast.dismiss(pendingId);

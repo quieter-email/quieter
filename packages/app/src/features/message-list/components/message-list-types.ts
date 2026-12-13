@@ -42,7 +42,6 @@ export type ReaderNavigation = {
 };
 
 export type MessageListProps = {
-  queueNavigation?: ReaderNavigation;
   renderDetail: (navigation: ReaderNavigation) => ReactNode;
   searchHandle?: RefObject<(() => void) | null>;
   wideCompactRows?: boolean;

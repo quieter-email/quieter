@@ -143,9 +143,3 @@ export const loadAssistantSidebar = createPreloadableWorkspaceLoader(
     return { default: Component };
   }
 );
-
-export const loadTodayAgenda = createPreloadableWorkspaceLoader(async () => {
-  const { TodayAgenda: Component } =
-    await import("../../../agenda/today-agenda");
-  return { default: Component };
-});
