@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowDown01Icon,
   Attachment01Icon,
   CalendarAdd01Icon,
   Download01Icon,
@@ -14,21 +15,23 @@ import {
   ViewIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
-import { authClient } from "@quieter/app/lib/auth";
 import type { MessageAttachment } from "@quieter/app/lib/mail";
 import {
   clearMessageAttachmentDrag,
   formatAttachmentSize,
+  describeMailAttachments,
   loadMessageAttachment,
   startMessageAttachmentDrag,
 } from "@quieter/app/lib/mail/attachments";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import { DropdownMenuTrigger } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useContext, useId, useState } from "react";
+import { useContext, useId, useState } from "react";
+import type { DragEvent } from "react";
 
 import { ComposeAttachmentPreview } from "../../compose/components/compose-attachment-preview";
 import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
@@ -39,7 +42,7 @@ import {
   useAttachmentDownload,
 } from "./attachment-proof";
 import type { ProofAttachment } from "./attachment-proof";
-import { CalendarInvitationDialog } from "./calendar-invitation-dialog";
+import { CalendarInvitationMenu } from "./calendar-invitation-menu";
 
 type ThreadAttachment = MessageAttachment & {
   messageId: string;
@@ -52,12 +55,6 @@ type MessageAttachmentsProps = {
   focused?: boolean;
   replyQueue?: boolean;
   senderName?: string;
-};
-
-const isCalendarAttachment = (attachment: MessageAttachment) => {
-  const mime = attachment.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
-  const baseName = attachment.fileName.trim().split(/[/\\]/u).pop() ?? "";
-  return mime === "text/calendar" || baseName.toLowerCase().endsWith(".ics");
 };
 
 const imageExtensions = new Set([
@@ -207,10 +204,12 @@ const describeAttachment = (
 const AttachmentCard = ({
   attachment,
   focused = false,
+  invitationTitle,
   replyQueue = false,
   senderName,
 }: Pick<MessageAttachmentsProps, "focused" | "replyQueue" | "senderName"> & {
   attachment: ProofAttachment;
+  invitationTitle?: string;
 }) => {
   const { fileName, mailboxId, messageId, mimeType, size } = attachment;
   const openProof = useContext(AttachmentProofContext);
@@ -228,7 +227,17 @@ const AttachmentCard = ({
   const previewable = mode !== undefined;
   const actionLabel = `${previewable ? "Preview" : "Download"} ${fileName}`;
   const pending = status === "pending";
-  const label = replyQueue && senderName ? `From ${senderName}` : extension;
+  const thumbnailDragProps = {
+    draggable: !unavailable && !pending,
+    onDragEnd: clearMessageAttachmentDrag,
+    onDragStart: (event: DragEvent<HTMLButtonElement>) => {
+      startMessageAttachmentDrag(event.dataTransfer, {
+        attachment,
+        mailboxId,
+        messageId,
+      });
+    },
+  };
   const preview = () => {
     if (openProof && mode === "proof") {
       openProof(attachment);
@@ -237,63 +246,86 @@ const AttachmentCard = ({
     }
   };
 
-  return (
+  const thumbnailClassName = cn(
+    "block overflow-hidden rounded-sm bg-section text-muted-fg shadow-surface",
+    {
+      "h-24 w-19": !focused && !replyQueue,
+      "h-28 w-22": replyQueue,
+      "h-32 w-25": focused && !replyQueue,
+    }
+  );
+  const invitation = invitationTitle !== undefined;
+  const title = invitationTitle ?? fileName;
+  const titleId = useId();
+  const typeLabel = invitation ? null : extension;
+  const metadata = replyQueue && senderName ? `From ${senderName}` : typeLabel;
+  const card = (
     <div
       className={cn("flex max-w-full min-w-0 items-center gap-4", {
         "flex-col gap-2 text-center": replyQueue,
         "gap-5": focused && !replyQueue,
       })}
     >
-      <IconButtonTooltip label={unavailable ? fileName : actionLabel}>
-        <Button
-          aria-label={actionLabel}
-          disabled={unavailable || pending}
-          draggable={!unavailable && !pending}
-          onDragEnd={clearMessageAttachmentDrag}
-          onDragStart={(event) => {
-            startMessageAttachmentDrag(event.dataTransfer, {
-              attachment,
-              mailboxId,
-              messageId,
-            });
-          }}
-          onClick={() => {
-            if (previewable) {
-              preview();
-            } else {
-              void download(attachment);
-            }
-          }}
-          size="graphic"
-          variant="ghost"
-        >
-          <span
-            className={cn(
-              "block overflow-hidden rounded-sm bg-section text-muted-fg shadow-surface",
-              {
-                "h-24 w-19": !focused && !replyQueue,
-                "h-28 w-22": replyQueue,
-                "h-32 w-25": focused && !replyQueue,
-              }
-            )}
+      {invitation ? (
+        <IconButtonTooltip label="Calendar options">
+          <DropdownMenuTrigger
+            {...thumbnailDragProps}
+            aria-label="Calendar options"
+            aria-describedby={titleId}
+            disabled={unavailable}
+            onMouseDown={(event) => {
+              event.preventBaseUIHandler();
+            }}
+            onPointerDown={(event) => {
+              event.preventBaseUIHandler();
+            }}
+            render={<Button size="graphic" variant="ghost" />}
           >
-            <AttachmentThumbnail attachment={attachment}>
-              <span className="flex size-full flex-col items-center justify-center gap-2 p-2">
-                <Icon aria-hidden icon={typeIcon} size={28} />
-                <span className="max-w-full truncate text-micro">
-                  {extension}
+            <span
+              className={cn(
+                thumbnailClassName,
+                "flex items-center justify-center"
+              )}
+            >
+              <Icon aria-hidden icon={CalendarAdd01Icon} size={28} />
+            </span>
+          </DropdownMenuTrigger>
+        </IconButtonTooltip>
+      ) : (
+        <IconButtonTooltip label={unavailable ? fileName : actionLabel}>
+          <Button
+            {...thumbnailDragProps}
+            aria-label={actionLabel}
+            disabled={unavailable || pending}
+            onClick={() => {
+              if (previewable) {
+                preview();
+              } else {
+                void download(attachment);
+              }
+            }}
+            size="graphic"
+            variant="ghost"
+          >
+            <span className={thumbnailClassName}>
+              <AttachmentThumbnail attachment={attachment}>
+                <span className="flex size-full flex-col items-center justify-center gap-2 p-2">
+                  <Icon aria-hidden icon={typeIcon} size={28} />
+                  <span className="max-w-full truncate text-micro">
+                    {extension}
+                  </span>
                 </span>
-              </span>
-            </AttachmentThumbnail>
-          </span>
-        </Button>
-      </IconButtonTooltip>
+              </AttachmentThumbnail>
+            </span>
+          </Button>
+        </IconButtonTooltip>
+      )}
       <div className="max-w-full min-w-0 text-body-sm">
-        <p className="truncate" title={fileName}>
-          <MailSearchHighlight field="filename" text={fileName} />
+        <p className="truncate" id={titleId} title={title}>
+          <MailSearchHighlight field="filename" text={title} />
         </p>
         <p className="mt-1 truncate text-caption text-muted-fg">
-          {[label, size > 0 ? formatAttachmentSize(size) : null]
+          {[metadata, size > 0 ? formatAttachmentSize(size) : null]
             .filter(Boolean)
             .join(", ")}
         </p>
@@ -308,12 +340,22 @@ const AttachmentCard = ({
               "justify-center": replyQueue,
             })}
           >
-            {!unavailable && previewable && !replyQueue && (
+            {!unavailable && invitation && (
+              <DropdownMenuTrigger
+                aria-busy={pending}
+                aria-describedby={status === "failed" ? errorId : titleId}
+                render={<Button size="text" variant="ghost" />}
+              >
+                {pending ? "Downloading…" : "Add to calendar"}
+                <Icon aria-hidden icon={ArrowDown01Icon} size={14} />
+              </DropdownMenuTrigger>
+            )}
+            {!unavailable && !invitation && previewable && !replyQueue && (
               <Button onClick={preview} size="text" variant="ghost">
                 <Icon aria-hidden icon={ViewIcon} size={14} /> Preview
               </Button>
             )}
-            {!unavailable && (
+            {!unavailable && !invitation && (
               <Button
                 aria-busy={pending}
                 aria-describedby={status === "failed" ? errorId : undefined}
@@ -371,6 +413,20 @@ const AttachmentCard = ({
       )}
     </div>
   );
+
+  return invitation ? (
+    <CalendarInvitationMenu
+      attachment={attachment}
+      downloading={pending}
+      onDownload={() => {
+        void download(attachment);
+      }}
+    >
+      {card}
+    </CalendarInvitationMenu>
+  ) : (
+    card
+  );
 };
 
 export const MessageAttachments = ({
@@ -381,9 +437,6 @@ export const MessageAttachments = ({
   replyQueue,
   senderName,
 }: MessageAttachmentsProps) => {
-  const userId = authClient.useSession().data?.user.id;
-  const [calendarAttachment, setCalendarAttachment] =
-    useState<ThreadAttachment | null>(null);
   if (attachments.length === 0) {
     return null;
   }
@@ -396,47 +449,22 @@ export const MessageAttachments = ({
         className
       )}
     >
-      {calendarAttachment && userId ? (
-        <CalendarInvitationDialog
-          attachment={calendarAttachment}
-          mailboxId={mailboxId}
-          onClose={() => {
-            setCalendarAttachment(null);
-          }}
-          userId={userId}
-        />
-      ) : null}
-      {attachments.map((attachment) => (
-        <Fragment
-          key={JSON.stringify([
-            mailboxId,
-            attachment.messageId,
-            attachment.attachmentId,
-          ])}
-        >
+      {describeMailAttachments(attachments).map(
+        ({ attachment, invitation, title }) => (
           <AttachmentCard
+            key={JSON.stringify([
+              mailboxId,
+              attachment.messageId,
+              attachment.attachmentId,
+            ])}
             attachment={{ ...attachment, mailboxId }}
             focused={focused}
+            invitationTitle={invitation ? title : undefined}
             replyQueue={replyQueue}
             senderName={senderName}
           />
-          {isCalendarAttachment(attachment) && (
-            <Button
-              disabled={!userId}
-              onClick={() => {
-                setCalendarAttachment(attachment);
-              }}
-              title={attachment.fileName}
-              size="sm"
-              type="button"
-              variant="secondary"
-            >
-              <Icon aria-hidden size={14} icon={CalendarAdd01Icon} />
-              Add to calendar
-            </Button>
-          )}
-        </Fragment>
-      ))}
+        )
+      )}
     </section>
   );
 };
