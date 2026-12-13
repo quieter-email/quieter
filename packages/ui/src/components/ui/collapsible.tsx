@@ -27,7 +27,7 @@ export const CollapsibleTrigger = ({
             buttonVariants({ size: "text", variant: "link" }),
             "group/text-disclosure justify-start text-disclosure-fg no-underline hover:text-fg",
             variant === "navigation" &&
-              "gap-1 text-micro font-normal text-muted-fg",
+              "gap-1 text-caption font-medium text-muted-fg",
           ],
       className
     )}

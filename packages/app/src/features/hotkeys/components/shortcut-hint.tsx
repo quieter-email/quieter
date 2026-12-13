@@ -16,9 +16,11 @@ import { useSyncExternalStore } from "react";
 export const ShortcutHint = ({
   className,
   shortcutId,
+  variant = "hint",
 }: {
   className?: string;
   shortcutId: KeyboardShortcutId;
+  variant?: "hint" | "keycap";
 }) => {
   const enabled = useShortcutHintsEnabled();
   const characterShortcutsEnabled = useCharacterShortcutsEnabled();
@@ -44,7 +46,7 @@ export const ShortcutHint = ({
   }
 
   return (
-    <Kbd aria-hidden className={className} variant="hint">
+    <Kbd aria-hidden className={className} size="sm" variant={variant}>
       {binding.join(" → ")}
     </Kbd>
   );

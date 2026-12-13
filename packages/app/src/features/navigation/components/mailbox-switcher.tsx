@@ -1022,10 +1022,8 @@ export const MailboxSwitcherDropdown = ({
         <div className={cn("min-w-0 flex-1", sidebarLabelMotionClassName)}>
           <div className="flex items-center gap-1.5">
             <p
-              className={cn("truncate font-medium text-fg", {
-                "text-body-sm/5": mode === "standard",
-                "text-micro/4": mode === "preview",
-                "text-micro/5": mode === "expanded",
+              className={cn("truncate text-body-sm/5 font-medium text-fg", {
+                "leading-4": mode === "preview",
               })}
             >
               {currentLabel}
@@ -1033,11 +1031,9 @@ export const MailboxSwitcherDropdown = ({
             <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
           </div>
           <p
-            className={cn("truncate text-muted-fg", {
-              "font-normal": mode !== "standard",
-              "mt-1 text-caption": mode === "standard",
-              "text-micro/3.5": mode === "preview",
-              "text-micro/5": mode === "expanded",
+            className={cn("truncate text-caption text-muted-fg", {
+              "leading-3.5": mode === "preview",
+              "mt-1": mode !== "preview",
             })}
           >
             {currentSecondaryLabel}

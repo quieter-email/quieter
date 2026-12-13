@@ -45,7 +45,7 @@ export const SettingsSidebarGroup = ({
   title: string;
 }) => (
   <div className="flex flex-col">
-    <p className="mb-1 px-3 text-caption text-muted-fg lg:px-2.5 lg:text-micro">
+    <p className="mb-1 px-3 text-caption font-medium text-muted-fg lg:px-2.5">
       {title}
     </p>
     {children}

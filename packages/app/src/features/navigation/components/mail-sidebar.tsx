@@ -15,6 +15,11 @@ import {
 import { LoadingState } from "@quieter/app/components/loading-page";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import {
+  APP_SHORTCUT_EVENT_OPTIONS,
+  claimAppShortcut,
+} from "@quieter/app/features/hotkeys/domain/hotkey-guards";
+import { KEYBOARD_SHORTCUTS } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
+import {
   loadMailActionsWorkspace,
   loadMailboxOrganizer,
   loadSnippetWorkspace,
@@ -35,6 +40,7 @@ import {
   SidebarMailboxNavItem,
   SidebarMode,
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import {
   warmCalendarDestination,
   warmComposeDestination,
@@ -58,6 +64,8 @@ import {
   WorkspaceSidebar,
   WorkspaceSidebarButton,
 } from "@quieter/ui/workspace-sidebar";
+import type { SidebarSize } from "@quieter/ui/workspace-sidebar";
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { LayoutGroup, LazyMotion, domMax, m } from "motion/react";
 import { use, useCallback, useRef, useState } from "react";
@@ -431,7 +439,7 @@ const SidebarInboxSection = ({
       id: "calendar",
       label: "Calendar",
     };
-    const calendarItem = {
+    mailboxItems.push({
       ...calendar,
       content: (
         <SidebarMailboxNavItem
@@ -449,18 +457,19 @@ const SidebarInboxSection = ({
           Calendar
         </SidebarMailboxNavItem>
       ),
-    };
-    if (preferences.order[SIDEBAR_SECTIONS]?.includes("calendar")) {
-      sections.push(calendarItem);
-    } else {
-      mailboxItems.push(calendarItem);
-    }
+    });
   }
   const inbox = folders.find((item) => item.id === "inbox");
   if (inbox) {
     mailboxItems.splice(mailboxItems[0]?.id === "today" ? 1 : 0, 0, inbox);
   }
   mailboxItems.push(...folders.filter((item) => item.id !== "inbox"));
+  const mailLayout = {
+    more: preferences.more[SIDEBAR_MAIL],
+    order: preferences.order[SIDEBAR_MAIL],
+    separateAfter:
+      preferences.order[SIDEBAR_MAIL] === undefined ? "calendar" : undefined,
+  };
   sections.push({
     content: (
       <SidebarMailboxNav
@@ -469,10 +478,7 @@ const SidebarInboxSection = ({
         mailboxes={mailboxes}
         countEntries={preferences.countEntries}
         onSetCounts={handleSetCounts}
-        layout={{
-          more: preferences.more[SIDEBAR_MAIL],
-          order: preferences.order[SIDEBAR_MAIL],
-        }}
+        layout={mailLayout}
         embedded={embedded === true}
         mailboxId={selectedMailboxId}
         mailboxItems={mailboxItems}
@@ -484,9 +490,14 @@ const SidebarInboxSection = ({
     id: SIDEBAR_MAIL,
     items: mailboxItems,
     label: "Mail",
+    layout: mailLayout,
     orderKey: SIDEBAR_MAIL,
   });
   if (embedded !== true && selectedMailboxId !== null) {
+    const toolLayout = {
+      more: preferences.more[SIDEBAR_TOOLS],
+      order: preferences.order[SIDEBAR_TOOLS],
+    };
     sections.push({
       content: (
         <Collapsible defaultOpen className="mt-5 w-full">
@@ -497,10 +508,7 @@ const SidebarInboxSection = ({
             <nav aria-label="Mail tools" className="flex flex-col">
               <SidebarSectionItems
                 items={toolItems}
-                layout={{
-                  more: preferences.more[SIDEBAR_TOOLS],
-                  order: preferences.order[SIDEBAR_TOOLS],
-                }}
+                layout={toolLayout}
                 renderItem={(item) => item.content}
                 sectionLabel="Tools"
               />
@@ -511,6 +519,7 @@ const SidebarInboxSection = ({
       id: SIDEBAR_TOOLS,
       items: toolItems,
       label: "Tools",
+      layout: toolLayout,
       orderKey: SIDEBAR_TOOLS,
     });
   }
@@ -552,8 +561,9 @@ const SidebarInboxSection = ({
         />
       ),
       id: "labels",
-      items: labelItems[labelOrderKey],
+      items: labelItems[labelOrderKey] ?? [],
       label: "Labels",
+      layout: labelLayout,
       orderKey: labelOrderKey,
     });
   }
@@ -637,14 +647,9 @@ const SidebarInboxSection = ({
                   key={section.id}
                   className={cn({
                     [sidebarLabelMotionClassName]:
-                      section.orderKey !== SIDEBAR_MAIL &&
-                      section.id !== "calendar",
+                      section.orderKey !== SIDEBAR_MAIL,
                   })}
-                  hidden={
-                    rail &&
-                    section.orderKey !== SIDEBAR_MAIL &&
-                    section.id !== "calendar"
-                  }
+                  hidden={rail && section.orderKey !== SIDEBAR_MAIL}
                   layout="position"
                   transition={reorderLayoutTransition}
                 >
@@ -691,6 +696,10 @@ const SidebarInboxSection = ({
     </>
   );
 };
+
+const sidebarShortcut = KEYBOARD_SHORTCUTS.find(
+  (shortcut) => shortcut.id === "toggle-sidebar"
+);
 
 const SidebarContent = ({
   accountLabel,
@@ -741,13 +750,35 @@ const SidebarContent = ({
   };
 
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const characterShortcutsEnabled = useCharacterShortcutsEnabled();
+  const toggleKey =
+    characterShortcutsEnabled && onToggleSidebar
+      ? sidebarShortcut?.keys[0]
+      : undefined;
+  useHotkey(
+    toggleKey,
+    (event) => {
+      if (
+        !event.repeat &&
+        toggleRef.current?.checkVisibility() === true &&
+        claimAppShortcut(event)
+      ) {
+        onToggleSidebar?.();
+      }
+    },
+    { ...APP_SHORTCUT_EVENT_OPTIONS, ignoreInputs: true }
+  );
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const toggle = onToggleSidebar && (
     <div className="shrink-0 transition-opacity duration-(--app-motion-duration-feedback) motion-reduce:transition-none motion-safe:starting:opacity-0">
-      <IconButtonTooltip label={toggleLabel}>
+      <IconButtonTooltip
+        label={toggleLabel}
+        shortcut={<ShortcutHint shortcutId="toggle-sidebar" variant="keycap" />}
+      >
         <Button
           aria-label={toggleLabel}
           aria-expanded={!collapsed}
+          aria-keyshortcuts={toggleKey?.key}
           ref={toggleRef}
           onClick={(event) => {
             onToggleSidebar();
@@ -900,6 +931,19 @@ export const MailSidebar = ({
     setAgendaExpanded(false);
   }
   const collapsed = agenda ? !agendaExpanded : preferences.collapsed === true;
+  const resizeSidebar = (next: SidebarSize) => {
+    if (agenda) {
+      setAgendaExpanded(!next.collapsed);
+      if (next.width === undefined) {
+        return;
+      }
+    }
+    updatePreferences((current) => ({
+      ...current,
+      collapsed: agenda ? current.collapsed : next.collapsed,
+      width: next.width ?? current.width,
+    }));
+  };
   return (
     <WorkspaceSidebar
       isMobileOpen={isMobileOpen}
@@ -910,9 +954,10 @@ export const MailSidebar = ({
           ? undefined
           : {
               collapsed,
-              onResize: (width) => {
-                updatePreferences((current) => ({ ...current, width }));
-              },
+              onResize: resizeSidebar,
+              shortcut: (
+                <ShortcutHint shortcutId="toggle-sidebar" variant="keycap" />
+              ),
               width: preferences.width,
             }
       }
@@ -926,14 +971,7 @@ export const MailSidebar = ({
               mode === undefined
                 ? undefined
                 : () => {
-                    if (agenda) {
-                      setAgendaExpanded(collapsed);
-                      return;
-                    }
-                    updatePreferences((current) => ({
-                      ...current,
-                      collapsed: current.collapsed !== true,
-                    }));
+                    resizeSidebar({ collapsed: !collapsed });
                   }
             }
             onRequestClose={close}
