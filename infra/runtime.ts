@@ -135,6 +135,9 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
     r2Environment: createR2Environment(env, secretResources),
     releaseEnvironment: {
       QUIETER_ACTION_PROTOCOL: PERSONAL_ACTION_PROTOCOL,
+      QUIETER_AGENT_INBOXES_ENABLED: String(
+        production && env.QUIETER_AGENT_INBOX_ROLLOUT === "active"
+      ),
       ...(QUIETER_ACTION_CUTOVER_BUILD_ID === undefined
         ? {}
         : {

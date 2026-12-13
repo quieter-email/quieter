@@ -40,7 +40,7 @@ export const createMailMaintenanceResources = (
     },
     compatibility: {
       date: COMPATIBILITY_DATE,
-      flags: ["nodejs_compat"],
+      flags: ["nodejs_compat", "global_fetch_strictly_public"],
     },
     environment: {
       ...context.billingEnvironment,

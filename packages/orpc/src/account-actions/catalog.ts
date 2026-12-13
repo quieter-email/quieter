@@ -29,6 +29,15 @@ export const orpcActions = {
     get: ["read", "Read account time and date preferences."],
     update: ["write", "Set account time format or first day of the week."],
   },
+  agentInboxes: {
+    create: "internal",
+    issue: "internal",
+    overview: "internal",
+    retire: "internal",
+    revoke: "internal",
+    setSending: "internal",
+    update: "internal",
+  },
   ai: {
     deleteMemory: ["bulk_delete", "Delete all personal AI memory."],
     exportMemory: ["read", "Export personal AI memory."],

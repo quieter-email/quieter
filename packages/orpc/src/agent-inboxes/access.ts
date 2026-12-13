@@ -1,0 +1,162 @@
+import { createHash } from "node:crypto";
+
+import { ORPCError } from "@orpc/server";
+import { getStoredOrganizationBillingEntitlement } from "@quieter/billing/entitlements";
+import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
+import {
+  agentCredential,
+  agentInbox,
+  member,
+  mailbox,
+  mailboxGrant,
+  mailboxOwnership,
+} from "@quieter/database/schema";
+import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+
+export type AgentOwner = { organizationId: string; userId: string };
+export type AgentActor = AgentOwner & {
+  credentialId: string;
+  canSend: boolean;
+};
+
+export const agentInboxLimit = async (
+  organizationId: string,
+  database: Pick<DatabaseTransaction, "select"> = db
+) => {
+  const plan = await getStoredOrganizationBillingEntitlement({
+    database,
+    feature: "organizationMail",
+    organizationId,
+  });
+  if (!plan.hasAccess) {
+    return 0;
+  }
+  return plan.product === "pro" ? 50 : 10;
+};
+
+export const agentMembership = and(
+  eq(member.id, agentCredential.memberId),
+  eq(member.organizationId, agentCredential.organizationId),
+  eq(member.userId, agentCredential.userId),
+  inArray(member.role, ["admin", "owner"])
+);
+
+export const activeCredential = and(
+  isNull(agentCredential.revokedAt),
+  or(
+    isNull(agentCredential.expiresAt),
+    gt(agentCredential.expiresAt, sql`clock_timestamp()`)
+  )
+);
+
+export const authenticateAgentCredential = async (
+  key: string
+): Promise<AgentActor> => {
+  if (!/^qai_[\da-f]{64}$/u.test(key)) {
+    throw new ORPCError("UNAUTHORIZED");
+  }
+  const [actor] = await db
+    .select({
+      canSend: agentCredential.canSend,
+      credentialId: agentCredential.id,
+      organizationId: agentCredential.organizationId,
+      userId: agentCredential.userId,
+    })
+    .from(agentCredential)
+    .innerJoin(member, agentMembership)
+    .where(
+      and(
+        eq(
+          agentCredential.keyHash,
+          createHash("sha256").update(key).digest("hex")
+        ),
+        activeCredential
+      )
+    )
+    .limit(1);
+  if (actor === undefined) {
+    throw new ORPCError("UNAUTHORIZED");
+  }
+  if (!(await agentInboxLimit(actor.organizationId))) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Agent inboxes require Managed or Pro.",
+    });
+  }
+  return actor;
+};
+
+export const activeInbox = and(
+  isNull(agentInbox.retiredAt),
+  or(
+    isNull(agentInbox.expiresAt),
+    gt(agentInbox.expiresAt, sql`clock_timestamp()`)
+  )
+);
+export const ownedInboxQuery = (
+  database: Pick<DatabaseTransaction, "select"> = db
+) =>
+  database
+    .select({
+      canSend: agentCredential.canSend,
+      createdAt: agentInbox.createdAt,
+      credentialId: agentCredential.id,
+      emailAddress: agentInbox.emailAddress,
+      expiresAt: agentInbox.expiresAt,
+      mailboxId: mailbox.id,
+      organizationId: agentCredential.organizationId,
+      retiredAt: agentInbox.retiredAt,
+      userId: agentCredential.userId,
+    })
+    .from(agentInbox)
+    .innerJoin(
+      agentCredential,
+      and(
+        eq(agentCredential.id, agentInbox.credentialId),
+        eq(agentCredential.organizationId, agentInbox.organizationId)
+      )
+    )
+    .innerJoin(member, agentMembership)
+    .innerJoin(
+      mailbox,
+      and(
+        eq(mailbox.id, agentInbox.mailboxId),
+        eq(mailbox.emailAddress, agentInbox.emailAddress),
+        eq(mailbox.organizationId, agentInbox.organizationId),
+        eq(mailbox.provider, "managed"),
+        eq(mailbox.status, "connected")
+      )
+    )
+    .innerJoin(
+      mailboxGrant,
+      and(
+        eq(mailboxGrant.mailboxId, mailbox.id),
+        eq(mailboxGrant.userId, agentCredential.userId),
+        eq(mailboxGrant.memberId, member.id),
+        eq(mailboxGrant.role, "manager")
+      )
+    )
+    .innerJoin(
+      mailboxOwnership,
+      and(
+        eq(mailboxOwnership.mailboxId, mailbox.id),
+        eq(mailboxOwnership.memberId, member.id)
+      )
+    );
+
+export const getActiveAgentInbox = async (input: {
+  credentialId: string;
+  mailboxId: string;
+}) => {
+  const rows = await ownedInboxQuery()
+    .where(
+      and(
+        activeInbox,
+        eq(agentCredential.id, input.credentialId),
+        eq(mailbox.id, input.mailboxId),
+        activeCredential
+      )
+    )
+    .limit(1);
+  return rows.at(0) ?? null;
+};

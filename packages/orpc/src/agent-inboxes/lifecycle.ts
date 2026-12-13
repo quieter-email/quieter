@@ -1,0 +1,313 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+import { ORPCError } from "@orpc/server";
+import { db } from "@quieter/database/client";
+import {
+  inboundMailDomainReady,
+  outboundMailDomainReady,
+} from "@quieter/database/mail-domain-state";
+import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
+import {
+  agentCredential,
+  agentInbox,
+  agentWebhook,
+  mailDomain,
+  member,
+} from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
+import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
+import type { agentInboxInputs } from "@quieter/mail/agent-inboxes";
+import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+
+import { notifyMailboxAccess } from "../mail-updates";
+import { insertManagedMailbox } from "../mailbox/managed-grants";
+import {
+  activeCredential,
+  activeInbox,
+  agentInboxLimit,
+  agentMembership,
+  ownedInboxQuery,
+} from "./access";
+import type { AgentOwner } from "./access";
+
+type CreateInput = z.infer<typeof agentInboxInputs.create>;
+type InboxRecord = Pick<
+  typeof agentInbox.$inferSelect,
+  | "createdAt"
+  | "expiresAt"
+  | "emailAddress"
+  | "credentialId"
+  | "mailboxId"
+  | "retiredAt"
+>;
+
+export const inboxSummary = (row: InboxRecord) => {
+  if (!row.mailboxId) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "This inbox has been removed.",
+    });
+  }
+  return {
+    createdAt: row.createdAt.toISOString(),
+    credentialId: row.credentialId,
+    emailAddress: row.emailAddress,
+    expiresAt: row.expiresAt?.toISOString() ?? null,
+    mailboxId: row.mailboxId,
+    retiredAt: row.retiredAt?.toISOString() ?? null,
+  };
+};
+
+const expiration = (now: Date, duration: string | null | undefined) => {
+  if (!duration) {
+    return null;
+  }
+  const hours =
+    Number(duration.slice(0, -1)) * (duration.endsWith("d") ? 24 : 1);
+  return new Date(now.getTime() + hours * 3_600_000);
+};
+
+const mailboxAddress = (name: string, domain: string) => {
+  const hosted = domain === AGENT_INBOX_DOMAIN;
+  const local = name.toLowerCase();
+  const prefix = hosted
+    ? local
+        .normalize("NFKD")
+        .replaceAll(/\p{M}/gu, "")
+        .replaceAll(/[^a-z0-9]+/gu, "-")
+        .slice(0, 48)
+        .replaceAll(/^-+|-+$/gu, "")
+    : local;
+  if (
+    !prefix ||
+    /^(?:abuse|admin|administrator|mailer-daemon|postmaster|security|support|quieter|dmarc|hostmaster|webmaster)(?:[._+-]|$)/u.test(
+      prefix
+    )
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose a different inbox name.",
+    });
+  }
+  const address = hosted
+    ? `${prefix}-${randomBytes(6).toString("hex")}@${domain}`
+    : `${local}@${domain}`;
+  if (
+    !z.email().safeParse(address).success ||
+    prefix.length > 64 ||
+    address.length > 254 ||
+    (!hosted && !/^[a-z0-9][a-z0-9._-]*$/u.test(local))
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "Use a valid email prefix with letters, numbers, periods, hyphens or underscores.",
+    });
+  }
+  return address;
+};
+
+export const availableDomain = and(
+  inboundMailDomainReady,
+  outboundMailDomainReady,
+  isNull(mailDomain.catchAllMailboxId)
+);
+
+export const createAgentInbox = async (
+  actor: AgentOwner & { credentialId: string },
+  input: CreateInput
+) => {
+  const domain = input.domain ?? AGENT_INBOX_DOMAIN;
+  const requestHash = createHash("sha256")
+    .update(JSON.stringify([input.name, domain, input.expiresIn ?? null]))
+    .digest("hex");
+  const { organizationId, userId, credentialId } = actor;
+  const result = await db.transaction(async (tx) => {
+    await lockOrganizationMailboxAccess(tx, organizationId);
+    const [credential] = await tx
+      .select({
+        allowPlatform: agentCredential.allowPlatform,
+        domainIds: agentCredential.domainIds,
+        memberId: member.id,
+      })
+      .from(agentCredential)
+      .innerJoin(member, agentMembership)
+      .where(
+        and(
+          eq(agentCredential.id, credentialId),
+          eq(agentCredential.userId, userId),
+          eq(agentCredential.organizationId, organizationId),
+          activeCredential
+        )
+      )
+      .for("share");
+    if (credential === undefined) {
+      throw new ORPCError("FORBIDDEN", {
+        message: "This agent no longer has access.",
+      });
+    }
+    const limit = await agentInboxLimit(organizationId, tx);
+    if (!limit) {
+      throw new ORPCError("FORBIDDEN", {
+        message: "Agent inboxes require Managed or Pro.",
+      });
+    }
+    const [existing] = await tx
+      .select()
+      .from(agentInbox)
+      .where(
+        and(
+          eq(agentInbox.credentialId, credentialId),
+          eq(agentInbox.operationId, input.operationId)
+        )
+      );
+    if (existing !== undefined) {
+      if (existing.requestHash !== requestHash) {
+        throw new ORPCError("CONFLICT", {
+          message: "Use a new operation ID for a different inbox.",
+        });
+      }
+      return inboxSummary(existing);
+    }
+    const now = new Date();
+    const [usage] = await tx
+      .select({
+        active:
+          sql<number>`count(*) filter (where ${activeInbox} and ${agentInbox.mailboxId} is not null)`.mapWith(
+            Number
+          ),
+        created:
+          sql<number>`count(*) filter (where ${gte(agentInbox.createdAt, new Date(now.getTime() - 86_400_000))})`.mapWith(
+            Number
+          ),
+      })
+      .from(agentInbox)
+      .where(eq(agentInbox.organizationId, organizationId));
+    if (usage.active >= limit) {
+      throw new ORPCError("FORBIDDEN", {
+        message: "Your team has reached its active agent inbox limit.",
+      });
+    }
+    if (usage.created >= limit * 2) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        message: "Your team has reached its daily inbox creation limit.",
+      });
+    }
+    let domainId: string | null = null;
+    if (domain === AGENT_INBOX_DOMAIN) {
+      if (
+        credential.allowPlatform !== true ||
+        serverEnv.QUIETER_AGENT_INBOXES_ENABLED !== true
+      ) {
+        throw new ORPCError("FORBIDDEN", {
+          message:
+            "Quieter addresses are not available yet. Choose an authorized domain.",
+        });
+      }
+    } else {
+      const [selected] = await tx
+        .select({ id: mailDomain.id })
+        .from(mailDomain)
+        .where(
+          and(
+            eq(mailDomain.organizationId, organizationId),
+            eq(mailDomain.domain, domain),
+            inArray(mailDomain.id, credential.domainIds),
+            availableDomain
+          )
+        )
+        .for("update");
+      if (selected === undefined) {
+        throw new ORPCError("FORBIDDEN", {
+          message:
+            "Choose an authorized, verified domain without a catch-all inbox.",
+        });
+      }
+      domainId = selected.id;
+    }
+    const emailAddress = mailboxAddress(input.name, domain);
+    const mailboxId = randomUUID();
+    await tx.execute(
+      sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
+    );
+    await insertManagedMailbox(tx, {
+      displayName: input.name,
+      domainId,
+      emailAddress,
+      includeApiSentMessages: false,
+      mailboxId,
+      memberId: credential.memberId,
+      now,
+      organizationId,
+      userId,
+    });
+    const record = {
+      createdAt: now,
+      credentialId,
+      domainId,
+      emailAddress,
+      expiresAt: expiration(now, input.expiresIn),
+      id: randomUUID(),
+      mailboxId,
+      operationId: input.operationId,
+      organizationId,
+      requestHash,
+      retiredAt: null,
+    };
+    await tx.insert(agentInbox).values(record);
+    return inboxSummary(record);
+  });
+  await notifyMailboxAccess({}, [userId]);
+  return result;
+};
+
+export const changeAgentInbox = async (
+  owner: AgentOwner & { credentialId?: string },
+  input: { mailboxId: string; expiresIn: string | null } | { mailboxId: string }
+) =>
+  await db.transaction(async (tx) => {
+    const retire = !("expiresIn" in input);
+    const [row] = await ownedInboxQuery(tx)
+      .where(
+        and(
+          eq(agentInbox.mailboxId, input.mailboxId),
+          eq(agentCredential.userId, owner.userId),
+          eq(agentCredential.organizationId, owner.organizationId),
+          owner.credentialId
+            ? and(eq(agentCredential.id, owner.credentialId), activeCredential)
+            : undefined,
+          retire && !owner.credentialId
+            ? isNull(agentInbox.retiredAt)
+            : activeInbox
+        )
+      )
+      .for("update", { of: agentInbox });
+    if (row === undefined) {
+      throw new ORPCError("NOT_FOUND", { message: "Active inbox not found." });
+    }
+    const now = new Date();
+    if (retire) {
+      await tx
+        .delete(agentWebhook)
+        .where(eq(agentWebhook.mailboxId, input.mailboxId));
+      await tx
+        .update(agentInbox)
+        .set({ retiredAt: now })
+        .where(eq(agentInbox.mailboxId, input.mailboxId));
+      return inboxSummary({ ...row, retiredAt: now });
+    }
+    if (!(await agentInboxLimit(owner.organizationId, tx))) {
+      throw new ORPCError("FORBIDDEN", {
+        message: "Agent inboxes require Managed or Pro.",
+      });
+    }
+    const expiresAt = expiration(now, input.expiresIn);
+    if (row.expiresAt === null || (expiresAt && expiresAt <= row.expiresAt)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Choose a longer lifetime for this temporary inbox.",
+      });
+    }
+    await tx
+      .update(agentInbox)
+      .set({ expiresAt })
+      .where(eq(agentInbox.mailboxId, input.mailboxId));
+    return inboxSummary({ ...row, expiresAt });
+  });

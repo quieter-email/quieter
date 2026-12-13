@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const ACCOUNT_API_PATH = "/api/account";
+export const AGENT_INBOXES_API_PATH = "/api/agent-inboxes";
 export const API_COMPATIBILITY_DATE = "2026-10" as const;
 export const API_VERSION_HEADER = "Quieter-Version" as const;
 
@@ -12,6 +13,20 @@ export const MESSAGES_API_PATH = "/api/messages" as const;
 export const OPEN_TRACKING_PATH_PREFIX = "/api/o" as const;
 
 export const sendIdempotencyKeySchema = z.string().trim().min(1).max(255);
+
+export const getAgentApiRoute = (
+  pathname: string
+): { kind: "mcp" } | { kind: "agent-inbox"; action: string } | null => {
+  const path = pathname.replace(/\/+$/u, "");
+  if (path === MCP_API_PATH) {
+    return { kind: "mcp" };
+  }
+  const separator = path.lastIndexOf("/");
+  if (path.slice(0, separator) === AGENT_INBOXES_API_PATH) {
+    return { action: path.slice(separator + 1), kind: "agent-inbox" };
+  }
+  return null;
+};
 
 export type MailApiRoute =
   | { kind: "send" }

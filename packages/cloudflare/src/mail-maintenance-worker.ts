@@ -1,6 +1,7 @@
 import { withRequestDatabaseClient } from "@quieter/database/client";
 import { serverEnv } from "@quieter/env/server";
 import { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
+import { deliverAgentWebhooks } from "@quieter/orpc/agent-inboxes/webhooks";
 import { purgeExpiredAiGeneratedMailBodies } from "@quieter/orpc/ai-mail-authorship";
 import { processPendingAiMemoryEvents } from "@quieter/orpc/ai-memory";
 import {
@@ -266,6 +267,7 @@ export default withSentryReporting({
           retryPendingManagedAutoLabels(),
           retryPendingManagedVerificationCodes(),
           cleanupMailboxVerificationCodes(),
+          deliverAgentWebhooks(),
           drainMailAgentRuns({ concurrency: 4, limit: 8, ...globalScope }),
           mailboxLanes
             ? reportPendingMailAgentUsage({ provider: "gmail" })

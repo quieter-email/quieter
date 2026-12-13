@@ -14,6 +14,7 @@ import { withApiRateLimitHeaders } from "@quieter/orpc/http-rate-limits";
 
 import { reportServerError } from "../public-http/runtime";
 import { registerAccountTools } from "./account.server";
+import { handleAgentInboxMcpRequest } from "./agent-inboxes.server";
 import { mcpInstructions } from "./guide";
 import {
   handleTransactionalMailMcpRequest,
@@ -69,6 +70,9 @@ export const handleQuieterMcpRequest = async (
   const bearer = /^Bearer +(?<value>\S+)$/iu.exec(
     request.headers.get("authorization")?.trim() ?? ""
   )?.groups?.value;
+  if (bearer !== undefined && bearer.startsWith("qai_")) {
+    return withCors(await handleAgentInboxMcpRequest(request, bearer));
+  }
   if (bearer !== undefined && !bearer.startsWith(MCP_ACCESS_TOKEN_PREFIX)) {
     return await handleTransactionalMailMcpRequest(request);
   }

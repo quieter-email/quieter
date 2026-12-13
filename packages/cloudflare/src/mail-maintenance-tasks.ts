@@ -9,6 +9,7 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { mailMaintenanceScopeKeySchema } from "@quieter/mail/dispatch";
 import { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
+import { deliverAgentWebhooks } from "@quieter/orpc/agent-inboxes/webhooks";
 import { purgeExpiredAiGeneratedMailBodies } from "@quieter/orpc/ai-mail-authorship";
 import { processPendingAiMemoryEvents } from "@quieter/orpc/ai-memory";
 import {
@@ -69,6 +70,7 @@ const globalTasks = [
   "code-retention",
   "managed-rules",
   "managed-codes",
+  "agent-webhooks",
   "agent-runs",
   "agent-usage",
   "importance",
@@ -294,6 +296,9 @@ export const runMailMaintenance = async (
     case "managed-codes": {
       await retryPendingManagedVerificationCodes();
       break;
+    }
+    case "agent-webhooks": {
+      return await deliverAgentWebhooks();
     }
     case "agent-runs": {
       await drainMailAgentRuns({ concurrency: 2, limit: 8, ...scope });

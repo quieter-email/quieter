@@ -72,6 +72,7 @@ export const createSstConfigEnv = (
       POLAR_PRODUCT_MANAGED_ID: runtimeEnv.POLAR_PRODUCT_MANAGED_ID,
       POLAR_PRODUCT_PRO_ID: runtimeEnv.POLAR_PRODUCT_PRO_ID,
       POLAR_SANDBOX: runtimeEnv.POLAR_SANDBOX,
+      QUIETER_AGENT_INBOX_ROLLOUT: runtimeEnv.QUIETER_AGENT_INBOX_ROLLOUT,
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED:
         runtimeEnv.QUIETER_GMAIL_AI_AUTOMATION_ENABLED,
       QUIETER_GMAIL_BACKGROUND_AI_REQUESTS_PER_MINUTE:
@@ -100,6 +101,9 @@ export const createSstConfigEnv = (
       POLAR_PRODUCT_MANAGED_ID: optionalString,
       POLAR_PRODUCT_PRO_ID: optionalString,
       POLAR_SANDBOX: optionalBooleanString,
+      QUIETER_AGENT_INBOX_ROLLOUT: z
+        .enum(["off", "prepare", "active"])
+        .default("off"),
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED: optionalBooleanString,
       QUIETER_GMAIL_BACKGROUND_AI_REQUESTS_PER_MINUTE: z.coerce
         .number()

@@ -31,6 +31,7 @@ import { OrganizationMailSendError } from "../../organization-mail-policy";
 import { hashRequest } from "../../request-hash";
 
 export const sendManagedMailboxMessage = async (input: {
+  agentCredentialId?: string;
   mailboxId: string;
   message: z.infer<typeof composeMessageInputSchema>;
   userId: string;
@@ -48,7 +49,11 @@ export const sendManagedMailboxMessage = async (input: {
   }
   const { message } = input;
   const requestedAddress = message.senderAddress?.trim().toLowerCase();
-  const idempotencyKey = `compose:${input.mailboxId}:${message.sendOperationId ?? message.localId}`;
+  const namespace =
+    input.agentCredentialId === undefined
+      ? "compose"
+      : `agent:${input.agentCredentialId}`;
+  const idempotencyKey = `${namespace}:${input.mailboxId}:${message.sendOperationId ?? message.localId}`;
   const [prior] = await db
     .select({
       sender: sql<
@@ -196,6 +201,7 @@ export const sendManagedMailboxMessage = async (input: {
       requestHash,
       snapshot: {
         actorUserId: input.userId,
+        agentCredentialId: input.agentCredentialId,
         attachments: parsed.attachments.map((attachment, partIndex) => ({
           ...attachment,
           partIndex,
@@ -231,7 +237,11 @@ export const sendManagedMailboxMessage = async (input: {
     };
   } catch (error) {
     if (error instanceof OrganizationMailSendError) {
-      throw new ORPCError(error.status === 403 ? "FORBIDDEN" : "BAD_REQUEST", {
+      if (error.status === 429) {
+        throw new ORPCError("TOO_MANY_REQUESTS", { message: error.message });
+      }
+      const code = error.status === 403 ? "FORBIDDEN" : "BAD_REQUEST";
+      throw new ORPCError(code, {
         message: error.message,
         status: error.status,
       });

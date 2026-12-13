@@ -42,6 +42,7 @@ import {
   recordOrganizationMailFeedback,
 } from "./organization-mail-delivery";
 import {
+  checkAgentRecipientBudgetUnderTeamLock,
   assertOrganizationOwnsVerifiedSenderDomain,
   OrganizationMailSendError,
 } from "./organization-mail-policy";
@@ -252,6 +253,9 @@ export const sendPreparedMail = async (input: {
     operation.status === "prepared"
   ) {
     await assertOrganizationOwnsVerifiedSenderDomain({
+      actorUserId: input.snapshot.actorUserId,
+      agentCredentialId: input.snapshot.agentCredentialId,
+      mailboxId: input.snapshot.mailboxId,
       organizationId: input.organizationId,
       sender: input.snapshot.sender,
     });
@@ -392,17 +396,35 @@ export const sendPreparedMail = async (input: {
         .from(organization)
         .where(eq(organization.id, input.organizationId))
         .for("update");
+      let agentRecipientCount: number | null = null;
       try {
         await input.authorizeSender?.(fromAddress, transaction);
         if (operation.snapshot !== null) {
+          const { snapshot } = operation;
+          await assertOrganizationOwnsVerifiedSenderDomain(
+            {
+              actorUserId: input.snapshot.actorUserId,
+              agentCredentialId: snapshot.agentCredentialId,
+              mailboxId: snapshot.mailboxId,
+              organizationId: input.organizationId,
+              sender: fromAddress,
+            },
+            transaction
+          );
+          const recipients = [...snapshot.to, ...snapshot.cc, ...snapshot.bcc];
+          agentRecipientCount = await checkAgentRecipientBudgetUnderTeamLock(
+            transaction,
+            {
+              agentCredentialId: snapshot.agentCredentialId,
+              organizationId: input.organizationId,
+              recipientCount: recipients.length,
+              senderAddress: fromAddress,
+            }
+          );
           await assertOrganizationMailRecipientsNotSuppressed(
             {
               organizationId: input.organizationId,
-              recipients: [
-                ...operation.snapshot.to,
-                ...operation.snapshot.cc,
-                ...operation.snapshot.bcc,
-              ],
+              recipients,
             },
             transaction
           );
@@ -440,6 +462,7 @@ export const sendPreparedMail = async (input: {
               ? {
                   ...operation.snapshot,
                   actorUserId: input.snapshot.actorUserId,
+                  agentRecipientCount: agentRecipientCount ?? undefined,
                 }
               : operation.snapshot,
           status: "submitting",

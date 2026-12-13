@@ -4,12 +4,14 @@ import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import { activeMailDomainReceiptRoute } from "@quieter/database/mail-domain-state";
 import {
+  agentInbox,
   mailbox,
   mailDomain,
   managedMailAttachment,
   managedMailMessage,
   mailboxVerificationCode,
 } from "@quieter/database/schema";
+import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import {
   analyzeMailMessage,
   createRenderedMailBodyText,
@@ -31,6 +33,8 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { activeInbox } from "../../agent-inboxes/access";
+import { enqueueAgentWebhook } from "../../agent-inboxes/enqueue";
 import { captureManagedMessageMemory } from "../../ai-memory-capture";
 import { enqueueMailAgentMessage } from "../../mail-agent/inbox";
 import {
@@ -285,6 +289,7 @@ const finishIngestion = async (input: {
 };
 
 const ingestManagedMessageForMailbox = async (input: {
+  agentInboxId?: string;
   parsed: ParsedRawMailMessage;
   referenceIds: string[];
   providerMessageId: string;
@@ -305,6 +310,22 @@ const ingestManagedMessageForMailbox = async (input: {
     ? createRenderedMailBodyText(input.parsed.bodyHtml)
     : "";
   const result = await db.transaction(async (tx) => {
+    if (input.agentInboxId !== undefined) {
+      const [active] = await tx
+        .select({ id: agentInbox.id })
+        .from(agentInbox)
+        .where(
+          and(
+            eq(agentInbox.id, input.agentInboxId),
+            eq(agentInbox.mailboxId, input.targetMailboxId),
+            activeInbox
+          )
+        )
+        .for("share");
+      if (active === undefined) {
+        return null;
+      }
+    }
     const threadId = await resolveManagedThreadId(
       tx,
       input.targetMailboxId,
@@ -399,6 +420,12 @@ const ingestManagedMessageForMailbox = async (input: {
     }
 
     if (message !== undefined) {
+      if (input.agentInboxId !== undefined) {
+        await enqueueAgentWebhook(tx, {
+          mailboxId: message.mailboxId,
+          messageId: message.id,
+        });
+      }
       await inheritManagedThreadLabels({
         createdAt: input.receivedAt,
         database: tx,
@@ -522,7 +549,7 @@ const isValidInboundRecipient = (recipient: string) => {
 
 const resolveInboundManagedTargets = async (
   database: Pick<DatabaseExecutor, "select">,
-  recipients: string[],
+  envelope: string[],
   acceptedAt?: Date
 ) => {
   const activeReceiptRoute = and(
@@ -541,6 +568,70 @@ const resolveInboundManagedTargets = async (
           )
         )
   );
+  const reservations = await database
+    .select({
+      domainId: agentInbox.domainId,
+      emailAddress: agentInbox.emailAddress,
+      id: agentInbox.id,
+      mailboxId: mailbox.id,
+      routeId: mailDomain.id,
+    })
+    .from(agentInbox)
+    .leftJoin(
+      mailbox,
+      and(
+        eq(mailbox.id, agentInbox.mailboxId),
+        eq(mailbox.organizationId, agentInbox.organizationId),
+        eq(mailbox.emailAddress, agentInbox.emailAddress),
+        eq(mailbox.provider, "managed"),
+        eq(mailbox.status, "connected"),
+        activeInbox,
+        acceptedAt === undefined
+          ? undefined
+          : and(
+              lte(agentInbox.createdAt, acceptedAt),
+              lte(mailbox.createdAt, acceptedAt)
+            )
+      )
+    )
+    .leftJoin(
+      mailDomain,
+      and(
+        eq(mailDomain.id, agentInbox.domainId),
+        eq(mailDomain.organizationId, agentInbox.organizationId),
+        eq(
+          mailDomain.domain,
+          sql`split_part(${agentInbox.emailAddress}, '@', 2)`
+        ),
+        activeReceiptRoute
+      )
+    )
+    .where(inArray(agentInbox.emailAddress, envelope));
+  const reserved = new Set(reservations.map((entry) => entry.emailAddress));
+  const recipients = envelope.filter(
+    (address) =>
+      !reserved.has(address) && !address.endsWith(`@${AGENT_INBOX_DOMAIN}`)
+  );
+  const targets = new Map<
+    string,
+    { agentInboxId?: string; recipients: string[] }
+  >();
+  for (const entry of reservations) {
+    if (entry.mailboxId === null) {
+      continue;
+    }
+    const hosted = entry.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`);
+    if (hosted ? entry.domainId !== null : entry.routeId === null) {
+      continue;
+    }
+    targets.set(entry.mailboxId, {
+      agentInboxId: entry.id,
+      recipients: [entry.emailAddress],
+    });
+  }
+  if (recipients.length === 0) {
+    return { targets, unresolved: false };
+  }
   const exactTargets = await database
     .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
     .from(mailbox)
@@ -566,9 +657,9 @@ const resolveInboundManagedTargets = async (
       )
     );
 
-  const targets = new Map(
-    exactTargets.map((target) => [target.id, [target.emailAddress]])
-  );
+  for (const target of exactTargets) {
+    targets.set(target.id, { recipients: [target.emailAddress] });
+  }
   const exactlyMatchedRecipients = new Set(
     exactTargets.map((target) => normalizeEmailAddress(target.emailAddress))
   );
@@ -622,9 +713,9 @@ const resolveInboundManagedTargets = async (
       recipient.split("@")[1] ?? ""
     );
     if (catchAllMailboxId !== undefined) {
-      const addresses = targets.get(catchAllMailboxId) ?? [];
-      addresses.push(recipient);
-      targets.set(catchAllMailboxId, addresses);
+      const target = targets.get(catchAllMailboxId) ?? { recipients: [] };
+      target.recipients.push(recipient);
+      targets.set(catchAllMailboxId, target);
     }
   }
 
@@ -715,8 +806,9 @@ export const recordInboundManagedMessage = async (input: {
 
   const ingestResults = await Promise.allSettled(
     [...targets].map(
-      async ([targetMailboxId, targetRecipients]) =>
+      async ([targetMailboxId, target]) =>
         await ingestManagedMessageForMailbox({
+          agentInboxId: target.agentInboxId,
           parsed,
           providerMessageId: input.providerMessageId,
           rawObjectBucket,
@@ -724,7 +816,7 @@ export const recordInboundManagedMessage = async (input: {
           rawObjectProvider,
           rawSizeBytes: input.rawSizeBytes,
           receivedAt: input.receivedAt,
-          recipients: targetRecipients,
+          recipients: target.recipients,
           referenceIds,
           s3Bucket: input.s3Bucket,
           s3Key: input.s3Key,

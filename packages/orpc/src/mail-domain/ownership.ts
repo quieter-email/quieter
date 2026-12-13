@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { mailDomain } from "@quieter/database/schema";
+import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 
 export const withMailDomainLock = async <Result>(
@@ -16,11 +17,23 @@ export const withMailDomainLock = async <Result>(
     return await run(database);
   });
 
+export const assertCustomerMailDomain = (domain: string) => {
+  if (
+    domain === AGENT_INBOX_DOMAIN ||
+    domain.endsWith(`.${AGENT_INBOX_DOMAIN}`)
+  ) {
+    throw new ORPCError("CONFLICT", {
+      message: "This domain is reserved for agent inboxes.",
+    });
+  }
+};
+
 export const assertMailDomainOwnerAvailable = async (input: {
   database: DatabaseTransaction;
   domain: string;
   organizationId: string;
 }) => {
+  assertCustomerMailDomain(input.domain);
   const [owner] = await input.database
     .select({ organizationId: mailDomain.organizationId })
     .from(mailDomain)
