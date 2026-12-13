@@ -12,8 +12,9 @@ export type SidebarEntry = {
   color?: string | null;
 };
 export type SidebarSection = SidebarEntry & {
-  orderKey?: string;
-  items?: readonly SidebarEntry[];
+  orderKey: string;
+  layout: SidebarItemLayout;
+  items: readonly SidebarEntry[];
 };
 
 export const SIDEBAR_SECTIONS = "sections";
@@ -26,7 +27,26 @@ const sidebarPreferencesSchema = z.object({
   collapsed: z.boolean().optional(),
   countEntries: z.array(z.string()),
   more: z.record(z.string(), z.array(z.string())).default(defaultMore),
-  order: z.record(z.string(), z.array(z.string())),
+  order: z.record(z.string(), z.array(z.string())).transform((order) => {
+    const sections = order[SIDEBAR_SECTIONS];
+    if (sections?.includes("calendar")) {
+      order[SIDEBAR_SECTIONS] = sections.filter((id) => id !== "calendar");
+    }
+
+    const mail = order[SIDEBAR_MAIL];
+    if (mail === undefined || mail.includes("calendar")) {
+      return order;
+    }
+    if (!mail.includes("today")) {
+      mail.unshift("today");
+    }
+    if (!mail.includes("files")) {
+      const anchor = mail.includes("inbox") ? "inbox" : "today";
+      mail.splice(mail.indexOf(anchor) + 1, 0, "files");
+    }
+    mail.splice(mail.indexOf("files") + 1, 0, "calendar");
+    return order;
+  }),
   width: z.number().optional(),
 });
 
@@ -35,6 +55,7 @@ export type SidebarPreferences = z.infer<typeof sidebarPreferencesSchema>;
 export type SidebarItemLayout = {
   order?: readonly string[];
   more?: readonly string[];
+  separateAfter?: string;
 };
 
 const defaults: SidebarPreferences = {

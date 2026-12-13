@@ -229,7 +229,7 @@ export const SidebarCustomizeDialog = ({
   const dragState = useRef<{ active: boolean; cancelEvent?: Event }>({
     active: false,
   });
-  const { countEntries, more, order } = preferences;
+  const { countEntries, order } = preferences;
   const orderedSections = orderSidebarEntries(
     sections,
     order[SIDEBAR_SECTIONS]
@@ -306,13 +306,10 @@ export const SidebarCustomizeDialog = ({
           >
             <div className="space-y-4">
               {orderedSections.map((section, index) => {
-                const { orderKey } = section;
+                const { layout, orderKey } = section;
                 const { primary, secondary } = groupSidebarEntries(
-                  section.items ?? [],
-                  {
-                    more: orderKey === undefined ? undefined : more[orderKey],
-                    order: orderKey === undefined ? undefined : order[orderKey],
-                  }
+                  section.items,
+                  layout
                 );
                 const items = [...primary, null, ...secondary];
                 const ids = items.map((item) => item?.id ?? null);
@@ -324,38 +321,41 @@ export const SidebarCustomizeDialog = ({
                     ids={sectionIds}
                     index={index}
                   >
-                    {orderKey !== undefined && (
-                      <SettingsCard>
-                        <div className="p-1.5">
-                          {items.map((item, itemIndex) => (
-                            <SidebarSortEntry
-                              key={JSON.stringify(item?.id ?? null)}
-                              entry={item}
-                              group={orderKey}
-                              ids={ids}
-                              index={itemIndex}
-                              nested={itemIndex > primary.length}
-                              trailing={
-                                item?.countable === true &&
-                                onSetCounts !== undefined && (
-                                  <SidebarCountSelect
-                                    label={`Count for ${item.label}`}
-                                    onChange={(enabled) => {
-                                      onSetCounts([item.id], enabled);
-                                    }}
-                                    value={
-                                      countEntries.includes(item.id)
-                                        ? "show"
-                                        : "hide"
-                                    }
-                                  />
-                                )
-                              }
-                            />
-                          ))}
-                        </div>
-                      </SettingsCard>
-                    )}
+                    <SettingsCard>
+                      <div className="p-1.5">
+                        {items.map((item, itemIndex) => (
+                          <SidebarSortEntry
+                            key={JSON.stringify(item?.id ?? null)}
+                            entry={item}
+                            group={orderKey}
+                            ids={ids}
+                            index={itemIndex}
+                            nested={itemIndex > primary.length}
+                            trailing={
+                              item?.countable === true &&
+                              onSetCounts !== undefined && (
+                                <SidebarCountSelect
+                                  label={`Count for ${item.label}`}
+                                  onChange={(enabled) => {
+                                    onSetCounts([item.id], enabled);
+                                  }}
+                                  value={
+                                    countEntries.includes(item.id)
+                                      ? "show"
+                                      : "hide"
+                                  }
+                                />
+                              )
+                            }
+                          >
+                            {item !== null &&
+                              item.id === layout.separateAfter && (
+                                <div aria-hidden className="h-3.5" />
+                              )}
+                          </SidebarSortEntry>
+                        ))}
+                      </div>
+                    </SettingsCard>
                   </SidebarSortEntry>
                 );
               })}
