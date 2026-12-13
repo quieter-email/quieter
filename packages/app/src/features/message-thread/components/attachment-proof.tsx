@@ -9,10 +9,10 @@ import {
   Folder01Icon,
   MinusSignIcon,
 } from "@hugeicons/core-free-icons";
-import { toastError } from "@quieter/app/lib/error-toast";
+import { reportActionError, toastError } from "@quieter/app/lib/error-toast";
 import type { MessageAttachment } from "@quieter/app/lib/mail";
 import {
-  attachmentThumbnailOptions,
+  getAttachmentThumbnailKey,
   downloadAttachmentFromServer,
   formatAttachmentSize,
   loadMessageAttachment,
@@ -29,7 +29,8 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Kbd } from "@quieter/ui/kbd";
 import { Surface } from "@quieter/ui/surface";
 import { captureException } from "@sentry/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryFunctionContext } from "@tanstack/react-query";
 import {
   createContext,
   useContext,
@@ -41,6 +42,8 @@ import type { ReactElement } from "react";
 
 import {
   attachmentPreviewDocument,
+  attachmentPreviewImage,
+  isPdfAttachment,
   openAttachmentPdf,
 } from "../../../lib/mail/attachment-preview";
 import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
@@ -89,16 +92,106 @@ export const useAttachmentDownload = () => {
   return { download, status };
 };
 
+const maxPreviewSide = 3072;
+const maxPageButtons = 4;
+const thumbnailSide = 256;
+
+type ProofDocument = {
+  pdf: Awaited<ReturnType<typeof openAttachmentPdf>>;
+  signal: AbortSignal;
+};
+type Artwork = { page: number; ratio: number; dimensions: string };
+
+const renderPdfPage = async (
+  { pdf, signal }: ProofDocument,
+  page: number,
+  frame: Document,
+  maxSide: number
+) => {
+  const pdfPage = await pdf.getPage(page);
+  signal.throwIfAborted();
+  const { width, height } = pdfPage.getViewport({ scale: 1 });
+  const viewport = pdfPage.getViewport({
+    scale: maxSide / Math.max(width, height),
+  });
+  const canvas = frame.createElement("canvas");
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const task = pdfPage.render({ canvas, intent: "print", viewport });
+  const cancel = () => {
+    task.cancel();
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    await task.promise;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    pdfPage.cleanup();
+  }
+  signal.throwIfAborted();
+  return { canvas, height, width };
+};
+
+const loadPdfThumbnail = async (
+  attachment: ProofAttachment,
+  { client, signal }: QueryFunctionContext
+) => {
+  const { mailboxId, messageId } = attachment;
+  const controller = new AbortController();
+  const request = AbortSignal.any([signal, controller.signal]);
+  const unsubscribe = subscribeQuerySessionInvalidation(client, () => {
+    controller.abort();
+  });
+  try {
+    const file = await loadMessageAttachment({
+      attachment,
+      mailboxId,
+      messageId,
+      queryClient: client,
+      signal: request,
+    });
+    const pdf = await openAttachmentPdf(file, document, request);
+    const { canvas } = await renderPdfPage(
+      { pdf, signal: request },
+      1,
+      document,
+      thumbnailSide
+    );
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("Could not display this thumbnail.");
+    }
+    return context.getImageData(0, 0, canvas.width, canvas.height);
+  } catch (error) {
+    if (!request.aborted) {
+      reportActionError(error, { boundary: "attachment-thumbnail" });
+    }
+    throw error;
+  } finally {
+    controller.abort();
+    unsubscribe();
+  }
+};
+
 export const AttachmentThumbnail = ({
   attachment,
   page,
   children,
+  loadPdf = false,
 }: {
   attachment: ProofAttachment;
   page?: number;
   children?: ReactElement;
+  loadPdf?: boolean;
 }) => {
-  const { data } = useQuery(attachmentThumbnailOptions(attachment, page));
+  const { data } = useQuery({
+    queryFn: loadPdf
+      ? async (context) => loadPdfThumbnail(attachment, context)
+      : skipToken,
+    queryKey: getAttachmentThumbnailKey(attachment, page),
+    retry: false,
+    staleTime: Infinity,
+  });
   if (!data) {
     return children ?? <Icon aria-hidden icon={File01Icon} />;
   }
@@ -117,14 +210,6 @@ export const AttachmentThumbnail = ({
     />
   );
 };
-
-const maxPreviewSide = 3072;
-const maxPageButtons = 4;
-type ProofDocument = {
-  pdf: Awaited<ReturnType<typeof openAttachmentPdf>>;
-  signal: AbortSignal;
-};
-type Artwork = { page: number; ratio: number; dimensions: string };
 
 const useArtwork = (
   attachment: ProofAttachment,
@@ -150,12 +235,18 @@ const useArtwork = (
   });
 
   const display = useEffectEvent(
-    (canvas: HTMLCanvasElement, details: Artwork) => {
-      canvas.style.cssText = "width:100%;height:auto;display:block";
-      canvas.ownerDocument.body.replaceChildren(canvas);
+    async (
+      canvas: HTMLCanvasElement,
+      details: Artwork,
+      signal: AbortSignal
+    ) => {
+      const image = await attachmentPreviewImage(canvas, signal);
+      image.alt = attachment.fileName;
+      image.style.cssText = "width:100%;height:auto;display:block";
+      canvas.ownerDocument.body.replaceChildren(image);
       setArtwork(details);
 
-      const { queryKey } = attachmentThumbnailOptions(attachment, details.page);
+      const queryKey = getAttachmentThumbnailKey(attachment, details.page);
       if (
         (details.page !== 1 && (source?.pdf.numPages ?? 0) > maxPageButtons) ||
         queryClient.getQueryData(queryKey) !== undefined ||
@@ -165,7 +256,7 @@ const useArtwork = (
       }
       // Copy only rendered pixels at twice the size of the card or page button.
       const thumbnail = document.createElement("canvas");
-      const maxSide = details.page === 1 ? 256 : 32;
+      const maxSide = details.page === 1 ? thumbnailSide : 32;
       const scale = Math.min(
         1,
         maxSide / Math.max(canvas.width, canvas.height)
@@ -210,10 +301,7 @@ const useArtwork = (
           signal,
         });
         signal.throwIfAborted();
-        if (
-          mimeType.split(";")[0]?.trim().toLowerCase() === "application/pdf" ||
-          /\.pdf$/iu.test(fileName)
-        ) {
+        if (isPdfAttachment(mimeType, fileName)) {
           const pdf = await openAttachmentPdf(file, frame, signal);
           if (!signal.aborted) {
             setSource({ pdf, signal });
@@ -233,11 +321,15 @@ const useArtwork = (
             throw new Error("Could not display this image.");
           }
           context.drawImage(image, 0, 0, canvas.width, canvas.height);
-          display(canvas, {
-            dimensions: `${width} × ${height} px`,
-            page: 1,
-            ratio: width / height,
-          });
+          await display(
+            canvas,
+            {
+              dimensions: `${width} × ${height} px`,
+              page: 1,
+              ratio: width / height,
+            },
+            signal
+          );
         } finally {
           image.close();
         }
@@ -271,32 +363,21 @@ const useArtwork = (
     const signal = AbortSignal.any([controller.signal, source.signal]);
     void (async () => {
       try {
-        const pdfPage = await source.pdf.getPage(page);
-        signal.throwIfAborted();
-        const { width, height } = pdfPage.getViewport({ scale: 1 });
-        const viewport = pdfPage.getViewport({
-          scale: maxPreviewSide / Math.max(width, height),
-        });
-        const canvas = frame.createElement("canvas");
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        const task = pdfPage.render({ canvas, intent: "print", viewport });
-        const cancel = () => {
-          task.cancel();
-        };
-        signal.addEventListener("abort", cancel, { once: true });
-        try {
-          await task.promise;
-        } finally {
-          signal.removeEventListener("abort", cancel);
-          pdfPage.cleanup();
-        }
-        signal.throwIfAborted();
-        display(canvas, {
-          dimensions: `${Math.round((width * 25.4) / 72)} × ${Math.round((height * 25.4) / 72)} mm`,
+        const { canvas, width, height } = await renderPdfPage(
+          { pdf: source.pdf, signal },
           page,
-          ratio: width / height,
-        });
+          frame,
+          maxPreviewSide
+        );
+        await display(
+          canvas,
+          {
+            dimensions: `${Math.round((width * 25.4) / 72)} × ${Math.round((height * 25.4) / 72)} mm`,
+            page,
+            ratio: width / height,
+          },
+          signal
+        );
       } catch (error) {
         if (!signal.aborted) {
           fail(error);

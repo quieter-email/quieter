@@ -28,8 +28,10 @@ import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useContext, useId, useState } from "react";
+import { useInView } from "motion/react";
+import { Fragment, useContext, useId, useRef, useState } from "react";
 
+import { isPdfAttachment } from "../../../lib/mail/attachment-preview";
 import { ComposeAttachmentPreview } from "../../compose/components/compose-attachment-preview";
 import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
 import {
@@ -173,7 +175,7 @@ const describeAttachment = (
   const dotIndex = baseName.lastIndexOf(".");
   const ext = dotIndex === -1 ? "" : baseName.slice(dotIndex + 1).toLowerCase();
 
-  if (mime === "application/pdf" || ext === "pdf") {
+  if (isPdfAttachment(mime, fileName)) {
     return { extension: "PDF", icon: Pdf01Icon, preview: "proof" };
   }
 
@@ -225,6 +227,8 @@ const AttachmentCard = ({
     extension,
   } = describeAttachment(mimeType, fileName);
   const unavailable = isSandboxMailboxId(mailboxId);
+  const thumbnail = useRef<HTMLSpanElement>(null);
+  const visible = useInView(thumbnail, { once: true });
   const previewable = mode !== undefined;
   const actionLabel = `${previewable ? "Preview" : "Download"} ${fileName}`;
   const pending = status === "pending";
@@ -268,6 +272,7 @@ const AttachmentCard = ({
           variant="ghost"
         >
           <span
+            ref={extension === "PDF" && !unavailable ? thumbnail : undefined}
             className={cn(
               "block overflow-hidden rounded-sm bg-section text-muted-fg shadow-surface",
               {
@@ -277,7 +282,7 @@ const AttachmentCard = ({
               }
             )}
           >
-            <AttachmentThumbnail attachment={attachment}>
+            <AttachmentThumbnail attachment={attachment} loadPdf={visible}>
               <span className="flex size-full flex-col items-center justify-center gap-2 p-2">
                 <Icon aria-hidden icon={typeIcon} size={28} />
                 <span className="max-w-full truncate text-micro">
