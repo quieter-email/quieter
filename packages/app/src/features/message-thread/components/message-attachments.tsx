@@ -334,30 +334,28 @@ const AttachmentCard = ({
             File unavailable in this demo.
           </p>
         )}
-        {invitation && !unavailable && (
-          <div className="-mx-1.5 mt-2">
-            <DropdownMenuTrigger
-              aria-busy={pending}
-              aria-describedby={status === "failed" ? errorId : titleId}
-              render={<Button size="text" variant="ghost" />}
-            >
-              {pending ? "Downloading…" : "Add to calendar"}
-              <Icon aria-hidden icon={ArrowDown01Icon} size={14} />
-            </DropdownMenuTrigger>
-          </div>
-        )}
-        {!invitation && (!unavailable || openInFiles) && (
+        {(!unavailable || openInFiles) && (
           <div
             className={cn("-mx-1.5 mt-2 flex flex-wrap items-center gap-1", {
               "justify-center": replyQueue,
             })}
           >
-            {!unavailable && previewable && !replyQueue && (
+            {!unavailable && invitation && (
+              <DropdownMenuTrigger
+                aria-busy={pending}
+                aria-describedby={status === "failed" ? errorId : titleId}
+                render={<Button size="text" variant="ghost" />}
+              >
+                {pending ? "Downloading…" : "Add to calendar"}
+                <Icon aria-hidden icon={ArrowDown01Icon} size={14} />
+              </DropdownMenuTrigger>
+            )}
+            {!unavailable && !invitation && previewable && !replyQueue && (
               <Button onClick={preview} size="text" variant="ghost">
                 <Icon aria-hidden icon={ViewIcon} size={14} /> Preview
               </Button>
             )}
-            {!unavailable && (
+            {!unavailable && !invitation && (
               <Button
                 aria-busy={pending}
                 aria-describedby={status === "failed" ? errorId : undefined}
