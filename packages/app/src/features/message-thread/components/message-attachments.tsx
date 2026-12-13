@@ -31,6 +31,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { useQueryClient } from "@tanstack/react-query";
 import { useContext, useId, useState } from "react";
+import type { DragEvent } from "react";
 
 import { ComposeAttachmentPreview } from "../../compose/components/compose-attachment-preview";
 import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
@@ -226,6 +227,17 @@ const AttachmentCard = ({
   const previewable = mode !== undefined;
   const actionLabel = `${previewable ? "Preview" : "Download"} ${fileName}`;
   const pending = status === "pending";
+  const thumbnailDragProps = {
+    draggable: !unavailable && !pending,
+    onDragEnd: clearMessageAttachmentDrag,
+    onDragStart: (event: DragEvent<HTMLButtonElement>) => {
+      startMessageAttachmentDrag(event.dataTransfer, {
+        attachment,
+        mailboxId,
+        messageId,
+      });
+    },
+  };
   const preview = () => {
     if (openProof && mode === "proof") {
       openProof(attachment);
@@ -257,9 +269,16 @@ const AttachmentCard = ({
       {invitation ? (
         <IconButtonTooltip label="Calendar options">
           <DropdownMenuTrigger
+            {...thumbnailDragProps}
             aria-label="Calendar options"
             aria-describedby={titleId}
             disabled={unavailable}
+            onMouseDown={(event) => {
+              event.preventBaseUIHandler();
+            }}
+            onPointerDown={(event) => {
+              event.preventBaseUIHandler();
+            }}
             render={<Button size="graphic" variant="ghost" />}
           >
             <span
@@ -275,17 +294,9 @@ const AttachmentCard = ({
       ) : (
         <IconButtonTooltip label={unavailable ? fileName : actionLabel}>
           <Button
+            {...thumbnailDragProps}
             aria-label={actionLabel}
             disabled={unavailable || pending}
-            draggable={!unavailable && !pending}
-            onDragEnd={clearMessageAttachmentDrag}
-            onDragStart={(event) => {
-              startMessageAttachmentDrag(event.dataTransfer, {
-                attachment,
-                mailboxId,
-                messageId,
-              });
-            }}
             onClick={() => {
               if (previewable) {
                 preview();
