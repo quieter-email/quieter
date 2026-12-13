@@ -4,9 +4,7 @@ import {
   Cancel01Icon,
   Calendar03Icon,
   Edit01Icon,
-  Folder01Icon,
   SidebarLeftIcon,
-  Sun03Icon,
   FlashIcon,
   NoteEditIcon,
   SlidersHorizontalIcon,
@@ -89,21 +87,13 @@ import {
 } from "./sidebar-context-menu";
 import { SidebarCustomizeDialog } from "./sidebar-customize-dialog";
 import { SidebarFooterLinks } from "./sidebar-footer-links";
-import type { MailNavigationEntry } from "./sidebar-mailbox-nav";
 import {
   SidebarCustomizeMotionContext,
   SidebarSectionItems,
 } from "./sidebar-section-items";
 import { UnifiedSidebarLabelNav } from "./unified-sidebar-label-nav";
 
-type MailDestinations = {
-  onSelectToday?: () => void;
-  onSelectFiles?: () => void;
-  activeDestination?: "today" | "files";
-  todayCount?: string;
-};
-
-type MailSidebarProps = MailDestinations & {
+type MailSidebarProps = {
   accountLabel?: string;
   userId: string;
   allInboxesActive?: boolean;
@@ -158,10 +148,6 @@ type SidebarContentProps = Omit<
 };
 
 const SidebarInboxSection = ({
-  activeDestination,
-  onSelectToday,
-  onSelectFiles,
-  todayCount,
   allInboxesActive = false,
   userId,
   embedded,
@@ -197,17 +183,16 @@ const SidebarInboxSection = ({
   | "selectedMailboxId"
   | "selectedMailboxProvider"
   | "selectedView"
-> &
-  MailDestinations & {
-    customizing: boolean;
-    excludedIds: readonly string[];
-    setCustomizing: (open: boolean) => void;
-  }) => {
+> & {
+  customizing: boolean;
+  excludedIds: readonly string[];
+  setCustomizing: (open: boolean) => void;
+}) => {
   const queryClient = useQueryClient();
   const mailboxes = groups.flatMap((group) => group.mailboxes);
   const mode = use(SidebarMode);
   const rail = mode === "rail";
-  const folders = getSidebarMailItems(
+  const mailboxItems = getSidebarMailItems(
     selectedMailboxProvider,
     allInboxesActive
       ? mailboxes.some((mailbox) =>
@@ -390,7 +375,6 @@ const SidebarInboxSection = ({
     }));
   };
   const sections: (SidebarSection & { content: ReactNode })[] = [];
-  const mailboxItems: MailNavigationEntry[] = [];
   const compose = (
     <WorkspaceSidebarButton
       mode={mode}
@@ -444,48 +428,6 @@ const SidebarInboxSection = ({
     label: "Compose",
   });
   if (embedded !== true) {
-    const destinations = [
-      {
-        count: todayCount,
-        icon: Sun03Icon,
-        id: "today",
-        label: "Today",
-        onSelect: onSelectToday,
-      },
-      {
-        icon: Folder01Icon,
-        id: "files",
-        label: "Files",
-        onSelect: onSelectFiles,
-      },
-    ];
-    for (const { onSelect, count, ...entry } of destinations) {
-      if (!onSelect) {
-        continue;
-      }
-      const active = activeDestination === entry.id;
-      mailboxItems.push({
-        ...entry,
-        content: (
-          <SidebarMailboxNavItem
-            active={active}
-            aria-current={active ? "page" : undefined}
-            entry={entry}
-            onClick={() => {
-              onSelect();
-              onRequestClose?.();
-            }}
-          >
-            {entry.label}
-            {count !== undefined && (
-              <span className="ml-auto text-micro text-muted-fg tabular-nums">
-                {count}
-              </span>
-            )}
-          </SidebarMailboxNavItem>
-        ),
-      });
-    }
     const calendarEntry = {
       icon: Calendar03Icon,
       id: "calendar",
@@ -511,11 +453,6 @@ const SidebarInboxSection = ({
       ),
     });
   }
-  const inbox = folders.find((item) => item.id === "inbox");
-  if (inbox) {
-    mailboxItems.splice(mailboxItems[0]?.id === "today" ? 1 : 0, 0, inbox);
-  }
-  mailboxItems.push(...folders.filter((item) => item.id !== "inbox"));
   const mailLayout = {
     more: preferences.more[SIDEBAR_MAIL],
     order: preferences.order[SIDEBAR_MAIL],
@@ -534,7 +471,7 @@ const SidebarInboxSection = ({
         mailboxItems={mailboxItems}
         onRequestClose={onRequestClose}
         onSelectMailbox={onSelectMailbox}
-        selectedMailbox={activeDestination ? null : selectedMailbox}
+        selectedMailbox={selectedMailbox}
       />
     ),
     group: { items: mailboxItems, layout: mailLayout, orderKey: SIDEBAR_MAIL },
@@ -578,7 +515,7 @@ const SidebarInboxSection = ({
           layout={labelLayout}
           onItemsChange={reportLabelItems}
           groups={groups}
-          selectedMailbox={activeDestination ? null : selectedMailbox}
+          selectedMailbox={selectedMailbox}
           mailboxId={selectedMailboxId}
           onRequestClose={onRequestClose}
           userId={userId}
@@ -598,7 +535,7 @@ const SidebarInboxSection = ({
           embedded={embedded === true}
           onRequestClose={onRequestClose}
           onManageLabels={onManageLabels}
-          selectedMailbox={activeDestination ? null : selectedMailbox}
+          selectedMailbox={selectedMailbox}
           onSearch={(query) => {
             onSearch(query);
             onRequestClose?.();
@@ -700,10 +637,6 @@ const sidebarShortcut = KEYBOARD_SHORTCUTS.find(
 
 const SidebarContent = ({
   accountLabel,
-  activeDestination,
-  onSelectToday,
-  onSelectFiles,
-  todayCount,
   collapsed = false,
   onToggleSidebar,
   allInboxesActive = false,
@@ -867,10 +800,6 @@ const SidebarContent = ({
             <LoadingState label="Loading mailboxes" />
           ) : (
             <SidebarInboxSection
-              activeDestination={activeDestination}
-              onSelectToday={onSelectToday}
-              onSelectFiles={onSelectFiles}
-              todayCount={todayCount}
               customizing={customizing}
               setCustomizing={setCustomizing}
               userId={userId}

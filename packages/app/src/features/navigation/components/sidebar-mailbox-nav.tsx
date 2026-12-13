@@ -20,7 +20,6 @@ import {
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { use } from "react";
-import type { ReactElement } from "react";
 
 import { useSidebarMailCounts } from "../domain/sidebar-mail-counts";
 import type { SidebarItemLayout } from "../domain/sidebar-preferences";
@@ -33,13 +32,13 @@ const SIDEBAR_MAILBOX_ITEMS: readonly {
   label: string;
   shortcutId?: KeyboardShortcutId;
 }[] = [
+  { icon: InboxIcon, id: "inbox", label: "Inbox", shortcutId: "go-inbox" },
   {
     icon: StarIcon,
     id: "important",
     label: "Important",
     shortcutId: "go-important",
   },
-  { icon: InboxIcon, id: "inbox", label: "Inbox", shortcutId: "go-inbox" },
   {
     icon: CheckmarkCircle02Icon,
     id: "done",
@@ -69,10 +68,6 @@ export const getSidebarMailItems = (
       )
   ).map((item) => ({ ...item, countable: true as const }));
 
-export type MailNavigationEntry =
-  | ReturnType<typeof getSidebarMailItems>[number]
-  | { id: string; label: string; icon: IconSvgElement; content: ReactElement };
-
 type SidebarMailboxNavProps = {
   allInboxesActive: boolean;
   userId: string;
@@ -80,10 +75,9 @@ type SidebarMailboxNavProps = {
   countEntries: readonly string[];
   onSetCounts: (ids: readonly string[], enabled: boolean) => void;
   layout: SidebarItemLayout;
-
   embedded: boolean;
   mailboxId: string | null;
-  mailboxItems: MailNavigationEntry[];
+  mailboxItems: ReturnType<typeof getSidebarMailItems>;
   onRequestClose?: () => void;
   selectedMailbox: MailboxCategory | null;
   onSelectMailbox: (mailbox: MailboxCategory) => void;
@@ -96,7 +90,6 @@ export const SidebarMailboxNav = ({
   countEntries,
   onSetCounts,
   layout,
-
   embedded,
   mailboxId,
   mailboxItems,
@@ -106,7 +99,7 @@ export const SidebarMailboxNav = ({
 }: SidebarMailboxNavProps) => {
   const countableIds =
     !embedded && (mailboxId !== null || allInboxesActive)
-      ? mailboxItems.flatMap((item) => ("content" in item ? [] : [item.id]))
+      ? mailboxItems.map((item) => item.id)
       : [];
   const enabledCounts = countableIds.filter((id) => countEntries.includes(id));
 
@@ -153,9 +146,6 @@ export const SidebarMailboxNav = ({
         layout={layout}
         sectionLabel="Mail"
         renderItem={(item) => {
-          if ("content" in item) {
-            return item.content;
-          }
           const showCount = enabledCounts.includes(item.id);
           const count = counts.get(item.id);
           const isActive = selectedMailbox === item.id;

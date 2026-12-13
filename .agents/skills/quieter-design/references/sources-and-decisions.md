@@ -21,7 +21,7 @@ Paths below are relative to the Quieter repository, not this skill directory. Lo
 | Product font loading | [fonts-swap.css](../../../../packages/ui/src/fonts-swap.css) |
 | Focus modality and keyboard outlines | [focus-indicators.tsx](../../../../packages/ui/src/components/ui/focus-indicators.tsx) and [styles.css](../../../../packages/ui/src/styles.css) |
 | Workspace panels, headers and navigation | Shared [workspace-section.tsx](../../../../packages/ui/src/components/ui/workspace-section.tsx), [workspace-sidebar.tsx](../../../../packages/ui/src/components/ui/workspace-sidebar.tsx) and `packages/app/src/features/navigation/` |
-| Today, reply queue and focus reading | `packages/app/src/features/agenda/`, `packages/app/src/features/mailbox/components/mailbox-workspace/` and `packages/app/src/features/message-thread/` |
+| Focus reading and attachment previews | `packages/app/src/features/mailbox/components/mailbox-workspace/` and `packages/app/src/features/message-thread/` |
 | Shared theme definitions and geometry | [brand-themes.ts](../../../../packages/ui/src/lib/brand-themes.ts), `brand-geometry.ts` |
 | Generated theme CSS | `packages/ui/src/brand-palettes.generated.css` |
 | Class merging and registered text scale | `packages/ui/src/lib/cn.ts` |

@@ -673,9 +673,9 @@ const ChatSession = ({
               ? undefined
               : (draft?.replyContext?.threadId ??
                 draft?.draftAnchor?.sourceThreadId);
-          const onReverted = currentRun
-            ? workspace.getCompose()?.applyReceipt(receipt.data)
-            : undefined;
+          if (currentRun) {
+            workspace.getCompose()?.applyReceipt(receipt.data);
+          }
           if (held !== null) {
             // oxlint-disable-next-line react/purity -- The stream completion callback runs after render.
             const remainingMs = Date.parse(held.undoUntil) - Date.now();
@@ -683,7 +683,6 @@ const ChatSession = ({
               canUndo: remainingMs > 0,
               mailboxId: workspace.mailboxId,
               notifyOnAccepted: currentRun,
-              onReverted,
               onReview: (scheduledSendId) => {
                 void router.navigate({
                   search: {

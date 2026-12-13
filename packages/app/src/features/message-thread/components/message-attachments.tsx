@@ -50,8 +50,6 @@ type MessageAttachmentsProps = {
   mailboxId: string;
   className?: string;
   focused?: boolean;
-  replyQueue?: boolean;
-  senderName?: string;
 };
 
 const isCalendarAttachment = (attachment: MessageAttachment) => {
@@ -207,9 +205,7 @@ const describeAttachment = (
 const AttachmentCard = ({
   attachment,
   focused = false,
-  replyQueue = false,
-  senderName,
-}: Pick<MessageAttachmentsProps, "focused" | "replyQueue" | "senderName"> & {
+}: Pick<MessageAttachmentsProps, "focused"> & {
   attachment: ProofAttachment;
 }) => {
   const { fileName, mailboxId, messageId, mimeType, size } = attachment;
@@ -228,7 +224,6 @@ const AttachmentCard = ({
   const previewable = mode !== undefined;
   const actionLabel = `${previewable ? "Preview" : "Download"} ${fileName}`;
   const pending = status === "pending";
-  const label = replyQueue && senderName ? `From ${senderName}` : extension;
   const preview = () => {
     if (openProof && mode === "proof") {
       openProof(attachment);
@@ -240,8 +235,7 @@ const AttachmentCard = ({
   return (
     <div
       className={cn("flex max-w-full min-w-0 items-center gap-4", {
-        "flex-col gap-2 text-center": replyQueue,
-        "gap-5": focused && !replyQueue,
+        "gap-5": focused,
       })}
     >
       <IconButtonTooltip label={unavailable ? fileName : actionLabel}>
@@ -271,9 +265,8 @@ const AttachmentCard = ({
             className={cn(
               "block overflow-hidden rounded-sm bg-section text-muted-fg shadow-surface",
               {
-                "h-24 w-19": !focused && !replyQueue,
-                "h-28 w-22": replyQueue,
-                "h-32 w-25": focused && !replyQueue,
+                "h-24 w-19": !focused,
+                "h-32 w-25": focused,
               }
             )}
           >
@@ -293,7 +286,7 @@ const AttachmentCard = ({
           <MailSearchHighlight field="filename" text={fileName} />
         </p>
         <p className="mt-1 truncate text-caption text-muted-fg">
-          {[label, size > 0 ? formatAttachmentSize(size) : null]
+          {[extension, size > 0 ? formatAttachmentSize(size) : null]
             .filter(Boolean)
             .join(", ")}
         </p>
@@ -303,12 +296,8 @@ const AttachmentCard = ({
           </p>
         )}
         {(!unavailable || openInFiles) && (
-          <div
-            className={cn("-mx-1.5 mt-2 flex flex-wrap items-center gap-1", {
-              "justify-center": replyQueue,
-            })}
-          >
-            {!unavailable && previewable && !replyQueue && (
+          <div className="-mx-1.5 mt-2 flex flex-wrap items-center gap-1">
+            {!unavailable && previewable && (
               <Button onClick={preview} size="text" variant="ghost">
                 <Icon aria-hidden icon={ViewIcon} size={14} /> Preview
               </Button>
@@ -378,8 +367,6 @@ export const MessageAttachments = ({
   className,
   focused,
   mailboxId,
-  replyQueue,
-  senderName,
 }: MessageAttachmentsProps) => {
   const userId = authClient.useSession().data?.user.id;
   const [calendarAttachment, setCalendarAttachment] =
@@ -417,8 +404,6 @@ export const MessageAttachments = ({
           <AttachmentCard
             attachment={{ ...attachment, mailboxId }}
             focused={focused}
-            replyQueue={replyQueue}
-            senderName={senderName}
           />
           {isCalendarAttachment(attachment) && (
             <Button

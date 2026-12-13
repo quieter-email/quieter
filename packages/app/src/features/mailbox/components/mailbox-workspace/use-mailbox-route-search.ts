@@ -443,10 +443,8 @@ export const useOpenMailboxMessage = () => {
   return async (
     target: {
       mailboxId: string;
-      threadId: string | null;
-      messageId: string | null;
-      mailbox?: "inbox";
-      view?: "inbox" | "today";
+      threadId: string;
+      messageId: string;
     },
     replace = true
   ) => {
@@ -470,10 +468,8 @@ export const useOpenMailboxMessage = () => {
     return (
       settled.pathname === pathname &&
       settled.search.mailboxId === target.mailboxId &&
-      (!target.view || settled.search.view === target.view) &&
-      (!target.mailbox || settled.search.mailbox === target.mailbox) &&
-      (settled.search.threadId ?? null) === target.threadId &&
-      (settled.search.messageId ?? null) === target.messageId
+      settled.search.threadId === target.threadId &&
+      settled.search.messageId === target.messageId
     );
   };
 };

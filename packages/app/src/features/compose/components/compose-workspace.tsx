@@ -26,7 +26,6 @@ import {
 } from "@quieter/app/features/compose/components/use-compose-dialog-controller";
 import type {
   ComposeDialogController,
-  ConfirmComposeSend,
   PreparedComposeSenderSwitch,
 } from "@quieter/app/features/compose/components/use-compose-dialog-controller";
 import type { ComposeSnippetContent } from "@quieter/app/features/compose/domain/compose-commands";
@@ -142,7 +141,6 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
-  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -184,8 +182,6 @@ export type ComposeSurfaceProps = {
   onManageSnippets?: () => void;
   onOpenSidebar?: () => void;
   onRestoreUndoneSend?: RestoreUndoneDraft;
-  onSendConfirmed?: ConfirmComposeSend;
-  placementGuard?: React.Ref<() => Promise<boolean>>;
   onSenderSwitch?: (
     mailboxId: string,
     currentDraft: ComposeDraftState,
@@ -206,7 +202,7 @@ export type ComposeSurfaceProps = {
 
 type ComposeWorkspaceProps = Omit<
   ComposeSurfaceProps,
-  "className" | "onSendConfirmed" | "placementGuard" | "variant"
+  "className" | "variant"
 > & {
   onOpenSidebar: () => void;
   onSwitchSenderMailbox?: (mailboxId: string) => Promise<void>;
@@ -381,8 +377,6 @@ const ReadyComposeSurface = ({
   onManageSnippets,
   onOpenSidebar,
   onRestoreUndoneSend,
-  onSendConfirmed,
-  placementGuard,
   onSenderSwitch,
   persistDrafts = true,
   senderEmail: fallbackSenderEmail,
@@ -492,7 +486,6 @@ const ReadyComposeSurface = ({
         to: "/",
       });
     },
-    onSendConfirmed,
     onSenderAddressMissing: () => {
       setSenderDetailsOpen(true);
     },
@@ -509,10 +502,6 @@ const ReadyComposeSurface = ({
       senderDomain !== null && mailboxSenderEmail === undefined,
     senderDomain: currentSender === undefined ? undefined : senderDomain,
   });
-  useImperativeHandle(
-    placementGuard,
-    () => async () => await compose.prepareForDeparture("placement")
-  );
   const changeAction = useEffectEvent((next: ComposeDraftState) => {
     void compose.changeComposeAction(next);
   });

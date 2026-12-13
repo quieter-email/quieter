@@ -92,12 +92,6 @@ Use the shared date/time, selection, checkbox, and number controls. Align icons 
 
 Give the event sidebar one shared panel gutter. Keep internal row padding with the shared layout. Inspect the top, sides, and bottom together, including the final action footer.
 
-## Today and replies
-
-Keep Today's date, timeline, reply list and schedule on a common grid. Use muted tabular counts, aligned actions and a compact empty state. A timeline cluster shows its count and opens every represented message. Preserve the user's time format and time zone.
-
-In the reply queue, align the message and editor. Give earlier context a readable anchor beside the reply when width permits. Preserve the queue position, earlier messages and visible return path to Today. Confirm the recipient and keep unsent drafts recoverable.
-
 ## AI chat
 
 Chat reuses the surface ladder and workspace header rather than a separate visual system. A docked transcript fills the available height. A floating conversation may retain its established height cap and measured positioning. Do not copy the floating cap into the full workspace.

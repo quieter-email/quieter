@@ -99,23 +99,14 @@ export const useReaderNavigation = ({
   ]);
   const pendingNext = useRef<string | null>(null);
   const canLoad =
-    !props.queueNavigation &&
-    !related &&
-    index !== -1 &&
-    props.hasNextPage &&
-    !props.isError;
+    !related && index !== -1 && props.hasNextPage && !props.isError;
   const next = index === -1 ? undefined : entries[index + 1];
   const previous = index > 0 ? entries.at(index - 1) : undefined;
   const continueNext = useEffectEvent(() => {
     if (pendingNext.current === null) {
       return;
     }
-    if (
-      pendingNext.current !== scope ||
-      props.queueNavigation ||
-      related ||
-      index === -1
-    ) {
+    if (pendingNext.current !== scope || related || index === -1) {
       pendingNext.current = null;
       return;
     }
@@ -160,7 +151,7 @@ export const useReaderNavigation = ({
       props.onLoadMore();
     }
   };
-  const navigation: ReaderNavigation = props.queueNavigation ?? {
+  const navigation: ReaderNavigation = {
     onNext: next || canLoad ? openNext : undefined,
     onPrevious: previous
       ? () => {

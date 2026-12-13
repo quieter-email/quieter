@@ -7,7 +7,7 @@ import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Text } from "@quieter/ui/text";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 export const MailSubviewHeader = ({
   children,
@@ -16,9 +16,7 @@ export const MailSubviewHeader = ({
   onOpenSidebar,
   title,
   titleAccessory,
-  titleAs = "h1",
   titleClassName,
-  titleSize = "body",
 }: {
   children?: ReactNode;
   className?: string;
@@ -30,9 +28,7 @@ export const MailSubviewHeader = ({
   onOpenSidebar?: () => void;
   title: string;
   titleAccessory?: ReactNode;
-  titleAs?: "span" | "h1";
   titleClassName?: string;
-  titleSize?: ComponentProps<typeof Text>["size"];
 }) => {
   const handleClose = closeAction?.onClick;
   return (
@@ -70,9 +66,9 @@ export const MailSubviewHeader = ({
       ) : null}
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
         <Text
-          as={titleAs}
+          as="h1"
           className={titleClassName}
-          size={titleSize}
+          size="body"
           truncate
           weight="medium"
         >

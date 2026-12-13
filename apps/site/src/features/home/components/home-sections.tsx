@@ -206,12 +206,12 @@ const apiCards = [
 const smallThingsRows = [
   [
     {
-      description: "See today’s mail, meetings and reminders together.",
-      title: "Today",
+      description: "Read a conversation with the inbox out of view.",
+      title: "Focus mode",
     },
     {
-      description: "Work through conversations waiting for a reply.",
-      title: "Reply queue",
+      description: "Write your reply right below the conversation.",
+      title: "Inline replies",
     },
     {
       description: "Preview an attachment beside its conversation.",
