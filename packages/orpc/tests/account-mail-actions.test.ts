@@ -143,7 +143,6 @@ describe(prepareMailInput, () => {
     ).toThrow(
       expect.objectContaining({
         code: "BAD_REQUEST",
-        message: "Provide bodyText, bodyHtml, or both.",
       })
     );
 

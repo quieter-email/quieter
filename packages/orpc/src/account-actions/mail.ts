@@ -1,7 +1,15 @@
 import { ORPCError } from "@orpc/server";
 import { managedMailboxRuleDefinitionSchema } from "@quieter/mail/mailbox-organization";
+import { buildReplyContext } from "@quieter/mail/message-id";
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 import { z } from "zod";
+
+import { mailInputSchemas } from "../mail/inputs";
+import { parseActionInput } from "./catalog";
+
+export const listThreadsInputSchema = mailInputSchemas.listThreads.extend({
+  category: mailInputSchemas.listThreads.shape.category.default("inbox"),
+});
 
 export const composeFields = new Map([
   ["mail.saveDraft", "draft"],
@@ -22,6 +30,20 @@ const attachmentSchema = z.looseObject({
   name: z.string(),
 });
 
+const recipientListSchema = z.union(
+  [
+    z.string(),
+    z.array(z.string()).transform((addresses) => addresses.join(", ")),
+  ],
+  { error: "Provide an address string or an array of address strings." }
+);
+
+export const composeRecipientsSchema = z.object({
+  bcc: recipientListSchema.default(""),
+  cc: recipientListSchema.default(""),
+  to: recipientListSchema,
+});
+
 const composeFilesSchema = z.looseObject({
   attachments: z.array(attachmentSchema).default([]),
   bodyHtml: z.string().optional(),
@@ -29,11 +51,7 @@ const composeFilesSchema = z.looseObject({
   draftId: z.string().nullish(),
   inlineImages: z.array(attachmentSchema).default([]),
   localId: z.string().min(1).optional(),
-  recipients: z.object({
-    bcc: z.string().default(""),
-    cc: z.string().default(""),
-    to: z.string(),
-  }),
+  recipients: composeRecipientsSchema,
   saveStatus: z.string().default("idle"),
   sendOperationId: z.uuid().optional(),
   subject: z.string(),
@@ -41,11 +59,7 @@ const composeFilesSchema = z.looseObject({
 });
 
 const draftFilesSchema = composeFilesSchema.extend({
-  recipients: composeFilesSchema.shape.recipients
-    .extend({
-      to: z.string().optional(),
-    })
-    .optional(),
+  recipients: composeRecipientsSchema.partial({ to: true }).optional(),
   subject: z.string().optional(),
 });
 
@@ -106,7 +120,10 @@ export const previewPreparedMailInput = (action: string, input: unknown) => {
 export const prepareMailInput = (
   action: string,
   input: Record<string, unknown>
-) => {
+): { input: Record<string, unknown>; preview?: Record<string, unknown> } => {
+  if (action === "mail.listThreads") {
+    return { input: parseActionInput(listThreadsInputSchema, input) };
+  }
   const field = composeFields.get(action);
   if (field === undefined) {
     return { input };
@@ -114,19 +131,36 @@ export const prepareMailInput = (
 
   const saving = action === "mail.saveDraft";
   const schema = saving ? draftFilesSchema : composeFilesSchema;
-  const parsed = schema.safeParse(input[field]);
-  if (!parsed.success) {
+  const message = parseActionInput(schema, input[field], field);
+  if (input.replyContext !== undefined) {
     throw new ORPCError("BAD_REQUEST", {
-      message: z.prettifyError(parsed.error),
+      message: `Move input.replyContext into input.${field}.replyContext.`,
+    });
+  }
+  if (input.sendOperationId !== undefined) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Move input.sendOperationId into input.${field}.sendOperationId. Reuse the same UUID for retries.`,
+    });
+  }
+  if (
+    input.replyToMessageId !== undefined ||
+    message.replyToMessageId !== undefined
+  ) {
+    const path =
+      input.replyToMessageId === undefined
+        ? `${field}.replyToMessageId`
+        : "replyToMessageId";
+    throw new ORPCError("BAD_REQUEST", {
+      message: `input.${path} is unsupported. Copy the parent message's replyContext from mail.getThread into input.${field}.replyContext.`,
     });
   }
   const { bodyHtml, bodyText, draftId, recipients, subject, sendOperationId } =
-    parsed.data;
+    message;
   const updating = saving && Boolean(draftId);
   if (updating && (recipients?.to === undefined || subject === undefined)) {
     throw new ORPCError("BAD_REQUEST", {
       message:
-        "Provide recipients (including To) and a subject when updating a draft.",
+        "Provide input.draft.recipients.to and input.draft.subject when updating a draft.",
     });
   }
   if (
@@ -135,30 +169,29 @@ export const prepareMailInput = (
     bodyHtml === undefined
   ) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "Provide bodyText, bodyHtml, or both.",
+      message: `Provide input.${field}.bodyText, input.${field}.bodyHtml, or both.`,
     });
   }
   if (!saving && sendOperationId === undefined) {
     throw new ORPCError("BAD_REQUEST", {
-      message:
-        "Set a new sendOperationId UUID for this send. Reuse that UUID for retries.",
+      message: `Set input.${field}.sendOperationId to a UUID. Reuse the same UUID for retries.`,
     });
   }
-  const localId = parsed.data.localId ?? sendOperationId;
+  const localId = message.localId ?? sendOperationId;
   if (localId === undefined) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "Set a localId for this draft. Reuse it when retrying a save.",
+      message: "Set input.draft.localId. Reuse it when retrying a save.",
     });
   }
 
-  const attachments = parsed.data.attachments.map((attachment, index) =>
+  const attachments = message.attachments.map((attachment, index) =>
     decodeAttachment(attachment, "attachment", index)
   );
-  const inlineImages = parsed.data.inlineImages.map((attachment, index) =>
+  const inlineImages = message.inlineImages.map((attachment, index) =>
     decodeAttachment(attachment, "inline", index)
   );
   const compose = {
-    ...parsed.data,
+    ...message,
     bodyHtml: bodyHtml ?? "",
     bodyText: bodyText ?? "",
     recipients: { bcc: "", cc: "", ...recipients, to: recipients?.to ?? "" },
@@ -184,7 +217,7 @@ export const prepareMailInput = (
         attachments,
         inlineImages,
         localId,
-        updatedAt: parsed.data.updatedAt ?? Date.now(),
+        updatedAt: message.updatedAt ?? Date.now(),
       },
     },
     preview,
@@ -297,10 +330,19 @@ const mailResultsSchema = z.looseObject({
 });
 const messageReferenceSchema = z.looseObject({
   id: z.string().optional(),
+  messageHeaderId: z.string().optional(),
   messageId: z.string().optional(),
+  references: z.string().optional(),
   threadId: z.string().optional(),
 });
 
+const uncertainSendSchema = z.looseObject({
+  definitiveRejection: z.literal(false).optional(),
+  status: z.literal("rejected"),
+});
+const replyInputSchema = z.object({
+  replyContext: z.object({ threadId: z.string() }),
+});
 const sentMessageReferenceSchema = z.looseObject({
   id: z.string().min(1),
   threadId: z.string().min(1),
@@ -326,11 +368,27 @@ export const withMailLinks = (
     return result;
   }
 
+  if (action === "mail.getComposeSendStatus") {
+    const uncertain = uncertainSendSchema.safeParse(result);
+    if (uncertain.success) {
+      return {
+        ...uncertain.data,
+        message:
+          "The send may still complete. Check Sent and call mail.getComposeSendStatus again. If the result stays unknown and the message is absent, retry only the original request with the same mailboxId and sendOperationId.",
+        status: "unknown",
+      };
+    }
+  }
+
   if (
     action === "mail.sendMessage" ||
     action === "mail.sendDraft" ||
     action === "mail.getComposeSendStatus"
   ) {
+    const field = composeFields.get(action);
+    const requestedThreadId =
+      field &&
+      replyInputSchema.safeParse(input[field]).data?.replyContext.threadId;
     const reference = sentMessageReferenceSchema.safeParse(result);
     if (!reference.success) {
       return result;
@@ -338,6 +396,14 @@ export const withMailLinks = (
     const { id, threadId } = reference.data;
     return {
       ...reference.data,
+      ...(requestedThreadId
+        ? {
+            replyThread: {
+              matchesRequestedThread: requestedThreadId === threadId,
+              requestedThreadId,
+            },
+          }
+        : {}),
       webUrl: getMessageWebUrl(webOrigin, {
         mailboxId,
         messageId: id,
@@ -376,6 +442,11 @@ export const withMailLinks = (
       }
       return {
         ...reference.data,
+        ...(action === "mail.getThread"
+          ? {
+              replyContext: buildReplyContext({ ...reference.data, threadId }),
+            }
+          : {}),
         webUrl: getMessageWebUrl(webOrigin, { mailboxId, messageId, threadId }),
       };
     }),

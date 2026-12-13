@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { authorizeAccountChange, mcpAuthorizationSchema } from "./approval";
 import type { AccountActionRegistrar, ActionResult } from "./contracts";
+import { mcpSendApproval } from "./guide";
 import {
   assertTransactionalTeamAccess,
   runTransactionalTool,
@@ -212,7 +213,7 @@ export const registerTransactionalMailSendTool = (
       annotations: sendAnnotations,
       description: appConfirmation
         ? `${sendToolDescription} The app handles confirmation.`
-        : `${sendToolDescription} Omit authorization to preview before sending to people, or pass send_without_review when the user asked to send directly or for test or non-human mail.`,
+        : `${sendToolDescription} ${mcpSendApproval}`,
       inputSchema: appConfirmation
         ? accountSendInputSchema
         : mcpSendInputSchema,

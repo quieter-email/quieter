@@ -15,11 +15,40 @@ New connections start with full access to the requested features and all current
 
 ## Find and run actions
 
-Call `quieter_find_actions` to list domains. Pass a domain or a query to narrow the list. Pass an exact name in `action` to get its input schema and tool, or pass up to 10 names in `actions` to look them up together. The batch groups names outside the current client grant with unknown names in `unavailable`. Use `mail.listMailboxes` to get the `mailboxId` for mail actions. Search with `mail.listThreads` and open full message bodies with `mail.getThread`. Share the `webUrl` from a mail result when you want the user to open it in Quieter.
+Call `quieter_find_actions` to list domains. Pass a domain or a query to narrow the list. An exact name in `query` includes the schema in the matching result. To get one schema and its tool directly, call `quieter_find_actions({"action":"mail.sendMessage"})`. Pass up to 10 names in `actions` to look them up together. The batch groups names outside the current client grant with unknown names in `unavailable`.
+
+Use `mail.listMailboxes` to get the `mailboxId`. The `mail.listThreads` action defaults to the inbox. Use `category: "all"` for a broader search. Use `category: "trash"` or `category: "spam"` to search those folders. Open full messages with `mail.getThread`. Share the returned `webUrl` so the user can open a message in Quieter.
 
 The resource `quieter://guide/workflows` and prompt `quieter-workflows` provide agent guidance for links, drafts, and approvals. Clients that only support tools can get the same guide from `quieter_find_actions`.
 
-For normal or important emails to other people, preview the recipients, subject, message, and any attachments, then repeat the call with the returned approval token once the user confirms. Casual or implicit go-aheads count as approval. Use `send_without_review` when the user asks you to send right away, including after edits, or for test emails and messages that do not reach another person.
+## Preview and send mail
+
+For mail to another person, call `quieter_sensitive_change` without `authorization` first. Replace the sample mailbox and addresses. Generate a UUID for each new send.
+
+```json
+{
+  "action": "mail.sendMessage",
+  "input": {
+    "mailboxId": "your-mailbox-id",
+    "message": {
+      "sendOperationId": "38e73756-47bb-4379-9b41-204377478fa7",
+      "recipients": { "to": ["recipient@example.com"] },
+      "subject": "Meeting notes",
+      "bodyText": "Here are the notes you requested."
+    }
+  }
+}
+```
+
+Each recipient field accepts a string or an array of strings. You can omit `cc` and `bcc`. Provide `bodyText`, `bodyHtml`, or both. For `mail.sendDraft`, put the full draft and its `sendOperationId` in `input.draft`.
+
+When the tool returns `approval_required`, show the recipients, subject, body, and attachments. After the user confirms, repeat the same call. Keep `action` and `input` unchanged and add the returned `authorization` object alongside them. It contains `intent: "approved"` and the token. Casual or implicit go-aheads count as approval. If the user asks to send immediately, or for test or non-human mail, pass `"authorization": {"intent": "send_without_review"}` at the top level.
+
+To reply, copy the parent message's `replyContext` from `mail.getThread` into `input.message.replyContext` or `input.draft.replyContext`. Keep the subject, optionally prefixed with `Re:`. When a thread ID is available, `replyThread.matchesRequestedThread` tells you whether the sent message joined that thread in the sender's mailbox. The recipient's mail app controls how it groups messages.
+
+If the call stops before a receipt arrives, use `quieter_read` with `mail.getComposeSendStatus`. Put `mailboxId` and the original `sendOperationId` directly in `input`. A `pending` or `unknown` send may still complete. Check Sent and recheck the status. If it stays `unknown` and the message is absent, retry the same request with the same UUID. A `rejected` result indicates a confirmed failure or cancellation.
+
+## Authorize other changes
 
 Small deletions the user requested can proceed directly with `explicit` authorization. Ambiguous targets, deletions with ten or more messages, collection-level deletions, and mail-forwarding rules require confirmation. Quieter binds each approval token to the client, account, and action payload.
 

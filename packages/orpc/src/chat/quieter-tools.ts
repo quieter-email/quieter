@@ -7,11 +7,7 @@ import { tool } from "ai";
 import type { ToolSet, UIMessage } from "ai";
 import { z } from "zod";
 
-import {
-  registerAccountActionTools,
-  registerTransactionalMailDeliveryTools,
-  registerTransactionalMailSendTool,
-} from "../account-actions";
+import { registerAccountActionTools } from "../account-actions";
 import type {
   AccountActionRegistrar,
   ActionResult,
@@ -58,7 +54,6 @@ export const createQuieterActionsChatTools = (options: {
     const actions = new Map<
       string,
       {
-        describe: () => { description: string; inputSchema: unknown };
         readOnly: boolean;
         run: (input: unknown) => Promise<ActionResult>;
       }
@@ -66,13 +61,6 @@ export const createQuieterActionsChatTools = (options: {
     const registrar: AccountActionRegistrar = {
       registerTool: (name, config, handler) => {
         actions.set(name, {
-          describe: () => ({
-            description: config.description,
-            inputSchema: z.toJSONSchema(config.inputSchema, {
-              io: "input",
-              unrepresentable: "any",
-            }),
-          }),
           readOnly: config.annotations?.readOnlyHint === true,
           run: async (input) => {
             const parsed = config.inputSchema.safeParse(input);
@@ -109,9 +97,6 @@ export const createQuieterActionsChatTools = (options: {
       }),
       webOrigin: options.origin,
     });
-    const access = { confirmChange: confirm, userId: options.userId };
-    registerTransactionalMailSendTool(registrar, access);
-    registerTransactionalMailDeliveryTools(registrar, access);
     return actions;
   };
 
@@ -269,19 +254,6 @@ export const createQuieterActionsChatTools = (options: {
       execute: async (input, { abortSignal }) => {
         abortSignal?.throwIfAborted();
         const actions = getActions(abortSignal);
-        const transactional =
-          input.action?.startsWith("transactional_") === true
-            ? actions.get(input.action)
-            : undefined;
-        if (transactional) {
-          return {
-            action: input.action,
-            ...transactional.describe(),
-            tool: transactional.readOnly
-              ? "quieter_read"
-              : "quieter_preview_change",
-          };
-        }
         const result = await actions.get("quieter_find_actions")?.run(input);
         return (
           result?.structuredContent ?? {

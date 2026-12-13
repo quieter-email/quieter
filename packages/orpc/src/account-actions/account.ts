@@ -18,13 +18,16 @@ import type {
 import {
   chatWorkflowGuide,
   mcpMailWorkflowGuide,
+  mcpSendApproval,
   mcpWorkflowGuide,
   workflowGuideUri,
 } from "./guide";
 import {
   backfillScopeSchema,
   composeFields,
+  composeRecipientsSchema,
   getMailChangePolicy,
+  listThreadsInputSchema,
   movesMailToSpam,
   managedRuleBackfillPreviewSchema,
   prepareMailInput,
@@ -32,6 +35,8 @@ import {
   serializeMailAttachment,
   withMailLinks,
 } from "./mail";
+import { registerTransactionalMailDeliveryTools } from "./transactional-delivery";
+import { registerTransactionalMailSendTool } from "./transactional-send";
 
 const CHAT_INLINE_ATTACHMENT_BYTES = 12 * 1024;
 
@@ -199,44 +204,6 @@ const toolsByPolicy = {
   write: "quieter_change",
 } satisfies Record<ActionPolicy, string>;
 
-const transactionalActions = [
-  {
-    action: "transactional_send_email",
-    description: "Send transactional email from a verified team domain.",
-    permission: "send",
-  },
-  {
-    action: "transactional_get_delivery",
-    description: "Read the delivery receipt for a transactional message.",
-  },
-  {
-    action: "transactional_get_send_status",
-    description: "Read the status of a transactional send by idempotency key.",
-  },
-  {
-    action: "transactional_list_suppressions",
-    description: "List recipients suppressed for a team.",
-  },
-  {
-    action: "transactional_add_suppression",
-    description: "Suppress transactional email to an address.",
-    permission: "manage",
-  },
-  {
-    action: "transactional_remove_suppression",
-    description: "Remove a transactional email suppression.",
-    permission: "manage",
-  },
-].map((entry) => ({ ...entry, domain: "transactional", tool: entry.action }));
-
-const bulkMailActions = Object.entries(bulkMailTools).map(([tool, config]) => ({
-  action: tool,
-  description: config.description,
-  domain: "mail",
-  inputSchema: config.inputSchema,
-  tool,
-}));
-
 const searchAliases = new Map([
   ["archive", "done"],
   ["attachments", "attachment"],
@@ -275,6 +242,9 @@ const errorResult = (message: string): ActionResult => ({
 });
 
 const describeInput = (action: string, schema: z.ZodType) => {
+  if (action === "mail.listThreads") {
+    return z.toJSONSchema(listThreadsInputSchema, { io: "input" });
+  }
   const field = composeFields.get(action);
   return z.toJSONSchema(schema, {
     io: "input",
@@ -300,11 +270,26 @@ const describeInput = (action: string, schema: z.ZodType) => {
             );
             if (action !== "mail.saveDraft") {
               jsonSchema.required.push("sendOperationId");
+              jsonSchema.anyOf = [
+                { required: ["bodyText"] },
+                { required: ["bodyHtml"] },
+              ];
             }
             break;
           }
           case `${propertyPath}.recipients`: {
-            jsonSchema.required = action === "mail.saveDraft" ? [] : ["to"];
+            const recipients =
+              action === "mail.saveDraft"
+                ? composeRecipientsSchema.partial({ to: true })
+                : composeRecipientsSchema;
+            const recipientInput = z.toJSONSchema(recipients, { io: "input" });
+            jsonSchema.properties = recipientInput.properties;
+            jsonSchema.required = recipientInput.required ?? [];
+            break;
+          }
+          case `${propertyPath}.replyContext`: {
+            jsonSchema.description =
+              "For a reply, copy replyContext from the parent message in mail.getThread. Keep the original subject, optionally prefixed with 'Re:'.";
             break;
           }
           case `${propertyPath}.attachments.items`:
@@ -372,13 +357,15 @@ const actionInputSchema = z.strictObject({
   input: z
     .record(z.string(), z.unknown())
     .default({})
-    .describe("Use the action's input schema from quieter_find_actions."),
+    .describe(
+      'Get inputSchema with quieter_find_actions({"action":"mail.listThreads"}) using the exact action name.'
+    ),
 });
 const changeInputSchema = actionInputSchema.extend({
   authorization: mcpAuthorizationSchema
     .optional()
     .describe(
-      "Use explicit for requested small deletions, approved with the returned token after the user confirms, or send_without_review when the user asked to send right away or for test or non-human mail."
+      'Place authorization beside action and input. After confirmation, copy {"intent":"approved","token":"..."} from the preview. Use {"intent":"explicit"} for requested small deletions.'
     ),
 });
 
@@ -388,6 +375,7 @@ export const registerAccountActionTools = (
     account: { access?: McpAccess; id: string };
     context: OrpcContext | (() => OrpcContext);
     mailOnly?: boolean;
+    reportFailure?: (error: unknown, boundary: string) => void;
     webOrigin: string;
   }
 ) => {
@@ -403,45 +391,83 @@ export const registerAccountActionTools = (
         permitsMcpAction(access, entry)
     )
   );
-  const availableTransactionalActions = canUseTransactionalTools
-    ? transactionalActions.filter(
-        ({ permission }) =>
-          access === undefined ||
-          permission === undefined ||
-          (permission === "send"
-            ? access.permissions.send
-            : access.permissions.manage)
-      )
-    : [];
+  const usesAppConfirmation = options.confirmChange !== undefined;
+  const directActions = new Map<
+    string,
+    {
+      action: string;
+      description: string;
+      domain: string;
+      inputSchema: z.ZodObject;
+      tool: string;
+    }
+  >(
+    Object.entries(bulkMailTools).map(([tool, config]) => [
+      tool,
+      {
+        action: tool,
+        description: config.description,
+        domain: "mail",
+        inputSchema:
+          usesAppConfirmation && tool === "prepare_bulk_mail"
+            ? chatBulkMailPrepareSchema
+            : config.inputSchema,
+        tool,
+      },
+    ])
+  );
+  if (canUseTransactionalTools) {
+    const transactionalRegistrar: AccountActionRegistrar = {
+      registerTool(action, config, handler) {
+        registrar.registerTool(action, config, handler);
+        const chatTool =
+          config.annotations.readOnlyHint === true
+            ? "quieter_read"
+            : "quieter_preview_change";
+        directActions.set(action, {
+          action,
+          description: config.description,
+          domain: "transactional",
+          inputSchema: config.inputSchema,
+          tool: usesAppConfirmation ? chatTool : action,
+        });
+      },
+    };
+    const transactionalAccess = {
+      ...(options.confirmChange === undefined
+        ? { principal: options.principal }
+        : { confirmChange: options.confirmChange }),
+      mcpPermissions: access?.permissions,
+      reportFailure: options.reportFailure,
+      userId: account.id,
+    };
+    if (access?.permissions.send !== false) {
+      registerTransactionalMailSendTool(
+        transactionalRegistrar,
+        transactionalAccess
+      );
+    }
+    registerTransactionalMailDeliveryTools(
+      transactionalRegistrar,
+      transactionalAccess
+    );
+  }
   const guide =
     mailOnly === true
       ? { text: mcpMailWorkflowGuide, uri: workflowGuideUri }
       : { text: mcpWorkflowGuide, uri: workflowGuideUri };
-  const usesAppConfirmation = options.confirmChange !== undefined;
   const toolForPolicy = (policy: ActionPolicy) =>
     usesAppConfirmation && policy !== "read"
       ? "quieter_change"
       : toolsByPolicy[policy];
 
   const describeAction = async (action: string) => {
-    const bulkAction = bulkMailActions.find((entry) => entry.action === action);
-    if (bulkAction !== undefined) {
-      const { inputSchema, ...entry } = bulkAction;
+    const direct = directActions.get(action);
+    if (direct !== undefined) {
       return {
-        ...entry,
-        inputSchema: describeInput(
-          action,
-          usesAppConfirmation && action === "prepare_bulk_mail"
-            ? chatBulkMailPrepareSchema
-            : inputSchema
-        ),
+        ...direct,
+        inputSchema: describeInput(action, direct.inputSchema),
       };
-    }
-    const transactionalAction = availableTransactionalActions.find(
-      (entry) => entry.action === action
-    );
-    if (transactionalAction !== undefined) {
-      return transactionalAction;
     }
     const entry = availableActions.get(action);
     if (entry === undefined) {
@@ -451,7 +477,15 @@ export const registerAccountActionTools = (
       accountActions.get(action) ?? (await resolveOrpcAction(action));
     return {
       ...entry,
-      inputSchema: describeInput(action, operation.schema),
+      inputSchema: describeInput(
+        action,
+        action === "mail.startManagedRuleBackfill"
+          ? backfillScopeSchema
+          : operation.schema
+      ),
+      ...(!usesAppConfirmation && entry.policy === "send"
+        ? { approval: mcpSendApproval }
+        : {}),
       tool:
         usesAppConfirmation && entry.policy !== "read"
           ? "quieter_preview_change"
@@ -467,7 +501,7 @@ export const registerAccountActionTools = (
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Find available Quieter actions. Call with no arguments for domains, a domain or query for matching actions, or exact action names for their input schemas.",
+        "Find Quieter actions. Use domain or query to search. Pass action for one input schema or actions for up to 10. Omit all arguments for domains and the workflow guide.",
       inputSchema: searchActionsSchema,
       title: "Find Quieter actions",
     },
@@ -523,30 +557,20 @@ export const registerAccountActionTools = (
               ? "quieter_preview_change"
               : toolsByPolicy[entry.policy],
         })),
-        ...bulkMailActions.map((entry) => ({
-          action: entry.action,
-          description: entry.description,
-          domain: entry.domain,
-          tool: entry.tool,
-        })),
-        ...availableTransactionalActions.map((entry) =>
-          usesAppConfirmation
-            ? {
-                ...entry,
-                tool:
-                  entry.action === "transactional_get_delivery" ||
-                  entry.action === "transactional_get_send_status" ||
-                  entry.action === "transactional_list_suppressions"
-                    ? "quieter_read"
-                    : "quieter_preview_change",
-              }
-            : entry
+        ...[...directActions.values()].map(
+          ({ inputSchema: _schema, ...entry }) => entry
         ),
       ].filter(
         (entry) =>
           domain === undefined ||
           entry.domain.toLowerCase() === domain.toLowerCase()
       );
+      const exact = candidates.find(
+        (entry) => entry.action.toLowerCase() === query?.toLowerCase()
+      );
+      if (exact) {
+        return toResult({ actions: [await describeAction(exact.action)] });
+      }
       const matches = candidates
         .map((entry) => {
           const tokens = new Set(
@@ -571,11 +595,10 @@ export const registerAccountActionTools = (
       );
       return toResult({
         actions,
-        ...(actions.length === 0
-          ? {
-              hint: "Try another term or call without filters to see all domains.",
-            }
-          : {}),
+        hint:
+          actions.length === 0
+            ? "Try another term or call without filters to see all domains."
+            : `For the full input schema, call quieter_find_actions(${JSON.stringify({ action: actions[0]?.action })}).`,
       });
     }
   );
@@ -586,7 +609,7 @@ export const registerAccountActionTools = (
   ): Promise<ActionResult> => {
     const entry = availableActions.get(args.action);
     if (entry === undefined) {
-      if (bulkMailActions.some((action) => action.action === args.action)) {
+      if (directActions.has(args.action)) {
         return errorResult(`Call ${args.action} directly for this action.`);
       }
       return errorResult("Unknown action. Use quieter_find_actions first.");
@@ -605,7 +628,7 @@ export const registerAccountActionTools = (
       let approvalPayload: unknown = args.input;
       let parsed =
         args.action === "mail.startManagedRuleBackfill"
-          ? backfillScopeSchema.parse(input)
+          ? parseActionInput(backfillScopeSchema, input)
           : parseActionInput(operation.schema, input);
       if (
         access !== undefined &&
@@ -768,6 +791,14 @@ export const registerAccountActionTools = (
       reportError(error, {
         boundary: `${usesAppConfirmation ? "chat-account-action" : "mcp"}:${args.action}`,
       });
+      if (
+        args.action === "mail.sendMessage" ||
+        args.action === "mail.sendDraft"
+      ) {
+        return errorResult(
+          "Quieter could not confirm the send. Check mail.getComposeSendStatus with the same mailboxId and sendOperationId before retrying."
+        );
+      }
       return errorResult("Quieter could not complete this action. Try again.");
     }
   };
@@ -802,8 +833,7 @@ export const registerAccountActionTools = (
     "quieter_sensitive_change",
     {
       annotations: { destructiveHint: true, readOnlyHint: false },
-      description:
-        "Send mail or run sensitive changes. Omit authorization to get a preview when confirmation is needed, or pass authorization to send directly or run a requested small deletion.",
+      description: `Send mail or run sensitive changes. ${mcpSendApproval}`,
       inputSchema: changeInputSchema,
       title: "Send or delete in Quieter",
     },

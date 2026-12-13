@@ -2,7 +2,6 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import {
   getMcpAccount,
   mcpAccountSchema,
-  MCP_ACCOUNT_SCOPE,
   MCP_MAIL_SCOPE,
   MCP_OFFLINE_SCOPE,
   MCP_ACCESS_TOKEN_PREFIX,
@@ -19,7 +18,6 @@ import { mcpInstructions } from "./guide";
 import {
   handleTransactionalMailMcpRequest,
   isReportableMcpError,
-  registerTransactionalMailTools,
   withCors,
 } from "./transactional-mail-mcp.server";
 
@@ -49,16 +47,6 @@ const createAccountMcpHandler = (
         scheduleBackgroundTask,
         webOrigin: new URL(mcpResourceUrl()).origin,
       });
-      if (
-        account.scope === MCP_ACCOUNT_SCOPE &&
-        account.access.mailboxes.kind === "all"
-      ) {
-        registerTransactionalMailTools(server, {
-          mcpPermissions: account.access.permissions,
-          principal,
-          userId: account.id,
-        });
-      }
       return server;
     },
     {
