@@ -1,6 +1,9 @@
+import { decodeHTMLStrict } from "entities";
+
 import { isMessageUnread } from "./messages";
 import type { MessageListItem } from "./messages";
 import { extractSenderEmail } from "./sender-avatar";
+import { createMailSnippet } from "./snippet";
 
 type MessageTimeFormat = "12h" | "24h";
 const messageTimeFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -181,9 +184,20 @@ export const getThreadLabelIds = (
   ),
 ];
 
+const getThreadPreview = (snippet: string | undefined) => {
+  if (!snippet) {
+    return "";
+  }
+  const text = decodeHTMLStrict(snippet);
+  // Providers can truncate an HTML preview in the middle of a tag.
+  if (/<(?:!|\/?[a-z][\w-]*(?:\s|\/?>|$))/iu.test(text)) {
+    return createMailSnippet({ bodyHtml: text }) ?? "";
+  }
+  return text.replaceAll(/\s+/gu, " ").trim();
+};
+
 const createThreadEntry = (message: MessageListItem): ThreadListEntry => {
   const participant = buildParticipant(message);
-  const preview = message.snippet?.trim();
   const subject = message.subject?.trim();
 
   return {
@@ -198,7 +212,7 @@ const createThreadEntry = (message: MessageListItem): ThreadListEntry => {
     messageCount: Math.max(1, message.threadMessageCount ?? 0),
     messages: [message],
     participants: [participant],
-    preview: preview ?? "",
+    preview: getThreadPreview(message.snippet),
     subject: subject === undefined || subject === "" ? "(No subject)" : subject,
     threadId: message.threadId,
     threadLabelIds: getThreadLabelIds([message]),
@@ -242,13 +256,8 @@ const updateThreadEntry = (
         []
     );
 
-  const snippet = message.snippet?.trim();
-  if (
-    existingThread.preview === "" &&
-    snippet !== undefined &&
-    snippet !== ""
-  ) {
-    existingThread.preview = snippet;
+  if (existingThread.preview === "") {
+    existingThread.preview = getThreadPreview(message.snippet);
   }
 
   const subject = message.subject?.trim();
