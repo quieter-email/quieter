@@ -50,6 +50,7 @@
   "dependencies": {
     "@quieter/env": "workspace:*",
     "css-tree": "3.2.1",
+    "entities": "^9.0.0",
     "fast-xml-parser": "catalog:",
     "fast-xml-validator": "1.4.4",
     "html-to-text": "10.0.1",
