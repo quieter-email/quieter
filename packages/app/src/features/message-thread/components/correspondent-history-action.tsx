@@ -573,7 +573,6 @@ const HistorySectionContent = ({
         pending={query.isFetchingNextPage}
         pendingLabel="Loading"
         size="sm"
-        variant={query.isError ? "default" : "secondary"}
       >
         {query.isError ? "Try again" : "Load more"}
       </Button>
