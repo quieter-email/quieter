@@ -30,11 +30,10 @@ const viewAndReply = [
   { label: "Can reply", value: "responder" },
 ] as const;
 
-const accessRoleOptions = {
-  division: [...viewAndReply, { label: "Can manage", value: "manager" }],
-  everyone: viewAndReply,
-  person: [...viewAndReply, { label: "Owner", value: "manager" }],
-} as const;
+const mailboxRoles = [
+  ...viewAndReply,
+  { label: "Manager", value: "manager" },
+] as const;
 
 const removeAccessValue = "remove";
 
@@ -143,7 +142,7 @@ export const MailboxAccessPicker = ({
   needsOwner?: boolean;
   onAdd: (grant: MailboxAccessGrant) => void;
 }) => {
-  const label = needsOwner ? "Choose an owner" : "Add access";
+  const label = needsOwner ? "Choose a manager" : "Add access";
   let emptyMessage =
     choices.length === 0 ? "No one left to add." : "No matches found.";
   if (isLoading) {
@@ -189,7 +188,7 @@ export const MailboxAccessRow = ({
   title: string;
 }) => {
   const roleOptions: readonly { label: string; value: string }[] =
-    accessRoleOptions[grant.kind];
+    grant.kind === "everyone" ? viewAndReply : mailboxRoles;
   const selectedRole: string = grant.role ?? "";
   const currentLabel =
     roleOptions.find((option) => option.value === selectedRole)?.label ?? "";
@@ -220,7 +219,7 @@ export const MailboxAccessRow = ({
               return;
             }
             if (grant.kind === "everyone") {
-              const role = accessRoleOptions.everyone.find(
+              const role = viewAndReply.find(
                 (option) => option.value === value
               )?.value;
               if (role !== undefined) {
@@ -228,7 +227,7 @@ export const MailboxAccessRow = ({
               }
               return;
             }
-            const role = accessRoleOptions[grant.kind].find(
+            const role = mailboxRoles.find(
               (option) => option.value === value
             )?.value;
             if (role !== undefined) {
