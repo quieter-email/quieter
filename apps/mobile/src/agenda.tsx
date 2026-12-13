@@ -366,17 +366,20 @@ const Day = ({
   const reminders = useReminderList(client, mailboxId);
   const save = useReminderSave(client, mailboxId);
   const { fetchNextPage, hasNextPage, isFetching, isError } = reminders;
+  // Active reminders are ordered by due time. Stop once this day is covered.
+  const pages = reminders.data?.pages;
+  const last = pages?.at(-1)?.items.at(-1);
+  const moreDue =
+    hasNextPage && (!last || Date.parse(last.dueAt) < end.getTime());
+  const autoPage =
+    moreDue && !isFetching && !isError && (pages?.length ?? 0) < 3
+      ? pages?.length
+      : undefined;
   useEffect(() => {
-    if (hasNextPage && !isFetching && !isError) {
+    if (autoPage !== undefined) {
       void fetchNextPage({ cancelRefetch: false });
     }
-  }, [
-    fetchNextPage,
-    hasNextPage,
-    isError,
-    isFetching,
-    reminders.data?.pages.length,
-  ]);
+  }, [autoPage, fetchNextPage]);
   const due = (reminders.data?.pages.flatMap((page) => page.items) ?? [])
     .filter((item) => {
       const time = Date.parse(item.dueAt);
@@ -413,7 +416,7 @@ const Day = ({
     setSheet({ event, kind: "event" });
   };
   const empty = [styles.body, { color: colors.muted }];
-  const eventStatus = () => {
+  const eventStatus = (count: number, searching = false) => {
     if (calendar.problem) {
       return (
         <Link
@@ -424,12 +427,13 @@ const Day = ({
         />
       );
     }
-    if (matches.length > 0) {
+    if (count > 0) {
       return null;
     }
+    const message = searching ? "No matching events." : "No events scheduled.";
     return (
       <Text style={empty}>
-        {calendar.loading ? "Loading schedule…" : "No events scheduled."}
+        {calendar.loading ? "Loading schedule…" : message}
       </Text>
     );
   };
@@ -558,7 +562,7 @@ const Day = ({
               }}
             />
           </View>
-          {eventStatus()}
+          {eventStatus(events.length)}
           {events.map((event) => (
             <EventRow
               key={eventKey(event)}
@@ -591,9 +595,9 @@ const Day = ({
               }}
             />
           )}
-          {!isError && due.length === 0 && (
+          {!isError && due.length === 0 && (!moreDue || isFetching) && (
             <Text style={empty}>
-              {reminders.isPending || hasNextPage
+              {reminders.isPending || moreDue
                 ? "Loading reminders…"
                 : "No reminders due."}
             </Text>
@@ -659,6 +663,14 @@ const Day = ({
               </View>
             );
           })}
+          {moreDue && !isError && autoPage === undefined && !isFetching && (
+            <Link
+              label="Load more reminders"
+              onPress={() => {
+                void fetchNextPage({ cancelRefetch: false });
+              }}
+            />
+          )}
         </View>
         <View style={styles.following}>
           <View style={styles.row}>
@@ -719,7 +731,7 @@ const Day = ({
             <Text style={[styles.caption, { color: colors.muted }]}>
               Events on {fullDay.format(date)}
             </Text>
-            {eventStatus()}
+            {eventStatus(matches.length, !!search)}
             {matches.map((event) => (
               <EventRow
                 key={eventKey(event)}

@@ -28,7 +28,7 @@ import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
 import { ReaderMenu } from "./reader-menu";
 import type { ReaderMenuItem } from "./reader-menu";
-import { DateField, Sheet } from "./schedule-controls";
+import { DateField, Sheet, scheduleTimeError } from "./schedule-controls";
 import type { Mailbox } from "./sidebar";
 
 type Option = "snippet" | "sender" | "schedule" | "followUp";
@@ -209,13 +209,9 @@ const OptionSheet = ({
     }
     const timeZone = calendarTimeZone();
     if (option === "schedule") {
-      const now = new Date();
-      const latest = new Date(now);
-      latest.setUTCFullYear(latest.getUTCFullYear() + 5);
-      if (date.getTime() < now.getTime() + 60_000 || date > latest) {
-        setError(
-          "Choose a time at least a minute from now and within five years."
-        );
+      const invalid = scheduleTimeError(date);
+      if (invalid) {
+        setError(invalid);
         return;
       }
       if (followUp && Date.parse(followUp.dueAt) <= date.getTime()) {

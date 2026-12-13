@@ -43,7 +43,7 @@ import type { Tab } from "./tabs";
 type Reading = {
   mailboxId: string;
   threadId: string;
-  queue: string[];
+  queue: { mailboxId: string; threadId: string }[];
   replies?: ReadonlyMap<string, string>;
   folder: "active" | "spam" | "trash";
 };
@@ -76,14 +76,18 @@ const finishReply = (
   ) {
     return current;
   }
-  const position = current.queue.indexOf(source.threadId);
+  const position = current.queue.findIndex(
+    (entry) => entry.threadId === source.threadId
+  );
   if (position === -1) {
     return current;
   }
-  const queue = current.queue.filter((id) => id !== source.threadId);
+  const queue = current.queue.filter(
+    (entry) => entry.threadId !== source.threadId
+  );
   const threadId =
     source.threadId === current.threadId
-      ? (queue[position] ?? queue[0])
+      ? (queue[position] ?? queue[0])?.threadId
       : current.threadId;
   return threadId ? { ...current, queue, threadId } : undefined;
 };
@@ -196,7 +200,12 @@ export const Workspace = ({
     folder: Reading["folder"] = "active",
     source = mailboxId
   ) => {
-    setReading({ folder, mailboxId: source, queue, threadId });
+    setReading({
+      folder,
+      mailboxId: source,
+      queue: queue.map((id) => ({ mailboxId: source, threadId: id })),
+      threadId,
+    });
   };
   const openMessage = (threadId: string) => {
     openThread(threadId, [threadId]);
@@ -280,12 +289,18 @@ export const Workspace = ({
   } else if (searching) {
     backLabel = "Search";
   }
-  const index = reading?.queue.indexOf(reading.threadId) ?? -1;
+  const available =
+    reading?.queue.filter((entry) => owner(entry.mailboxId)) ?? [];
+  const index = available.findIndex(
+    (entry) =>
+      entry.threadId === reading?.threadId &&
+      entry.mailboxId === reading.mailboxId
+  );
   const step = (delta: number) => {
-    const threadId = reading?.queue[index + delta];
-    return reading && threadId
+    const entry = index + delta < 0 ? undefined : available.at(index + delta);
+    return reading && entry
       ? () => {
-          setReading({ ...reading, threadId });
+          setReading({ ...reading, ...entry });
         }
       : undefined;
   };
@@ -344,8 +359,13 @@ export const Workspace = ({
           <AllInboxes
             {...shared}
             mailboxes={mailboxes}
-            openThread={(source, id) => {
-              openThread(id, [id], "active", source);
+            openThread={(source, id, queue) => {
+              setReading({
+                folder: "active",
+                mailboxId: source,
+                queue,
+                threadId: id,
+              });
             }}
           />
         );
@@ -383,7 +403,7 @@ export const Workspace = ({
               setReading({
                 folder: "active",
                 mailboxId,
-                queue: entries.map((entry) => entry.threadId),
+                queue: entries.map(({ threadId }) => ({ mailboxId, threadId })),
                 replies: new Map(
                   entries.map((entry) => [entry.threadId, entry.messageId])
                 ),
@@ -612,9 +632,9 @@ export const Workspace = ({
                 });
               }}
               navigation={
-                index >= 0 && reading.queue.length > 1
+                index !== -1 && available.length > 1
                   ? {
-                      label: `${String(index + 1)} of ${String(reading.queue.length)}`,
+                      label: `${String(index + 1)} of ${String(available.length)}`,
                       onNext: step(1),
                       onPrevious: step(-1),
                     }
@@ -672,7 +692,9 @@ export const Workspace = ({
                 setBaseReading((current) =>
                   current &&
                   current.replies === source.replies &&
-                  current.queue.includes(source.threadId)
+                  current.queue.some(
+                    (entry) => entry.threadId === source.threadId
+                  )
                     ? { ...current, threadId: source.threadId }
                     : current
                 );

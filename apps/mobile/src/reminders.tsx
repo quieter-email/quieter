@@ -65,8 +65,15 @@ export const useReminderList = (
   view: "active" | "history" = "active"
 ) =>
   useInfiniteQuery({
-    getNextPageParam: (page: RouterOutputs["reminders"]["list"]) =>
-      page.nextCursor,
+    getNextPageParam: (
+      page: RouterOutputs["reminders"]["list"],
+      _pages,
+      _param,
+      params
+    ) =>
+      page.nextCursor && !params.includes(page.nextCursor)
+        ? page.nextCursor
+        : undefined,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) =>
       await client.rpc.reminders.list(

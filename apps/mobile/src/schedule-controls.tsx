@@ -13,6 +13,20 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+export const scheduleTimeError = (date: Date) => {
+  const now = new Date();
+  const latest = new Date(now);
+  latest.setUTCFullYear(latest.getUTCFullYear() + 5);
+  if (
+    !Number.isFinite(date.getTime()) ||
+    date.getTime() < now.getTime() + 60_000 ||
+    date > latest
+  ) {
+    return "Choose a time at least a minute from now and within five years.";
+  }
+  return null;
+};
+
 const clockTime = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
   minute: "2-digit",

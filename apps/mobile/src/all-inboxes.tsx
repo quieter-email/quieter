@@ -39,7 +39,11 @@ type Props = {
   mailboxes: Mailbox[];
   bottomInset: number;
   openDrawer: () => void;
-  openThread: (mailboxId: string, threadId: string) => void;
+  openThread: (
+    mailboxId: string,
+    threadId: string,
+    queue: { mailboxId: string; threadId: string }[]
+  ) => void;
 };
 
 const excludedBySession = new WeakMap<MobileClient, ReadonlySet<string>>();
@@ -217,7 +221,14 @@ const InboxRows = ({
               onOpen={() => {
                 Keyboard.dismiss();
                 setRevealed(undefined);
-                openThread(mailbox.id, thread.threadId);
+                openThread(
+                  mailbox.id,
+                  thread.threadId,
+                  rows.map((row) => ({
+                    mailboxId: row.source.mailboxId,
+                    threadId: row.thread.threadId,
+                  }))
+                );
               }}
               onAct={() => {
                 setRevealed(undefined);

@@ -388,8 +388,8 @@ const Conversation = ({
     (thread.isPending ||
       (queued &&
         (!thread.isFetchedAfterMount ||
-          thread.isFetching ||
-          scheduled.pending)));
+          (scheduled.pending && !scheduled.isFetchedAfterMount))));
+  const checking = queued && (thread.isFetching || scheduled.pending);
   const changed =
     queued &&
     !replyPending &&
@@ -434,7 +434,7 @@ const Conversation = ({
     ) ?? [];
   const incoming = messages.filter(isIncomingConversationMessage);
   const unread = queued
-    ? latest !== undefined && isMessageUnread(latest)
+    ? !checking && latest !== undefined && isMessageUnread(latest)
     : messages.some(isMessageUnread);
   const important = messages.some(
     (message) =>
@@ -963,7 +963,7 @@ const Conversation = ({
             mailboxId={mailboxId}
             message={latest}
             onReply={
-              canSend
+              canSend && !checking
                 ? () => {
                     openCompose("reply", latest);
                   }
@@ -1071,6 +1071,8 @@ const Conversation = ({
             {canSend ? (
               <Pressable
                 accessibilityRole="button"
+                disabled={checking}
+                accessibilityState={{ disabled: checking }}
                 onPress={() => {
                   openCompose(replyAction, latest);
                 }}
@@ -1090,14 +1092,14 @@ const Conversation = ({
             ) : null}
             {canSnooze ? (
               <ReaderMenu
-                disabled={action.isPending}
+                disabled={checking || action.isPending}
                 groups={[snoozeMenu]}
                 label="Snooze"
                 trigger="AlarmClock"
               />
             ) : null}
             <ReaderMenu
-              disabled={action.isPending || markSource.isPending}
+              disabled={checking || action.isPending || markSource.isPending}
               groups={[tools, composeMenu, threadMenu, moveMenu]}
               label="More conversation actions"
               trigger="Ellipsis"
@@ -1105,8 +1107,8 @@ const Conversation = ({
             {canPlace ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: action.isPending }}
-                disabled={action.isPending}
+                accessibilityState={{ disabled: checking || action.isPending }}
+                disabled={checking || action.isPending}
                 onPress={() => {
                   mutate({
                     command: {

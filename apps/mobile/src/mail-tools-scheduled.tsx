@@ -3,9 +3,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Alert } from "react-native";
 
+import { calendarTimeZone } from "./calendar-data";
 import { ToolEditor, ToolStatus } from "./mail-tools-editor";
 import type { ToolProps } from "./mail-tools-editor";
-import { DateField } from "./schedule-controls";
+import { DateField, scheduleTimeError } from "./schedule-controls";
 import {
   SettingsGroup,
   SettingsRow,
@@ -112,7 +113,7 @@ const ScheduledEditor = ({
         await client.rpc.scheduledSends.reschedule({
           ...input,
           sendAt: sendAt.toISOString(),
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          timeZone: calendarTimeZone(),
         });
         return "Send time updated.";
       }
@@ -162,8 +163,9 @@ const ScheduledEditor = ({
       save={
         canReschedule && changed && !conflict
           ? () => {
-              if (sendAt.getTime() <= Date.now()) {
-                Alert.alert("Choose a future time.");
+              const invalid = scheduleTimeError(sendAt);
+              if (invalid) {
+                Alert.alert(invalid);
                 return;
               }
               mutation.mutate("reschedule");

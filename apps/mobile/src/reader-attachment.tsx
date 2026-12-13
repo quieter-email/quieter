@@ -62,6 +62,7 @@ export const AttachmentRow = ({
     directory: Directory;
     uri: string;
   }>();
+  const sharedDirectory = useRef<Directory | null>(null);
   const [unreadable, setUnreadable] = useState(false);
   useEffect(
     () => () => {
@@ -71,7 +72,10 @@ export const AttachmentRow = ({
   );
   useEffect(
     () => () => {
-      if (preview?.directory.exists === true) {
+      if (
+        preview?.directory.exists === true &&
+        preview.directory !== sharedDirectory.current
+      ) {
         preview.directory.delete();
       }
     },
@@ -87,6 +91,17 @@ export const AttachmentRow = ({
     }) => {
       if (!show && !(await Sharing.isAvailableAsync())) {
         throw new Error("Sharing is unavailable.");
+      }
+      if (!show && preview && new File(preview.uri).exists) {
+        signal.throwIfAborted();
+        // Android recipients can read the URI after the sheet has closed.
+        if (Platform.OS === "android") {
+          sharedDirectory.current = preview.directory;
+        }
+        await Sharing.shareAsync(preview.uri, {
+          mimeType: attachment.mimeType,
+        });
+        return;
       }
       const result = await client.rpc.mail.getAttachment(
         {
@@ -173,7 +188,7 @@ export const AttachmentRow = ({
   }
   const glyph = (
     <Icon
-      name="FileText"
+      name={canPreview ? "ImageIcon" : "FileText"}
       size={21}
       color={extension === "PDF" ? colors.star : colors.accent}
     />
