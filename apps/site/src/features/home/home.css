@@ -80,27 +80,30 @@
 @keyframes home-enter {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .home-hero-heading,
+  .home-hero-heading > span,
   .home-hero-description,
   .home-hero .home-waitlist-wrap,
   .home-hero-preview {
-    animation: home-enter 850ms cubic-bezier(0.215, 0.61, 0.355, 1) backwards;
+    animation: home-enter 1.5s cubic-bezier(0.25, 0, 0.25, 1) backwards;
+  }
+  .home-hero-heading > span + span {
+    animation-delay: 200ms;
   }
   .home-hero-description {
-    animation-delay: 50ms;
+    animation-delay: 400ms;
   }
   .home-hero .home-waitlist-wrap {
-    animation-delay: 100ms;
+    animation-delay: 600ms;
   }
   .home-hero .home-waitlist-wrap:focus-within {
     animation: none;
   }
   .home-hero-preview {
-    animation-delay: 150ms;
+    animation-delay: 800ms;
   }
 }
 .home-hero {
@@ -741,11 +744,11 @@
   gap: 28px;
 }
 .home-closing-heading {
-  font-size: 34px;
-  line-height: 42px;
+  font-size: clamp(22px, 7vw, 34px);
+  line-height: 1.16;
 }
 .home-closing-heading > span {
-  display: inline;
+  display: block;
 }
 .home-footer {
   position: relative;
@@ -957,9 +960,6 @@
   .home-closing-heading {
     font-size: 54px;
     line-height: 62px;
-  }
-  .home-closing-heading > span {
-    display: block;
   }
   .home-waitlist {
     max-width: 352px;

@@ -70,9 +70,11 @@ const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
       </header>
       <div className="home-hero-content">
         <h1 className="home-hero-heading">
-          <span className="home-muted">The full</span>
-          {" email "}
-          <span className="home-muted">stack</span>{" "}
+          <span className="block">
+            <span className="home-muted">The full</span>
+            {" email "}
+            <span className="home-muted">stack</span>
+          </span>{" "}
           <span className="block">for your every need</span>
         </h1>
         <p className="home-hero-description">

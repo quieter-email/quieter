@@ -7,13 +7,14 @@ import type { HTMLAttributes, ReactNode } from "react";
 const motionElements = {
   div: m.div,
   h2: m.h2,
+  span: m.span,
 };
 
-const ENTRANCE_DURATION = 0.65;
-const EASE = [0.215, 0.61, 0.355, 1] as const;
+const ENTRANCE_DURATION = 1.15;
+const EASE = [0.25, 0, 0.25, 1] as const;
 
 const entranceVariants = {
-  hidden: { opacity: 0, transform: "translateY(10px)" },
+  hidden: { opacity: 0, transform: "translateY(8px)" },
   visible: {
     opacity: 1,
     transform: "translateY(0px)",
