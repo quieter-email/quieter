@@ -88,7 +88,7 @@
   .home-hero-description,
   .home-hero .home-waitlist-wrap,
   .home-hero-preview {
-    animation: home-enter 650ms cubic-bezier(0.215, 0.61, 0.355, 1) backwards;
+    animation: home-enter 850ms cubic-bezier(0.215, 0.61, 0.355, 1) backwards;
   }
   .home-hero-description {
     animation-delay: 50ms;
