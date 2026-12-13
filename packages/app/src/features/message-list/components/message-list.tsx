@@ -95,6 +95,7 @@ import { getInboxQuickFilterCounts } from "../domain/inbox-quick-filters";
 import { BulkMailActivity, BulkMailActivityButton } from "./bulk-mail-activity";
 import { useBulkMailActivity } from "./use-bulk-mail-activity";
 import { useBulkMailJobs } from "./use-bulk-mail-jobs";
+import type { InboxRowLayout } from "./use-inbox-row-motion";
 import { useMessageListCommands } from "./use-message-list-commands";
 import { useReaderNavigation } from "./use-reader-navigation";
 
@@ -1669,6 +1670,7 @@ export const MessageList = (props: MessageListProps) => {
   const userLabels = (labelCatalog ?? []).filter(
     (label) => label.type === "user"
   );
+  const inboxLayoutRef = useRef<InboxRowLayout | null>(null);
   const listContainerRef = useRef<HTMLDivElement>(null);
   const localSearchRef = useRef<(() => void) | null>(null);
   const focusSearchRef = props.searchHandle ?? localSearchRef;
@@ -1988,6 +1990,7 @@ export const MessageList = (props: MessageListProps) => {
       {activeRelatedSearch === null ? (
         <div className="flex min-h-0 flex-1 flex-col" key={selectionScopeKey}>
           <MessageListScrollPane
+            inboxLayoutRef={hasMailboxContexts ? inboxLayoutRef : undefined}
             activeThreadId={rowActiveThreadId}
             emptyAction={
               committedRelatedQuery === "" ? null : (

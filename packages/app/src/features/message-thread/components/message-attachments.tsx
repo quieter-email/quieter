@@ -264,7 +264,7 @@ const AttachmentCard = ({
               void download(attachment);
             }
           }}
-          size="text"
+          size="graphic"
           variant="ghost"
         >
           <span
@@ -304,7 +304,7 @@ const AttachmentCard = ({
         )}
         {(!unavailable || openInFiles) && (
           <div
-            className={cn("mt-2 flex flex-wrap items-center gap-x-4 gap-y-1", {
+            className={cn("-mx-1.5 mt-2 flex flex-wrap items-center gap-1", {
               "justify-center": replyQueue,
             })}
           >

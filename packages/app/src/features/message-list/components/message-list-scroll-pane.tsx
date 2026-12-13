@@ -37,7 +37,7 @@ import {
   measureElement as measureVirtualElement,
   useVirtualizer,
 } from "@tanstack/react-virtual";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   useCallback,
   useEffect,
@@ -48,6 +48,8 @@ import {
 } from "react";
 
 import { InboxZeroState } from "./inbox-zero-state";
+import { useInboxRowMotion } from "./use-inbox-row-motion";
+import type { InboxRowLayout } from "./use-inbox-row-motion";
 import {
   getEmptyMessageLabel,
   getMessageListScrollAnchor as getScrollAnchor,
@@ -90,6 +92,7 @@ type MessageListScrollPaneProps = {
   gmailLabelsByMailboxId?: ReadonlyMap<string, MailboxLabel[]>;
   mixedScope: MixedMailScope | undefined;
   isPending: boolean;
+  inboxLayoutRef?: RefObject<InboxRowLayout | null>;
   leadingRows?: ReactNode;
   list: MessageListProps;
   onKeyboardOpenMessage?: () => void;
@@ -106,6 +109,7 @@ export const MessageListScrollPane = ({
   gmailLabelsByMailboxId,
   mixedScope,
   isPending,
+  inboxLayoutRef,
   leadingRows,
   list,
   onKeyboardOpenMessage,
@@ -558,6 +562,14 @@ export const MessageListScrollPane = ({
   entrancesRef.current ??= new Map();
   const entrances = entrancesRef.current;
   const animationScopeKey = list.selectionScopeKey ?? list.mailboxId;
+  useInboxRowMotion(
+    inboxLayoutRef,
+    selection.scrollRef,
+    virtualItems,
+    animationScopeKey,
+    threadOrderKey,
+    list.hasPendingSources === true
+  );
   const isFirstLoad = !hasLoadedRef.current;
   hasLoadedRef.current ||= !isPending || threadedMessages.length > 0;
   if (
@@ -1036,7 +1048,6 @@ export const MessageListScrollPane = ({
                 <MessageRow
                   activeMailbox={actionMailbox(thread)}
                   keepOpenOnPlacement={mixedScope === "all"}
-                  badge={context?.badge}
                   className="absolute top-0 left-0 w-full"
                   dataIndex={virtualItem.index}
                   dayHeading={dayHeadings?.get(virtualItem.index)}
