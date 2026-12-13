@@ -225,9 +225,6 @@
     max-height: clamp(320px, 48svh, 460px);
     mask-image: linear-gradient(black 80%, transparent);
   }
-  .home-hero-heading .home-muted {
-    display: block;
-  }
 }
 @keyframes home-preview-settle {
   to {

@@ -70,7 +70,10 @@ const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
       </header>
       <div className="home-hero-content">
         <h1 className="home-hero-heading">
-          Email, <span className="home-muted">without the noise.</span>
+          <span className="home-muted">The full</span>
+          {" email "}
+          <span className="home-muted">stack</span>{" "}
+          <span className="block">for your every need</span>
         </h1>
         <p className="home-hero-description">
           Bring your Gmail or share an inbox on your own domain. Send mail from
