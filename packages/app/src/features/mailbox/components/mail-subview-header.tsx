@@ -7,7 +7,7 @@ import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Text } from "@quieter/ui/text";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 export const MailSubviewHeader = ({
   children,
@@ -17,6 +17,7 @@ export const MailSubviewHeader = ({
   title,
   titleAccessory,
   titleClassName,
+  titleSize = "body",
 }: {
   children?: ReactNode;
   className?: string;
@@ -29,6 +30,7 @@ export const MailSubviewHeader = ({
   title: string;
   titleAccessory?: ReactNode;
   titleClassName?: string;
+  titleSize?: ComponentProps<typeof Text>["size"];
 }) => {
   const handleClose = closeAction?.onClick;
   return (
@@ -68,7 +70,7 @@ export const MailSubviewHeader = ({
         <Text
           as="h1"
           className={titleClassName}
-          size="body"
+          size={titleSize}
           truncate
           weight="medium"
         >
