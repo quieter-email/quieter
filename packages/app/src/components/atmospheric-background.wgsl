@@ -22,6 +22,7 @@ struct Params {
   cosC: vec2f,
   pointer: vec2f,
   pointerStrength: f32,
+  vignette: f32,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -222,10 +223,12 @@ fn edgeDissolve(
   let whiteRamp = smoothstep(0.32, 0.92, highlight);
   color = over(color, offWhite, select(0.0, pow(whiteRamp, mix(1.5, 2.3, hardness)), whiteRamp > 0.0));
 
-  let side = min(uv.x, 1.0 - uv.x);
-  let fromTop = 1.0 - uv.y;
-  let edgeMask = smoothstep(0.0, 0.1, side) * smoothstep(0.0, 0.14, fromTop);
-  color *= mix(0.88, 1.0, edgeMask);
+  if (params.vignette > 0.5) {
+    let side = min(uv.x, 1.0 - uv.x);
+    let fromTop = 1.0 - uv.y;
+    let edgeMask = smoothstep(0.0, 0.1, side) * smoothstep(0.0, 0.14, fromTop);
+    color *= mix(0.88, 1.0, edgeMask);
+  }
   color *= edgeFade;
 
   return clamp(color, vec4f(0.0), vec4f(1.0));

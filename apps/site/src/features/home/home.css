@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Geist Landing";
+  font-weight: 100 900;
+  font-display: optional;
+  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2")
+    format("woff2");
+}
+
 @media (prefers-reduced-motion: no-preference) {
   html:has(.home-page) {
     scroll-behavior: smooth;
@@ -8,7 +16,7 @@
 .home-footer {
   background: var(--canvas);
   color: var(--fg);
-  font-family: var(--font-sans);
+  font-family: "Geist Landing", sans-serif;
   font-weight: 400;
 }
 .home-page {
@@ -25,13 +33,11 @@
 }
 .home-reveal:focus-within,
 .home-reveal:focus-within .home-reveal {
-  filter: none !important;
   opacity: 1 !important;
   transform: none !important;
 }
 @media (prefers-reduced-motion: reduce), (scripting: none) {
   .home-reveal {
-    filter: none !important;
     opacity: 1 !important;
     transform: none !important;
   }
@@ -43,23 +49,18 @@
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
-  background: radial-gradient(
-    ellipse 90% 55% at 50% 62%,
-    color-mix(in oklab, var(--q-blue) 18%, var(--canvas)),
-    var(--canvas)
-  );
+  background: color-mix(in oklab, var(--q-blue) 14%, var(--canvas));
   pointer-events: none;
 }
-/* Keep navigation legible as the light moves behind it. */
 .home-hero .home-shader {
-  mask-image: linear-gradient(
-    rgb(0 0 0 / 36%),
-    rgb(0 0 0 / 60%) 320px,
-    black 560px
+  background: radial-gradient(
+    ellipse 95% 100% at 50% 0%,
+    color-mix(in oklab, var(--q-blue) 18%, var(--canvas)),
+    transparent
   );
 }
 /* The call to action asks for a brighter, crisper light band than the shader's default exposure. */
-.home-shader-contrast {
+.home-shader-contrast canvas {
   filter: contrast(1.35) brightness(1.55);
 }
 
@@ -76,6 +77,35 @@
 }
 
 /* Hero */
+@keyframes home-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-hero-heading > span,
+  .home-hero-description,
+  .home-hero .home-waitlist-wrap,
+  .home-hero-preview {
+    animation: home-enter 1.5s cubic-bezier(0.25, 0, 0.25, 1) backwards;
+  }
+  .home-hero-heading > span + span {
+    animation-delay: 200ms;
+  }
+  .home-hero-description {
+    animation-delay: 400ms;
+  }
+  .home-hero .home-waitlist-wrap {
+    animation-delay: 600ms;
+  }
+  .home-hero .home-waitlist-wrap:focus-within {
+    animation: none;
+  }
+  .home-hero-preview {
+    animation-delay: 800ms;
+  }
+}
 .home-hero {
   padding: 8px;
 }
@@ -198,9 +228,6 @@
     max-height: clamp(320px, 48svh, 460px);
     mask-image: linear-gradient(black 80%, transparent);
   }
-  .home-hero-heading .home-muted {
-    display: block;
-  }
 }
 @keyframes home-preview-settle {
   to {
@@ -235,10 +262,14 @@
   display: block;
   opacity: 0;
   image-rendering: pixelated;
-  transition: opacity 1500ms ease-out;
 }
 .home-dither canvas[data-ready] {
-  opacity: 0.035;
+  opacity: 0.25;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-dither canvas[data-ready] {
+    animation: shader-fade-in 1.5s ease-in-out backwards;
+  }
 }
 .home-feature {
   display: flex;
@@ -713,11 +744,11 @@
   gap: 28px;
 }
 .home-closing-heading {
-  font-size: 34px;
-  line-height: 42px;
+  font-size: clamp(22px, 7vw, 34px);
+  line-height: 1.16;
 }
 .home-closing-heading > span {
-  display: inline;
+  display: block;
 }
 .home-footer {
   position: relative;
@@ -929,9 +960,6 @@
   .home-closing-heading {
     font-size: 54px;
     line-height: 62px;
-  }
-  .home-closing-heading > span {
-    display: block;
   }
   .home-waitlist {
     max-width: 352px;
