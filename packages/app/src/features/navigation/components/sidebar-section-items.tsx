@@ -29,13 +29,11 @@ export const SidebarSectionItems = <T extends { id: string }>({
   layout,
   renderItem,
   sectionLabel,
-  separateAfter,
 }: {
   items: readonly T[];
   layout: SidebarItemLayout;
   renderItem: (item: T) => ReactNode;
   sectionLabel: string;
-  separateAfter?: string;
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const customizing = use(SidebarCustomizeMotionContext);
@@ -57,7 +55,7 @@ export const SidebarSectionItems = <T extends { id: string }>({
           transition={rowTransition}
         >
           {renderItem(item)}
-          {item.id === separateAfter &&
+          {item.id === layout.separateAfter &&
             (mode === "rail" || mode === "preview" ? (
               <div className="mx-auto my-3 h-px w-5 bg-fg/10" />
             ) : (

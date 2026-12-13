@@ -152,7 +152,6 @@ export const SidebarMailboxNav = ({
         items={mailboxItems}
         layout={layout}
         sectionLabel="Mail"
-        separateAfter={layout.order === undefined ? "calendar" : undefined}
         renderItem={(item) => {
           if ("content" in item) {
             return item.content;

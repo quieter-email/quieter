@@ -439,7 +439,7 @@ const SidebarInboxSection = ({
       id: "calendar",
       label: "Calendar",
     };
-    const calendarItem = {
+    mailboxItems.push({
       ...calendar,
       content: (
         <SidebarMailboxNavItem
@@ -457,18 +457,19 @@ const SidebarInboxSection = ({
           Calendar
         </SidebarMailboxNavItem>
       ),
-    };
-    if (preferences.order[SIDEBAR_SECTIONS]?.includes("calendar")) {
-      sections.push(calendarItem);
-    } else {
-      mailboxItems.push(calendarItem);
-    }
+    });
   }
   const inbox = folders.find((item) => item.id === "inbox");
   if (inbox) {
     mailboxItems.splice(mailboxItems[0]?.id === "today" ? 1 : 0, 0, inbox);
   }
   mailboxItems.push(...folders.filter((item) => item.id !== "inbox"));
+  const mailLayout = {
+    more: preferences.more[SIDEBAR_MAIL],
+    order: preferences.order[SIDEBAR_MAIL],
+    separateAfter:
+      preferences.order[SIDEBAR_MAIL] === undefined ? "calendar" : undefined,
+  };
   sections.push({
     content: (
       <SidebarMailboxNav
@@ -477,10 +478,7 @@ const SidebarInboxSection = ({
         mailboxes={mailboxes}
         countEntries={preferences.countEntries}
         onSetCounts={handleSetCounts}
-        layout={{
-          more: preferences.more[SIDEBAR_MAIL],
-          order: preferences.order[SIDEBAR_MAIL],
-        }}
+        layout={mailLayout}
         embedded={embedded === true}
         mailboxId={selectedMailboxId}
         mailboxItems={mailboxItems}
@@ -492,9 +490,14 @@ const SidebarInboxSection = ({
     id: SIDEBAR_MAIL,
     items: mailboxItems,
     label: "Mail",
+    layout: mailLayout,
     orderKey: SIDEBAR_MAIL,
   });
   if (embedded !== true && selectedMailboxId !== null) {
+    const toolLayout = {
+      more: preferences.more[SIDEBAR_TOOLS],
+      order: preferences.order[SIDEBAR_TOOLS],
+    };
     sections.push({
       content: (
         <Collapsible defaultOpen className="mt-5 w-full">
@@ -505,10 +508,7 @@ const SidebarInboxSection = ({
             <nav aria-label="Mail tools" className="flex flex-col">
               <SidebarSectionItems
                 items={toolItems}
-                layout={{
-                  more: preferences.more[SIDEBAR_TOOLS],
-                  order: preferences.order[SIDEBAR_TOOLS],
-                }}
+                layout={toolLayout}
                 renderItem={(item) => item.content}
                 sectionLabel="Tools"
               />
@@ -519,6 +519,7 @@ const SidebarInboxSection = ({
       id: SIDEBAR_TOOLS,
       items: toolItems,
       label: "Tools",
+      layout: toolLayout,
       orderKey: SIDEBAR_TOOLS,
     });
   }
@@ -560,8 +561,9 @@ const SidebarInboxSection = ({
         />
       ),
       id: "labels",
-      items: labelItems[labelOrderKey],
+      items: labelItems[labelOrderKey] ?? [],
       label: "Labels",
+      layout: labelLayout,
       orderKey: labelOrderKey,
     });
   }
@@ -645,14 +647,9 @@ const SidebarInboxSection = ({
                   key={section.id}
                   className={cn({
                     [sidebarLabelMotionClassName]:
-                      section.orderKey !== SIDEBAR_MAIL &&
-                      section.id !== "calendar",
+                      section.orderKey !== SIDEBAR_MAIL,
                   })}
-                  hidden={
-                    rail &&
-                    section.orderKey !== SIDEBAR_MAIL &&
-                    section.id !== "calendar"
-                  }
+                  hidden={rail && section.orderKey !== SIDEBAR_MAIL}
                   layout="position"
                   transition={reorderLayoutTransition}
                 >
