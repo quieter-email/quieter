@@ -36,6 +36,7 @@ export const WorkspaceSidebarButton = ({
       size={mode === "rail" ? "icon" : sizes[treatment]}
       {...props}
       className={cn(
+        "cursor-default",
         {
           "aria-[current=page]:bg-panel aria-[current=page]:text-primary aria-[current=page]:shadow-surface":
             treatment === "navigation" && mode === "rail",
