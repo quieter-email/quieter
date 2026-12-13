@@ -186,7 +186,7 @@ export const AttachmentThumbnail = ({
 }) => {
   const { data } = useQuery({
     queryFn: loadPdf
-      ? async (context) => loadPdfThumbnail(attachment, context)
+      ? async (context) => await loadPdfThumbnail(attachment, context)
       : skipToken,
     queryKey: getAttachmentThumbnailKey(attachment, page),
     retry: false,
