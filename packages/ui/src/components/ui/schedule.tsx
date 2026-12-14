@@ -662,6 +662,7 @@ export const Schedule = ({
     presentation: "timed" | "compact" | "agenda" = "timed"
   ) => {
     const compact = presentation !== "timed";
+    const selected = selectedId === item.id;
     const duration = item.endMinute - item.startMinute;
     const clocks = item.allDay
       ? undefined
@@ -695,24 +696,30 @@ export const Schedule = ({
       // Shared Button sizes cannot express this timed positioning or month-row interaction.
       <button
         aria-label={`${item.title}, ${timeLabel}. ${actionLabel}`}
-        aria-pressed={item.preview ? undefined : selectedId === item.id}
+        aria-pressed={item.preview ? undefined : selected}
         className={cn(
           // Keep calendar colors in the marker and wash. Arbitrary provider colors cannot guarantee readable text.
-          "group/event focus-inset @container/event-card relative z-10 flex w-full min-w-0 flex-col overflow-hidden rounded-sm px-2 py-1 text-left text-body-sm leading-4 text-fg transition-colors duration-150 ease-out before:absolute before:inset-y-1 before:start-0.5 before:w-0.5 before:rounded-full before:bg-(--schedule-event-color) focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset data-dragging:opacity-35 data-selected:bg-[color-mix(in_oklab,var(--schedule-event-color)_24%,var(--panel))] data-selected:shadow-surface motion-reduce:transition-none",
+          "group/event focus-inset @container/event-card relative z-10 flex w-full min-w-0 flex-col overflow-hidden rounded-sm px-2 py-1 text-left text-body-sm leading-4 text-fg transition-colors duration-150 ease-out before:absolute before:inset-y-1 before:start-0.5 before:w-0.5 before:rounded-full before:bg-(--schedule-event-color) focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset data-dragging:opacity-35 motion-reduce:transition-none",
           !externalColor && toneClasses[item.tone ?? "primary"],
           {
             "bg-[color-mix(in_oklab,var(--schedule-event-color)_13%,var(--panel))] enabled:hover:bg-[color-mix(in_oklab,var(--schedule-event-color)_19%,var(--panel))]":
-              presentation !== "agenda",
+              !selected && !item.preview && presentation !== "agenda",
+            "bg-[color-mix(in_oklab,var(--schedule-event-color)_24%,var(--panel))] shadow-surface":
+              selected && !item.preview,
+            "enabled:hover:bg-control-hover":
+              !selected && presentation === "agenda",
             "h-full": !compact,
-            "min-h-7 justify-center ps-3 hover:bg-control-hover":
-              presentation === "agenda",
+            "min-h-7 justify-center ps-3": presentation === "agenda",
+            "outline-2 -outline-offset-2 outline-[color-mix(in_oklab,var(--schedule-event-color)_65%,var(--fg))] before:hidden":
+              selected || item.preview,
+            "outline-dotted": item.preview,
             "py-0.5": !compact && !item.allDay && duration < 60,
             "py-1 text-caption": presentation === "compact",
             "transition-[opacity,scale] duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out) motion-reduce:transition-opacity starting:scale-[0.98] starting:opacity-0 motion-reduce:starting:scale-100":
               item.preview,
           }
         )}
-        data-selected={selectedId === item.id || undefined}
+        data-selected={selected || undefined}
         data-schedule-event=""
         data-schedule-event-date={item.date}
         data-schedule-event-id={item.id}
