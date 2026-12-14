@@ -112,6 +112,8 @@ export const MessageListSearchView = ({
       (!activeQuickFilter ||
         pendingFilterCount > 0 ||
         currentState.text !== ""));
+  const showPendingCount = pendingFilterCount > 0 && !isDropdownOpen;
+  const showFilterCount = filterCount > 0 || showPendingCount;
   const filterButtonLabel =
     pendingFilterCount > 0
       ? `Filters, ${filterCount} applied, ${pendingFilterCount} pending`
@@ -121,7 +123,7 @@ export const MessageListSearchView = ({
     <search className="block min-w-0 lg:@container">
       <div
         className={cn("flex min-w-0 items-center gap-1 lg:relative", {
-          "@max-md:flex-wrap": expanded,
+          "flex-wrap lg:-mx-1": expanded,
         })}
         ref={fieldRef}
       >
@@ -129,7 +131,7 @@ export const MessageListSearchView = ({
           <m.div
             key={expanded ? "field" : "heading"}
             className={cn("flex min-w-0 flex-1 items-center gap-1", {
-              "@max-md:basis-full": expanded,
+              "basis-50": expanded,
             })}
             initial={
               reducedMotion ? false : { opacity: 0, x: expanded ? 8 : -8 }
@@ -199,7 +201,6 @@ export const MessageListSearchView = ({
                 </div>
                 <Button
                   aria-label="Search mail"
-                  aria-haspopup={canOpenFilters ? "dialog" : undefined}
                   chrome="toolbar"
                   className={cn({ "@4xl:w-65": wide })}
                   onClick={focusSearch}
@@ -235,11 +236,6 @@ export const MessageListSearchView = ({
                   className="min-w-0 flex-1"
                   onChange={(event) => {
                     updateSearchText(event.currentTarget.value);
-                  }}
-                  onClick={() => {
-                    if (!isDropdownOpen) {
-                      openFilter();
-                    }
                   }}
                   onKeyDown={handleTextInputKeyDown}
                   placeholder={`Search ${searchFolder === undefined ? "all mail" : searchScopeLabel}`}
@@ -284,11 +280,7 @@ export const MessageListSearchView = ({
                 </div>
               </InputGroup>
             )}
-          </m.div>
-        </AnimatePresence>
-        {expanded && (
-          <div className="flex shrink-0 items-center gap-1 empty:hidden @max-md:me-auto">
-            {canOpenFilters && (
+            {expanded && canOpenFilters && (
               <IconButtonTooltip label="Search filters">
                 <Button
                   aria-controls={isDropdownOpen ? dropdownId : undefined}
@@ -303,27 +295,25 @@ export const MessageListSearchView = ({
                     if (event.key === "Escape" && isDropdownOpen) {
                       event.preventDefault();
                       event.stopPropagation();
-                      dismissSearch();
+                      focusSearch();
                     }
                   }}
                   ref={filterButtonRef}
-                  size={
-                    filterCount === 0 &&
-                    (pendingFilterCount === 0 || isDropdownOpen)
-                      ? "icon-sm"
-                      : "sm"
-                  }
+                  size={showFilterCount ? "default" : "icon"}
                   variant="secondary"
                 >
                   <Icon aria-hidden icon={FilterHorizontalIcon} />
-                  {(filterCount > 0 ||
-                    (pendingFilterCount > 0 && !isDropdownOpen)) && (
+                  {showFilterCount && (
                     <span className="flex items-center gap-1">
-                      {filterCount}
-                      <span className="hidden @xs:inline">
-                        {filterCount === 1 ? "filter" : "filters"}
-                      </span>
-                      {pendingFilterCount > 0 && !isDropdownOpen && (
+                      {filterCount > 0 && (
+                        <>
+                          {filterCount}
+                          <span className="hidden @md:inline">
+                            {filterCount === 1 ? "filter" : "filters"}
+                          </span>
+                        </>
+                      )}
+                      {showPendingCount && (
                         <span className="text-muted-fg">
                           +{pendingFilterCount}
                         </span>
@@ -333,25 +323,27 @@ export const MessageListSearchView = ({
                 </Button>
               </IconButtonTooltip>
             )}
-            {canInterpret && currentState.text.trim().length > 0 && (
-              <IconButtonTooltip label="Convert to filters">
-                <Button
-                  aria-label="Convert to filters"
-                  chrome="toolbar"
-                  onClick={convertToFilters}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                  }}
-                  pending={isInterpretingSearch}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  <Icon icon={SparklesIcon} />
-                </Button>
-              </IconButtonTooltip>
-            )}
-          </div>
-        )}
+            {expanded &&
+              canInterpret &&
+              currentState.text.trim().length > 0 && (
+                <IconButtonTooltip label="Convert to filters">
+                  <Button
+                    aria-label="Convert to filters"
+                    chrome="toolbar"
+                    onClick={convertToFilters}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                    }}
+                    pending={isInterpretingSearch}
+                    size="icon-sm"
+                    variant="ghost"
+                  >
+                    <Icon icon={SparklesIcon} />
+                  </Button>
+                </IconButtonTooltip>
+              )}
+          </m.div>
+        </AnimatePresence>
         <MessageListSearchDropdown
           appliedFilters={appliedFilters}
           canSearchImportant={canSearchImportant}
@@ -365,7 +357,7 @@ export const MessageListSearchView = ({
           mailboxId={suggestionMailboxId}
           onClearFilters={clearFilters}
           onCloseFilter={closeFilter}
-          onDismiss={dismissSearch}
+          onDismiss={focusSearch}
           onFindRelated={findRelated}
           onOpenFilter={openFilter}
           onRemoveFilter={removeFilter}
