@@ -13,6 +13,7 @@ import {
   managedMailMessage,
 } from "@quieter/database/schema";
 import { requireServerEnv, serverEnv } from "@quieter/env/server";
+import { parsePublicHttpsEndpoint } from "@quieter/mail/public-endpoint";
 import { reportError } from "@quieter/observability";
 import { and, eq, exists, inArray, lte, ne, not, or } from "drizzle-orm";
 import { z } from "zod";
@@ -41,25 +42,13 @@ const endpoint = z.object({ secret: z.string(), url: z.string() });
 type WebhookReceiver = (request: Request) => Promise<Response>;
 
 const checkedEndpoint = (url: string) => {
-  const target = URL.parse(url);
-  if (
-    !target ||
-    target.protocol !== "https:" ||
-    target.username ||
-    target.password ||
-    target.port ||
-    target.hash ||
-    !z.hostname().safeParse(target.hostname).success ||
-    !/\.[a-z][a-z0-9-]+$/u.test(target.hostname) ||
-    /(?:^|\.)(?:localhost|local|internal|lan|home|localdomain|test|invalid|example|arpa|onion|quieter\.email|quieter\.dev)$/u.test(
-      target.hostname
-    )
-  ) {
+  const target = parsePublicHttpsEndpoint(url);
+  if (!target) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Enter a public HTTPS webhook URL on the default port.",
     });
   }
-  return target.href;
+  return target;
 };
 
 const encryptionKeys = ({
@@ -410,7 +399,7 @@ export const deliverAgentWebhooks = async (
     assertLocalMailApiFixtureDatabase();
     receive = fixture;
   } else {
-    // Only the production maintenance Worker has strictly public fetch routing.
+    // Local Workers can reach private networks.
     if (
       serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" ||
       globalThis.navigator?.userAgent !== "Cloudflare-Workers"

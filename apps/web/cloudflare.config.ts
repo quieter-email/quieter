@@ -104,7 +104,7 @@ export default defineConfig(({ mode }) => {
   return {
     worker: {
       compatibilityDate: COMPATIBILITY_DATE,
-      compatibilityFlags: ["nodejs_compat"],
+      compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
       entrypoint: "src/server.ts",
       env: {
         ...localBindings,

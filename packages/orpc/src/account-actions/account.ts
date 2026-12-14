@@ -732,6 +732,13 @@ export const registerAccountActionTools = (
             subject: z.string(),
             to: z.string(),
           })
+          .or(
+            z.object({
+              host: z.string(),
+              method: z.literal("POST"),
+              requestHash: z.string(),
+            })
+          )
           .parse(await previewUnsubscribe.run(input, context));
         input = { ...input, expectedRequestHash: outbound.requestHash };
         preview = { ...input, message: outbound };
