@@ -29,6 +29,7 @@ import {
 import { and, asc, eq, isNull, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { activeInbox } from "../agent-inboxes/access";
 import { assertDomainBillingAccess } from "../mail-domain/billing";
 import { assertCustomerMailDomain } from "../mail-domain/ownership";
 import { listMailUpdateRecipients } from "../mail-updates";
@@ -39,7 +40,7 @@ import {
   getStrongestMailboxGrantRole,
   MAILBOX_PROVIDER_MANAGED,
 } from "./access";
-import { unretiredAgentMailbox } from "./agent-restrictions";
+import { activeAgentMailbox } from "./agent-restrictions";
 import {
   effectiveMailboxPreference,
   mailboxPreferenceOverrides,
@@ -61,6 +62,7 @@ const getManagedMailboxRecord = async (
 ) => {
   const [record] = await database
     .select({
+      activeAgentMailbox,
       agentMailbox,
       canAssignFirstOwner: sql<boolean>`(
         ${mailbox.managedOwnerUserId} is null
@@ -94,7 +96,6 @@ const getManagedMailboxRecord = async (
       id: mailbox.id,
       organizationId: mailbox.organizationId,
       ownerUserId: mailbox.managedOwnerUserId,
-      unretiredAgentMailbox,
     })
     .from(mailbox)
     .where(
@@ -674,7 +675,7 @@ export const getManagedMailboxDetails = async (input: {
 }) => {
   const {
     canAssignFirstOwner,
-    unretiredAgentMailbox: lockedAccess,
+    activeAgentMailbox: lockedAccess,
     ...selectedMailbox
   } = await assertManagedMailboxConfigurator(input.mailboxId, input.userId);
   const [
@@ -1020,10 +1021,16 @@ export const changeManagedMailboxAccess = async (input: {
       });
     }
     await lockOrganizationMailboxAccess(tx, targetMailbox.organizationId);
-    const [locked] = await tx
-      .select({ unretiredAgentMailbox })
+    await tx
+      .select({ id: mailbox.id })
       .from(mailbox)
       .where(eq(mailbox.id, mailboxId))
+      .for("update");
+    // An extension can still hold the inbox lock when the previous lifetime ends.
+    const [locked] = await tx
+      .select({ active: sql<boolean>`${activeInbox}` })
+      .from(agentInbox)
+      .where(eq(agentInbox.mailboxId, mailboxId))
       .for("update");
     const selectedMailbox = await getAuthorizedManagedMailbox(
       { mailboxId, requiredRoles: ["manager"], userId },
@@ -1046,7 +1053,7 @@ export const changeManagedMailboxAccess = async (input: {
       );
       return record;
     });
-    if (locked?.unretiredAgentMailbox) {
+    if (locked?.active) {
       throw new ORPCError("BAD_REQUEST", {
         message: "Retire this agent inbox before changing its access.",
       });

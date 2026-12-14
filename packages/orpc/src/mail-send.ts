@@ -42,7 +42,7 @@ import {
   recordOrganizationMailFeedback,
 } from "./organization-mail-delivery";
 import {
-  checkAgentRecipientBudgetUnderTeamLock,
+  checkAgentRecipientBudget,
   assertOrganizationOwnsVerifiedSenderDomain,
   OrganizationMailSendError,
 } from "./organization-mail-policy";
@@ -320,20 +320,30 @@ export const sendPreparedMail = async (input: {
     operation.status === "rejected" ||
     operation.status === "prepared"
   ) {
-    await assertOrganizationOwnsVerifiedSenderDomain({
+    const senderDomain = await assertOrganizationOwnsVerifiedSenderDomain({
       actorUserId: input.snapshot.actorUserId,
       agentCredentialId: input.snapshot.agentCredentialId,
       mailboxId: input.snapshot.mailboxId,
       organizationId: input.organizationId,
       sender: input.snapshot.sender,
     });
+    const recipients = [
+      ...input.snapshot.to,
+      ...input.snapshot.cc,
+      ...input.snapshot.bcc,
+    ];
+    // Reject exhausted mailboxes before storing MIME. The team lock below decides concurrent sends.
+    if (input.snapshot.kind === "mailbox") {
+      await checkAgentRecipientBudget({
+        agentCredentialId: input.snapshot.agentCredentialId,
+        organizationId: input.organizationId,
+        recipientCount: recipients.length,
+        senderDomain,
+      });
+    }
     await assertOrganizationMailRecipientsNotSuppressed({
       organizationId: input.organizationId,
-      recipients: [
-        ...input.snapshot.to,
-        ...input.snapshot.cc,
-        ...input.snapshot.bcc,
-      ],
+      recipients,
     });
     const reusedRawObject =
       !retryContentChanged &&
@@ -470,7 +480,7 @@ export const sendPreparedMail = async (input: {
         await input.authorizeSender?.(fromAddress, transaction);
         if (prepared.snapshot !== null) {
           const { snapshot } = prepared;
-          await assertOrganizationOwnsVerifiedSenderDomain(
+          const senderDomain = await assertOrganizationOwnsVerifiedSenderDomain(
             {
               actorUserId: input.snapshot.actorUserId,
               agentCredentialId: snapshot.agentCredentialId,
@@ -481,14 +491,14 @@ export const sendPreparedMail = async (input: {
             transaction
           );
           const recipients = [...snapshot.to, ...snapshot.cc, ...snapshot.bcc];
-          agentRecipientCount = await checkAgentRecipientBudgetUnderTeamLock(
-            transaction,
+          agentRecipientCount = await checkAgentRecipientBudget(
             {
               agentCredentialId: snapshot.agentCredentialId,
               organizationId: input.organizationId,
               recipientCount: recipients.length,
-              senderAddress: fromAddress,
-            }
+              senderDomain,
+            },
+            transaction
           );
           await assertOrganizationMailRecipientsNotSuppressed(
             {

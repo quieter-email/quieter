@@ -239,6 +239,13 @@ export const sendManagedMailboxMessage = async (input: {
     };
   } catch (error) {
     if (error instanceof OrganizationMailSendError) {
+      if (error.code === "agent_send_limit" && input.agent) {
+        throw new ORPCError("AGENT_SEND_LIMIT", {
+          data: { retryAfterSeconds: error.retryAfterSeconds },
+          message: error.message,
+          status: 429,
+        });
+      }
       if (error.status === 429) {
         throw new ORPCError("TOO_MANY_REQUESTS", { message: error.message });
       }

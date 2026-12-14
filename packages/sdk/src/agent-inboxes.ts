@@ -90,19 +90,26 @@ export const createAgentInboxClient = (request: Request) => {
           { inboxOnly: true, mailboxId, pageToken, query, receivedAfter },
           { signal }
         );
-        const match = messages.find(
+        const matches = messages.filter(
           (message) =>
             message.direction !== "outbound" &&
             (!after ||
               (message.receivedAt !== undefined &&
                 Date.parse(message.receivedAt) > after.getTime()))
         );
-        if (match) {
+        for (const match of matches) {
+          // A person may have moved the thread to Trash since the search.
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Stop after the first visible match.
           const result = await thread(
             { mailboxId, threadId: match.threadId },
             { signal }
-          );
-          const message = result.messages.find(({ id }) => id === match.id);
+          ).catch((error: unknown) => {
+            if (error instanceof QuieterApiError && error.status === 404) {
+              return;
+            }
+            throw error;
+          });
+          const message = result?.messages.find(({ id }) => id === match.id);
           if (message) {
             return message;
           }

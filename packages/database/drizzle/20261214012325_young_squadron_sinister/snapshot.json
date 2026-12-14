@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7e03ea09-05bb-477f-8a66-e66e62c441a0",
+  "prevIds": ["04664d38-7ede-4ee0-95a3-0e96380cc6fd"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "agentWebhook", "skippedEvents"],
+      "writes": [
+        "s|col|public.agentWebhook.skippedEvents",
+        "n|col|public.agentWebhook.skippedEvents",
+        "e|col|public.agentWebhook.skippedEvents"
+      ],
+      "reads": ["n|tbl|public.agentWebhook", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "skippedEvents",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

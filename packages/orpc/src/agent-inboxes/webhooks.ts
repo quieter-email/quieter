@@ -14,7 +14,7 @@ import {
 } from "@quieter/database/schema";
 import { requireServerEnv, serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import { and, eq, exists, lte } from "drizzle-orm";
+import { and, eq, exists, inArray, lte, not, or } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -234,6 +234,7 @@ const sendNotification = async (
     id: delivery.id,
     mailboxId,
     messageId: delivery.messageId,
+    skippedEvents: subscription.skippedEvents ?? undefined,
     threadId,
     type: "message.received",
   });
@@ -319,6 +320,66 @@ const claimDelivery = async (webhookId: string) =>
     return { ...delivery, organizationId: row.organizationId };
   });
 
+const deliverNextWebhook = async (
+  webhookId: string,
+  receive: WebhookReceiver
+) => {
+  const delivery = await claimDelivery(webhookId);
+  if (!delivery) {
+    return false;
+  }
+  const lease = and(
+    eq(agentWebhookDelivery.id, delivery.id),
+    eq(agentWebhookDelivery.attempts, delivery.attempts)
+  );
+  const result = await sendNotification(delivery, receive).catch(() => {
+    reportError(new Error("Agent webhook processing failed."), {
+      operation: "agent-webhook-delivery",
+    });
+    return "retry";
+  });
+  if (result === "unsubscribe") {
+    await db.delete(agentWebhook).where(eq(agentWebhook.id, webhookId));
+    return false;
+  }
+  if (result === "retry" && delivery.attempts < maxDeliveryAttempts) {
+    await db
+      .update(agentWebhookDelivery)
+      .set({
+        dueAt: new Date(Date.now() + 30_000 * 2 ** (delivery.attempts - 1)),
+      })
+      .where(lease);
+  } else {
+    if (result === "retry") {
+      reportError(new Error("Agent webhook delivery exhausted retries."), {
+        operation: "agent-webhook-delivery",
+      });
+    }
+    await db.delete(agentWebhookDelivery).where(lease);
+  }
+  return result === "delivered";
+};
+
+export const removeExpiredAgentWebhooks = async () => {
+  const limit = 100;
+  const expired = db
+    .select({ id: agentWebhook.id })
+    .from(agentWebhook)
+    .innerJoin(
+      agentCredential,
+      eq(agentCredential.id, agentWebhook.credentialId)
+    )
+    .innerJoin(agentInbox, eq(agentInbox.mailboxId, agentWebhook.mailboxId))
+    .where(or(not(activeCredential), not(activeInbox)))
+    .limit(limit)
+    .for("update", { of: agentInbox, skipLocked: true });
+  const removed = await db
+    .delete(agentWebhook)
+    .where(inArray(agentWebhook.id, expired))
+    .returning({ id: agentWebhook.id });
+  return removed.length === limit;
+};
+
 export const deliverAgentWebhooks = async (
   webhookId: string,
   fixture?: WebhookReceiver
@@ -344,36 +405,11 @@ export const deliverAgentWebhooks = async (
     receive = fetch;
   }
   requireServerEnv("AGENT_WEBHOOK_ENCRYPTION_KEY");
-  const delivery = await claimDelivery(webhookId);
-  if (delivery) {
-    const lease = and(
-      eq(agentWebhookDelivery.id, delivery.id),
-      eq(agentWebhookDelivery.attempts, delivery.attempts)
-    );
-    const result = await sendNotification(delivery, receive).catch(() => {
-      reportError(new Error("Agent webhook processing failed."), {
-        operation: "agent-webhook-delivery",
-      });
-      return "retry";
-    });
-    if (result === "unsubscribe") {
-      await db.delete(agentWebhook).where(eq(agentWebhook.id, webhookId));
-      return { nextWakeAt: null };
-    }
-    if (result === "retry" && delivery.attempts < maxDeliveryAttempts) {
-      await db
-        .update(agentWebhookDelivery)
-        .set({
-          dueAt: new Date(Date.now() + 30_000 * 2 ** (delivery.attempts - 1)),
-        })
-        .where(lease);
-    } else {
-      if (result === "retry") {
-        reportError(new Error("Agent webhook delivery exhausted retries."), {
-          operation: "agent-webhook-delivery",
-        });
-      }
-      await db.delete(agentWebhookDelivery).where(lease);
+  // Lease one event at a time so a slow receiver never holds a batch of leases.
+  for (let sent = 0; sent < 5; sent += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Stop draining on the first failure.
+    if (!(await deliverNextWebhook(webhookId, receive))) {
+      break;
     }
   }
   const [next] = await db

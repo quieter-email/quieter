@@ -1,4 +1,7 @@
-import { readUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import {
+  isUnifiedMailboxIncluded,
+  readUnifiedInboxPreferences,
+} from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
@@ -230,6 +233,7 @@ export const warmInboxDestination = async ({
     mailboxes.find(
       (mailbox) => mailbox.id === mailboxesData.defaultMailboxId
     ) ??
+    mailboxes.find((mailbox) => !mailbox.archived) ??
     mailboxes[0];
   const opensDefaultMailbox =
     route.view === undefined &&
@@ -245,11 +249,11 @@ export const warmInboxDestination = async ({
     route.view === "all-inboxes" ||
     (opensDefaultMailbox &&
       mailboxesData.defaultMailboxId === null &&
-      mailboxes.some((mailbox) => mailbox.provider !== "api"));
+      mailboxes.some((mailbox) =>
+        isUnifiedMailboxIncluded(mailbox, [], "inbox")
+      ));
   const excludedIds =
-    allInboxes && userId
-      ? new Set(readUnifiedInboxPreferences(userId).excludedIds)
-      : new Set<string>();
+    allInboxes && userId ? readUnifiedInboxPreferences(userId).excludedIds : [];
   const singleMailboxTargets =
     selectedMailbox?.connectionStatus === "connected" ? [selectedMailbox] : [];
   const targets = allInboxes
@@ -257,8 +261,7 @@ export const warmInboxDestination = async ({
         .filter(
           (mailbox) =>
             mailbox.connectionStatus === "connected" &&
-            mailbox.provider !== "api" &&
-            !excludedIds.has(mailbox.id)
+            isUnifiedMailboxIncluded(mailbox, excludedIds, "inbox")
         )
         .slice(0, WARM_INBOX_MAILBOX_LIMIT)
     : singleMailboxTargets;

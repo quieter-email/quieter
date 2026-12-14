@@ -5417,18 +5417,23 @@ export const agentInbox = pgTable(
   ]
 );
 
-export const agentWebhook = pgTable("agentWebhook", {
-  createdAt: timestamp("createdAt").notNull(),
-  credentialId: text("credentialId")
-    .notNull()
-    .references(() => agentCredential.id, { onDelete: "cascade" }),
-  encryptedEndpoint: text("encryptedEndpoint").notNull(),
-  id: text("id").primaryKey(),
-  mailboxId: text("mailboxId")
-    .notNull()
-    .unique()
-    .references(() => mailbox.id, { onDelete: "cascade" }),
-});
+export const agentWebhook = pgTable(
+  "agentWebhook",
+  {
+    createdAt: timestamp("createdAt").notNull(),
+    credentialId: text("credentialId")
+      .notNull()
+      .references(() => agentCredential.id, { onDelete: "cascade" }),
+    encryptedEndpoint: text("encryptedEndpoint").notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .unique()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    skippedEvents: integer("skippedEvents"),
+  },
+  (table) => [index("agent_webhook_credential_idx").on(table.credentialId)]
+);
 
 export const agentWebhookDelivery = pgTable(
   "agentWebhookDelivery",

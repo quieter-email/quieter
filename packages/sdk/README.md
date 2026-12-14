@@ -94,6 +94,8 @@ await agent.inboxes.send({
 
 Pass a `signal` to cancel the wait. Cancellation needs `AbortSignal.any` (Node.js 20.3 or later). The default timeout is one minute. Use whole seconds or minutes up to 24 hours. A timeout raises `TimeoutError`. Polling honors HTTP 429 responses and counts against your agent's request limit.
 
+A send that would exceed the team’s rolling 24-hour limit returns HTTP 429 with code `agent_send_limit`. Wait at least `error.retryAfterSeconds` before retrying. Other agents share this budget, so a retry can still reach the limit.
+
 Before creating an inbox or sending mail, save a UUID as `operationId` for the job. The SDK generates one if omitted. A successful response includes `operationId`. On an HTTP or transport error, read `error.idempotencyKey` and retry with that same `operationId` and unchanged input. The SDK never retries writes automatically. Retry sends only within seven days of the first attempt. After that, the receipt can expire and another attempt can send and charge again.
 
 ### Subscribe to incoming mail
@@ -104,7 +106,9 @@ For each POST, reject timestamps more than five minutes from the current time. C
 
 A `message.received` event contains `id`, `mailboxId`, `messageId` and `threadId`. Deduplicate events by `id`. Return a 2xx response after recording the event. Use `agent.inboxes.thread` to retrieve the message.
 
-Notifications are best effort. A subscription holds up to 100 pending events. New events can be skipped while the queue is full. To recover after an outage, page through `search` with `receivedAfter` slightly before the last processed receipt time. Search returns one summary per conversation. Fetch each matching `thread`, process all its inbound messages and deduplicate by message ID. Advance the checkpoint only after processing all pages. Return HTTP 410 to unsubscribe.
+Notifications are best effort. A subscription holds up to 100 pending events. While the queue is full, new notifications are skipped. Subsequent signed events include `skippedEvents`, the total skipped for this subscription. Treat a missing count as zero. Store the highest count seen per subscription, since retries can arrive out of order. Reconcile periodically even without a signal, since delivery can also fail completely.
+
+When the count increases or after an outage, page through `search` with `receivedAfter` slightly before the last processed receipt time. Search returns one summary per conversation. Fetch each matching `thread`, process all its inbound messages and deduplicate by message ID. Advance the checkpoint only after processing all pages. Return HTTP 410 to unsubscribe.
 
 ## Recover a transactional send
 

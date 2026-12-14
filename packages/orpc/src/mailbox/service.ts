@@ -12,6 +12,7 @@ import type {
   PersistedMailboxProvider,
 } from "@quieter/database/schema";
 import {
+  agentInbox,
   gmailCaptureState,
   gmailWatchState,
   gmailCredential,
@@ -51,6 +52,7 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 
+import { activeInbox } from "../agent-inboxes/access";
 import {
   CALENDAR_SCOPES,
   encryptSecret,
@@ -176,6 +178,7 @@ const assertOrganizationMembership = async (
 
 const toMailboxListItem = (
   record: {
+    archived?: boolean;
     hasOtherAccess?: boolean;
     directGrantRole?: MailboxGrantRole | null;
     displayName: string | null;
@@ -202,6 +205,7 @@ const toMailboxListItem = (
   },
   group: MailboxGroupMetadata
 ): MailboxListItem => ({
+  archived: record.archived ?? false,
   autoLabelEnabled: record.autoLabelEnabled ?? false,
   capabilities: getMailboxCapabilities({
     provider: record.provider,
@@ -262,6 +266,12 @@ const listManagedUnreadNonSpamCounts = async (mailboxIds: string[]) => {
   return new Map(rows.map((record) => [record.mailboxId, record.count]));
 };
 
+const archivedAgentMailbox = sql<boolean>`exists (
+  select 1 from ${agentInbox}
+  where ${agentInbox.mailboxId} = ${mailbox.id}
+    and not (${activeInbox})
+)`;
+
 export const listAccessibleMailboxState = async (input: { userId: string }) => {
   const organizations = await listUserOrganizations(input.userId);
 
@@ -313,6 +323,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .orderBy(asc(mailbox.emailAddress)),
     db
       .select({
+        archived: archivedAgentMailbox,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         directGrantRole: mailboxGrant.role,
         displayName: mailbox.displayName,
@@ -380,6 +391,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .select({
         accessDivisionId: organizationDivision.id,
         accessDivisionName: organizationDivision.name,
+        archived: archivedAgentMailbox,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         directGrantRole: mailboxGrant.role,
         displayName: mailbox.displayName,
@@ -448,6 +460,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .orderBy(asc(mailbox.emailAddress)),
     db
       .select({
+        archived: archivedAgentMailbox,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         displayName: mailbox.displayName,
         divisionId: mailbox.divisionId,
@@ -511,11 +524,6 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       )
       .groupBy(organizationApiMailMessage.organizationId),
   ]);
-  const managedUnreadCountsByMailboxId = await listManagedUnreadNonSpamCounts([
-    ...directManagedMailboxes.map((record) => record.id),
-    ...divisionManagedMailboxes.map((record) => record.id),
-    ...ownedManagedMailboxes.map((record) => record.id),
-  ]);
   const apiMessageCountsByOrganizationId = new Map(
     apiMessageCounts.map((record) => [record.organizationId, record.count])
   );
@@ -539,6 +547,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
   );
 
   type ManagedMailboxRecord = {
+    archived: boolean;
     hasOtherAccess: boolean;
     directGrantRole: MailboxGrantRole | null;
     displayName: string | null;
@@ -628,6 +637,11 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
     (left, right) => left.emailAddress.localeCompare(right.emailAddress)
   );
 
+  const managedUnreadCountsByMailboxId = await listManagedUnreadNonSpamCounts(
+    managedMailboxes
+      .filter((record) => !record.archived)
+      .map((record) => record.id)
+  );
   const groups: MailboxGroup[] = organizations.map((organizationRecord) => {
     const group = {
       groupId: organizationRecord.id,

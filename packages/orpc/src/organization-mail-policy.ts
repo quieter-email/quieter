@@ -1,5 +1,8 @@
 import { db } from "@quieter/database/client";
-import type { DatabaseTransaction } from "@quieter/database/client";
+import type {
+  DatabaseExecutor,
+  DatabaseTransaction,
+} from "@quieter/database/client";
 import { outboundMailDomainReady } from "@quieter/database/mail-domain-state";
 import {
   agentCredential,
@@ -11,7 +14,7 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import { parseSendSender } from "@quieter/mail/send";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
   activeCredential,
@@ -25,17 +28,19 @@ export class OrganizationMailSendError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly recipient?: string;
+  readonly retryAfterSeconds?: number;
 
   constructor(
     message: string,
     status: number,
-    details?: { code: string; recipient?: string }
+    details?: { code: string; recipient?: string; retryAfterSeconds?: number }
   ) {
     super(message);
     this.name = "OrganizationMailSendError";
     this.status = status;
     this.code = details?.code;
     this.recipient = details?.recipient;
+    this.retryAfterSeconds = details?.retryAfterSeconds;
   }
 }
 
@@ -47,36 +52,29 @@ type SenderAuthorization = {
   actorUserId?: string;
 };
 
-const DAILY_AGENT_RECIPIENT_LIMIT = 100;
+export const DAILY_AGENT_RECIPIENT_LIMIT = 100;
 
-export const checkAgentRecipientBudgetUnderTeamLock = async (
-  transaction: DatabaseTransaction,
-  input: {
-    agentCredentialId?: string;
-    organizationId: string;
-    recipientCount: number;
-    senderAddress: string;
-  }
+export const agentRecipientWindow = async (
+  organizationId: string,
+  database: DatabaseExecutor = db
 ) => {
-  if (
-    input.agentCredentialId === undefined &&
-    !input.senderAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`)
-  ) {
-    return null;
-  }
   const sends = organizationMailSendIdempotency;
-  const [usage] = await transaction
+  return await database
     .select({
+      credentialId: sql<string | null>`${sends.snapshot}->>'agentCredentialId'`,
       recipients:
-        sql`coalesce(sum((${sends.snapshot}->>'agentRecipientCount')::integer), 0)`.mapWith(
+        sql`(${sends.snapshot}->>'agentRecipientCount')::integer`.mapWith(
           Number
         ),
+      retryAt: sql`${sends.attemptedAt} + interval '24 hours'`.mapWith(
+        sends.attemptedAt
+      ),
     })
     .from(sends)
     .where(
       and(
-        eq(sends.organizationId, input.organizationId),
-        sql`${sends.attemptedAt} >= now() - interval '24 hours'`,
+        eq(sends.organizationId, organizationId),
+        sql`${sends.attemptedAt} > now() - interval '24 hours'`,
         sql`${sends.snapshot}->>'agentRecipientCount' is not null`,
         inArray(sends.status, [
           "submitting",
@@ -85,16 +83,49 @@ export const checkAgentRecipientBudgetUnderTeamLock = async (
           "unknown",
         ])
       )
-    );
+    )
+    .orderBy(desc(sends.attemptedAt));
+};
+
+export const checkAgentRecipientBudget = async (
+  input: {
+    agentCredentialId?: string;
+    organizationId: string;
+    recipientCount: number;
+    senderDomain: string;
+  },
+  database: DatabaseExecutor = db
+) => {
   if (
-    (usage?.recipients ?? 0) + input.recipientCount >
-    DAILY_AGENT_RECIPIENT_LIMIT
+    input.agentCredentialId === undefined &&
+    input.senderDomain !== AGENT_INBOX_DOMAIN
   ) {
+    return null;
+  }
+  if (input.recipientCount > DAILY_AGENT_RECIPIENT_LIMIT) {
     throw new OrganizationMailSendError(
-      "Your team has reached its daily agent sending limit.",
-      429,
-      { code: "agent_send_limit" }
+      `Send to at most ${DAILY_AGENT_RECIPIENT_LIMIT} recipients at a time.`,
+      400
     );
+  }
+  const window = await agentRecipientWindow(input.organizationId, database);
+  let count = input.recipientCount;
+  // Newest first. The first send that puts us over must expire before this request fits.
+  for (const send of window) {
+    count += send.recipients;
+    if (count > DAILY_AGENT_RECIPIENT_LIMIT) {
+      throw new OrganizationMailSendError(
+        `Your team has reached its agent sending limit. Try again after ${send.retryAt.toISOString()}.`,
+        429,
+        {
+          code: "agent_send_limit",
+          retryAfterSeconds: Math.max(
+            1,
+            Math.ceil((send.retryAt.getTime() - Date.now()) / 1000)
+          ),
+        }
+      );
+    }
   }
   return input.recipientCount;
 };

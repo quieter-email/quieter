@@ -269,6 +269,9 @@ const describeCredential = (
   const count = [
     credential.issuedByYou ? null : `Issued by ${credential.issuer}`,
     formatInboxCount(credential.inboxCount),
+    credential.recipientCount24h > 0
+      ? `${credential.recipientCount24h} ${credential.recipientCount24h === 1 ? "recipient" : "recipients"} in 24h`
+      : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -318,6 +321,12 @@ const AgentInboxesOverviewPage = ({
     >
       Give an agent its own addresses. Agent keys can’t read anyone’s personal
       or team mail.
+      {overview.limit > 0 && (
+        <span className="block">
+          Your team has used {overview.recipientCount24h} of{" "}
+          {overview.recipientLimit24h} recipients in the last 24 hours.
+        </span>
+      )}
     </SettingsPageHeader>
 
     {!overview.limit && <BillingAccessNotice organizationId={organizationId} />}
@@ -529,8 +538,12 @@ const AgentKeyDetailPage = ({
             }
             title="Sending"
           >
+            <span className="block">
+              This key used {credential.recipientCount24h} of the team’s{" "}
+              {overview.recipientLimit24h} recipients in the last 24 hours.
+            </span>
             {credential.issuedByYou
-              ? "Let the agent send and reply from its inboxes. Counts toward team sending limits."
+              ? "Let the agent send and reply from its inboxes."
               : "Team owners can turn sending off. Only the person who issued this key can turn it on."}
           </SettingsRow>
           <SettingsRow title="Allowed domains">

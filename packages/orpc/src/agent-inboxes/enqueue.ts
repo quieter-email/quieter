@@ -4,15 +4,16 @@ import { assertLocalMailApiFixtureDatabase } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import {
   agentCredential,
+  agentInbox,
   agentWebhook,
   agentWebhookDelivery,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { enqueueMailDispatch } from "../mail-dispatch";
-import { activeCredential } from "./access";
+import { activeCredential, activeInbox } from "./access";
 
 const pendingPerSubscription = 100;
 
@@ -35,7 +36,14 @@ export const enqueueAgentWebhook = async (
       agentCredential,
       eq(agentCredential.id, agentWebhook.credentialId)
     )
-    .where(and(eq(agentWebhook.mailboxId, input.mailboxId), activeCredential))
+    .innerJoin(agentInbox, eq(agentInbox.mailboxId, agentWebhook.mailboxId))
+    .where(
+      and(
+        eq(agentWebhook.mailboxId, input.mailboxId),
+        activeCredential,
+        activeInbox
+      )
+    )
     .for("update", { of: agentWebhook });
   if (subscription === undefined) {
     return;
@@ -47,12 +55,21 @@ export const enqueueAgentWebhook = async (
     .offset(pendingPerSubscription - 1)
     .limit(1);
   if (full !== undefined) {
-    reportError(
-      new Error("Agent webhook backlog full. Notification skipped."),
-      {
-        operation: "agent-webhook-enqueue",
-      }
-    );
+    const [updated] = await tx
+      .update(agentWebhook)
+      .set({
+        skippedEvents: sql`coalesce(${agentWebhook.skippedEvents}, 0) + 1`,
+      })
+      .where(eq(agentWebhook.id, subscription.id))
+      .returning({ skippedEvents: agentWebhook.skippedEvents });
+    if (updated?.skippedEvents === 1) {
+      reportError(
+        new Error("Agent webhook backlog full. Notification skipped."),
+        {
+          operation: "agent-webhook-enqueue",
+        }
+      );
+    }
     return;
   }
   await tx.insert(agentWebhookDelivery).values({

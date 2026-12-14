@@ -21,8 +21,21 @@ export const agentInboxFailure = (error: unknown) => {
     error.status >= 400 &&
     error.status < 500
   ) {
+    const data: unknown = error.data;
+    const retryAfterSeconds =
+      error.code === "AGENT_SEND_LIMIT" &&
+      typeof data === "object" &&
+      data !== null &&
+      "retryAfterSeconds" in data &&
+      typeof data.retryAfterSeconds === "number"
+        ? data.retryAfterSeconds
+        : undefined;
     return {
-      body: { code: error.code.toLowerCase(), error: error.message },
+      body: {
+        code: error.code.toLowerCase(),
+        error: error.message,
+        retryAfterSeconds,
+      },
       status: error.status,
     };
   }
@@ -38,13 +51,14 @@ export const agentInboxFailure = (error: unknown) => {
 
 const agentErrorResponse = (error: unknown) => {
   const { body, status } = agentInboxFailure(error);
-  return Response.json(body, {
-    headers:
-      status === 401
-        ? { "www-authenticate": 'Bearer realm="quieter-agent-inboxes"' }
-        : undefined,
-    status,
-  });
+  const headers = new Headers();
+  if (status === 401) {
+    headers.set("www-authenticate", 'Bearer realm="quieter-agent-inboxes"');
+  }
+  if ("retryAfterSeconds" in body && body.retryAfterSeconds !== undefined) {
+    headers.set("retry-after", String(body.retryAfterSeconds));
+  }
+  return Response.json(body, { headers, status });
 };
 
 export const withAgentInboxAccess = async (

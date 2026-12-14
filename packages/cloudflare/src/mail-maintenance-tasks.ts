@@ -10,7 +10,10 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { mailMaintenanceScopeKeySchema } from "@quieter/mail/dispatch";
 import { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
-import { deliverAgentWebhooks } from "@quieter/orpc/agent-inboxes/webhooks";
+import {
+  deliverAgentWebhooks,
+  removeExpiredAgentWebhooks,
+} from "@quieter/orpc/agent-inboxes/webhooks";
 import { purgeExpiredAiGeneratedMailBodies } from "@quieter/orpc/ai-mail-authorship";
 import { processPendingAiMemoryEvents } from "@quieter/orpc/ai-memory";
 import {
@@ -311,6 +314,9 @@ export const runMailMaintenance = async (
       if (scopeKey !== "global") {
         return await deliverAgentWebhooks(scopeKey);
       }
+      if (cursor === null && (await removeExpiredAgentWebhooks())) {
+        return { nextWakeAt: Date.now() };
+      }
       // Bootstrap and cron recover missed wakeups. Each subscription drains independently.
       const rows = await db
         .select({
@@ -338,7 +344,7 @@ export const runMailMaintenance = async (
       const last = rows.at(-1);
       return rows.length === wakePageSize && last
         ? { cursor: last.webhookId, nextWakeAt: Date.now() }
-        : { nextWakeAt: null };
+        : { cursor: null, nextWakeAt: local ? null : Date.now() + 60 * 60_000 };
     }
     case "agent-runs": {
       await drainMailAgentRuns({ concurrency: 2, limit: 8, ...scope });

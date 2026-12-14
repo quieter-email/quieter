@@ -33,6 +33,10 @@ import {
   createAgentInbox,
   inboxSummary,
 } from "../agent-inboxes/lifecycle";
+import {
+  agentRecipientWindow,
+  DAILY_AGENT_RECIPIENT_LIMIT,
+} from "../organization-mail-policy";
 import { assertOrganizationManager } from "../organization/divisions";
 import { browserSessionProcedure } from "./base";
 
@@ -235,6 +239,19 @@ export const agentInboxesRouter = {
       .where(eq(mailDomain.organizationId, organizationId))
       .orderBy(asc(mailDomain.domain));
     const usage = await agentInboxUsage(organizationId);
+    const recipientsByKey = new Map<string, number>();
+    let recipientCount24h = 0;
+    for (const { credentialId, recipients } of await agentRecipientWindow(
+      organizationId
+    )) {
+      recipientCount24h += recipients;
+      if (credentialId) {
+        recipientsByKey.set(
+          credentialId,
+          (recipientsByKey.get(credentialId) ?? 0) + recipients
+        );
+      }
+    }
     return {
       activeInboxCount: usage.active,
       activeKeyCount: await activeAgentKeyCount(organizationId),
@@ -243,6 +260,7 @@ export const agentInboxesRouter = {
         allowPlatform: row.allowPlatform === true,
         createdAt: row.createdAt.toISOString(),
         expiresAt: row.expiresAt?.toISOString() ?? null,
+        recipientCount24h: recipientsByKey.get(row.id) ?? 0,
         revokedAt: row.revokedAt?.toISOString() ?? null,
       })),
       domains: domains.filter((domain) => domain.available),
@@ -260,6 +278,8 @@ export const agentInboxesRouter = {
       })),
       limit: await agentInboxLimit(organizationId),
       platformEnabled: serverEnv.QUIETER_AGENT_INBOXES_ENABLED === true,
+      recipientCount24h,
+      recipientLimit24h: DAILY_AGENT_RECIPIENT_LIMIT,
       unavailableDomains: domains.filter((domain) => !domain.available),
     };
   }),

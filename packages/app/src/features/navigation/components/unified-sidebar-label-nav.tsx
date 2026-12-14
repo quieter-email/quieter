@@ -3,7 +3,10 @@
 import { MoreVerticalIcon } from "@hugeicons/core-free-icons";
 import { applyMailboxSearchPatch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import type { MailboxSearchPatch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
-import { useUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import {
+  isUnifiedMailboxIncluded,
+  useUnifiedInboxPreferences,
+} from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { MailboxLabelSwatch } from "@quieter/app/features/message-labels/components/mailbox-label-swatch";
 import {
   computeEffectiveHiddenLabelIds,
@@ -91,9 +94,8 @@ export const UnifiedSidebarLabelNav = ({
     .flatMap((group) => group.mailboxes)
     .filter(
       (mailbox) =>
-        mailbox.provider !== "api" &&
         mailbox.connectionStatus === "connected" &&
-        !preferences.excludedIds.includes(mailbox.id)
+        isUnifiedMailboxIncluded(mailbox, preferences.excludedIds, "inbox")
     );
   if (
     labelDialog !== null &&

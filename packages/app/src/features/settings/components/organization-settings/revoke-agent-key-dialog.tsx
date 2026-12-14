@@ -4,6 +4,7 @@ import { Loading03Icon } from "@hugeicons/core-free-icons";
 import { getAgentInboxesQueryKey } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
 import type { AgentCredential } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
 import {
   AlertDialog,
@@ -53,9 +54,12 @@ export const RevokeAgentKeyDialog = ({
     onSuccess: async () => {
       setOpen(false);
       toast.success(`Revoked ${credential.name}.`);
-      await queryClient.invalidateQueries({
-        queryKey: getAgentInboxesQueryKey(organizationId),
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: getAgentInboxesQueryKey(organizationId),
+        }),
+        queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+      ]);
     },
   });
   const options = [

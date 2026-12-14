@@ -9,7 +9,10 @@ import {
 } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
 import type { AgentInbox } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
+import {
+  getMailboxesQueryKey,
+  mailboxesQueryOptions,
+} from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
 import {
   AlertDialog,
@@ -79,9 +82,12 @@ export const AgentInboxActions = ({
   const currentExpiry =
     inbox.expiresAt === null ? null : Date.parse(inbox.expiresAt);
   const refresh = async () => {
-    await queryClient.invalidateQueries({
-      queryKey: getAgentInboxesQueryKey(organizationId),
-    });
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: getAgentInboxesQueryKey(organizationId),
+      }),
+      queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+    ]);
   };
   const updateMutation = useMutation({
     mutationFn: async (expiresIn: string | null) =>
