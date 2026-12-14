@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import {
   activeCredential,
+  agentSecretVersion,
   activeAgentKeyCount,
   agentInboxUsage,
   activeInbox,
@@ -44,9 +45,6 @@ import { assertOrganizationManager } from "../organization/divisions";
 import { hashRequest } from "../request-hash";
 import { browserSessionProcedure, protectedProcedure } from "./base";
 
-const secretVersion = sql<
-  string | null
->`encode(sha256(convert_to(${agentCredential.keyHash}, 'UTF8')), 'hex')`;
 const pageSize = 50;
 const page = z.number().int().min(0).max(1_000_000).default(0);
 const team = z.object({ organizationId: z.string().min(1) });
@@ -211,7 +209,7 @@ export const agentInboxesRouter = {
                 eq(agentCredential.memberId, memberId),
                 activeCredential,
                 input.replaceVersion
-                  ? eq(secretVersion, input.replaceVersion)
+                  ? eq(agentSecretVersion, input.replaceVersion)
                   : isNull(agentCredential.keyHash)
               )
             )
@@ -297,7 +295,7 @@ export const agentInboxesRouter = {
         revokedAt: agentCredential.revokedAt,
         secretVersion: sql<
           string | null
-        >`case when ${agentCredential.memberId} = ${memberId} then ${secretVersion} end`,
+        >`case when ${agentCredential.memberId} = ${memberId} then ${agentSecretVersion} end`,
       })
       .from(agentCredential)
       .innerJoin(user, eq(user.id, agentCredential.userId))

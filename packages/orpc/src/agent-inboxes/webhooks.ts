@@ -24,6 +24,7 @@ import {
 import { managedAllMailCondition } from "../managed-mail/messages/visibility";
 import {
   activeCredential,
+  agentSecretVersion,
   activeInbox,
   agentInboxLimit,
   lockActiveAgentCredential,
@@ -94,7 +95,7 @@ const decryptEndpoint = (subscription: typeof agentWebhook.$inferSelect) => {
 };
 
 const replaceSubscription = async (
-  subscription: Subscription,
+  subscription: Subscription & { secretVersion: string },
   replacement?: { id: string; encryptedEndpoint: string }
 ) => {
   await db.transaction(async (tx) => {
@@ -106,6 +107,7 @@ const replaceSubscription = async (
         and(
           activeInbox,
           activeCredential,
+          eq(agentSecretVersion, subscription.secretVersion),
           eq(agentInbox.mailboxId, subscription.mailboxId),
           eq(agentInbox.credentialId, subscription.credentialId)
         )
@@ -124,7 +126,8 @@ const replaceSubscription = async (
       );
     if (replacement) {
       await tx.insert(agentWebhook).values({
-        ...subscription,
+        credentialId: subscription.credentialId,
+        mailboxId: subscription.mailboxId,
         ...replacement,
         createdAt: new Date(),
       });
@@ -136,7 +139,8 @@ export const subscribeAgentInbox = async ({
   credentialId,
   mailboxId,
   url,
-}: Subscription & { url: string }) => {
+  secretVersion,
+}: Subscription & { url: string; secretVersion: string }) => {
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
     if (
       serverEnv.QUIETER_LOCAL_MAIL_TRANSPORT !== "fixture" ||
@@ -151,7 +155,7 @@ export const subscribeAgentInbox = async ({
   const secret = randomBytes(32).toString("base64url");
   const id = randomUUID();
   await replaceSubscription(
-    { credentialId, mailboxId },
+    { credentialId, mailboxId, secretVersion },
     {
       encryptedEndpoint: encryptGmailCredentialSecret(
         JSON.stringify({ secret, url: checkedEndpoint(url) }),
@@ -163,7 +167,9 @@ export const subscribeAgentInbox = async ({
   return { secret };
 };
 
-export const unsubscribeAgentInbox = async (subscription: Subscription) => {
+export const unsubscribeAgentInbox = async (
+  subscription: Subscription & { secretVersion: string }
+) => {
   await replaceSubscription(subscription);
   return { ok: true };
 };

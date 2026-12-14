@@ -75,6 +75,10 @@ export const agentMembership = and(
   isTeamManager
 );
 
+export const agentSecretVersion = sql<
+  string | null
+>`encode(sha256(convert_to(${agentCredential.keyHash}, 'UTF8')), 'hex')`;
+
 export const activeCredential = and(
   isNull(agentCredential.revokedAt),
   or(
@@ -99,10 +103,11 @@ export const lockActiveAgentCredential = async (
 
 export const authenticateAgentCredential = async (
   key: string
-): Promise<AgentActor> => {
+): Promise<AgentActor & { secretVersion: string }> => {
   if (!/^qai_[\da-f]{64}$/u.test(key)) {
     throw new ORPCError("UNAUTHORIZED");
   }
+  const keyHash = createHash("sha256").update(key).digest("hex");
   const [actor] = await db
     .select({
       canSend: agentCredential.canSend,
@@ -112,15 +117,7 @@ export const authenticateAgentCredential = async (
     })
     .from(agentCredential)
     .innerJoin(member, agentMembership)
-    .where(
-      and(
-        eq(
-          agentCredential.keyHash,
-          createHash("sha256").update(key).digest("hex")
-        ),
-        activeCredential
-      )
-    )
+    .where(and(eq(agentCredential.keyHash, keyHash), activeCredential))
     .limit(1);
   if (actor === undefined) {
     throw new ORPCError("UNAUTHORIZED");
@@ -130,7 +127,10 @@ export const authenticateAgentCredential = async (
       message: "Agent inboxes require Managed or Pro.",
     });
   }
-  return actor;
+  return {
+    ...actor,
+    secretVersion: createHash("sha256").update(keyHash).digest("hex"),
+  };
 };
 
 export const activeInbox = and(
@@ -228,6 +228,7 @@ export const ownedInboxQuery = (
     );
 
 export const getActiveAgentInbox = async (input: {
+  secretVersion: string;
   credentialId: string;
   mailboxId: string;
 }) => {
@@ -236,6 +237,7 @@ export const getActiveAgentInbox = async (input: {
       and(
         activeInbox,
         eq(agentCredential.id, input.credentialId),
+        eq(agentSecretVersion, input.secretVersion),
         eq(mailbox.id, input.mailboxId),
         activeCredential
       )

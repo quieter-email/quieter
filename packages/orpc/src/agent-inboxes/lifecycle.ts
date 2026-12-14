@@ -28,6 +28,7 @@ import { notifyMailboxAccess } from "../mail-updates";
 import { insertManagedMailbox } from "../mailbox/managed-grants";
 import {
   activeCredential,
+  agentSecretVersion,
   activeInbox,
   agentInboxLimit,
   agentInboxUsage,
@@ -152,7 +153,7 @@ export const resolveAgentKeyDomains = async (
 };
 
 export const createAgentInbox = async (
-  actor: AgentOwner & { credentialId: string },
+  actor: AgentOwner & { credentialId: string; secretVersion?: string },
   input: CreateInput & { expectedCanSend?: boolean }
 ) => {
   const domain = input.domain ?? AGENT_INBOX_DOMAIN;
@@ -174,6 +175,9 @@ export const createAgentInbox = async (
       .where(
         and(
           eq(agentCredential.id, credentialId),
+          actor.secretVersion
+            ? eq(agentSecretVersion, actor.secretVersion)
+            : undefined,
           eq(agentCredential.userId, userId),
           eq(agentCredential.organizationId, organizationId),
           activeCredential
@@ -298,7 +302,7 @@ export const createAgentInbox = async (
 };
 
 export const changeAgentInbox = async (
-  owner: AgentOwner & { credentialId?: string },
+  owner: AgentOwner & { credentialId?: string; secretVersion?: string },
   input: { mailboxId: string; expiresIn: string | null } | { mailboxId: string }
 ) => {
   const { inbox, userId } = await db.transaction(async (tx) => {
@@ -318,6 +322,9 @@ export const changeAgentInbox = async (
       .where(
         and(
           eq(agentInbox.mailboxId, input.mailboxId),
+          owner.secretVersion
+            ? eq(agentSecretVersion, owner.secretVersion)
+            : undefined,
           retire && manager?.isOwner === true
             ? undefined
             : eq(agentCredential.userId, owner.userId),

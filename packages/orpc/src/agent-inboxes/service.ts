@@ -7,11 +7,12 @@ import type { z } from "zod";
 
 import {
   activeCredential,
+  agentSecretVersion,
   activeInbox,
   getActiveAgentInbox,
   ownedInboxQuery,
 } from "./access";
-import type { AgentActor } from "./access";
+import type { authenticateAgentCredential } from "./access";
 import { changeAgentInbox, createAgentInbox, inboxSummary } from "./lifecycle";
 import {
   getAgentAttachment,
@@ -24,11 +25,11 @@ import { subscribeAgentInbox, unsubscribeAgentInbox } from "./webhooks";
 export { authenticateAgentCredential } from "./access";
 
 export const executeAgentInboxAction = async (
-  actor: AgentActor,
+  actor: Awaited<ReturnType<typeof authenticateAgentCredential>>,
   action: AgentInboxAction,
   input: unknown
 ) => {
-  const { credentialId } = actor;
+  const { credentialId, secretVersion } = actor;
   const parse = <T>(schema: z.ZodType<T>) => {
     const parsed = schema.safeParse(input);
     if (!parsed.success) {
@@ -39,7 +40,11 @@ export const executeAgentInboxAction = async (
     return parsed.data;
   };
   const requireInbox = async (mailboxId: string) => {
-    const inbox = await getActiveAgentInbox({ credentialId, mailboxId });
+    const inbox = await getActiveAgentInbox({
+      credentialId,
+      mailboxId,
+      secretVersion,
+    });
     if (!inbox) {
       throw new ORPCError("NOT_FOUND", { message: "Active inbox not found." });
     }
@@ -52,6 +57,7 @@ export const executeAgentInboxAction = async (
         .where(
           and(
             eq(agentCredential.id, credentialId),
+            eq(agentSecretVersion, secretVersion),
             activeCredential,
             activeInbox
           )
@@ -73,12 +79,14 @@ export const executeAgentInboxAction = async (
       return await subscribeAgentInbox({
         ...parse(agentInboxInputs.subscribe),
         credentialId,
+        secretVersion,
       });
     }
     case "unsubscribe": {
       return await unsubscribeAgentInbox({
         ...parse(agentInboxInputs.unsubscribe),
         credentialId,
+        secretVersion,
       });
     }
     case "attachment": {
