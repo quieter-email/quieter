@@ -1,6 +1,7 @@
 "use client";
 
-import { Menu01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, Menu01Icon } from "@hugeicons/core-free-icons";
+import { GmailConnectionResult } from "@quieter/app/features/settings/components/gmail-connection-result";
 import {
   fullOrganizationQueryOptions,
   getFullOrganizationQueryKey,
@@ -16,25 +17,21 @@ import {
   settingsFrameClassName,
   SettingsPanelLoading,
 } from "@quieter/app/features/settings/components/settings-loading-page";
+import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { subscribeMailboxAccessLoss } from "@quieter/app/lib/mail-cache-lifecycle";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import type { ConsoleView } from "@quieter/app/route-search";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
-import { Button } from "@quieter/ui/button";
+import { Button, LinkButton } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  getRouteApi,
-  Navigate,
-  useLocation,
-  useNavigate,
-} from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { getRouteApi, Navigate, useNavigate } from "@tanstack/react-router";
+import { Suspense, useEffect, useState } from "react";
 
 import { consoleAccess } from "../domain/console-access";
 import { ConsoleEmails } from "./console-emails";
@@ -42,12 +39,12 @@ import { ConsoleSetup } from "./console-setup";
 import { ConsoleSidebar } from "./console-sidebar";
 
 const route = getRouteApi("/_app/console");
+const MailboxesPanel = settingsTabPanels.mailboxes.Panel;
 
 export const ConsoleRouteComponent = () => {
   const { user } = route.useLoaderData();
   const search = route.useSearch();
   const navigate = useNavigate();
-  const from = useLocation({ select: (location) => location.href });
   const [mobileOpen, setMobileOpen] = useState(false);
   const organizations = useOrderedOrganizations();
   const teams = organizations.data ?? [];
@@ -97,16 +94,14 @@ export const ConsoleRouteComponent = () => {
   const hasSent = sendingTeams.has(organizationId);
   const view = search.view ?? (hasSent || !canManage ? "emails" : "start");
   const canAccessView = canManage || consoleAccess[view] === "member";
-  const open = (next: ConsoleView | "mailboxes", domainId?: string) => {
-    if (next === "mailboxes") {
-      void navigate({
-        search: { from, mailboxView: "add", organizationId, tab: "mailboxes" },
-        to: "/settings",
-      });
-      return;
-    }
+  const open = (next: ConsoleView, domainId?: string) => {
     void navigate({
-      search: { domainId, organizationId, view: next },
+      search: {
+        domainId,
+        mailboxView: next === "mailboxes" ? "add" : undefined,
+        organizationId,
+        view: next,
+      },
       to: "/console",
     });
   };
@@ -187,8 +182,25 @@ export const ConsoleRouteComponent = () => {
         />
       );
     }
+    const isMailboxPage = view === "mailboxes";
+    const showMailboxBackLink =
+      isMailboxPage &&
+      (search.mailboxId !== undefined ||
+        search.mailboxView === "add" ||
+        search.mailboxView === "defaults");
     return (
       <>
+        {showMailboxBackLink && (
+          <LinkButton
+            to="/console"
+            search={{ organizationId, view: "mailboxes" }}
+            variant="link"
+            size="text"
+          >
+            <Icon icon={ArrowLeft01Icon} />
+            Mailboxes
+          </LinkButton>
+        )}
         {view === "domains" &&
           !search.domainId &&
           search.domainConnect === "error" && (
@@ -214,26 +226,34 @@ export const ConsoleRouteComponent = () => {
               </div>
             </Surface>
           )}
-        <OrganizationDetailView
-          key={organizationId}
-          consoleMode
-          organization={team}
-          userId={user.id}
-          view={view}
-          domainId={search.domainId ?? ""}
-          onBackToList={() => {
-            open("emails");
-          }}
-          onBackToOrganization={() => {
-            open("emails");
-          }}
-          onOpenDomains={() => {
-            open("domains");
-          }}
-          onOpenDomain={(id) => {
-            open("domains", id);
-          }}
-        />
+        {isMailboxPage && search.mailboxView !== "defaults" ? (
+          <Suspense
+            fallback={<SettingsPanelLoading label="Loading mailboxes" />}
+          >
+            <MailboxesPanel />
+          </Suspense>
+        ) : (
+          <OrganizationDetailView
+            key={organizationId}
+            consoleMode
+            organization={team}
+            userId={user.id}
+            view={isMailboxPage ? "mailbox-defaults" : view}
+            domainId={search.domainId ?? ""}
+            onBackToList={() => {
+              open("emails");
+            }}
+            onBackToOrganization={() => {
+              open("emails");
+            }}
+            onOpenDomains={() => {
+              open("domains");
+            }}
+            onOpenDomain={(id) => {
+              open("domains", id);
+            }}
+          />
+        )}
       </>
     );
   };
@@ -254,6 +274,7 @@ export const ConsoleRouteComponent = () => {
           search={{ ...search, organizationId: team.id }}
         />
       )}
+      <GmailConnectionResult />
       <ConsoleSidebar
         organization={team}
         teams={teams}
@@ -271,7 +292,11 @@ export const ConsoleRouteComponent = () => {
       ) : (
         <SettingsContentFrame
           mobileMenu={mobileMenu}
-          scrollKey={`${organizationId}:${view}:${search.domainId ?? ""}`}
+          scrollKey={
+            view === "mailboxes"
+              ? `${organizationId}:${view}:${search.mailboxView ?? "list"}:${search.mailboxId ?? ""}`
+              : `${organizationId}:${view}:${search.domainId ?? ""}`
+          }
         >
           {content()}
         </SettingsContentFrame>

@@ -21,7 +21,7 @@ import {
   managedMailMessage,
   organization,
 } from "@quieter/database/schema";
-import { extractListUnsubscribeTargets } from "@quieter/gmail";
+import { getGmailUnsubscribeFields } from "@quieter/gmail";
 import { readCapturedLabelIds } from "@quieter/mail/capture";
 import type { CapturedMailSnapshot } from "@quieter/mail/capture";
 import { mailCategorySchema } from "@quieter/mail/data-plane";
@@ -42,7 +42,6 @@ import { parseAbsoluteDate, parseRelativeDate } from "@quieter/mail/search";
 import type { MailSearchExpression } from "@quieter/mail/search-expression";
 import { parseMailSearchExpression } from "@quieter/mail/search-expression";
 import { getSenderAvatarUrls } from "@quieter/mail/sender-avatar";
-import { getUnsubscribeKey } from "@quieter/mail/unsubscribe";
 import { reportError } from "@quieter/observability";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import {
@@ -107,16 +106,16 @@ const importanceMessage = (
   Partial<Pick<CapturedMailSnapshot, "headers">> &
   Pick<
     MessageListItem,
-    "unsubscribeKey" | "unsubscribeMailto" | "unsubscribeUrl"
+    | "unsubscribeKey"
+    | "unsubscribeMailto"
+    | "unsubscribeOneClick"
+    | "unsubscribeUrl"
   > => {
   if (!("providerRevision" in message)) {
     return message;
   }
   const header = new Map(
     message.headers.map((item) => [item.name.toLowerCase(), item.value])
-  );
-  const unsubscribe = extractListUnsubscribeTargets(
-    header.get("list-unsubscribe")
   );
   return {
     ...message,
@@ -125,9 +124,7 @@ const importanceMessage = (
     snippet: (message.bodyText ?? "").slice(0, 2000),
     subject: header.get("subject"),
     to: header.get("to"),
-    unsubscribeKey: getUnsubscribeKey(message.headers),
-    unsubscribeMailto: unsubscribe.mailto,
-    unsubscribeUrl: unsubscribe.url,
+    ...getGmailUnsubscribeFields(message.headers),
   };
 };
 
@@ -1389,6 +1386,7 @@ export const listCapturedImportantMessages = async (input: {
         to: message.to ?? undefined,
         unsubscribeKey: message.unsubscribeKey,
         unsubscribeMailto: message.unsubscribeMailto,
+        unsubscribeOneClick: message.unsubscribeOneClick,
         unsubscribeUrl: message.unsubscribeUrl,
       };
     })

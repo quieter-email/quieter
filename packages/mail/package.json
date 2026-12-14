@@ -29,6 +29,7 @@
     "./search-expression": "./src/search-expression.ts",
     "./send-mime": "./src/send-mime.ts",
     "./publish-update": "./src/publish-update.ts",
+    "./public-endpoint": "./src/public-endpoint.ts",
     "./public-api": "./src/public-api.ts",
     "./public-api-routing": "./src/public-api-routing.ts",
     "./send": "./src/send.ts",

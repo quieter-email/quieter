@@ -1,9 +1,7 @@
 import type { MessageListItem } from "@quieter/app/lib/mail";
 
 export type MessageUnsubscribeTarget =
-  | {
-      kind: "mailto";
-    }
+  | { kind: "request" }
   | { kind: "confirming" }
   | {
       kind: "url";
@@ -12,7 +10,7 @@ export type MessageUnsubscribeTarget =
 
 export const messageUnsubscribeLabels = {
   confirming: "Check unsubscribe request",
-  mailto: "Unsubscribe",
+  request: "Unsubscribe",
   url: "Open unsubscribe page",
 } as const;
 
@@ -25,12 +23,8 @@ export const getMessageUnsubscribeTarget = (
   if (message.unsubscribeStatus === "confirming") {
     return { kind: "confirming" };
   }
-  if (
-    message.unsubscribeMailto !== null &&
-    message.unsubscribeMailto !== undefined &&
-    message.unsubscribeMailto !== ""
-  ) {
-    return { kind: "mailto" };
+  if (message.unsubscribeOneClick === true || message.unsubscribeMailto) {
+    return { kind: "request" };
   }
 
   if (

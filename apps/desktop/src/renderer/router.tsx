@@ -190,7 +190,7 @@ const consoleRoute = createRoute({
         to: user ? "/onboarding" : "/auth",
       });
     }
-    return { user };
+    return { gmailError: null, user };
   },
   path: "/console",
   pendingMs: 0,

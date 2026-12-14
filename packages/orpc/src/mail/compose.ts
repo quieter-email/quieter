@@ -5,15 +5,14 @@ import {
   scheduledMailSend,
 } from "@quieter/database/schema";
 import {
-  extractListUnsubscribeTargets,
   getGmailMessageMetadata,
+  resolveGmailUnsubscribe,
 } from "@quieter/gmail";
 import { normalizeComposeBodyHtml } from "@quieter/mail/compose/mime";
 import {
   findInvalidMailAddresses,
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
-import { getUnsubscribeKey } from "@quieter/mail/unsubscribe";
 import { reportError } from "@quieter/observability";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -52,7 +51,12 @@ import { withMailComposeLock } from "./compose-lock";
 import { learnAiMemoryFromMailAction } from "./feedback";
 import type { MailInputs } from "./inputs";
 
-const parseListUnsubscribeMailto = (value: string) => {
+const parseListUnsubscribeMailto = (value: string | undefined) => {
+  if (!value) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This message does not have a valid unsubscribe option.",
+    });
+  }
   let url: URL;
   let path: string;
 
@@ -103,22 +107,15 @@ const resolveUnsubscribeMessage = async (
 ) => {
   const message = await getGmailMessageMetadata(accessToken, messageId, signal);
   const headers = message.payload?.headers ?? [];
-  const unsubscribeMailto = extractListUnsubscribeTargets(
-    headers.find((header) => header.name.toLowerCase() === "list-unsubscribe")
-      ?.value
-  ).mailto;
-  if (unsubscribeMailto === undefined || unsubscribeMailto.length === 0) {
-    throw new ORPCError("BAD_REQUEST", {
-      message: "This message does not expose a valid unsubscribe address.",
-    });
-  }
-  const key = getUnsubscribeKey(headers);
+  const { key, mailto, oneClickUrl } = resolveGmailUnsubscribe(headers);
   if (key === undefined) {
     throw new ORPCError("BAD_REQUEST", {
       message: "This message does not identify a mailing list or sender.",
     });
   }
-  const outbound = parseListUnsubscribeMailto(unsubscribeMailto);
+  const outbound = oneClickUrl
+    ? { url: oneClickUrl }
+    : parseListUnsubscribeMailto(mailto);
   return {
     headers,
     key,
@@ -332,6 +329,13 @@ export const composeMailOperations = {
           input.messageId,
           signal
         );
+        if ("url" in outbound) {
+          return {
+            host: new URL(outbound.url).hostname,
+            method: "POST" as const,
+            requestHash,
+          };
+        }
         return { ...outbound, from: mailbox.emailAddress, requestHash };
       }
     );
@@ -574,10 +578,7 @@ export const composeMailOperations = {
       const result = await sendGmailUnsubscribe(
         accessToken,
         input.mailboxId,
-        {
-          key,
-          message: outbound,
-        },
+        { key, outbound },
         signal
       );
 

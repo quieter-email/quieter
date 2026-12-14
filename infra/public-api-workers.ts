@@ -72,7 +72,10 @@ export const createPublicApiWorkers = (input: {
 
   const mcp = new sst.cloudflare.Worker("Mcp", {
     build,
-    compatibility: { date: COMPATIBILITY_DATE, flags: ["nodejs_compat"] },
+    compatibility: {
+      date: COMPATIBILITY_DATE,
+      flags: ["nodejs_compat", "global_fetch_strictly_public"],
+    },
     dev: false,
     environment: Object.fromEntries(
       Object.entries(environment).filter(([key]) => !key.startsWith("VITE_"))

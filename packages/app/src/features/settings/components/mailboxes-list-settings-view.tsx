@@ -28,7 +28,6 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { prefetchMailboxSettingsDetail } from "@quieter/app/features/settings/components/settings-prefetch";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
-import { settingsDestinationSearch } from "@quieter/app/features/settings/domain/settings-destination";
 import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
@@ -39,6 +38,8 @@ import { Pill } from "@quieter/ui/pill";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+
+import { useMailboxRoute } from "./use-mailbox-route";
 
 type MailboxGroup = RouterOutputs["mail"]["listMailboxes"]["groups"][number];
 type AdminMailbox =
@@ -174,7 +175,8 @@ export const MailboxesListSettingsView = ({
 }: {
   onNavigateToMailbox: (mailboxId: string) => Promise<void>;
 }) => {
-  const navigate = useNavigate({ from: "/settings" });
+  const navigate = useNavigate();
+  const { inConsole, mailboxLink } = useMailboxRoute();
   const queryClient = useQueryClient();
   const {
     data: mailboxesData,
@@ -253,16 +255,9 @@ export const MailboxesListSettingsView = ({
         action={
           <Button
             onClick={() => {
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  mailboxId: "",
-                  mailboxView: "add",
-                  organizationId: teamId,
-                  tab: "mailboxes",
-                }),
-                to: ".",
-              });
+              void navigate(
+                mailboxLink({ mailboxView: "add", organizationId: teamId })
+              );
             }}
             size="sm"
             type="button"
@@ -279,7 +274,7 @@ export const MailboxesListSettingsView = ({
       <SettingsSection title="Your mailboxes">
         {renderMailboxSection()}
       </SettingsSection>
-      {team !== undefined && (
+      {!inConsole && team !== undefined && (
         <SettingsRows>
           <SettingsRow
             title="Transactional email"
@@ -305,16 +300,9 @@ export const MailboxesListSettingsView = ({
           disabled={teamId === ""}
           icon={<Icon aria-hidden icon={MailSetting01Icon} />}
           onClick={() => {
-            void navigate({
-              search: (previous) => ({
-                ...previous,
-                ...settingsDestinationSearch(
-                  { organizationView: "mailbox-defaults", tab: "organization" },
-                  teamId
-                ),
-              }),
-              to: ".",
-            });
+            void navigate(
+              mailboxLink({ mailboxView: "defaults", organizationId: teamId })
+            );
           }}
           onIntent={() => {
             if (teamId !== "") {

@@ -17,10 +17,9 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { Button } from "@quieter/ui/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 export const GmailCalendarConnectionRow = ({
@@ -34,9 +33,10 @@ export const GmailCalendarConnectionRow = ({
 }) => {
   const userId = authClient.useSession().data?.user.id;
   const queryClient = useQueryClient();
-  const calendarResult = settingsRouteApi.useSearch({
+  const calendarResult = useSearch({
     select: (search) =>
       search.mailboxId === mailboxId ? search.gmail : undefined,
+    strict: false,
   });
   const returnTo = useLocation({ select: (location) => location.href });
   const accounts = useQuery({

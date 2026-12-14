@@ -238,7 +238,7 @@ export const createWeb = (
             build: cloudflareWorkerBuild,
             compatibility: {
               date: COMPATIBILITY_DATE,
-              flags: ["nodejs_compat"],
+              flags: ["nodejs_compat", "global_fetch_strictly_public"],
             },
             dev: false,
             environment: legacyWebEnvironment,
@@ -312,7 +312,7 @@ export const createWeb = (
         args.build = cloudflareWorkerBuild;
         args.compatibility = {
           date: COMPATIBILITY_DATE,
-          flags: ["nodejs_compat"],
+          flags: ["nodejs_compat", "global_fetch_strictly_public"],
         };
         args.transform = {
           worker(workerArgs) {

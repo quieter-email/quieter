@@ -44,7 +44,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { useTeamSettingsOrigin } from "./use-team-settings-origin";
+import { useMailboxRoute } from "../use-mailbox-route";
 
 export const MemberActions = ({
   activeMember,
@@ -65,7 +65,7 @@ export const MemberActions = ({
   const [error, setError] = useState<string | null>(null);
   const [confirmDemotion, setConfirmDemotion] = useState(false);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
-  const from = useTeamSettingsOrigin();
+  const { mailboxLink } = useMailboxRoute();
   const mailboxes = useQuery({
     ...orpc.mail.listManagedMailboxAdministration.queryOptions({
       input: { organizationId },
@@ -371,13 +371,10 @@ export const MemberActions = ({
                     role="link"
                     render={
                       <Link
-                        search={{
-                          from,
+                        {...mailboxLink({
                           mailboxId: record.id,
                           organizationId,
-                          tab: "mailboxes",
-                        }}
-                        to="/settings"
+                        })}
                       />
                     }
                   >

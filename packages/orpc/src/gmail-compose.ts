@@ -36,6 +36,7 @@ import {
 } from "@quieter/mail/compose/schema";
 import type { MessageListItem } from "@quieter/mail/messages";
 import { getFollowUpReminderTitle } from "@quieter/mail/reminders";
+import { ONE_CLICK_UNSUBSCRIBE } from "@quieter/mail/unsubscribe";
 import { reportError } from "@quieter/observability";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -1018,12 +1019,33 @@ export const hydrateUnsubscribeStatus = async <Message extends MessageListItem>(
   });
 };
 
+const postOneClickUnsubscribe = async (url: string, signal: AbortSignal) => {
+  const response = await fetch(url, {
+    body: ONE_CLICK_UNSUBSCRIBE,
+    credentials: "omit",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    method: "POST",
+    redirect: "manual",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  }).catch(() => {
+    throw new ORPCError("BAD_GATEWAY", {
+      message: "The unsubscribe request could not be completed.",
+    });
+  });
+  await response.body?.cancel();
+  if (!response.ok) {
+    throw new ORPCError("BAD_GATEWAY", {
+      message: "The sender did not accept the unsubscribe request.",
+    });
+  }
+};
+
 export const sendGmailUnsubscribe = async (
   accessToken: string,
   mailboxId: string,
   input: {
     key: string;
-    message: { body: string; subject: string; to: string };
+    outbound: { url: string } | { body: string; subject: string; to: string };
   },
   signal?: AbortSignal
 ): Promise<{ idempotent: boolean }> => {
@@ -1031,52 +1053,68 @@ export const sendGmailUnsubscribe = async (
     ? AbortSignal.any([signal, AbortSignal.timeout(45_000)])
     : AbortSignal.timeout(45_000);
   const operationKey = `unsubscribe:v1:${createHash("sha256").update(input.key).digest("hex")}`;
-  const operation = await prepareComposeOperation({
-    kind: "send",
+  return await withMailComposeLock(
     mailboxId,
     operationKey,
-    requestHash: operationKey,
-  });
-  if (operation.status === "accepted") {
-    return { idempotent: true };
-  }
-  if (operation.status === "submitting" || operation.status === "unknown") {
-    const sent = await findGmailComposeSentMessage(
-      accessToken,
-      operation.messageHeaderId,
-      requestSignal
-    );
-    if (sent) {
+    async () => {
+      const operation = await prepareComposeOperation({
+        kind: "send",
+        mailboxId,
+        operationKey,
+        requestHash: operationKey,
+      });
+      if (operation.status === "accepted") {
+        return { idempotent: true };
+      }
+      if (operation.status === "submitting" || operation.status === "unknown") {
+        const sent = await findGmailComposeSentMessage(
+          accessToken,
+          operation.messageHeaderId,
+          requestSignal
+        );
+        if (sent) {
+          await acceptComposeOperation(
+            operation,
+            { id: sent.id, threadId: sent.threadId },
+            true
+          );
+          return { idempotent: true };
+        }
+        throw new ORPCError("CONFLICT", {
+          data: { deliveryUncertain: true },
+          message: UNCERTAIN_SEND_MESSAGE,
+        });
+      }
+      if ("url" in input.outbound) {
+        await postOneClickUnsubscribe(input.outbound.url, requestSignal);
+        const now = new Date();
+        await db
+          .update(gmailComposeOperation)
+          .set({ acceptedAt: now, status: "accepted", updatedAt: now })
+          .where(eq(gmailComposeOperation.id, operation.id));
+        return { idempotent: false };
+      }
+      const raw = Buffer.from(
+        await buildPlainTextMessage({
+          ...input.outbound,
+          messageId: operation.messageHeaderId,
+        })
+      ).toString("base64url");
+      requestSignal.throwIfAborted();
+      await claimComposeOperation(operation);
+      let sent: GmailMessage;
+      try {
+        sent = await sendRawMessage(accessToken, raw, undefined, requestSignal);
+      } catch (error) {
+        return await recordComposeFailure(operation, error);
+      }
       await acceptComposeOperation(
         operation,
         { id: sent.id, threadId: sent.threadId },
         true
       );
-      return { idempotent: true };
-    }
-    throw new ORPCError("CONFLICT", {
-      data: { deliveryUncertain: true },
-      message: UNCERTAIN_SEND_MESSAGE,
-    });
-  }
-  const raw = Buffer.from(
-    await buildPlainTextMessage({
-      ...input.message,
-      messageId: operation.messageHeaderId,
-    })
-  ).toString("base64url");
-  requestSignal.throwIfAborted();
-  await claimComposeOperation(operation);
-  let sent: GmailMessage;
-  try {
-    sent = await sendRawMessage(accessToken, raw, undefined, requestSignal);
-  } catch (error) {
-    return await recordComposeFailure(operation, error);
-  }
-  await acceptComposeOperation(
-    operation,
-    { id: sent.id, threadId: sent.threadId },
-    true
+      return { idempotent: false };
+    },
+    "An unsubscribe request is already in progress. Try again in a moment."
   );
-  return { idempotent: false };
 };

@@ -3,6 +3,10 @@ import { z } from "zod";
 import { extractMailAddress, splitMailAddressList } from "./compose/schema";
 import type { MessageHeader } from "./messages";
 
+export const ONE_CLICK_UNSUBSCRIBE = "List-Unsubscribe=One-Click";
+export const ONE_CLICK_UNSUBSCRIBE_PATTERN =
+  /^\s*List-Unsubscribe\s*=\s*One-Click\s*$/iu;
+
 export const getUnsubscribeKey = (
   headers: readonly MessageHeader[]
 ): string | undefined => {
