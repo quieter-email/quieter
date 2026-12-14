@@ -83,11 +83,9 @@ export const createSecretInfrastructure = (
       }
       if (
         environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY" &&
-        !/^[\da-f]{64}$/iu.test(keys)
+        !/^[\da-f]{64}(?:,[\da-f]{64})*$/iu.test(keys)
       ) {
-        throw new Error(
-          "AgentWebhookEncryptionKey requires a 32-byte hex key."
-        );
+        throw new Error("AgentWebhookEncryptionKey requires 32-byte hex keys.");
       }
       return keys;
     });

@@ -5390,7 +5390,7 @@ export const agentInbox = pgTable(
     createdAt: timestamp("createdAt").notNull(),
     credentialId: text("credentialId").notNull(),
     domainId: text("domainId"),
-    emailAddress: text("emailAddress").notNull().unique(),
+    emailAddress: text("emailAddress").unique(),
     expiresAt: timestamp("expiresAt"),
     id: text("id").primaryKey(),
     mailboxId: text("mailboxId")
@@ -5402,6 +5402,10 @@ export const agentInbox = pgTable(
     retiredAt: timestamp("retiredAt"),
   },
   (table) => [
+    check(
+      "agent_inbox_reservation_check",
+      sql`${table.emailAddress} is not null or (${table.mailboxId} is null and ${table.domainId} is not null)`
+    ),
     unique("agent_inbox_operation_unique").on(
       table.credentialId,
       table.operationId

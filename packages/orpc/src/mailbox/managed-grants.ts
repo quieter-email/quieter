@@ -345,7 +345,11 @@ export const insertManagedMailbox = async (
         message: "This address is reserved for an agent inbox.",
       });
     }
-    await tx.delete(agentInbox).where(eq(agentInbox.id, reservation.id));
+    // A new domain claim releases the address, but the original operation still counts.
+    await tx
+      .update(agentInbox)
+      .set({ emailAddress: null })
+      .where(eq(agentInbox.id, reservation.id));
   }
   const [createdMailbox] = await tx
     .insert(mailbox)

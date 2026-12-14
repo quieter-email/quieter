@@ -104,7 +104,7 @@ For each POST, reject timestamps more than five minutes from the current time. C
 
 A `message.received` event contains `id`, `mailboxId`, `messageId` and `threadId`. Deduplicate events by `id`. Return a 2xx response after recording the event. Use `agent.inboxes.thread` to retrieve the message.
 
-Notifications are best effort. A subscription holds up to 100 pending events. New events can be skipped while the queue is full. Periodically call `search` with `receivedAfter` set to the last processed receipt time. Allow a short overlap and deduplicate by message ID to catch up after outages. Return HTTP 410 to unsubscribe.
+Notifications are best effort. A subscription holds up to 100 pending events. New events can be skipped while the queue is full. To recover after an outage, page through `search` with `receivedAfter` slightly before the last processed receipt time. Search returns one summary per conversation. Fetch each matching `thread`, process all its inbound messages and deduplicate by message ID. Advance the checkpoint only after processing all pages. Return HTTP 410 to unsubscribe.
 
 ## Recover a transactional send
 

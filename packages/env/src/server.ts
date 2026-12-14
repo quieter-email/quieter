@@ -132,7 +132,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
     server: {
       AGENT_WEBHOOK_ENCRYPTION_KEY: z
         .string()
-        .regex(/^[\da-f]{64}$/iu)
+        .regex(/^[\da-f]{64}(?:,[\da-f]{64})*$/iu)
         .optional(),
       APP_SITE_PASSWORD: optionalString,
       AWS_DEFAULT_REGION: optionalString,

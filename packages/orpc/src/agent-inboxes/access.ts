@@ -184,7 +184,7 @@ export const connectedAgentMailbox = and(
 export const agentInboxFields = {
   createdAt: agentInbox.createdAt,
   credentialId: agentInbox.credentialId,
-  emailAddress: agentInbox.emailAddress,
+  emailAddress: mailbox.emailAddress,
   expiresAt: agentInbox.expiresAt,
   mailboxId: mailbox.id,
   retiredAt: agentInbox.retiredAt,

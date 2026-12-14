@@ -49,7 +49,7 @@ type InboxRecord = Pick<
 >;
 
 export const inboxSummary = (row: InboxRecord) => {
-  if (!row.mailboxId) {
+  if (!row.mailboxId || !row.emailAddress) {
     throw new ORPCError("NOT_FOUND", {
       message: "This inbox has been removed.",
     });

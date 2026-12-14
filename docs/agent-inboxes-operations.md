@@ -86,7 +86,7 @@ Admins manage their own keys. Team owners can also inspect key metadata and inbo
 
 Removing an issuer or taking away their last manager role revokes their keys and retires their inboxes, including any kept after an earlier revocation. A later promotion does not restore access. When the issuer leaves, their mailbox grant ends. If a retired inbox has no remaining owner, a team manager can assign one in **Mailboxes**. Transferred mailboxes retain their owners. Deleting a team clears custom reservations and removes team and request identifiers from hosted address reservations.
 
-Review the membership and deletion triggers as contract migrations. They do not rewrite existing memberships. The agent recipient budget index builds concurrently.
+Review the membership and deletion triggers and the reservation constraint as contract migrations. A domain transfer can clear the address on a deleted custom inbox while preserving its creation count and operation ID. They do not rewrite existing memberships. The agent recipient budget index builds concurrently.
 
 Managed teams can have 10 active keys and 10 active inboxes. Pro teams can have 50 of each. In a rolling 24-hour window a team can create twice its inbox limit. Agent sends and human sends from hosted addresses share a 100-recipient limit in that window. Regular billing and suppression checks still apply. The sending switch controls only the agent. Humans with sending access can send from active inboxes. Expiry or retirement stops delivery, sending and agent access. Owners retain mail until deletion.
 
@@ -94,7 +94,7 @@ Hosted addresses stay reserved after deletion. Custom addresses stay reserved fo
 
 Only the production maintenance Worker contacts webhook endpoints. Each subscription has its own scheduler. Monitor backlog overflow and exhausted retries in error reporting. Each endpoint can hold 100 pending events. Overflow skips new notifications and leaves the messages available in the inbox. The dispatcher retries network errors, 408, 425, 429 and server errors up to eight total attempts. A 410 response removes the subscription. Other permanent failures discard that notification.
 
-Before the first production deployment, obtain approval to set [the SST secret](deployment.md#github-environment-contract) `AgentWebhookEncryptionKey`. Generate 32 random bytes and encode them as 64 hex digits. Production requires this key even when hosted addresses are off because custom domains also support webhooks. The MCP and maintenance Workers use it to encrypt and decrypt endpoints and signing secrets. Use a separate key for local fixtures. Changing the production key requires agents to subscribe again. Rotating the live sync secret leaves subscriptions intact.
+Before the first production deployment, obtain approval to set [the SST secret](deployment.md#github-environment-contract) `AgentWebhookEncryptionKey`. Generate 32 random bytes and encode them as 64 hex digits. Production requires this key even when hosted addresses are off because custom domains also support webhooks. The MCP and maintenance Workers use it to encrypt and decrypt endpoints and signing secrets. Use a separate key for local fixtures. For rotation, deploy the old and new keys as a comma-separated list to both Workers with the old key first. Switch the order after both can decrypt either key. The first key encrypts new subscriptions. Keep the old key until all older subscriptions have been replaced. Rotating the live sync secret leaves subscriptions intact.
 
 ## Release the shared domain
 

@@ -55,7 +55,7 @@ import {
   readNextSemanticIndexWake,
 } from "@quieter/orpc/semantic-index";
 import { cleanupMailboxVerificationCodes } from "@quieter/orpc/verification-codes";
-import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, min, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { withProjectGmailQuota } from "./gmail-project-quota";
@@ -313,18 +313,26 @@ export const runMailMaintenance = async (
       }
       // Bootstrap and cron recover missed wakeups. Each subscription drains independently.
       const rows = await db
-        .selectDistinct({ webhookId: agentWebhookDelivery.webhookId })
+        .select({
+          dueAt: min(agentWebhookDelivery.dueAt),
+          webhookId: agentWebhookDelivery.webhookId,
+        })
         .from(agentWebhookDelivery)
         .where(
           cursor === null
             ? undefined
             : gt(agentWebhookDelivery.webhookId, cursor)
         )
+        .groupBy(agentWebhookDelivery.webhookId)
         .orderBy(agentWebhookDelivery.webhookId)
         .limit(wakePageSize);
       await Promise.all(
-        rows.map(async ({ webhookId }) => {
-          await wakeMaintenance(env, { scopeKey: webhookId, task });
+        rows.map(async ({ dueAt, webhookId }) => {
+          await wakeMaintenance(env, {
+            dueAt: dueAt?.getTime(),
+            scopeKey: webhookId,
+            task,
+          });
         })
       );
       const last = rows.at(-1);

@@ -21,6 +21,7 @@ import {
   decryptGmailCredentialSecret,
   encryptGmailCredentialSecret,
 } from "../gmail-credential-crypto";
+import { managedAllMailCondition } from "../managed-mail/messages/visibility";
 import {
   activeCredential,
   activeInbox,
@@ -65,16 +66,31 @@ const encryptionKeys = ({
   credentialId,
   mailboxId,
 }: Subscription & { id: string }) => {
-  const key = createHmac(
-    "sha256",
-    requireServerEnv("AGENT_WEBHOOK_ENCRYPTION_KEY")
-  )
-    .update(
-      JSON.stringify(["quieter:agent-webhook:v1", id, credentialId, mailboxId])
-    )
-    .digest("hex");
+  const context = JSON.stringify([
+    "quieter:agent-webhook:v1",
+    id,
+    credentialId,
+    mailboxId,
+  ]);
   // The shared crypto helper calls its single v1 encryption key legacyKey.
-  return { legacyKey: key };
+  return requireServerEnv("AGENT_WEBHOOK_ENCRYPTION_KEY")
+    .split(",")
+    .map((key) => ({
+      legacyKey: createHmac("sha256", key).update(context).digest("hex"),
+    }));
+};
+
+const decryptEndpoint = (subscription: typeof agentWebhook.$inferSelect) => {
+  for (const key of encryptionKeys(subscription)) {
+    let value: string;
+    try {
+      value = decryptGmailCredentialSecret(subscription.encryptedEndpoint, key);
+    } catch {
+      continue;
+    }
+    return endpoint.parse(JSON.parse(value));
+  }
+  throw new Error("No matching webhook encryption key.");
 };
 
 const replaceSubscription = async (
@@ -139,7 +155,7 @@ export const subscribeAgentInbox = async ({
     {
       encryptedEndpoint: encryptGmailCredentialSecret(
         JSON.stringify({ secret, url: checkedEndpoint(url) }),
-        encryptionKeys({ credentialId, id, mailboxId })
+        encryptionKeys({ credentialId, id, mailboxId })[0]
       ),
       id,
     }
@@ -185,7 +201,8 @@ const sendNotification = async (
       and(
         eq(managedMailMessage.id, agentWebhookDelivery.messageId),
         eq(managedMailMessage.mailboxId, agentWebhook.mailboxId),
-        eq(managedMailMessage.direction, "inbound")
+        eq(managedMailMessage.direction, "inbound"),
+        managedAllMailCondition
       )
     )
     .where(
@@ -205,14 +222,7 @@ const sendNotification = async (
   let config: z.infer<typeof endpoint>;
   let target: string;
   try {
-    config = endpoint.parse(
-      JSON.parse(
-        decryptGmailCredentialSecret(
-          subscription.encryptedEndpoint,
-          encryptionKeys(subscription)
-        )
-      )
-    );
+    config = decryptEndpoint(subscription);
     target = checkedEndpoint(config.url);
   } catch {
     reportError(new Error("Agent webhook configuration is unreadable."), {

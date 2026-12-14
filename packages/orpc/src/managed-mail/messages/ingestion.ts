@@ -640,7 +640,7 @@ const resolveInboundManagedTargets = async (
   >();
   let unresolved = false;
   for (const entry of reservations) {
-    if (entry.mailboxId === null) {
+    if (entry.mailboxId === null || entry.emailAddress === null) {
       continue;
     }
     const hosted = entry.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`);
