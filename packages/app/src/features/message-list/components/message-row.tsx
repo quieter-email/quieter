@@ -30,7 +30,11 @@ import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
 import { describeMailAttachments } from "@quieter/app/lib/mail/attachments";
 import { splitMailAddressList } from "@quieter/mail/compose/schema";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
-import { getMailConversationFolder } from "@quieter/mail/messages";
+import {
+  getConversationPlacementCategory,
+  getMailConversationFolder,
+  isIncomingConversationMessage,
+} from "@quieter/mail/messages";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import { getParsedMessageDate } from "@quieter/mail/thread-list";
 import type { RouterOutputs } from "@quieter/orpc";
@@ -739,7 +743,12 @@ const MessageRowSurface = ({
     snooze !== undefined && isMailSnoozeLiveStatus(snooze.status)
       ? snooze
       : undefined;
-  const returnsToInbox = !thread.threadLabelIds.includes(MAILBOX_LABELS.inbox);
+  const placement = getConversationPlacementCategory(
+    anchorMessage.threadHasIncoming ??
+      thread.messages.some(isIncomingConversationMessage),
+    thread.threadLabelIds
+  );
+  const returnsToInbox = placement === "done";
   const { onApplySnooze, onUpdateLabels } = threadActions;
   const returnsSnoozeNow =
     returnsToInbox && onApplySnooze !== undefined && liveSnooze !== undefined;
@@ -754,8 +763,7 @@ const MessageRowSurface = ({
   const placementLabel = `${returnsToInbox ? "Return conversation to Inbox" : "Mark conversation Done"}${rowMailboxActions.placementScope === "shared" ? " for everyone" : ""}`;
   const showPlacement =
     placementAction !== undefined &&
-    (anchorMessage.threadHasIncoming ??
-      anchorMessage.labelIds?.includes(MAILBOX_LABELS.sent) !== true) &&
+    placement !== "sent" &&
     !["drafts", "spam", "trash", "sent"].includes(activeMailbox);
   const placementButtonProps = {
     "aria-label": placementLabel,
