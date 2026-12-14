@@ -2,6 +2,7 @@ import {
   LimitedJsonRequestError,
   readLimitedJsonRequest,
 } from "@quieter/env/http";
+import { readApiBearerToken } from "@quieter/mail/public-api";
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 
 import { agentInboxOperations } from "./agent-inbox-operations";
@@ -11,9 +12,7 @@ export const handleAgentInboxRequest = async (
   request: Request,
   action: string
 ): Promise<Response> => {
-  const bearer = /^Bearer +(?<key>\S+)$/iu.exec(
-    request.headers.get("authorization")?.trim() ?? ""
-  )?.groups?.key;
+  const bearer = readApiBearerToken(request.headers);
   return await withAgentInboxAccess(request, bearer, async (actor, execute) => {
     const operation = agentInboxOperations.find(
       (item) => item.action === action

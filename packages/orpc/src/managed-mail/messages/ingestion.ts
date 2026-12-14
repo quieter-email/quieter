@@ -289,7 +289,19 @@ const finishIngestion = async (input: {
   }
 };
 
+const eligibleAgentRecipient = (acceptedAt?: Date) => {
+  if (acceptedAt === undefined) {
+    return activeInbox;
+  }
+  return and(
+    lte(agentInbox.createdAt, acceptedAt),
+    or(isNull(agentInbox.expiresAt), gt(agentInbox.expiresAt, acceptedAt)),
+    or(isNull(agentInbox.retiredAt), gt(agentInbox.retiredAt, acceptedAt))
+  );
+};
+
 const ingestManagedMessageForMailbox = async (input: {
+  acceptedAt?: Date;
   agentInboxId?: string;
   parsed: ParsedRawMailMessage;
   referenceIds: string[];
@@ -319,7 +331,7 @@ const ingestManagedMessageForMailbox = async (input: {
           and(
             eq(agentInbox.id, input.agentInboxId),
             eq(agentInbox.mailboxId, input.targetMailboxId),
-            activeInbox
+            eligibleAgentRecipient(input.acceptedAt)
           )
         )
         .for("share");
@@ -586,13 +598,10 @@ const resolveInboundManagedTargets = async (
         eq(mailbox.emailAddress, agentInbox.emailAddress),
         eq(mailbox.provider, "managed"),
         eq(mailbox.status, "connected"),
-        activeInbox,
+        eligibleAgentRecipient(acceptedAt),
         acceptedAt === undefined
           ? undefined
-          : and(
-              lte(agentInbox.createdAt, acceptedAt),
-              lte(mailbox.createdAt, acceptedAt)
-            )
+          : lte(mailbox.createdAt, acceptedAt)
       )
     )
     .leftJoin(
@@ -619,12 +628,14 @@ const resolveInboundManagedTargets = async (
     string,
     { agentInboxId?: string; recipients: string[] }
   >();
+  let unresolved = false;
   for (const entry of reservations) {
     if (entry.mailboxId === null) {
       continue;
     }
     const hosted = entry.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`);
     if (hosted ? entry.domainId !== null : entry.routeId === null) {
+      unresolved = acceptedAt !== undefined;
       continue;
     }
     targets.set(entry.mailboxId, {
@@ -633,7 +644,7 @@ const resolveInboundManagedTargets = async (
     });
   }
   if (recipients.length === 0) {
-    return { targets, unresolved: false };
+    return { targets, unresolved };
   }
   const exactTargets = await database
     .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
@@ -678,7 +689,7 @@ const resolveInboundManagedTargets = async (
     ),
   ];
   if (catchAllDomains.length === 0) {
-    return { targets, unresolved: false };
+    return { targets, unresolved };
   }
 
   const catchAllTargets = await database
@@ -725,8 +736,8 @@ const resolveInboundManagedTargets = async (
   const unmatchedDomains = catchAllDomains.filter(
     (domain) => !catchAllMailboxIdByDomain.has(domain)
   );
-  if (acceptedAt === undefined || unmatchedDomains.length === 0) {
-    return { targets, unresolved: false };
+  if (unresolved || acceptedAt === undefined || unmatchedDomains.length === 0) {
+    return { targets, unresolved };
   }
   const stableRoutes = await database
     .select({ domain: mailDomain.domain })
@@ -775,18 +786,16 @@ export const recordInboundManagedMessage = async (input: {
     return [];
   }
 
+  const acceptedAt =
+    input.acceptedReceipt === true ? input.receivedAt : undefined;
   const { targets, unresolved } =
-    input.acceptedReceipt === true
-      ? await db.transaction(
+    acceptedAt === undefined
+      ? await resolveInboundManagedTargets(db, recipients)
+      : await db.transaction(
           async (tx) =>
-            await resolveInboundManagedTargets(
-              tx,
-              recipients,
-              input.receivedAt
-            ),
+            await resolveInboundManagedTargets(tx, recipients, acceptedAt),
           { accessMode: "read only", isolationLevel: "repeatable read" }
-        )
-      : await resolveInboundManagedTargets(db, recipients);
+        );
   if (targets.size === 0) {
     if (unresolved) {
       throw new Error(
@@ -811,6 +820,7 @@ export const recordInboundManagedMessage = async (input: {
     [...targets].map(
       async ([targetMailboxId, target]) =>
         await ingestManagedMessageForMailbox({
+          acceptedAt,
           agentInboxId: target.agentInboxId,
           parsed,
           providerMessageId: input.providerMessageId,

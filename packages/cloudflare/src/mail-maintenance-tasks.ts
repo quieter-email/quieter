@@ -2,6 +2,7 @@ import { reconcileAiCreditReservations } from "@quieter/billing/ai-reservation";
 import { syncUnreportedBillingCreditUsage } from "@quieter/billing/credits";
 import { db } from "@quieter/database/client";
 import {
+  agentWebhookDelivery,
   mailbox,
   mailReminder,
   scheduledMailSend,
@@ -106,6 +107,7 @@ export const mailMaintenanceDispatchSchema = z
     task === "bulk-mail-jobs" || task === "importance-backfill"
       ? scopeKey !== "global"
       : task === "scheduled-send" ||
+        task === "agent-webhooks" ||
         task === "reminder-clock" ||
         task === "memory-enroll" ||
         task === "semantic-index-enroll" ||
@@ -120,13 +122,21 @@ export const mailMaintenanceBootstrap: MailMaintenanceDispatch[] =
 
 export const searchEnrollmentIntervalMs = 5 * 60_000;
 
+export const wakeMaintenance = async (
+  env: Pick<Env, "MailMaintenanceScheduler">,
+  dispatch: MailMaintenanceDispatch
+) => {
+  const identity = JSON.stringify([dispatch.task, dispatch.scopeKey]);
+  await env.MailMaintenanceScheduler.getByName(identity).wake(dispatch);
+};
+
 const managed = { provider: "managed" } as const;
 const wakePageSize = 20;
 
 export const runMailMaintenance = async (
   { scopeKey, task }: MailMaintenanceDispatch,
   cursor: string | null,
-  env: Pick<Env, "GmailProjectQuota">
+  env: Pick<Env, "GmailProjectQuota" | "MailMaintenanceScheduler">
 ): Promise<{ nextWakeAt: number | null; cursor?: string | null }> => {
   const mailboxLanes = serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
   const scope = mailboxLanes ? managed : {};
@@ -298,7 +308,29 @@ export const runMailMaintenance = async (
       break;
     }
     case "agent-webhooks": {
-      return await deliverAgentWebhooks(cursor);
+      if (scopeKey !== "global") {
+        return await deliverAgentWebhooks(scopeKey);
+      }
+      // Bootstrap and cron recover missed wakeups. Each subscription drains independently.
+      const rows = await db
+        .selectDistinct({ webhookId: agentWebhookDelivery.webhookId })
+        .from(agentWebhookDelivery)
+        .where(
+          cursor === null
+            ? undefined
+            : gt(agentWebhookDelivery.webhookId, cursor)
+        )
+        .orderBy(agentWebhookDelivery.webhookId)
+        .limit(wakePageSize);
+      await Promise.all(
+        rows.map(async ({ webhookId }) => {
+          await wakeMaintenance(env, { scopeKey: webhookId, task });
+        })
+      );
+      const last = rows.at(-1);
+      return rows.length === wakePageSize && last
+        ? { cursor: last.webhookId, nextWakeAt: Date.now() }
+        : { nextWakeAt: null };
     }
     case "agent-runs": {
       await drainMailAgentRuns({ concurrency: 2, limit: 8, ...scope });

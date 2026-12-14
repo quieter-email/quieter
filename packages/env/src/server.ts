@@ -17,6 +17,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
     emptyStringAsUndefined: true,
     onValidationError: throwEnvironmentValidationError,
     runtimeEnvStrict: {
+      AGENT_WEBHOOK_ENCRYPTION_KEY: runtimeEnv.AGENT_WEBHOOK_ENCRYPTION_KEY,
       APP_SITE_PASSWORD: runtimeEnv.APP_SITE_PASSWORD,
       AWS_DEFAULT_REGION: runtimeEnv.AWS_DEFAULT_REGION,
       AWS_REGION: runtimeEnv.AWS_REGION,
@@ -129,6 +130,10 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       VITE_SENTRY_DSN: runtimeEnv.VITE_SENTRY_DSN,
     },
     server: {
+      AGENT_WEBHOOK_ENCRYPTION_KEY: z
+        .string()
+        .regex(/^[\da-f]{64}$/iu)
+        .optional(),
       APP_SITE_PASSWORD: optionalString,
       AWS_DEFAULT_REGION: optionalString,
       AWS_REGION: optionalString,

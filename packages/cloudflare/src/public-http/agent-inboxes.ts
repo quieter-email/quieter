@@ -36,6 +36,17 @@ export const agentInboxFailure = (error: unknown) => {
   };
 };
 
+const agentErrorResponse = (error: unknown) => {
+  const { body, status } = agentInboxFailure(error);
+  return Response.json(body, {
+    headers:
+      status === 401
+        ? { "www-authenticate": 'Bearer realm="quieter-agent-inboxes"' }
+        : undefined,
+    status,
+  });
+};
+
 export const withAgentInboxAccess = async (
   request: Request,
   key: string | undefined,
@@ -63,16 +74,11 @@ export const withAgentInboxAccess = async (
     if (!result.allowed) {
       return tooManyApiRequests({ policy, result });
     }
-    const response = await handle(actor, inboxes.executeAgentInboxAction);
+    const response = await handle(actor, inboxes.executeAgentInboxAction).catch(
+      agentErrorResponse
+    );
     return withApiRateLimitHeaders(response, policy, result);
   } catch (error) {
-    const { body, status } = agentInboxFailure(error);
-    return Response.json(body, {
-      headers:
-        status === 401
-          ? { "www-authenticate": 'Bearer realm="quieter-agent-inboxes"' }
-          : undefined,
-      status,
-    });
+    return agentErrorResponse(error);
   }
 };

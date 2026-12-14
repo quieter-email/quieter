@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import {
+  agentCredential,
   agentInbox,
   mailbox,
   mailboxDivisionGrant,
@@ -18,6 +19,15 @@ export const mailboxDepartureOwnerIds = sql<string[]>`array(
   join ${member} on ${member.id} = ${mailboxOwnership.memberId}
   where ${mailboxOwnership.mailboxId} = ${mailbox.id}
     and ${member.organizationId} = ${mailbox.organizationId}
+    and not exists (
+      select 1 from ${agentInbox}
+      join ${agentCredential} on ${agentCredential.id} = ${agentInbox.credentialId}
+      where ${agentInbox.mailboxId} = ${mailbox.id}
+        and ${agentInbox.organizationId} = ${member.organizationId}
+        and ${agentCredential.organizationId} = ${member.organizationId}
+        and ${agentCredential.memberId} = ${member.id}
+        and ${agentCredential.userId} = ${member.userId}
+    )
   union
   select min(${member.userId})
   from ${mailboxGrant}

@@ -147,6 +147,7 @@ export class Quieter {
       throw error;
     }
     const json: unknown = await response.json().catch(() => null);
+    init.signal?.throwIfAborted();
     if (!response.ok) {
       const error = z
         .object({

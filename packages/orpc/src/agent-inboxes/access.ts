@@ -37,6 +37,32 @@ export const agentInboxLimit = async (
 
 export const isTeamManager = sql`string_to_array(${member.role}, ',') && array['owner', 'admin']`;
 
+export const lockAgentManager = async (
+  tx: DatabaseTransaction,
+  owner: AgentOwner
+) => {
+  const [manager] = await tx
+    .select({ id: member.id, role: member.role })
+    .from(member)
+    .where(
+      and(
+        eq(member.organizationId, owner.organizationId),
+        eq(member.userId, owner.userId),
+        isTeamManager
+      )
+    )
+    .for("share");
+  if (manager === undefined) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Only team owners and admins can manage agent keys.",
+    });
+  }
+  return {
+    isOwner: manager.role.split(",").includes("owner"),
+    memberId: manager.id,
+  };
+};
+
 export const agentMembership = and(
   eq(member.id, agentCredential.memberId),
   eq(member.organizationId, agentCredential.organizationId),
@@ -51,6 +77,20 @@ export const activeCredential = and(
     gt(agentCredential.expiresAt, sql`clock_timestamp()`)
   )
 );
+
+// Membership changes and revocation also lock the issuer and key before inbox rows.
+export const lockActiveAgentCredential = async (
+  tx: DatabaseTransaction,
+  credentialId: string
+) => {
+  const rows = await tx
+    .select({ id: agentCredential.id })
+    .from(member)
+    .innerJoin(agentCredential, agentMembership)
+    .where(and(eq(agentCredential.id, credentialId), activeCredential))
+    .for("share");
+  return rows.length !== 0;
+};
 
 export const authenticateAgentCredential = async (
   key: string
@@ -137,7 +177,11 @@ export const ownedInboxQuery = (
     .select({
       canSend: agentCredential.canSend,
       createdAt: agentInbox.createdAt,
+      credentialExpiresAt: agentCredential.expiresAt,
       credentialId: agentCredential.id,
+      credentialName: agentCredential.name,
+      credentialRevokedAt: agentCredential.revokedAt,
+      domainId: agentInbox.domainId,
       emailAddress: agentInbox.emailAddress,
       expiresAt: agentInbox.expiresAt,
       mailboxId: mailbox.id,

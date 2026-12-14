@@ -77,7 +77,7 @@ curl --request POST https://quieter.email/api/agent-inboxes/list \
   --json '{}'
 ```
 
-Each key shares a budget of 120 requests per minute across HTTP and MCP. Source address limits also apply. When a request hits a rate limit, wait for the number of seconds in the `Retry-After` header before retrying.
+Each key shares a budget of 120 requests per minute across HTTP and MCP. These two agent endpoints also share a limit of 240 requests per minute per source IP address, including failed authentication attempts. When a request hits a rate limit, wait for the number of seconds in the `Retry-After` header before retrying.
 
 ## Connect a transactional automation
 

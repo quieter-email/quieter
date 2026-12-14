@@ -57,7 +57,7 @@ export const SettingsBreadcrumbs = () => {
     agentKeyId !== "" &&
     organizationId !== "";
   const { data: agentInboxes } = useQuery({
-    ...agentInboxesQueryOptions(organizationId),
+    ...agentInboxesQueryOptions(organizationId, agentKeyId),
     enabled: isAgentKeyDetail,
   });
   const isTeamDetail = tab === "organization" && organizationId !== "";

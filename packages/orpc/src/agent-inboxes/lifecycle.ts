@@ -31,6 +31,8 @@ import {
   agentInboxLimit,
   agentInboxUsage,
   agentMembership,
+  lockActiveAgentCredential,
+  lockAgentManager,
   ownedInboxQuery,
 } from "./access";
 import type { AgentOwner } from "./access";
@@ -126,8 +128,8 @@ export const createAgentInbox = async (
         domainIds: agentCredential.domainIds,
         memberId: member.id,
       })
-      .from(agentCredential)
-      .innerJoin(member, agentMembership)
+      .from(member)
+      .innerJoin(agentCredential, agentMembership)
       .where(
         and(
           eq(agentCredential.id, credentialId),
@@ -251,11 +253,22 @@ export const changeAgentInbox = async (
 ) =>
   await db.transaction(async (tx) => {
     const retire = !("expiresIn" in input);
+    if (
+      owner.credentialId &&
+      !(await lockActiveAgentCredential(tx, owner.credentialId))
+    ) {
+      throw new ORPCError("NOT_FOUND", { message: "Active inbox not found." });
+    }
+    const manager = owner.credentialId
+      ? null
+      : await lockAgentManager(tx, owner);
     const [row] = await ownedInboxQuery(tx)
       .where(
         and(
           eq(agentInbox.mailboxId, input.mailboxId),
-          eq(agentCredential.userId, owner.userId),
+          retire && manager?.isOwner === true
+            ? undefined
+            : eq(agentCredential.userId, owner.userId),
           eq(agentCredential.organizationId, owner.organizationId),
           owner.credentialId
             ? and(eq(agentCredential.id, owner.credentialId), activeCredential)

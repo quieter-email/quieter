@@ -8,18 +8,19 @@ import {
   agentInbox,
   agentWebhook,
   mailDomain,
-  member,
+  user,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { agentInboxInputs } from "@quieter/mail/agent-inboxes";
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
   activeCredential,
   activeAgentKeyCount,
   agentInboxUsage,
-  isTeamManager,
+  activeInbox,
+  lockAgentManager,
   agentInboxLimit,
   ownedInboxQuery,
 } from "../agent-inboxes/access";
@@ -32,6 +33,8 @@ import {
 import { assertOrganizationManager } from "../organization/divisions";
 import { browserSessionProcedure } from "./base";
 
+const pageSize = 50;
+const page = z.number().int().min(0).max(1_000_000).default(0);
 const team = z.object({ organizationId: z.string().min(1) });
 const key = team.extend({ credentialId: z.uuid() });
 const admin = <S extends z.ZodType<{ organizationId: string }>>(schema: S) =>
@@ -43,7 +46,13 @@ const admin = <S extends z.ZodType<{ organizationId: string }>>(schema: S) =>
         userId: context.userId,
       };
       const membership = await assertOrganizationManager(owner);
-      return await next({ context: { memberId: membership.id, owner } });
+      return await next({
+        context: {
+          isOwner: membership.role.split(",").includes("owner"),
+          memberId: membership.id,
+          owner,
+        },
+      });
     });
 
 export const agentInboxesRouter = {
@@ -66,7 +75,7 @@ export const agentInboxesRouter = {
       name: z.string().trim().min(1).max(80),
     })
   ).handler(
-    async ({ context: { owner, memberId }, input }) =>
+    async ({ context: { owner }, input }) =>
       await db.transaction(async (tx) => {
         const { organizationId } = owner;
         await lockOrganizationMailboxAccess(tx, organizationId);
@@ -76,23 +85,7 @@ export const agentInboxesRouter = {
             message: "Agent inboxes require Managed or Pro.",
           });
         }
-        const [issuer] = await tx
-          .select({ id: member.id })
-          .from(member)
-          .where(
-            and(
-              eq(member.id, memberId),
-              eq(member.organizationId, organizationId),
-              eq(member.userId, owner.userId),
-              isTeamManager
-            )
-          )
-          .for("share");
-        if (issuer === undefined) {
-          throw new ORPCError("FORBIDDEN", {
-            message: "Only team owners and admins can create agent keys.",
-          });
-        }
+        const { memberId } = await lockAgentManager(tx, owner);
         if ((await activeAgentKeyCount(organizationId, tx)) >= limit) {
           throw new ORPCError("FORBIDDEN", {
             message: "Your team has reached its active agent key limit.",
@@ -147,30 +140,68 @@ export const agentInboxesRouter = {
         return { credentialId, key: secret };
       })
   ),
-  overview: admin(team).handler(async ({ context: { owner, memberId } }) => {
+  overview: admin(
+    team.extend({
+      credentialId: z.string().optional(),
+      inboxPage: page,
+      keyPage: page,
+    })
+  ).handler(async ({ context: { owner, memberId, isOwner }, input }) => {
     const { organizationId } = owner;
+    const scope = and(
+      eq(agentCredential.organizationId, organizationId),
+      isOwner ? undefined : eq(agentCredential.memberId, memberId),
+      input.credentialId
+        ? eq(agentCredential.id, input.credentialId)
+        : undefined
+    );
     const credentials = await db
       .select({
+        activeInboxCount: db.$count(
+          agentInbox,
+          and(
+            eq(agentInbox.credentialId, agentCredential.id),
+            sql`${agentInbox.mailboxId} is not null`,
+            activeInbox
+          )
+        ),
         allowPlatform: agentCredential.allowPlatform,
         canSend: agentCredential.canSend,
         createdAt: agentCredential.createdAt,
         domainIds: agentCredential.domainIds,
         expiresAt: agentCredential.expiresAt,
         id: agentCredential.id,
+        inboxCount: db.$count(
+          agentInbox,
+          and(
+            eq(agentInbox.credentialId, agentCredential.id),
+            sql`${agentInbox.mailboxId} is not null`
+          )
+        ),
+        issuedByYou: sql<boolean>`coalesce(${agentCredential.memberId} = ${memberId}, false)`,
+        issuer: user.name,
         name: agentCredential.name,
         revokedAt: agentCredential.revokedAt,
       })
       .from(agentCredential)
-      .where(
-        and(
-          eq(agentCredential.memberId, memberId),
-          eq(agentCredential.organizationId, organizationId)
-        )
+      .innerJoin(user, eq(user.id, agentCredential.userId))
+      .where(scope)
+      .orderBy(
+        desc(sql`${activeCredential}`),
+        desc(agentCredential.createdAt),
+        desc(agentCredential.id)
       )
-      .orderBy(desc(agentCredential.createdAt));
+      .limit(pageSize + 1)
+      .offset(input.keyPage * pageSize);
     const inboxes = await ownedInboxQuery()
-      .where(eq(member.id, memberId))
-      .orderBy(desc(agentInbox.createdAt));
+      .where(scope)
+      .orderBy(
+        desc(sql`${activeInbox}`),
+        desc(agentInbox.createdAt),
+        desc(agentInbox.id)
+      )
+      .limit(pageSize + 1)
+      .offset(input.inboxPage * pageSize);
     const domains = await db
       .select({ domain: mailDomain.domain, id: mailDomain.id })
       .from(mailDomain)
@@ -182,7 +213,7 @@ export const agentInboxesRouter = {
     return {
       activeInboxCount: usage.active,
       activeKeyCount: await activeAgentKeyCount(organizationId),
-      credentials: credentials.map((row) => ({
+      credentials: credentials.slice(0, pageSize).map((row) => ({
         ...row,
         allowPlatform: row.allowPlatform === true,
         createdAt: row.createdAt.toISOString(),
@@ -190,7 +221,18 @@ export const agentInboxesRouter = {
         revokedAt: row.revokedAt?.toISOString() ?? null,
       })),
       domains,
-      inboxes: inboxes.map(inboxSummary),
+      hasMoreInboxes: inboxes.length > pageSize,
+      hasMoreKeys: credentials.length > pageSize,
+      inboxes: inboxes.slice(0, pageSize).map((row) => ({
+        ...inboxSummary(row),
+        credential: {
+          canSend: row.canSend,
+          expiresAt: row.credentialExpiresAt?.toISOString() ?? null,
+          name: row.credentialName,
+          revokedAt: row.credentialRevokedAt?.toISOString() ?? null,
+        },
+        issuedByYou: row.userId === owner.userId,
+      })),
       limit: await agentInboxLimit(organizationId),
       platformEnabled: serverEnv.QUIETER_AGENT_INBOXES_ENABLED === true,
     };
@@ -202,8 +244,9 @@ export const agentInboxesRouter = {
   revoke: admin(
     key.extend({ retireInboxes: z.boolean().default(false) })
   ).handler(
-    async ({ context: { memberId }, input }) =>
+    async ({ context: { owner }, input }) =>
       await db.transaction(async (tx) => {
+        const { memberId, isOwner } = await lockAgentManager(tx, owner);
         const now = new Date();
         const [changed] = await tx
           .update(agentCredential)
@@ -211,7 +254,8 @@ export const agentInboxesRouter = {
           .where(
             and(
               eq(agentCredential.id, input.credentialId),
-              eq(agentCredential.memberId, memberId),
+              eq(agentCredential.organizationId, owner.organizationId),
+              isOwner ? undefined : eq(agentCredential.memberId, memberId),
               isNull(agentCredential.revokedAt)
             )
           )

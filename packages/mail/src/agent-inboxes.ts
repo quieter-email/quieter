@@ -50,6 +50,7 @@ export const agentInboxInputs = {
     mailboxId,
     pageToken: z.string().max(4096).optional(),
     query: z.string().max(1000).optional(),
+    receivedAfter: z.iso.datetime().optional(),
   }),
   send: z.strictObject({
     mailboxId,
@@ -87,6 +88,7 @@ const summarySchema = z.object({
 });
 const fileSchema = z.object({
   attachmentId: z.string(),
+  contentId: z.string().optional(),
   fileName: z.string(),
   mimeType: z.string(),
   size: z.number(),

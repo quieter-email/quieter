@@ -5445,6 +5445,11 @@ export const agentWebhookDelivery = pgTable(
       table.messageId
     ),
     index("agent_webhook_delivery_due_idx").on(table.dueAt),
+    index("agent_webhook_delivery_head_idx").on(
+      table.webhookId,
+      table.dueAt,
+      table.id
+    ),
     index("agent_webhook_delivery_message_idx").on(table.messageId),
   ]
 );

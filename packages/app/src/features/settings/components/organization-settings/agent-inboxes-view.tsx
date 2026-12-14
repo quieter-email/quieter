@@ -2,12 +2,6 @@
 
 import { Add01Icon, InboxIcon, Key01Icon } from "@hugeicons/core-free-icons";
 import {
-  AgentInboxActions,
-  IssueAgentKeyDialog,
-  NewAgentInboxDialog,
-  RevokeAgentKeyDialog,
-} from "@quieter/app/features/settings/components/organization-settings/agent-inbox-dialogs";
-import {
   agentInboxesQueryOptions,
   formatAgentDate,
   formatAgentTimeUntil,
@@ -38,6 +32,7 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
+import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
@@ -48,18 +43,17 @@ import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import type { ReactNode } from "react";
+
+import { AgentInboxActions } from "./agent-inbox-actions";
+import { IssueAgentKeyDialog } from "./issue-agent-key-dialog";
+import { NewAgentInboxDialog } from "./new-agent-inbox-dialog";
+import { RevokeAgentKeyDialog } from "./revoke-agent-key-dialog";
+import { useExpiryClock } from "./use-expiry-clock";
 
 const formatInboxCount = (count: number) =>
   `${count} ${count === 1 ? "inbox" : "inboxes"}`;
-
-const formatCounts = (
-  parts: readonly (readonly [count: number, label: string])[]
-) =>
-  parts
-    .filter(([count], index) => count > 0 || index === 0)
-    .map(([count, label]) => `${count} ${label}`)
-    .join(", ");
 
 const AgentSection = ({
   children,
@@ -142,28 +136,22 @@ const InboxStatusPill = ({
   );
 };
 
-const describeInbox = (
-  inbox: AgentInbox,
-  credential: AgentCredential | undefined,
-  now: number,
-  showKey: boolean
-) => {
+const describeInbox = (inbox: AgentInbox, now: number, showKey: boolean) => {
   const status = getAgentInboxStatus(inbox, now);
-  const parts = showKey && credential !== undefined ? [credential.name] : [];
+  const { credential } = inbox;
+  const parts = showKey ? [credential.name] : [];
   if (status === "active") {
     parts.push(`created ${formatAgentDate(inbox.createdAt, now)}`);
-    if (credential !== undefined) {
-      const keyStatus = getAgentCredentialStatus(credential, now);
-      const sending = credential.canSend ? "sending on" : "receive only";
-      parts.push(keyStatus === "active" ? sending : `key ${keyStatus}`);
-    }
+    const keyStatus = getAgentCredentialStatus(credential, now);
+    const sending = credential.canSend ? "sending on" : "receive only";
+    parts.push(keyStatus === "active" ? sending : `key ${keyStatus}`);
     return parts.join(", ");
   }
-  if (credential !== undefined && credential.revokedAt !== null) {
+  if (credential.revokedAt !== null) {
     parts.push("key revoked");
   }
   const lead = parts.join(", ");
-  return `${lead === "" ? "" : `${lead}. `}Mail stays readable until you delete the mailbox.`;
+  return `${lead === "" ? "" : `${lead}. `}Existing mailbox access stays in place.`;
 };
 
 const AgentInboxRows = ({
@@ -180,17 +168,14 @@ const AgentInboxRows = ({
   showKey: boolean;
 }) => (
   <SettingsRows>
-    {inboxes.map((inbox) => {
-      const credential = overview.credentials.find(
-        (item) => item.id === inbox.credentialId
-      );
-      return (
-        <SettingsRow
-          action={
-            <div className="flex items-center gap-2">
-              <span className="hidden sm:block">
-                <InboxStatusPill inbox={inbox} now={now} />
-              </span>
+    {inboxes.map((inbox) => (
+      <SettingsRow
+        action={
+          <div className="flex items-center gap-2">
+            <span className="hidden sm:block">
+              <InboxStatusPill inbox={inbox} now={now} />
+            </span>
+            {(inbox.issuedByYou || !inbox.retiredAt) && (
               <AgentInboxActions
                 canExtend={
                   overview.limit > 0 &&
@@ -201,28 +186,60 @@ const AgentInboxRows = ({
                 now={now}
                 organizationId={organizationId}
               />
-            </div>
-          }
-          icon={<Icon aria-hidden icon={InboxIcon} />}
-          key={inbox.mailboxId}
-          title={inbox.emailAddress}
-        >
-          {describeInbox(inbox, credential, now, showKey)}
-          <span className="mt-1 block sm:hidden">
-            <InboxStatusPill inbox={inbox} now={now} />
-          </span>
-        </SettingsRow>
-      );
-    })}
+            )}
+          </div>
+        }
+        icon={<Icon aria-hidden icon={InboxIcon} />}
+        key={inbox.mailboxId}
+        title={inbox.emailAddress}
+      >
+        {describeInbox(inbox, now, showKey)}
+        <span className="mt-1 block sm:hidden">
+          <InboxStatusPill inbox={inbox} now={now} />
+        </span>
+      </SettingsRow>
+    ))}
   </SettingsRows>
 );
 
-const inboxCounts = (inboxes: AgentInbox[], now: number) => {
-  const active = inboxes.filter(
-    (inbox) => getAgentInboxStatus(inbox, now) === "active"
-  ).length;
-  const retired = inboxes.filter((inbox) => inbox.retiredAt !== null).length;
-  return { active, expired: inboxes.length - active - retired, retired };
+const PageControls = ({
+  page,
+  hasMore,
+  onPage,
+  label,
+}: {
+  page: number;
+  hasMore: boolean;
+  onPage: (next: number) => void;
+  label: string;
+}) => {
+  if (!page && !hasMore) {
+    return null;
+  }
+  return (
+    <ActionFooter>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={!page}
+        onClick={() => {
+          onPage(page - 1);
+        }}
+      >
+        Previous {label}
+      </Button>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={!hasMore}
+        onClick={() => {
+          onPage(page + 1);
+        }}
+      >
+        Next {label}
+      </Button>
+    </ActionFooter>
+  );
 };
 
 const describeCredential = (
@@ -230,10 +247,12 @@ const describeCredential = (
   overview: AgentInboxesOverview,
   now: number
 ) => {
-  const count = formatInboxCount(
-    overview.inboxes.filter((inbox) => inbox.credentialId === credential.id)
-      .length
-  );
+  const count = [
+    credential.issuedByYou ? null : `Issued by ${credential.issuer}`,
+    formatInboxCount(credential.inboxCount),
+  ]
+    .filter(Boolean)
+    .join(", ");
   const status = getAgentCredentialStatus(credential, now);
   if (status === "revoked" && credential.revokedAt !== null) {
     return `Revoked ${formatAgentDate(credential.revokedAt, now)}, ${count}`;
@@ -252,98 +271,95 @@ const describeCredential = (
 };
 
 const AgentInboxesOverviewPage = ({
+  keyControls,
+  inboxControls,
   now,
   onOpenKey,
   organizationId,
   overview,
 }: {
   now: number;
+  keyControls: ReactNode;
+  inboxControls: ReactNode;
   onOpenKey: (credentialId: string) => void;
   organizationId: string;
   overview: AgentInboxesOverview;
-}) => {
-  const keyCount = (status: AgentCredentialStatus) =>
-    overview.credentials.filter(
-      (credential) => getAgentCredentialStatus(credential, now) === status
-    ).length;
+}) => (
+  <div className={settingsSurfaceVariants({ variant: "page" })}>
+    <SettingsPageHeader
+      action={
+        <IssueAgentKeyDialog
+          organizationId={organizationId}
+          overview={overview}
+        />
+      }
+      title="Agent inboxes"
+    >
+      Give an agent its own addresses. Agent keys can’t read anyone’s personal
+      or team mail.
+    </SettingsPageHeader>
 
-  return (
-    <div className={settingsSurfaceVariants({ variant: "page" })}>
-      <SettingsPageHeader
-        action={
-          <IssueAgentKeyDialog
-            organizationId={organizationId}
-            overview={overview}
-          />
-        }
-        title="Agent inboxes"
-      >
-        Give an agent its own addresses. Agent keys can’t read anyone’s personal
-        or team mail.
-      </SettingsPageHeader>
-
-      {!overview.limit && (
-        <BillingAccessNotice organizationId={organizationId} />
+    {!overview.limit && <BillingAccessNotice organizationId={organizationId} />}
+    <AgentSection
+      meta={
+        overview.limit
+          ? `${overview.activeKeyCount} of ${overview.limit} active across team`
+          : undefined
+      }
+      title="Keys"
+    >
+      {overview.credentials.length === 0 ? (
+        <EmptyRows>No agent keys yet.</EmptyRows>
+      ) : (
+        <SettingsRows>
+          {overview.credentials.map((credential) => {
+            const status = getAgentCredentialStatus(credential, now);
+            const pill = credentialPill[status];
+            return (
+              <SettingsNavigationRow
+                description={describeCredential(credential, overview, now)}
+                icon={<Icon aria-hidden icon={Key01Icon} />}
+                key={credential.id}
+                meta={<Pill tone={pill.tone}>{pill.label(credential)}</Pill>}
+                onClick={() => {
+                  onOpenKey(credential.id);
+                }}
+                title={credential.name}
+              />
+            );
+          })}
+        </SettingsRows>
       )}
-      <AgentSection
-        meta={formatCounts([
-          [keyCount("active"), "active"],
-          [keyCount("expired"), "expired"],
-          [keyCount("revoked"), "revoked"],
-        ])}
-        title="Keys"
-      >
-        {overview.credentials.length === 0 ? (
-          <EmptyRows>No agent keys yet.</EmptyRows>
-        ) : (
-          <SettingsRows>
-            {overview.credentials.map((credential) => {
-              const status = getAgentCredentialStatus(credential, now);
-              const pill = credentialPill[status];
-              return (
-                <SettingsNavigationRow
-                  description={describeCredential(credential, overview, now)}
-                  icon={<Icon aria-hidden icon={Key01Icon} />}
-                  key={credential.id}
-                  meta={<Pill tone={pill.tone}>{pill.label(credential)}</Pill>}
-                  onClick={() => {
-                    onOpenKey(credential.id);
-                  }}
-                  title={credential.name}
-                />
-              );
-            })}
-          </SettingsRows>
-        )}
-      </AgentSection>
+      {keyControls}
+    </AgentSection>
 
-      <AgentSection
-        meta={
-          overview.limit
-            ? `${overview.activeInboxCount} of ${overview.limit} active across team`
-            : undefined
-        }
-        title="Inboxes"
-      >
-        {overview.inboxes.length === 0 ? (
-          <EmptyRows>
-            {overview.credentials.length === 0
-              ? "Create a key, then the agent or you can add inboxes."
-              : "No inboxes yet."}
-          </EmptyRows>
-        ) : (
-          <AgentInboxRows
-            overview={overview}
-            inboxes={overview.inboxes}
-            now={now}
-            organizationId={organizationId}
-            showKey
-          />
-        )}
-      </AgentSection>
-    </div>
-  );
-};
+    <AgentSection
+      meta={
+        overview.limit
+          ? `${overview.activeInboxCount} of ${overview.limit} active across team`
+          : undefined
+      }
+      title="Inboxes"
+    >
+      {overview.inboxes.length === 0 ? (
+        <EmptyRows>
+          {overview.credentials.length === 0
+            ? "Create a key, then the agent or you can add inboxes."
+            : "No inboxes yet."}
+        </EmptyRows>
+      ) : (
+        <AgentInboxRows
+          overview={overview}
+          inboxes={overview.inboxes}
+          now={now}
+          organizationId={organizationId}
+          showKey
+        />
+      )}
+      {inboxControls}
+    </AgentSection>
+  </div>
+);
 
 const SendingSwitch = ({
   credential,
@@ -355,7 +371,6 @@ const SendingSwitch = ({
   organizationId: string;
 }) => {
   const queryClient = useQueryClient();
-  const queryKey = getAgentInboxesQueryKey(organizationId);
   const mutation = useMutation({
     mutationFn: async (canSend: boolean) =>
       await rpc.agentInboxes.setSending({
@@ -364,32 +379,16 @@ const SendingSwitch = ({
         organizationId,
       }),
     mutationKey: ["agent-inboxes", organizationId, credential.id, "sending"],
-    onError: (error, _canSend, previous) => {
-      if (previous !== undefined) {
-        queryClient.setQueryData(queryKey, previous);
-      }
+    onError: (error) => {
       toastError(error, {
         boundary: "agent-inboxes",
         fallback: "Could not change sending.",
       });
     },
-    onMutate: async (canSend) => {
-      await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<AgentInboxesOverview>(queryKey);
-      queryClient.setQueryData<AgentInboxesOverview>(queryKey, (current) =>
-        current === undefined
-          ? current
-          : {
-              ...current,
-              credentials: current.credentials.map((item) =>
-                item.id === credential.id ? { ...item, canSend } : item
-              ),
-            }
-      );
-      return previous;
-    },
     onSettled: async () => {
-      await queryClient.invalidateQueries({ queryKey });
+      await queryClient.invalidateQueries({
+        queryKey: getAgentInboxesQueryKey(organizationId),
+      });
     },
     onSuccess: (_data, canSend) => {
       toast.success(canSend ? "Sending turned on." : "Sending turned off.");
@@ -399,7 +398,7 @@ const SendingSwitch = ({
   return (
     <Switch
       aria-label="Sending"
-      checked={credential.canSend}
+      checked={mutation.isPending ? mutation.variables : credential.canSend}
       disabled={disabled}
       onCheckedChange={(checked) => {
         mutation.mutate(checked);
@@ -412,11 +411,13 @@ const SendingSwitch = ({
 };
 
 const AgentKeyDetailPage = ({
+  inboxControls,
   credential,
   now,
   organizationId,
   overview,
 }: {
+  inboxControls: ReactNode;
   credential: AgentCredential;
   now: number;
   organizationId: string;
@@ -425,14 +426,12 @@ const AgentKeyDetailPage = ({
   const status = getAgentCredentialStatus(credential, now);
   const isActive = status === "active";
   const domains = getAgentCredentialDomains(credential, overview);
-  const inboxes = overview.inboxes.filter(
-    (inbox) => inbox.credentialId === credential.id
-  );
-  const counts = inboxCounts(inboxes, now);
-
+  const { inboxes } = overview;
   let newInboxReason: string | null = null;
   if (!isActive) {
     newInboxReason = `This key is ${status}.`;
+  } else if (!credential.issuedByYou) {
+    newInboxReason = "Only the person who issued this key can add inboxes.";
   } else if (!overview.limit) {
     newInboxReason = "Agent inboxes require an active Managed or Pro plan.";
   } else if (domains.length === 0) {
@@ -441,6 +440,9 @@ const AgentKeyDetailPage = ({
     newInboxReason = `Your team has reached its limit of ${overview.limit} active inboxes.`;
   }
   let summary = `Created ${formatAgentDate(credential.createdAt, now)}`;
+  if (!credential.issuedByYou) {
+    summary += ` by ${credential.issuer}`;
+  }
   if (credential.revokedAt !== null) {
     summary += `, revoked ${formatAgentDate(credential.revokedAt, now)}`;
   }
@@ -488,7 +490,11 @@ const AgentKeyDetailPage = ({
             action={
               <SendingSwitch
                 credential={credential}
-                disabled={!isActive || (!overview.limit && !credential.canSend)}
+                disabled={
+                  !credential.issuedByYou ||
+                  !isActive ||
+                  (!overview.limit && !credential.canSend)
+                }
                 organizationId={organizationId}
               />
             }
@@ -509,11 +515,7 @@ const AgentKeyDetailPage = ({
       </AgentSection>
 
       <AgentSection
-        meta={formatCounts([
-          [counts.active, "active"],
-          [counts.expired, "expired"],
-          [counts.retired, "retired"],
-        ])}
+        meta={`${credential.activeInboxCount} active, ${credential.inboxCount} total`}
         title="Inboxes"
       >
         {inboxes.length === 0 ? (
@@ -527,6 +529,7 @@ const AgentKeyDetailPage = ({
             showKey={false}
           />
         )}
+        {inboxControls}
       </AgentSection>
 
       {credential.revokedAt === null && (
@@ -534,15 +537,15 @@ const AgentKeyDetailPage = ({
           <SettingsRow
             action={
               <RevokeAgentKeyDialog
-                activeInboxCount={counts.active}
+                activeInboxCount={credential.activeInboxCount}
                 credential={credential}
                 organizationId={organizationId}
               />
             }
             title="Revoke key"
           >
-            The agent loses access right away. Its inboxes stay open to you
-            until you retire them.
+            The agent loses access right away. You can keep its inboxes open or
+            retire them. Mailbox access stays the same.
           </SettingsRow>
         </SettingsRows>
       )}
@@ -550,15 +553,22 @@ const AgentKeyDetailPage = ({
   );
 };
 
-export const AgentInboxesView = ({
+const AgentInboxPage = ({
   organizationId,
+  agentKeyId,
 }: {
   organizationId: string;
+  agentKeyId: string;
 }) => {
   const navigate = useNavigate({ from: "/settings" });
-  const { agentKeyId } = settingsRouteApi.useSearch();
-  const { data, dataUpdatedAt, error, isError, isPending, refetch } = useQuery(
-    agentInboxesQueryOptions(organizationId)
+  const [keyPage, setKeyPage] = useState(0);
+  const [inboxPage, setInboxPage] = useState(0);
+  const { data, error, isError, isPending, refetch } = useQuery(
+    agentInboxesQueryOptions(organizationId, agentKeyId, keyPage, inboxPage)
+  );
+  const now = useExpiryClock(
+    data ? [...data.credentials, ...data.inboxes] : [],
+    60_000
   );
   const openKey = (credentialId: string) => {
     void navigate({
@@ -575,21 +585,31 @@ export const AgentInboxesView = ({
       />
     );
   }
-  if (isError) {
-    return (
-      <SettingsErrorState
-        message={error.message || "Could not load agent inboxes."}
-        onRetry={() => {
-          void refetch();
-        }}
-      />
-    );
+  const refreshError = isError ? (
+    <SettingsErrorState
+      message={error.message || "Could not load agent inboxes."}
+      onRetry={() => {
+        void refetch();
+      }}
+    />
+  ) : null;
+  if (data === undefined) {
+    return refreshError;
   }
-
-  const now = dataUpdatedAt;
+  const inboxControls = (
+    <PageControls
+      page={inboxPage}
+      hasMore={data.hasMoreInboxes}
+      label="inboxes"
+      onPage={setInboxPage}
+    />
+  );
   if (agentKeyId !== "") {
     const credential = data.credentials.find((item) => item.id === agentKeyId);
     if (credential === undefined) {
+      if (refreshError) {
+        return refreshError;
+      }
       return (
         <div className={settingsSurfaceVariants({ variant: "page" })}>
           <SettingsPageHeader title="Key not found">
@@ -608,21 +628,53 @@ export const AgentInboxesView = ({
       );
     }
     return (
-      <AgentKeyDetailPage
-        credential={credential}
-        now={now}
-        organizationId={organizationId}
-        overview={data}
-      />
+      <>
+        {refreshError}
+        <AgentKeyDetailPage
+          inboxControls={inboxControls}
+          key={credential.id}
+          credential={credential}
+          now={now}
+          organizationId={organizationId}
+          overview={data}
+        />
+      </>
     );
   }
 
   return (
-    <AgentInboxesOverviewPage
-      now={now}
-      onOpenKey={openKey}
+    <>
+      {refreshError}
+      <AgentInboxesOverviewPage
+        keyControls={
+          <PageControls
+            page={keyPage}
+            hasMore={data.hasMoreKeys}
+            label="keys"
+            onPage={setKeyPage}
+          />
+        }
+        inboxControls={inboxControls}
+        now={now}
+        onOpenKey={openKey}
+        organizationId={organizationId}
+        overview={data}
+      />
+    </>
+  );
+};
+
+export const AgentInboxesView = ({
+  organizationId,
+}: {
+  organizationId: string;
+}) => {
+  const { agentKeyId } = settingsRouteApi.useSearch();
+  return (
+    <AgentInboxPage
+      key={JSON.stringify([organizationId, agentKeyId])}
       organizationId={organizationId}
-      overview={data}
+      agentKeyId={agentKeyId}
     />
   );
 };

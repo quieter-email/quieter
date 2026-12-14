@@ -8,6 +8,7 @@ import {
   mcpResourceMetadataUrl,
   mcpResourceUrl,
 } from "@quieter/auth/mcp";
+import { readApiBearerToken } from "@quieter/mail/public-api";
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import { withApiRateLimitHeaders } from "@quieter/orpc/http-rate-limits";
@@ -67,9 +68,7 @@ export const handleQuieterMcpRequest = async (
   if (request.method === "OPTIONS") {
     return withCors(new Response(null, { status: 204 }));
   }
-  const bearer = /^Bearer +(?<value>\S+)$/iu.exec(
-    request.headers.get("authorization")?.trim() ?? ""
-  )?.groups?.value;
+  const bearer = readApiBearerToken(request.headers);
   if (bearer !== undefined && bearer.startsWith("qai_")) {
     return withCors(await handleAgentInboxMcpRequest(request, bearer));
   }

@@ -13,11 +13,41 @@ export type AgentInboxStatus = "active" | "expired" | "retired";
 export const getAgentInboxesQueryKey = (organizationId: string) =>
   ["agent-inboxes", organizationId] as const;
 
-export const agentInboxesQueryOptions = (organizationId: string) =>
+export const agentInboxesQueryOptions = (
+  organizationId: string,
+  credentialId = "",
+  keyPage = 0,
+  inboxPage = 0
+) =>
   queryOptions({
-    queryFn: async () => await rpc.agentInboxes.overview({ organizationId }),
-    queryKey: getAgentInboxesQueryKey(organizationId),
-    refetchInterval: 60_000,
+    queryFn: async () =>
+      await rpc.agentInboxes.overview({
+        credentialId,
+        inboxPage,
+        keyPage,
+        organizationId,
+      }),
+    queryKey: [
+      ...getAgentInboxesQueryKey(organizationId),
+      credentialId,
+      keyPage,
+      inboxPage,
+    ],
+    refetchInterval: ({ state: { data } }) => {
+      let delay = 60_000;
+      if (data) {
+        const now = Date.now();
+        for (const row of [...data.credentials, ...data.inboxes]) {
+          if (row.expiresAt !== null) {
+            const remaining = Date.parse(row.expiresAt) - now;
+            if (remaining > 0) {
+              delay = Math.min(delay, remaining);
+            }
+          }
+        }
+      }
+      return delay;
+    },
     staleTime: 15_000,
   });
 
@@ -25,7 +55,7 @@ const hasPassed = (value: string | null, now: number) =>
   value !== null && Date.parse(value) <= now;
 
 export const getAgentCredentialStatus = (
-  credential: AgentCredential,
+  credential: Pick<AgentCredential, "revokedAt" | "expiresAt">,
   now: number
 ): AgentCredentialStatus => {
   if (credential.revokedAt !== null) {
@@ -74,11 +104,18 @@ export const formatAgentDate = (value: string | Date, now: number) => {
     : datedYearFormatter.format(date);
 };
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const formatAgentTimeUntil = (value: string, now: number) => {
   const remaining = Date.parse(value) - now;
+  if (remaining < MINUTE) {
+    return "in less than a minute";
+  }
+  if (remaining < HOUR) {
+    return relativeFormatter.format(Math.floor(remaining / MINUTE), "minute");
+  }
   if (remaining < DAY) {
     return relativeFormatter.format(
       Math.max(1, Math.round(remaining / HOUR)),

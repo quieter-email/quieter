@@ -20,7 +20,6 @@ export const createInfrastructure = async (input: {
   const appDatabase = createAppDatabase(
     requireSecretResource(secretResources, "DATABASE_URL")
   );
-  const webSecretBindings = Object.values(secretBindings);
 
   const context = createDeploymentContext(secretResources);
   const agentInboxZoneId = await prepareAgentInboxDomain(
@@ -86,7 +85,6 @@ export const createInfrastructure = async (input: {
   await createMailDomainCleanup(context, secretResources);
   const web = createWeb(
     appDatabase,
-    webSecretBindings,
     {
       GMAIL_BODY_STORAGE_ENABLED: String(
         context.env.GMAIL_BODY_STORAGE_ENABLED ?? false

@@ -64,11 +64,11 @@ Use `agent.inboxes.list()` to retrieve your inboxes. Call `agent.inboxes.search(
 
 Agents cannot access drafts, spam or trash. Attachment downloads support files up to 4 MiB when the entire original email, including encoded attachments, fits within 8 MiB. Larger downloads return HTTP 413.
 
-`waitForMessage` polls the first page of matching incoming mail and returns the full message. Existing mail can match. To wait for new mail in an existing inbox, capture `after` before triggering the expected message.
+`waitForMessage` polls the inbox and returns a full matching message. Existing mail can match. To wait for new mail, set `after` to the last message’s `receivedAt` timestamp. For a fresh inbox, use `inbox.createdAt`. Both come from Quieter, so a fast local clock won’t skip replies. Quieter filters by the time it received each message, so a delayed reply can still match even if its sender dated it earlier. To use the same cutoff with `search`, pass `receivedAfter: after.toISOString()`.
 
 ```ts
 const { mailboxId } = inbox;
-const after = new Date();
+const after = new Date(message.receivedAt ?? inbox.createdAt);
 await agent.inboxes.send({
   mailboxId,
   to: ["venue@example.com"],
@@ -92,7 +92,7 @@ await agent.inboxes.send({
 });
 ```
 
-Pass a `signal` to cancel the wait. The default timeout is one minute. Use whole seconds or minutes up to 24 hours. A timeout raises `TimeoutError`. Polling honors HTTP 429 responses and counts against your agent's request limit.
+Pass a `signal` to cancel the wait. Cancellation needs `AbortSignal.any` (Node.js 20.3 or later). The default timeout is one minute. Use whole seconds or minutes up to 24 hours. A timeout raises `TimeoutError`. Polling honors HTTP 429 responses and counts against your agent's request limit.
 
 Before creating an inbox or sending mail, save a UUID as `operationId` for the job. The SDK generates one if omitted. A successful response includes `operationId`. On an HTTP or transport error, read `error.idempotencyKey` and retry with that same `operationId` and unchanged input. The SDK never retries writes automatically.
 

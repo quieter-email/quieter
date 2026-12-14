@@ -15,34 +15,86 @@ Run `vp run env:doctor`, then `vp run db:migrate` against the disposable databas
 
 1. Choose **User with managed mail** on the local sign-in page. Turn off demo mailbox mode in Development settings to see real mailbox rows.
 2. Open **Agent inboxes** in team settings. Create an agent key without sending permission. Copy the key once. Keep it out of shell history, screenshots and logs.
-3. In Bash, create a temporary inbox using the local app origin. Reuse the same operation ID and payload to check that a retry returns the original inbox.
+3. In Bash, create a temporary inbox using the local app origin. The loop sends the same request twice. Confirm both responses have the same mailbox ID.
 
 ```bash
 read -rsp 'Local agent key: ' agent_key
 printf '\n'
 operation_id=$(vp exec node -p 'crypto.randomUUID()')
-printf 'Authorization: Bearer %s\n' "$agent_key" |
-  curl --silent --show-error --fail-with-body --header @- \
-    --header 'Quieter-Version: 2026-10' \
-    --json "{\"name\":\"Research\",\"expiresIn\":\"1h\",\"operationId\":\"$operation_id\"}" \
-    http://localhost:3000/api/agent-inboxes/create
-unset agent_key
+for attempt in 1 2; do
+  printf 'Authorization: Bearer %s\n' "$agent_key" |
+    curl --silent --show-error --fail-with-body --header @- \
+      --header 'Quieter-Version: 2026-10' \
+      --json "{\"name\":\"Research\",\"expiresIn\":\"1h\",\"operationId\":\"$operation_id\"}" \
+      http://localhost:3000/api/agent-inboxes/create
+  printf '\n'
+done
+unset agent_key operation_id
 ```
 
-4. Check for a generated `research-…@agents.quieter.dev` address in settings and open its mailbox. Verify that a different key cannot read it. Enable sending for the first key and use the [agent API](mcp.md) to send to `receiver@mail-api.example.test`. Check Sent. The fixture never contacts SES. Local webhook delivery is disabled.
+4. Check for a generated `research-…@agents.quieter.dev` address in settings and open its mailbox. Verify that a different key cannot read it. Enable sending for the first key and use the [agent API](mcp.md) to send to `receiver@mail-api.example.test`. Check Sent. The fixture never contacts SES. To check signed notifications before retiring the inbox, use the [webhook fixture](#verify-webhook-signatures-locally).
 5. Keep the inbox permanently, then retire it. Check that the key loses access and the owner retains the conversation. Revoke the key and confirm its next request returns HTTP 401.
 
 For custom addresses, run `vp run dev:fixtures managed.preview@quieter.email` after signing in. Authorize the generated team domain on a new key and create an inbox with an unused prefix. This exercises address allocation. The local send fixture restricts recipients to `mail-api.example.test` and agent senders to that domain or `agents.quieter.dev`.
 
+## Verify webhook signatures locally
+
+Use an active, disposable inbox from the steps above. The fixture requires the loopback database `quieter_mail_api_fixture` and `QUIETER_LOCAL_MAIL_TRANSPORT=fixture`. It uses an in-memory receiver. The Worker validates the HTTPS URL and never contacts it.
+
+If the ignored `.env.local` lacks `AGENT_WEBHOOK_ENCRYPTION_KEY`, generate a local key once. Run `vp run env:doctor` and restart `vp run dev:full` after the change.
+
+```bash
+printf '\nAGENT_WEBHOOK_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >> .env.local
+```
+
+Subscribe with Bash and keep the returned signing secret in memory. Subscribing replaces the inbox's previous endpoint and clears pending events.
+
+```bash
+read -rp 'Local mailbox ID: ' mailbox_id
+read -rsp 'Local agent key: ' agent_key
+printf '\n'
+subscription=$(
+  printf 'Authorization: Bearer %s\n' "$agent_key" |
+    curl --silent --show-error --fail --header @- \
+      --header 'Quieter-Version: 2026-10' \
+      --json "{\"mailboxId\":\"$mailbox_id\",\"url\":\"https://example.com/webhook\"}" \
+      http://localhost:3000/api/agent-inboxes/subscribe
+)
+unset agent_key
+```
+
+Simulate a temporary failure. The command inserts a synthetic inbound message if the subscription has no pending event. It returns the timestamp, signature, and exact request body. Verify the signature without printing the secret.
+
+```bash
+result=$(vp exec node --env-file=.env.local scripts/local-worker-request.ts agent-webhook "$mailbox_id" 503)
+printf '%s\n%s\n' "$subscription" "$result" | vp exec node --input-type=module -e '
+  import { createHmac } from "node:crypto"
+  import { readFileSync } from "node:fs"
+  const [config, event] = readFileSync(0, "utf8").trim().split("\n").map(JSON.parse)
+  const { timestamp, body, signature } = event.requests[0]
+  const expected = createHmac("sha256", config.secret).update(timestamp + "." + body).digest("hex")
+  console.log({ verified: signature === expected, eventId: JSON.parse(body).id, nextWakeAt: event.nextWakeAt })
+'
+unset subscription result
+```
+
+Expect `verified: true` and a retry time about 30 seconds ahead. Run `vp run dev:trigger agent-webhook "$mailbox_id" 204` before that time to see an empty request list. Run it again when due. Confirm the same event ID and a null next wake time. To remove the subscription, run `vp run dev:trigger agent-webhook "$mailbox_id" 410`.
+
 ## Access and delivery limits
 
-Owners and admins see only keys they issued. Removing them from the team or changing their last manager role to a non-manager role revokes their keys and retires all their inboxes, including inboxes kept after an earlier revocation. A later promotion does not restore access. The membership trigger migration requires contract review. It adds a trigger without rewriting existing memberships. The agent recipient budget index builds concurrently.
+Admins manage their own keys. Team owners can also inspect key metadata and inbox addresses across the team, revoke any key and retire any inbox. Only the issuer can change sending, create inboxes under that key or extend their lifetime in settings. Reading mail still requires an explicit mailbox grant.
+
+Removing an issuer or taking away their last manager role revokes their keys and retires their inboxes, including any kept after an earlier revocation. A later promotion does not restore access. When the issuer leaves, their mailbox grant ends. If a retired inbox has no remaining owner, a team manager can assign one in **Mailboxes**. Transferred mailboxes retain their owners. Deleting a team clears custom reservations and removes team and request identifiers from hosted address reservations.
+
+Review the membership and deletion triggers as contract migrations. They do not rewrite existing memberships. The agent recipient budget index builds concurrently.
 
 Managed teams can have 10 active keys and 10 active inboxes. Pro teams can have 50 of each. In a rolling 24-hour window a team can create twice its inbox limit. Agent sends and human sends from hosted addresses share a 100-recipient limit in that window. Regular billing and suppression checks still apply. The sending switch controls only the agent. Humans with sending access can send from active inboxes. Expiry or retirement stops delivery, sending and agent access. Owners retain mail until deletion.
 
 Hosted addresses stay reserved after deletion. Custom addresses stay reserved for the current domain claim. A team domain must support both inbound and outbound mail and have no catch-all mailbox when authorized or used to create an inbox.
 
-Agent webhooks run only in production. Monitor backlog overflow and exhausted retries in error reporting. Each endpoint can hold 100 pending events. Overflow skips new notifications and leaves the messages available in the inbox. The dispatcher retries network errors, 408, 425, 429 and server errors up to eight total attempts. A 410 response removes the subscription. Other permanent failures discard that notification. Rotating the live sync token secret requires resubscribing endpoints.
+Only the production maintenance Worker contacts webhook endpoints. Each subscription has its own scheduler. Monitor backlog overflow and exhausted retries in error reporting. Each endpoint can hold 100 pending events. Overflow skips new notifications and leaves the messages available in the inbox. The dispatcher retries network errors, 408, 425, 429 and server errors up to eight total attempts. A 410 response removes the subscription. Other permanent failures discard that notification.
+
+Before the first production deployment, obtain approval to set [the SST secret](deployment.md#github-environment-contract) `AgentWebhookEncryptionKey`. Generate 32 random bytes and encode them as 64 hex digits. Production requires this key even when hosted addresses are off because custom domains also support webhooks. The MCP and maintenance Workers use it to encrypt and decrypt endpoints and signing secrets. Use a separate key for local fixtures. Changing the production key requires agents to subscribe again. Rotating the live sync secret leaves subscriptions intact.
 
 ## Release the shared domain
 

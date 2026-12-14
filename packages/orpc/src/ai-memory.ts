@@ -1903,7 +1903,7 @@ export const learnAiMemoryFromChatMessage = async (
     userId: input.userId,
   });
   if (!(await allowsPersonalLearning(accessibleMailbox))) {
-    return { explicit: false, status: "skipped" as const };
+    return { explicit: command !== null, status: "skipped" as const };
   }
   const sensitive = containsProhibitedMemorySecret(text);
   let editIntent: Awaited<ReturnType<typeof classifyAiMemoryEditIntent>>;

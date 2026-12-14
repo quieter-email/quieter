@@ -955,9 +955,11 @@ export const queriesMailOperations = {
   listThreads: async ({
     context,
     input,
+    receivedAfter,
   }: {
     context: MailRequestContext;
     input: MailInputs["listThreads"];
+    receivedAfter?: Date;
   }) => {
     // Kept out of the zod schema: refined object schemas break .omit() callers
     // such as the chat mail tools, and this funnel sees every caller anyway.
@@ -1020,6 +1022,7 @@ export const queriesMailOperations = {
         const page = await listManagedMessages({
           ...input,
           pageToken,
+          receivedAfter,
           userId: context.userId,
         });
         if (category === undefined) {

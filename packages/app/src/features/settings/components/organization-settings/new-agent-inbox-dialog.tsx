@@ -1,0 +1,269 @@
+"use client";
+
+import { Add01Icon, Loading03Icon } from "@hugeicons/core-free-icons";
+import {
+  AGENT_INBOX_LIFETIMES,
+  formatAgentDate,
+  getAgentInboxesQueryKey,
+} from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
+import type { AgentCredential } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
+import { toastError } from "@quieter/app/lib/error-toast";
+import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
+import { rpc } from "@quieter/app/lib/orpc";
+import {
+  AGENT_INBOX_DOMAIN,
+  hostedAgentPrefix,
+} from "@quieter/mail/agent-inboxes";
+import { Button } from "@quieter/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogCloseButton,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@quieter/ui/dialog";
+import { FieldLabel } from "@quieter/ui/field";
+import { Icon } from "@quieter/ui/icon";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectList,
+  SelectScrollDownArrow,
+  SelectScrollUpArrow,
+  SelectTrigger,
+  SelectValue,
+} from "@quieter/ui/select";
+import { Text } from "@quieter/ui/text";
+import { TextField, TextFieldInput } from "@quieter/ui/text-field";
+import { toast } from "@quieter/ui/toast";
+import { Toggle, ToggleGroup } from "@quieter/ui/toggle";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+
+type Lifetime =
+  | (typeof AGENT_INBOX_LIFETIMES)[number]["duration"]
+  | "permanent";
+
+export const NewAgentInboxDialog = ({
+  credential,
+  domains,
+  organizationId,
+}: {
+  credential: AgentCredential;
+  domains: string[];
+  organizationId: string;
+}) => {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [domain, setDomain] = useState(domains[0] ?? AGENT_INBOX_DOMAIN);
+  const [lifetime, setLifetime] = useState<Lifetime>("7d");
+  const operations = useRef(new Map<string, string>());
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [openedAt, setOpenedAt] = useState(Date.now);
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      const request = JSON.stringify([domain, name.trim(), lifetime]);
+      const operationId =
+        operations.current.get(request) ?? crypto.randomUUID();
+      operations.current.set(request, operationId);
+      return await rpc.agentInboxes.create({
+        credentialId: credential.id,
+        domain,
+        expiresIn: lifetime === "permanent" ? undefined : lifetime,
+        name: name.trim(),
+        operationId,
+        organizationId,
+      });
+    },
+    mutationKey: ["agent-inboxes", organizationId, credential.id, "create"],
+    onError: (error) => {
+      toastError(error, {
+        boundary: "agent-inboxes",
+        fallback: "Could not create the inbox.",
+      });
+    },
+    onSuccess: async (inbox) => {
+      setOpen(false);
+      toast.success(`Created ${inbox.emailAddress}.`);
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: getAgentInboxesQueryKey(organizationId),
+        }),
+        queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+      ]);
+    },
+  });
+  const isHosted = domain === AGENT_INBOX_DOMAIN;
+  const localPart =
+    (isHosted ? hostedAgentPrefix(name) : name.trim().toLowerCase()) || "name";
+  const selectedLifetime = AGENT_INBOX_LIFETIMES.find(
+    (option) => option.duration === lifetime
+  );
+
+  return (
+    <>
+      <Button
+        onClick={() => {
+          setName("");
+          setDomain(domains[0] ?? AGENT_INBOX_DOMAIN);
+          setLifetime("7d");
+          operations.current.clear();
+          setValidationError(null);
+          setOpenedAt(Date.now());
+          setOpen(true);
+        }}
+        size="sm"
+      >
+        <Icon aria-hidden icon={Add01Icon} />
+        New inbox
+      </Button>
+
+      <Dialog
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen && createMutation.isPending) {
+            details.cancel();
+            return;
+          }
+          setOpen(nextOpen);
+        }}
+        open={open}
+      >
+        <DialogContent className="w-[min(92vw,34rem)]">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (name.trim() === "") {
+                setValidationError("Address is required.");
+                return;
+              }
+              createMutation.mutate();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>New inbox</DialogTitle>
+              <DialogDescription>
+                Created under {credential.name}. The agent can use it right
+                away.
+              </DialogDescription>
+            </DialogHeader>
+
+            <DialogBody spacing="5">
+              <TextField>
+                <FieldLabel>Address</FieldLabel>
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)]">
+                  <TextFieldInput
+                    aria-invalid={validationError !== null}
+                    autoComplete="off"
+                    maxLength={64}
+                    onChange={(event) => {
+                      setValidationError(null);
+                      setName(event.target.value);
+                    }}
+                    placeholder="research"
+                    value={name}
+                  />
+                  <Select
+                    items={domains.map((item) => ({
+                      label: `@${item}`,
+                      value: item,
+                    }))}
+                    onValueChange={(next) => {
+                      if (typeof next === "string") {
+                        setDomain(next);
+                      }
+                    }}
+                    value={domain}
+                  >
+                    <SelectTrigger aria-label="Domain">
+                      <SelectValue className="text-left" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectScrollUpArrow />
+                      <SelectList>
+                        {domains.map((item) => (
+                          <SelectItem key={item} value={item}>
+                            @{item}
+                          </SelectItem>
+                        ))}
+                      </SelectList>
+                      <SelectScrollDownArrow />
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Text size="caption" tone="muted">
+                  Becomes{" "}
+                  <span className="font-mono text-fg">
+                    {isHosted
+                      ? `${localPart}-…@${domain}`
+                      : `${localPart}@${domain}`}
+                  </span>
+                  {isHosted
+                    ? ". A random ending keeps shared-domain addresses hard to guess."
+                    : "."}
+                </Text>
+                {validationError === null ? null : (
+                  <Text role="alert" tone="destructive">
+                    {validationError}
+                  </Text>
+                )}
+              </TextField>
+
+              <div className="space-y-2">
+                <Text as="span" className="block" weight="medium">
+                  Lifetime
+                </Text>
+                <ToggleGroup
+                  aria-label="Lifetime"
+                  className="grid w-full grid-cols-4"
+                  onValueChange={(values) => {
+                    const [next] = values;
+                    if (next === "permanent") {
+                      setLifetime(next);
+                      return;
+                    }
+                    const option = AGENT_INBOX_LIFETIMES.find(
+                      (item) => item.duration === next
+                    );
+                    if (option !== undefined) {
+                      setLifetime(option.duration);
+                    }
+                  }}
+                  value={[lifetime]}
+                >
+                  {AGENT_INBOX_LIFETIMES.map((option) => (
+                    <Toggle key={option.duration} value={option.duration}>
+                      {option.label}
+                    </Toggle>
+                  ))}
+                  <Toggle value="permanent">Permanent</Toggle>
+                </ToggleGroup>
+                <Text size="caption" tone="muted">
+                  {selectedLifetime === undefined
+                    ? "Stays open until you retire it."
+                    : `Expires ${formatAgentDate(new Date(openedAt + selectedLifetime.milliseconds), openedAt)}. New mail stops arriving then and the inbox retires. Extend or keep it any time before.`}
+                </Text>
+              </div>
+            </DialogBody>
+
+            <DialogFooter>
+              <DialogCloseButton disabled={createMutation.isPending}>
+                Cancel
+              </DialogCloseButton>
+              <Button disabled={createMutation.isPending} type="submit">
+                {createMutation.isPending && (
+                  <Icon aria-hidden animation="spin" icon={Loading03Icon} />
+                )}
+                Create inbox
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+};

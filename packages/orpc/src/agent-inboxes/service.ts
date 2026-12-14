@@ -3,6 +3,7 @@ import { agentCredential, agentInbox } from "@quieter/database/schema";
 import { agentInboxInputs } from "@quieter/mail/agent-inboxes";
 import type { AgentInboxAction } from "@quieter/mail/agent-inboxes";
 import { and, desc, eq } from "drizzle-orm";
+import type { z } from "zod";
 
 import {
   activeCredential,
@@ -12,7 +13,12 @@ import {
 } from "./access";
 import type { AgentActor } from "./access";
 import { changeAgentInbox, createAgentInbox, inboxSummary } from "./lifecycle";
-import { executeAgentMailAction } from "./mail";
+import {
+  getAgentAttachment,
+  getAgentThread,
+  searchAgentInbox,
+  sendAgentMessage,
+} from "./mail";
 import { subscribeAgentInbox, unsubscribeAgentInbox } from "./webhooks";
 
 export { authenticateAgentCredential } from "./access";
@@ -22,15 +28,26 @@ export const executeAgentInboxAction = async (
   action: AgentInboxAction,
   input: unknown
 ) => {
-  const parsed = agentInboxInputs[action].safeParse(input);
-  if (!parsed.success) {
-    throw new ORPCError("BAD_REQUEST", {
-      message: parsed.error.issues[0]?.message,
-    });
-  }
   const { credentialId } = actor;
+  const parse = <T>(schema: z.ZodType<T>) => {
+    const parsed = schema.safeParse(input);
+    if (!parsed.success) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: parsed.error.issues[0]?.message,
+      });
+    }
+    return parsed.data;
+  };
+  const requireInbox = async (mailboxId: string) => {
+    const inbox = await getActiveAgentInbox({ credentialId, mailboxId });
+    if (!inbox) {
+      throw new ORPCError("NOT_FOUND", { message: "Active inbox not found." });
+    }
+    return inbox;
+  };
   switch (action) {
     case "list": {
+      parse(agentInboxInputs.list);
       const rows = await ownedInboxQuery()
         .where(
           and(
@@ -43,47 +60,42 @@ export const executeAgentInboxAction = async (
       return { inboxes: rows.map(inboxSummary) };
     }
     case "create": {
-      return await createAgentInbox(
-        actor,
-        agentInboxInputs.create.parse(input)
-      );
+      return await createAgentInbox(actor, parse(agentInboxInputs.create));
     }
     case "retire": {
-      await changeAgentInbox(actor, agentInboxInputs.retire.parse(input));
+      await changeAgentInbox(actor, parse(agentInboxInputs.retire));
       return { ok: true };
     }
     case "update": {
-      return await changeAgentInbox(
-        actor,
-        agentInboxInputs.update.parse(input)
-      );
+      return await changeAgentInbox(actor, parse(agentInboxInputs.update));
     }
-    case "subscribe":
-    case "unsubscribe":
-    case "attachment":
-    case "thread":
-    case "search":
+    case "subscribe": {
+      return await subscribeAgentInbox({
+        ...parse(agentInboxInputs.subscribe),
+        credentialId,
+      });
+    }
+    case "unsubscribe": {
+      return await unsubscribeAgentInbox({
+        ...parse(agentInboxInputs.unsubscribe),
+        credentialId,
+      });
+    }
+    case "attachment": {
+      const data = parse(agentInboxInputs.attachment);
+      return await getAgentAttachment(await requireInbox(data.mailboxId), data);
+    }
+    case "thread": {
+      const data = parse(agentInboxInputs.thread);
+      return await getAgentThread(await requireInbox(data.mailboxId), data);
+    }
+    case "search": {
+      const data = parse(agentInboxInputs.search);
+      return await searchAgentInbox(await requireInbox(data.mailboxId), data);
+    }
     case "send": {
-      if (!("mailboxId" in parsed.data)) {
-        throw new ORPCError("BAD_REQUEST");
-      }
-      const { mailboxId } = parsed.data;
-      const inbox = await getActiveAgentInbox({ credentialId, mailboxId });
-      if (!inbox) {
-        throw new ORPCError("NOT_FOUND", {
-          message: "Active inbox not found.",
-        });
-      }
-      if (action === "subscribe") {
-        return await subscribeAgentInbox({
-          ...agentInboxInputs.subscribe.parse(input),
-          credentialId,
-        });
-      }
-      if (action === "unsubscribe") {
-        return await unsubscribeAgentInbox({ credentialId, mailboxId });
-      }
-      return await executeAgentMailAction(inbox, action, parsed.data);
+      const data = parse(agentInboxInputs.send);
+      return await sendAgentMessage(await requireInbox(data.mailboxId), data);
     }
     default: {
       const exhaustive: never = action;

@@ -8,6 +8,7 @@ import {
 } from "./runtime";
 import type { DeploymentContext } from "./runtime";
 import { requireSecretBinding } from "./secrets";
+import { production } from "./stage";
 import type { SecretBindings } from "./types";
 
 export const createMailMaintenanceResources = (
@@ -65,6 +66,9 @@ export const createMailMaintenanceResources = (
       gmail.projectQuota,
       appDatabase,
       sentryDsnBinding,
+      ...(production
+        ? [requireSecretBinding(secretBindings, "AGENT_WEBHOOK_ENCRYPTION_KEY")]
+        : []),
       ...(
         [
           "GMAIL_LIVE_SYNC_TOKEN_SECRET",

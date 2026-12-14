@@ -1,6 +1,7 @@
 import { activeSstSecretNames, sstSecretNames } from "@quieter/env/sst-secrets";
 import type { SstSecretName } from "@quieter/env/sst-secrets";
 
+import { production } from "./stage";
 import type { SecretBindings, SecretResources } from "./types";
 
 const directOnlySecretNames = new Set<SstSecretName>([
@@ -45,6 +46,9 @@ export const createSecretInfrastructure = (
 ) => {
   const secretResources: SecretResources = {};
   for (const [environmentName, secretName] of Object.entries(sstSecretNames)) {
+    if (environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY" && !production) {
+      continue;
+    }
     if (!isSecretName(environmentName)) {
       throw new Error(`Unknown SST secret environment name ${environmentName}`);
     }
@@ -69,17 +73,24 @@ export const createSecretInfrastructure = (
     ) {
       continue;
     }
-    const value =
-      environmentName === "GMAIL_BODY_ENCRYPTION_KEY" && gmailBodyStorageEnabled
-        ? secret.value.apply((keys) => {
-            if (!/^[\da-f]{64}(?:,[\da-f]{64})*$/iu.test(keys)) {
-              throw new Error(
-                "GmailBodyEncryptionKey requires 32-byte hex keys."
-              );
-            }
-            return keys;
-          })
-        : secret.value;
+    const value = secret.value.apply((keys) => {
+      if (
+        environmentName === "GMAIL_BODY_ENCRYPTION_KEY" &&
+        gmailBodyStorageEnabled &&
+        !/^[\da-f]{64}(?:,[\da-f]{64})*$/iu.test(keys)
+      ) {
+        throw new Error("GmailBodyEncryptionKey requires 32-byte hex keys.");
+      }
+      if (
+        environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY" &&
+        !/^[\da-f]{64}$/iu.test(keys)
+      ) {
+        throw new Error(
+          "AgentWebhookEncryptionKey requires a 32-byte hex key."
+        );
+      }
+      return keys;
+    });
     secretBindings[environmentName] = new sst.Linkable(environmentName, {
       include: [
         sst.cloudflare.binding({

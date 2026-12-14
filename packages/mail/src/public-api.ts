@@ -14,6 +14,11 @@ export const OPEN_TRACKING_PATH_PREFIX = "/api/o" as const;
 
 export const sendIdempotencyKeySchema = z.string().trim().min(1).max(255);
 
+export const readApiBearerToken = (headers: Headers): string | undefined => {
+  const authorization = headers.get("authorization")?.trim() ?? "";
+  return /^Bearer +(?<key>\S+)$/iu.exec(authorization)?.groups?.key;
+};
+
 export const getAgentApiRoute = (
   pathname: string
 ): { kind: "mcp" } | { kind: "agent-inbox"; action: string } | null => {

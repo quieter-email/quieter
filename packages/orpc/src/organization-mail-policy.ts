@@ -16,6 +16,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import {
   activeCredential,
   activeInbox,
+  lockActiveAgentCredential,
   ownedInboxQuery,
 } from "./agent-inboxes/access";
 import { currentAgentReservation } from "./mailbox/agent-restrictions";
@@ -98,23 +99,64 @@ export const checkAgentRecipientBudgetUnderTeamLock = async (
   return input.recipientCount;
 };
 
-export const assertOrganizationOwnsVerifiedSenderDomain = async (
+const authorizeAgentSender = async (
   input: SenderAuthorization,
+  credentialId: string,
+  address: string,
+  hosted: boolean,
   transaction?: DatabaseTransaction
 ) => {
-  const address = parseSendSender(input.sender)?.address;
-  const domain = address?.split("@")[1];
-  if (!domain || !address) {
+  if (
+    !input.mailboxId ||
+    !input.actorUserId ||
+    (transaction &&
+      !(await lockActiveAgentCredential(transaction, credentialId)))
+  ) {
     throw new OrganizationMailSendError(
-      "Sender must be an email address.",
-      400
+      "This agent cannot send from this inbox.",
+      403
     );
   }
+  const query = ownedInboxQuery(transaction)
+    .where(
+      and(
+        activeCredential,
+        activeInbox,
+        eq(agentCredential.id, credentialId),
+        eq(agentCredential.userId, input.actorUserId),
+        eq(agentCredential.organizationId, input.organizationId),
+        eq(agentCredential.canSend, true),
+        eq(mailbox.id, input.mailboxId),
+        eq(agentInbox.emailAddress, address),
+        hosted
+          ? and(
+              sql`${agentInbox.domainId} is null`,
+              eq(agentCredential.allowPlatform, true)
+            )
+          : sql`${agentCredential.domainIds} ? ${agentInbox.domainId}`
+      )
+    )
+    .limit(1);
+  const [authorized] = await (transaction ? query.for("share") : query);
+  if (authorized === undefined) {
+    throw new OrganizationMailSendError(
+      "This agent cannot send from this inbox.",
+      403
+    );
+  }
+  return authorized.domainId;
+};
+
+const authorizeHumanSender = async (
+  input: SenderAuthorization,
+  address: string,
+  hosted: boolean,
+  transaction?: DatabaseTransaction
+) => {
   const database = transaction ?? db;
   const reservationQuery = database
     .select({
       active: sql<boolean>`${activeInbox}`,
-      actor: agentInbox.credentialId,
       address: agentInbox.emailAddress,
       domainId: agentInbox.domainId,
       mailboxId: agentInbox.mailboxId,
@@ -133,12 +175,7 @@ export const assertOrganizationOwnsVerifiedSenderDomain = async (
   const [reservation] = await (transaction === undefined
     ? reservationQuery
     : reservationQuery.for("share"));
-  const hosted = domain === AGENT_INBOX_DOMAIN;
-  if (
-    reservation !== undefined ||
-    hosted ||
-    input.agentCredentialId !== undefined
-  ) {
+  if (reservation !== undefined || hosted) {
     if (
       reservation === undefined ||
       input.mailboxId === undefined ||
@@ -146,75 +183,71 @@ export const assertOrganizationOwnsVerifiedSenderDomain = async (
       reservation.mailboxId !== input.mailboxId ||
       reservation.address !== address ||
       reservation.organizationId !== input.organizationId ||
-      hosted !== (reservation.domainId === null) ||
-      (hosted && serverEnv.QUIETER_AGENT_INBOXES_ENABLED !== true) ||
-      (input.agentCredentialId !== undefined &&
-        reservation.actor !== input.agentCredentialId)
+      hosted !== (reservation.domainId === null)
     ) {
       throw new OrganizationMailSendError(
         "This agent inbox cannot send mail.",
         403
       );
     }
-    if (input.agentCredentialId === undefined) {
-      const mailboxQuery = database
-        .select({ id: mailbox.id })
-        .from(mailbox)
-        .where(
-          and(
-            eq(mailbox.id, input.mailboxId),
-            eq(mailbox.provider, "managed"),
-            eq(mailbox.status, "connected"),
-            eq(mailbox.organizationId, input.organizationId),
-            eq(mailbox.emailAddress, address)
-          )
-        );
-      const [active] = await (transaction === undefined
-        ? mailboxQuery
-        : mailboxQuery.for("share"));
-      if (active === undefined) {
-        throw new OrganizationMailSendError(
-          "This agent inbox cannot send mail.",
-          403
-        );
-      }
-    } else {
-      if (!input.actorUserId) {
-        throw new OrganizationMailSendError(
-          "This agent cannot send from this inbox.",
-          403
-        );
-      }
-      const authority = ownedInboxQuery(database)
-        .where(
-          and(
-            activeInbox,
-            eq(mailbox.id, input.mailboxId),
-            eq(agentCredential.id, input.agentCredentialId),
-            eq(agentCredential.userId, input.actorUserId),
-            eq(agentCredential.canSend, true),
-            reservation.domainId === null
-              ? eq(agentCredential.allowPlatform, true)
-              : sql`${agentCredential.domainIds} ? ${reservation.domainId}`,
-            activeCredential
-          )
+    const mailboxQuery = database
+      .select({ id: mailbox.id })
+      .from(mailbox)
+      .where(
+        and(
+          eq(mailbox.id, input.mailboxId),
+          eq(mailbox.provider, "managed"),
+          eq(mailbox.status, "connected"),
+          eq(mailbox.organizationId, input.organizationId),
+          eq(mailbox.emailAddress, address)
         )
-        .limit(1);
-      const [authorized] = await (transaction === undefined
-        ? authority
-        : authority.for("share"));
-      if (authorized === undefined) {
-        throw new OrganizationMailSendError(
-          "This agent cannot send from this inbox.",
-          403
-        );
-      }
-    }
-    if (hosted) {
-      return domain;
+      );
+    const [active] = await (transaction === undefined
+      ? mailboxQuery
+      : mailboxQuery.for("share"));
+    if (active === undefined) {
+      throw new OrganizationMailSendError(
+        "This agent inbox cannot send mail.",
+        403
+      );
     }
   }
+  return reservation?.domainId;
+};
 
+export const assertOrganizationOwnsVerifiedSenderDomain = async (
+  input: SenderAuthorization,
+  transaction?: DatabaseTransaction
+) => {
+  const address = parseSendSender(input.sender)?.address;
+  const domain = address?.split("@")[1];
+  if (!domain || !address) {
+    throw new OrganizationMailSendError(
+      "Sender must be an email address.",
+      400
+    );
+  }
+  const hosted = domain === AGENT_INBOX_DOMAIN;
+  if (hosted && serverEnv.QUIETER_AGENT_INBOXES_ENABLED !== true) {
+    throw new OrganizationMailSendError(
+      "This agent inbox cannot send mail.",
+      403
+    );
+  }
+  const domainId =
+    input.agentCredentialId === undefined
+      ? await authorizeHumanSender(input, address, hosted, transaction)
+      : await authorizeAgentSender(
+          input,
+          input.agentCredentialId,
+          address,
+          hosted,
+          transaction
+        );
+  if (hosted) {
+    return domain;
+  }
+  const database = transaction ?? db;
   const domainQuery = database
     .select({ id: mailDomain.id })
     .from(mailDomain)
@@ -222,9 +255,9 @@ export const assertOrganizationOwnsVerifiedSenderDomain = async (
       and(
         eq(mailDomain.organizationId, input.organizationId),
         eq(mailDomain.domain, domain),
-        reservation?.domainId
+        domainId
           ? and(
-              eq(mailDomain.id, reservation.domainId),
+              eq(mailDomain.id, domainId),
               eq(mailDomain.mode, "send_and_receive")
             )
           : undefined,

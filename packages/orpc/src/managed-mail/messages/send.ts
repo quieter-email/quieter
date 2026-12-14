@@ -31,7 +31,7 @@ import { OrganizationMailSendError } from "../../organization-mail-policy";
 import { hashRequest } from "../../request-hash";
 
 export const sendManagedMailboxMessage = async (input: {
-  agentCredentialId?: string;
+  agent?: { credentialId: string; idempotencyKey: string; requestHash: string };
   mailboxId: string;
   message: z.infer<typeof composeMessageInputSchema>;
   userId: string;
@@ -49,26 +49,26 @@ export const sendManagedMailboxMessage = async (input: {
   }
   const { message } = input;
   const requestedAddress = message.senderAddress?.trim().toLowerCase();
-  const namespace =
-    input.agentCredentialId === undefined
-      ? "compose"
-      : `agent:${input.agentCredentialId}`;
-  const idempotencyKey = `${namespace}:${input.mailboxId}:${message.sendOperationId ?? message.localId}`;
-  const [prior] = await db
-    .select({
-      sender: sql<
-        string | null
-      >`${organizationMailSendIdempotency.snapshot}->>'sender'`,
-      status: organizationMailSendIdempotency.status,
-    })
-    .from(organizationMailSendIdempotency)
-    .where(
-      and(
-        eq(organizationMailSendIdempotency.organizationId, organizationId),
-        eq(organizationMailSendIdempotency.idempotencyKey, idempotencyKey)
-      )
-    )
-    .limit(1);
+  const idempotencyKey =
+    input.agent?.idempotencyKey ??
+    `compose:${input.mailboxId}:${message.sendOperationId ?? message.localId}`;
+  const [prior] = input.agent
+    ? []
+    : await db
+        .select({
+          sender: sql<
+            string | null
+          >`${organizationMailSendIdempotency.snapshot}->>'sender'`,
+          status: organizationMailSendIdempotency.status,
+        })
+        .from(organizationMailSendIdempotency)
+        .where(
+          and(
+            eq(organizationMailSendIdempotency.organizationId, organizationId),
+            eq(organizationMailSendIdempotency.idempotencyKey, idempotencyKey)
+          )
+        )
+        .limit(1);
   const draftId = message.draftId ?? `draft:${message.localId}`;
   const [draft] = await db
     .select({
@@ -105,21 +105,23 @@ export const sendManagedMailboxMessage = async (input: {
       };
     })
   );
-  const requestHash = hashRequest({
-    bodyHtml: normalizeComposeBodyHtml(message),
-    bodyText: message.bodyText,
-    files,
-    followUpReminder: message.followUpReminder,
-    headers: message.headers,
-    recipients: message.recipients,
-    replyContext: message.replyContext,
-    senderAddress:
-      requestedAddress === selectedMailbox.emailAddress.toLowerCase()
-        ? undefined
-        : requestedAddress || undefined,
-    senderName: message.senderName?.trim() || undefined,
-    subject: message.subject,
-  });
+  const requestHash =
+    input.agent?.requestHash ??
+    hashRequest({
+      bodyHtml: normalizeComposeBodyHtml(message),
+      bodyText: message.bodyText,
+      files,
+      followUpReminder: message.followUpReminder,
+      headers: message.headers,
+      recipients: message.recipients,
+      replyContext: message.replyContext,
+      senderAddress:
+        requestedAddress === selectedMailbox.emailAddress.toLowerCase()
+          ? undefined
+          : requestedAddress || undefined,
+      senderName: message.senderName?.trim() || undefined,
+      subject: message.subject,
+    });
   if (draft !== undefined) {
     const [boundSend] = await db
       .select()
@@ -201,7 +203,7 @@ export const sendManagedMailboxMessage = async (input: {
       requestHash,
       snapshot: {
         actorUserId: input.userId,
-        agentCredentialId: input.agentCredentialId,
+        agentCredentialId: input.agent?.credentialId,
         attachments: parsed.attachments.map((attachment, partIndex) => ({
           ...attachment,
           partIndex,

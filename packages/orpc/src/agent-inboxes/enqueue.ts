@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { assertLocalMailApiFixtureDatabase } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import {
   agentCredential,
@@ -19,8 +20,12 @@ export const enqueueAgentWebhook = async (
   tx: DatabaseTransaction,
   input: { mailboxId: string; messageId: string }
 ) => {
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
-    return;
+  const local = serverEnv.QUIETER_DEPLOYMENT_ENV === "local";
+  if (local) {
+    if (serverEnv.QUIETER_LOCAL_MAIL_TRANSPORT !== "fixture") {
+      return;
+    }
+    assertLocalMailApiFixtureDatabase();
   }
   // Serialize admission per subscription, including concurrent inbound receipts.
   const [subscription] = await tx
@@ -56,9 +61,12 @@ export const enqueueAgentWebhook = async (
     messageId: input.messageId,
     webhookId: subscription.id,
   });
+  if (local) {
+    return;
+  }
   await enqueueMailDispatch(tx, {
     kind: "maintenance",
-    scopeKey: "global",
+    scopeKey: subscription.id,
     task: "agent-webhooks",
   });
 };

@@ -41,6 +41,7 @@ import {
   countDistinct,
   desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -580,6 +581,7 @@ export const listManagedMessages = async (input: {
   maxResults?: number;
   pageToken?: string;
   query?: string;
+  receivedAfter?: Date;
   scope?: "all_mail";
   threadIds?: string[];
   userId: string;
@@ -624,6 +626,10 @@ export const listManagedMessages = async (input: {
     categoryCondition,
     searchCondition,
     correspondentCondition,
+    // Apply the receipt cutoff before choosing the thread anchor by sender date.
+    input.receivedAfter === undefined
+      ? undefined
+      : gt(managedMailMessage.createdAt, input.receivedAfter),
     input.threadIds
       ? inArray(managedMailMessage.threadId, input.threadIds)
       : undefined

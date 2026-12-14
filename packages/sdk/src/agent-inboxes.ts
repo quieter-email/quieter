@@ -80,12 +80,14 @@ export const createAgentInboxClient = (request: Request) => {
     const signal = callerSignal
       ? AbortSignal.any([callerSignal, deadline])
       : deadline;
+    const receivedAfter = after?.toISOString();
+    let pageToken: string | undefined;
     while (true) {
       signal.throwIfAborted();
       let delay = 3000;
       try {
-        const { messages } = await search(
-          { inboxOnly: true, mailboxId, query },
+        const { messages, nextPageToken } = await search(
+          { inboxOnly: true, mailboxId, pageToken, query, receivedAfter },
           { signal }
         );
         const match = messages.find(
@@ -105,6 +107,10 @@ export const createAgentInboxClient = (request: Request) => {
             return message;
           }
         }
+        pageToken = nextPageToken;
+        if (pageToken !== undefined) {
+          continue;
+        }
       } catch (error) {
         if (!(error instanceof QuieterApiError) || error.status !== 429) {
           throw error;
@@ -112,12 +118,20 @@ export const createAgentInboxClient = (request: Request) => {
         delay = Math.max(delay, (error.retryAfterSeconds ?? 0) * 1000);
       }
       signal.throwIfAborted();
-      const { promise, resolve } = Promise.withResolvers<Event | undefined>();
-      const timer = setTimeout(resolve, Math.min(delay, duration), undefined);
-      signal.addEventListener("abort", resolve, { once: true });
-      await promise;
-      clearTimeout(timer);
-      signal.removeEventListener("abort", resolve);
+      const pause = new AbortController();
+      // oxlint-disable-next-line promise/avoid-new -- Node 20 and browsers need a portable, cancellable timer.
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, Math.min(delay, duration));
+        signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { signal: pause.signal }
+        );
+      });
+      pause.abort();
     }
   };
 
