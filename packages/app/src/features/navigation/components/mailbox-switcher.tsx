@@ -539,6 +539,7 @@ const MailboxTeam = ({
 }) => {
   const reducedMotion = useReducedMotion();
   const closed = collapsed || sortingTeams;
+  const from = useLocation({ select: (location) => location.href });
   const dragManager = useDragDropManager<SwitcherDragData>();
   return (
     <section data-mailbox-switcher-team={group.id}>
@@ -599,7 +600,7 @@ const MailboxTeam = ({
                   className="mr-0.5"
                   data-mailbox-switcher-navigation-action
                   search={{
-                    from: "/",
+                    from,
                     organizationId: group.id,
                     organizationView: "overview",
                     tab: "organization",
@@ -683,13 +684,15 @@ export const MailboxSwitcherDropdown = ({
   const queryClient = useQueryClient();
   const router = useRouter();
   const returnTo = useLocation({ select: (location) => location.href });
-  const mailboxes = allGroups.flatMap((group) => group.mailboxes);
+  const groups = allGroups.flatMap((group) => {
+    const mailboxes = group.mailboxes.filter(
+      (mailbox) => mailbox.provider !== "api"
+    );
+    return mailboxes.length ? [{ ...group, mailboxes }] : [];
+  });
+  const mailboxes = groups.flatMap((group) => group.mailboxes);
   const { primaryLabel, secondaryLabel, selectedMailbox } =
     getMailboxSwitcherSummary(mailboxes, selectedMailboxId);
-  const groups = allGroups.map((group) => ({
-    ...group,
-    mailboxes: group.mailboxes.filter((mailbox) => mailbox.provider !== "api"),
-  }));
   const loadingEmpty = isLoading && mailboxes.length === 0;
   const selectionLabel = allInboxesActive ? "All inboxes" : primaryLabel;
   const selectionDescription = allInboxesActive
@@ -1155,8 +1158,7 @@ export const MailboxSwitcherDropdown = ({
             <div className="flex flex-col gap-2.5">
               {groups.length > 0 ? (
                 <>
-                  {onSelectAllInboxes &&
-                  mailboxes.some((mailbox) => mailbox.provider !== "api") ? (
+                  {onSelectAllInboxes ? (
                     <DropdownMenuItem
                       aria-current={allInboxesActive ? "page" : undefined}
                       data-mailbox-switcher-navigation-item

@@ -41,7 +41,7 @@ import { TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 type FirstRunOrganization = {
@@ -458,17 +458,14 @@ export const FirstRunManagedMailSetup = ({
       (mailbox) => mailbox.provider === "managed"
     ) === true;
   const trimmedLocalPart = localPart.trim();
-  const returnTo = useLocation({ select: (location) => location.href });
   const openRegisteredDomain = (domainId: string) => {
     void navigate({
       search: {
         domainId,
-        from: returnTo,
         organizationId,
-        organizationView: "domains",
-        tab: "organization",
+        view: "domains",
       },
-      to: "/settings",
+      to: "/console",
     });
   };
   const checkoutMutation = useMutation({

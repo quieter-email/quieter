@@ -80,6 +80,7 @@ import {
   m,
   useReducedMotion,
 } from "motion/react";
+import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 
 const consoleStatusLabel = (
@@ -155,6 +156,7 @@ const DeliveryTimeline = ({
                       status,
                       at,
                       event.diagnosticCode,
+                      index,
                     ])
               }
             >
@@ -371,7 +373,13 @@ const EmailDetail = ({
   );
 };
 
-const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
+const EmailActivity = ({
+  mailboxId,
+  mobileMenu,
+}: {
+  mailboxId: string;
+  mobileMenu: ReactNode;
+}) => {
   const { timeFormat } = useDateTimePreferences();
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -447,6 +455,7 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
       >
         <WorkspaceHeader>
           <div className="relative flex min-w-0 items-center gap-2">
+            {mobileMenu}
             <AnimatePresence initial={false} mode="popLayout">
               {search === null ? (
                 <m.div
@@ -595,6 +604,17 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
             {visible.length === 0 && !loadingStatuses && !statusError ? (
               <div className="p-5 text-center">
                 <Text tone="muted">{emptyMessage}</Text>
+                {issuesOnly && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setIssuesOnly(false);
+                    }}
+                  >
+                    Show all emails
+                  </Button>
+                )}
               </div>
             ) : null}
             <m.ul className="relative space-y-0.5">
@@ -718,13 +738,15 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
 
 export const ConsoleEmails = ({
   organizationId,
+  mobileMenu,
 }: {
   organizationId: string;
+  mobileMenu: ReactNode;
 }) => {
   const mailboxId = getOrganizationApiMailboxId(organizationId);
   return (
     <LazyMotion features={domMax}>
-      <EmailActivity key={mailboxId} mailboxId={mailboxId} />
+      <EmailActivity mailboxId={mailboxId} mobileMenu={mobileMenu} />
     </LazyMotion>
   );
 };

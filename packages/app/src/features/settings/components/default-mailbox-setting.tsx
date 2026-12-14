@@ -1,7 +1,4 @@
-import {
-  resolveWorkspace,
-  useWorkspacePreference,
-} from "@quieter/app/features/console/domain/workspace-preference";
+import { useWorkspacePreference } from "@quieter/app/features/console/domain/workspace-preference";
 import {
   SettingsErrorState,
   SettingsRow,
@@ -20,6 +17,7 @@ import {
   mailboxesQueryOptions,
 } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
+import { resolveWorkspace } from "@quieter/app/route-search";
 import {
   Select,
   SelectContent,
@@ -81,7 +79,10 @@ export const DefaultMailboxSetting = () => {
                 <Select
                   disabled={workspace.isPending || workspace.isSaving}
                   items={{ console: "Console", mail: "Mail" }}
-                  value={resolveWorkspace(workspace.home, data?.groups ?? [])}
+                  value={resolveWorkspace({
+                    groups: data?.groups,
+                    preference: workspace.home,
+                  })}
                   onValueChange={(value) => {
                     if (value === "mail" || value === "console") {
                       workspace.setHome(value);

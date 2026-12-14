@@ -1,7 +1,6 @@
 "use client";
 
 import { Menu01Icon } from "@hugeicons/core-free-icons";
-import { LoadingPage } from "@quieter/app/components/loading-page";
 import {
   fullOrganizationQueryOptions,
   canUpdateSettingsTeam,
@@ -14,13 +13,17 @@ import {
 import {
   SettingsContentFrame,
   settingsFrameClassName,
+  SettingsPanelLoading,
 } from "@quieter/app/features/settings/components/settings-loading-page";
+import { canAccessTeamSettingsView } from "@quieter/app/features/settings/domain/settings-destination";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import type { ConsoleView } from "@quieter/app/route-search";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { Surface } from "@quieter/ui/surface";
+import { Text } from "@quieter/ui/text";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -47,17 +50,22 @@ export const ConsoleRouteComponent = () => {
       )
       .map((group) => group.organizationId)
   );
+  const defaultTeam = mailboxes.isPending
+    ? undefined
+    : (teams.find((item) => sendingTeams.has(item.id)) ?? teams[0]);
   const team = search.organizationId
     ? teams.find((item) => item.id === search.organizationId)
-    : (teams.find((item) => sendingTeams.has(item.id)) ?? teams[0]);
+    : defaultTeam;
   const organizationId = team?.id ?? "";
   const full = useQuery({
     ...fullOrganizationQueryOptions(organizationId),
     enabled: Boolean(team),
   });
-  const canManage = canUpdateSettingsTeam(
-    full.data?.members.find((member) => member.userId === user.id)?.role
-  );
+  const canManage =
+    !full.isError &&
+    canUpdateSettingsTeam(
+      full.data?.members.find((member) => member.userId === user.id)?.role
+    );
   const hasSent = sendingTeams.has(organizationId);
   const view = search.view ?? (hasSent || !canManage ? "emails" : "start");
   const open = (next: ConsoleView | "mailboxes", domainId?: string) => {
@@ -74,13 +82,31 @@ export const ConsoleRouteComponent = () => {
     });
   };
   const error = organizations.error ?? mailboxes.error ?? full.error;
-  if (
-    !error &&
-    (organizations.isPending || mailboxes.isPending || (team && full.isPending))
-  ) {
-    return <LoadingPage />;
-  }
+  const mobileMenu = (
+    <div className="shrink-0 lg:hidden">
+      <IconButtonTooltip label="Open Console menu">
+        <Button
+          aria-label="Open Console menu"
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => {
+            setMobileOpen(true);
+          }}
+        >
+          <Icon icon={Menu01Icon} />
+        </Button>
+      </IconButtonTooltip>
+    </div>
+  );
   const content = () => {
+    if (
+      !error &&
+      (organizations.isPending ||
+        mailboxes.isPending ||
+        (team && full.isPending))
+    ) {
+      return <SettingsPanelLoading label="Loading Console" />;
+    }
     if (error) {
       return (
         <SettingsErrorState
@@ -104,14 +130,27 @@ export const ConsoleRouteComponent = () => {
         </SettingsPageHeader>
       );
     }
+    if (!canAccessTeamSettingsView(view, canManage)) {
+      return (
+        <SettingsPageHeader title="Team admin access required">
+          Choose another team or ask an owner to grant you access.
+        </SettingsPageHeader>
+      );
+    }
     if (view === "emails") {
       return (
-        <ConsoleEmails key={organizationId} organizationId={organizationId} />
+        <ConsoleEmails
+          mobileMenu={mobileMenu}
+          key={organizationId}
+          organizationId={organizationId}
+        />
       );
     }
     if (view === "start" || view === "setup") {
       return (
         <ConsoleSetup
+          mobileMenu={mobileMenu}
+          teamName={team.name}
           key={organizationId}
           organizationId={organizationId}
           canManage={canManage}
@@ -121,7 +160,32 @@ export const ConsoleRouteComponent = () => {
       );
     }
     return (
-      <SettingsContentFrame mobileMenu={null} scrollKey={from}>
+      <>
+        {view === "domains" &&
+          !search.domainId &&
+          search.domainConnect === "error" && (
+            <Surface>
+              <div className="flex items-center justify-between gap-3">
+                <Text tone="destructive">
+                  One-click setup failed. Open the domain to try again or add
+                  the records manually.
+                </Text>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    void navigate({
+                      replace: true,
+                      search: { organizationId, view },
+                      to: "/console",
+                    })
+                  }
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </Surface>
+          )}
         <OrganizationDetailView
           key={organizationId}
           consoleMode
@@ -142,9 +206,16 @@ export const ConsoleRouteComponent = () => {
             open("domains", id);
           }}
         />
-      </SettingsContentFrame>
+      </>
     );
   };
+  const ownHeader =
+    !error &&
+    team !== undefined &&
+    full.isSuccess &&
+    !organizations.isPending &&
+    !mailboxes.isPending &&
+    (view === "emails" || view === "start" || view === "setup");
   return (
     <div className={settingsFrameClassName}>
       <ConsoleSidebar
@@ -158,23 +229,13 @@ export const ConsoleRouteComponent = () => {
         isMobileOpen={mobileOpen}
         onMobileOpenChange={setMobileOpen}
       />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="px-3 pt-2 lg:hidden">
-          <IconButtonTooltip label="Open Console menu">
-            <Button
-              aria-label="Open Console menu"
-              variant="ghost"
-              size="icon"
-              onClick={() => {
-                setMobileOpen(true);
-              }}
-            >
-              <Icon icon={Menu01Icon} />
-            </Button>
-          </IconButtonTooltip>
-        </div>
-        <div className="flex min-h-0 min-w-0 flex-1">{content()}</div>
-      </div>
+      {ownHeader ? (
+        content()
+      ) : (
+        <SettingsContentFrame mobileMenu={mobileMenu} scrollKey={from}>
+          {content()}
+        </SettingsContentFrame>
+      )}
     </div>
   );
 };

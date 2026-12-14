@@ -9,6 +9,7 @@ import {
   Key02Icon,
   MailSend02Icon,
 } from "@hugeicons/core-free-icons";
+import { ORPCError } from "@orpc/client";
 import { organizationApiKeysQueryOptions } from "@quieter/app/features/settings/components/organization-settings/api-keys";
 import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import {
@@ -67,7 +68,9 @@ import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
 import type { DesktopSidebarMode } from "@quieter/ui/workspace-sidebar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { useState } from "react";
+import { z } from "zod";
 
 import { useExpiryClock } from "../../settings/components/organization-settings/use-expiry-clock";
 
@@ -199,6 +202,12 @@ export const ConsoleTestEmail = ({
     },
   });
 
+  const conflictingRequest =
+    send.error instanceof ORPCError &&
+    send.error.code === "CONFLICT" &&
+    z
+      .object({ idempotencyConflict: z.literal(true) })
+      .safeParse(send.error.data).success;
   const trigger = inline ? (
     <Button
       onClick={() => {
@@ -318,6 +327,7 @@ export const ConsoleTestEmail = ({
                     domainId: domain.id,
                     idempotencyKey:
                       send.isError &&
+                      !conflictingRequest &&
                       send.variables.domainId === domain.id &&
                       send.variables.organizationId === organizationId
                         ? send.variables.idempotencyKey
@@ -440,6 +450,8 @@ const SendingChecklist = (props: SetupProps) => {
       </SettingsRows>
       <Button
         nativeButton={false}
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+        role="link"
         render={
           <a
             aria-label="Open the API reference"
@@ -461,31 +473,38 @@ const SendingChecklist = (props: SetupProps) => {
 
 export const ConsoleSetup = ({
   step,
+  teamName,
+  mobileMenu,
   ...props
-}: SetupProps & { step: "start" | "setup" }) => {
-  const { organizationId, onNavigate } = props;
-  const organizations = authClient.useListOrganizations();
-  const team = organizations.data?.find((item) => item.id === organizationId);
+}: SetupProps & {
+  step: "start" | "setup";
+  teamName: string;
+  mobileMenu: ReactNode;
+}) => {
+  const { onNavigate } = props;
   return (
     <WorkspaceSection className="flex" layout="cell">
       <WorkspaceHeader>
-        {step === "setup" ? (
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={() => {
-                onNavigate("start");
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              Get started
-            </Button>
-            <Icon icon={ArrowRight01Icon} size={14} tone="muted" />
-            <Text weight="medium">Send email from an app</Text>
-          </div>
-        ) : (
-          <Text weight="medium">Get started</Text>
-        )}
+        <div className="flex items-center gap-2">
+          {mobileMenu}
+          {step === "setup" ? (
+            <div className="flex items-center gap-2">
+              <Button
+                onClick={() => {
+                  onNavigate("start");
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                Get started
+              </Button>
+              <Icon icon={ArrowRight01Icon} size={14} tone="muted" />
+              <Text weight="medium">Send email from an app</Text>
+            </div>
+          ) : (
+            <Text weight="medium">Get started</Text>
+          )}
+        </div>
       </WorkspaceHeader>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-10 lg:pt-32">
         <div className="mx-auto max-w-xl space-y-6">
@@ -493,9 +512,7 @@ export const ConsoleSetup = ({
             <SendingChecklist {...props} />
           ) : (
             <>
-              <SettingsPageHeader
-                title={team ? `Set up ${team.name}` : "Set up your team"}
-              >
+              <SettingsPageHeader title={`Set up ${teamName}`}>
                 Start with what you need today. You can add the other option
                 later.
               </SettingsPageHeader>

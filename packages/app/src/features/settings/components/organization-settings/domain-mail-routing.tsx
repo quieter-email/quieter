@@ -498,6 +498,8 @@ export const DomainCatchAllSection = ({
                   </Text>
                   <Button
                     nativeButton={false}
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+                    role="link"
                     render={
                       <Link
                         search={{

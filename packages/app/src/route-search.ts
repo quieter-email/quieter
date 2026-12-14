@@ -144,7 +144,34 @@ export const isWorkspaceStart = (search: string, includeMailSwitch = false) => {
   );
 };
 
+export const resolveWorkspace = ({
+  preference,
+  groups = [],
+  search = "",
+}: {
+  preference: "mail" | "console" | null | undefined;
+  groups?: readonly { mailboxes: readonly { provider: string }[] }[];
+  search?: string;
+}) => {
+  if (!isWorkspaceStart(search)) {
+    return "mail";
+  }
+  if (preference) {
+    return preference;
+  }
+  const mailboxes = groups.flatMap((group) => group.mailboxes);
+  return mailboxes.length > 0 &&
+    mailboxes.every((mailbox) => mailbox.provider === "api")
+    ? "console"
+    : "mail";
+};
+
+const domainConnectResult = z
+  .enum(["canceled", "error", "needs_dns", "verified"])
+  .optional();
+
 export const consoleSearchSchema = z.object({
+  domainConnect: domainConnectResult,
   domainId: optionalMinLengthSearchString(),
   organizationId: optionalMinLengthSearchString(),
   view: z
@@ -158,7 +185,9 @@ export const consoleSearchSchema = z.object({
       "suppressions",
       "members",
     ])
-    .optional(),
+    .optional()
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- Stale links open the default Console view.
+    .catch(undefined),
 });
 
 export type ConsoleView = NonNullable<
@@ -181,9 +210,7 @@ export const settingsSearchSchema = z.object({
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid provider links open the connected apps overview.
   connectorProvider: connectorProviderSchema.optional().catch(undefined),
   connectorRetry: connectorOAuthRetry,
-  domainConnect: z
-    .enum(["canceled", "error", "needs_dns", "verified"])
-    .optional(),
+  domainConnect: domainConnectResult,
   domainId: z.string().trim().catch("").default(""),
   from: z
     .string()

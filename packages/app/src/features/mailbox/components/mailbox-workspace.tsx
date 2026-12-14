@@ -1,9 +1,9 @@
 "use client";
 
+import { LoadingPage } from "@quieter/app/components/loading-page";
 import type { RestoreUndoneDraft } from "@quieter/app/features/compose/components/held-send-toast";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { parseMailtoComposeDraft } from "@quieter/app/features/compose/domain/mailto";
-import { resolveWorkspace } from "@quieter/app/features/console/domain/workspace-preference";
 import {
   APP_SHORTCUT_EVENT_OPTIONS,
   claimAppShortcut,
@@ -46,7 +46,7 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
-import { isWorkspaceStart } from "@quieter/app/route-search";
+import { resolveWorkspace } from "@quieter/app/route-search";
 import { appRuntime } from "@quieter/app/runtime";
 import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -55,7 +55,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { Navigate, useRouter } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 import {
   useContext,
@@ -1019,8 +1019,12 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   });
   const openConsole =
     !isSandboxMode &&
-    isWorkspaceStart(initialSearch) &&
-    resolveWorkspace(user.defaultWorkspace, mailboxGroups) === "console";
+    opensDefaultMailbox &&
+    resolveWorkspace({
+      groups: mailboxGroups,
+      preference: user.defaultWorkspace,
+      search: initialSearch,
+    }) === "console";
   const startupSearch = opensDefaultMailbox
     ? resolveDefaultViewSearch({
         search: initialSearch,
@@ -1080,14 +1084,10 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   useEffect(() => {
     if (
       !isWorkspaceReady ||
+      openConsole ||
       startupViewAppliedRef.current ||
       startupSearch === null
     ) {
-      return;
-    }
-    if (openConsole) {
-      startupViewAppliedRef.current = true;
-      void router.navigate({ replace: true, to: "/console" });
       return;
     }
     const { mailbox, workspace: startupWorkspace } = startupSearch;
@@ -1139,7 +1139,6 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     isWorkspaceReady,
     newComposeMailboxId,
     openConsole,
-    router,
     selectedMailboxId,
     selectedMailboxProvider,
     setMailboxSearch,
@@ -1277,6 +1276,13 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     composeWorkspace;
   if (!hasAuthorizedSession) {
     return null;
+  }
+
+  if (openConsole && isWorkspaceReady) {
+    return <Navigate replace to="/console" />;
+  }
+  if (isStartupRoute && isMailboxesPending && !user.defaultWorkspace) {
+    return <LoadingPage />;
   }
 
   return (

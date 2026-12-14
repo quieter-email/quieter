@@ -454,18 +454,15 @@ export const listOrganizationApiMailMessages = async (input: {
       )
     );
   }
-  const [records, countRows] = await Promise.all([
-    db
-      .select()
-      .from(organizationApiMailMessage)
-      .where(and(where, cursorCondition))
-      .orderBy(
-        desc(organizationApiMailMessage.sentAt),
-        desc(organizationApiMailMessage.id)
-      )
-      .limit(limit + 1),
-    db.select({ count: count() }).from(organizationApiMailMessage).where(where),
-  ]);
+  const records = await db
+    .select()
+    .from(organizationApiMailMessage)
+    .where(and(where, cursorCondition))
+    .orderBy(
+      desc(organizationApiMailMessage.sentAt),
+      desc(organizationApiMailMessage.id)
+    )
+    .limit(limit + 1);
   const hasNextPage = records.length > limit;
   const pageRecords = records.slice(0, limit);
   const attachmentSummaries =
@@ -537,7 +534,6 @@ export const listOrganizationApiMailMessages = async (input: {
       )
     ),
     nextPageToken,
-    resultSizeEstimate: countRows[0]?.count ?? 0,
   };
 };
 

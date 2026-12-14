@@ -6,7 +6,7 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import {
   consoleSearchSchema,
-  isWorkspaceStart,
+  resolveWorkspace,
   mailboxSearchSchema,
   onboardingSearchSchema,
   settingsSearchSchema,
@@ -160,8 +160,10 @@ const inboxRoute = createRoute({
       });
     }
     if (
-      isWorkspaceStart(location.searchStr) &&
-      user.defaultWorkspace === "console"
+      resolveWorkspace({
+        search: location.searchStr,
+        preference: user.defaultWorkspace,
+      }) === "console"
     ) {
       throw redirect({ to: "/console", replace: true });
     }

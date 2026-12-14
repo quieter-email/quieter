@@ -8,6 +8,7 @@ import {
   ArrowUpRight01Icon,
   BanIcon,
   BookOpen01Icon,
+  Cancel01Icon,
   ChartHistogramIcon,
   ComputerTerminal01Icon,
   Globe02Icon,
@@ -25,6 +26,7 @@ import {
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import type { OrganizationSummary } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
+import { canAccessTeamSettingsView } from "@quieter/app/features/settings/domain/settings-destination";
 import type { ConsoleView } from "@quieter/app/route-search";
 import { getApiUrl } from "@quieter/app/runtime";
 import { Button } from "@quieter/ui/button";
@@ -44,6 +46,7 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import type { DesktopSidebarMode } from "@quieter/ui/workspace-sidebar";
 import {
   WorkspaceSidebar,
@@ -61,13 +64,11 @@ const groups = [
     items: [
       { icon: Mail01Icon, label: "Emails", view: "emails" },
       {
-        admin: true,
         icon: ChartHistogramIcon,
         label: "Analytics",
         view: "delivery",
       },
       {
-        admin: true,
         icon: BanIcon,
         label: "Blocked recipients",
         view: "suppressions",
@@ -77,16 +78,14 @@ const groups = [
   },
   {
     items: [
-      { admin: true, icon: Globe02Icon, label: "Domains", view: "domains" },
+      { icon: Globe02Icon, label: "Domains", view: "domains" },
       { icon: InboxIcon, label: "Mailboxes", view: "mailboxes" },
       { icon: UserGroupIcon, label: "Members", view: "members" },
     ],
     title: "Team",
   },
   {
-    items: [
-      { admin: true, icon: Key02Icon, label: "API keys", view: "api-keys" },
-    ],
+    items: [{ icon: Key02Icon, label: "API keys", view: "api-keys" }],
     title: "Developers",
   },
 ] as const;
@@ -142,7 +141,7 @@ export const ConsoleSidebar = ({
           const trigger = (
             <DropdownMenuTrigger
               nativeButton
-              aria-label={`Switch team, ${organization?.name ?? "Console"}`}
+              aria-label={`Console, ${organization?.name ?? "Choose team"}, switch team`}
               render={
                 <WorkspaceSidebarButton mode={mode} treatment="switcher" />
               }
@@ -192,59 +191,82 @@ export const ConsoleSidebar = ({
                 })}
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <DropdownMenu>
-                    {rail ? (
-                      <IconButtonTooltip label="Switch team">
-                        {trigger}
-                      </IconButtonTooltip>
-                    ) : (
-                      trigger
-                    )}
-                    <DropdownMenuContent
-                      align="start"
-                      size="compact"
-                      className="w-68"
-                    >
-                      <p className="px-2 py-1 text-caption font-medium text-muted-fg">
-                        Teams
-                      </p>
-                      {teams.map((team) => (
-                        <DropdownMenuCheckboxItem
-                          key={team.id}
-                          checked={team.id === organization?.id}
-                          closeOnSelect
-                          render={
-                            <Link
-                              to="/console"
-                              search={{ organizationId: team.id }}
+                  <div className="relative min-w-0 flex-1 rounded-md hover:bg-control-hover">
+                    <DropdownMenu>
+                      {rail ? (
+                        <IconButtonTooltip label="Switch team">
+                          <span className="w-8">{trigger}</span>
+                        </IconButtonTooltip>
+                      ) : (
+                        trigger
+                      )}
+                      <DropdownMenuContent
+                        align="start"
+                        size="compact"
+                        className="w-68"
+                      >
+                        <p className="px-2 py-1 text-caption font-medium text-muted-fg">
+                          Teams
+                        </p>
+                        {teams.map((team) => (
+                          <DropdownMenuCheckboxItem
+                            key={team.id}
+                            checked={team.id === organization?.id}
+                            closeOnSelect
+                            render={
+                              <Link
+                                to="/console"
+                                search={{ organizationId: team.id }}
+                              />
+                            }
+                            onClick={close}
+                          >
+                            <SenderAvatar
+                              size="xs"
+                              fallbackLabel={
+                                new Intl.Segmenter()
+                                  .segment(team.name.trim())
+                                  .containing(0)
+                                  ?.segment.toUpperCase() ?? "?"
+                              }
                             />
-                          }
-                          onClick={close}
-                        >
-                          <span className="truncate">{team.name}</span>
-                        </DropdownMenuCheckboxItem>
-                      ))}
-                      <DropdownMenuSeparator />
-                      <div className="grid grid-cols-2">
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            close?.();
-                            setCreating(true);
-                          }}
-                        >
-                          <Icon icon={Add01Icon} />
-                          Create team
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          render={<Link to="/" search={{ open: "mail" }} />}
-                        >
-                          <span className="ml-auto">Open Mail</span>
-                          <Icon icon={ArrowRight01Icon} tone="muted" />
-                        </DropdownMenuItem>
-                      </div>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                            <span className="truncate">{team.name}</span>
+                          </DropdownMenuCheckboxItem>
+                        ))}
+                        <DropdownMenuSeparator />
+                        <div className="grid grid-cols-2">
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              close?.();
+                              setCreating(true);
+                            }}
+                          >
+                            <Icon icon={Add01Icon} />
+                            Create team
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            render={<Link to="/" search={{ open: "mail" }} />}
+                          >
+                            <span className="ml-auto">Open Mail</span>
+                            <Icon icon={ArrowRight01Icon} tone="muted" />
+                          </DropdownMenuItem>
+                        </div>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                   {!rail && toggle}
+                  {close && (
+                    <IconButtonTooltip label="Close Console menu">
+                      <Button
+                        aria-label="Close Console menu"
+                        onClick={close}
+                        size="icon-sm"
+                        variant="ghost"
+                      >
+                        <Icon icon={Cancel01Icon} />
+                      </Button>
+                    </IconButtonTooltip>
+                  )}
                 </div>
                 {organization && (
                   <nav
@@ -296,7 +318,9 @@ export const ConsoleSidebar = ({
                         )}
                         <CollapsiblePanel>
                           {group.items.map((item) => {
-                            if ("admin" in item && !canManage) {
+                            if (
+                              !canAccessTeamSettingsView(item.view, canManage)
+                            ) {
                               return null;
                             }
                             const active = view === item.view;
@@ -307,6 +331,8 @@ export const ConsoleSidebar = ({
                                 active={active}
                                 aria-current={active ? "page" : undefined}
                                 nativeButton={false}
+                                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+                                role="link"
                                 onClick={close}
                                 render={
                                   item.view === "mailboxes" ? (
@@ -340,6 +366,8 @@ export const ConsoleSidebar = ({
                                 label: "Documentation",
                               }}
                               nativeButton={false}
+                              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+                              role="link"
                               render={
                                 <a
                                   aria-label="Documentation"
@@ -367,6 +395,8 @@ export const ConsoleSidebar = ({
                     <SidebarNavItem
                       entry={{ icon: Mail01Icon, label: "Open Mail" }}
                       nativeButton={false}
+                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+                      role="link"
                       render={<Link to="/" search={{ open: "mail" }} />}
                     >
                       Open Mail

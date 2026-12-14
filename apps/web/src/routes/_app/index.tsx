@@ -1,6 +1,6 @@
 import { LoadingPage } from "@quieter/app/components/loading-page";
 import {
-  isWorkspaceStart,
+  resolveWorkspace,
   mailboxSearchSchema,
 } from "@quieter/app/route-search";
 import { loadAuthorizedSessionUser } from "@quieter/app/session-user";
@@ -34,8 +34,10 @@ export const Route = createFileRoute("/_app/")({
     }
 
     if (
-      isWorkspaceStart(location.searchStr) &&
-      user.defaultWorkspace === "console"
+      resolveWorkspace({
+        search: location.searchStr,
+        preference: user.defaultWorkspace,
+      }) === "console"
     ) {
       throw redirect({ to: "/console", replace: true });
     }

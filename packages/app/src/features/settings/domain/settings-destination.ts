@@ -1,5 +1,6 @@
 import type { OrganizationSettingsView } from "@quieter/app/features/settings/domain/organization-settings-view";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
+import type { ConsoleView } from "@quieter/app/route-search";
 import { appRuntime } from "@quieter/app/runtime";
 import type { RouterOutputs } from "@quieter/orpc";
 
@@ -41,8 +42,17 @@ export const TEAM_SETTINGS_NAV = [
   { title: "General", view: "overview" },
   { title: "Members & invitations", view: "members" },
   { title: "Divisions", view: "divisions" },
-  { console: true, title: "Domains", view: "domains" },
-  { title: "Mailbox activity", view: "delivery" },
+  {
+    console: true,
+    requiresOrganizationUpdate: true,
+    title: "Domains",
+    view: "domains",
+  },
+  {
+    requiresOrganizationUpdate: true,
+    title: "Mailbox activity",
+    view: "delivery",
+  },
   {
     console: true,
     requiresOrganizationUpdate: true,
@@ -50,7 +60,12 @@ export const TEAM_SETTINGS_NAV = [
     view: "suppressions",
   },
   { title: "Usage & limits", view: "billing" },
-  { console: true, title: "API keys", view: "api-keys" },
+  {
+    console: true,
+    requiresOrganizationUpdate: true,
+    title: "API keys",
+    view: "api-keys",
+  },
 ] as const satisfies readonly {
   console?: boolean;
   requiresOrganizationUpdate?: boolean;
@@ -59,7 +74,7 @@ export const TEAM_SETTINGS_NAV = [
 }[];
 
 export const canAccessTeamSettingsView = (
-  view: OrganizationSettingsView | undefined,
+  view: OrganizationSettingsView | ConsoleView | "mailboxes" | undefined,
   canUpdateOrganization: boolean
 ) =>
   canUpdateOrganization ||

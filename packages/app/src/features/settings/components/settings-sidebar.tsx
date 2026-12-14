@@ -36,6 +36,7 @@ import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import {
   consoleSearchSchema,
+  isWorkspaceStart,
   mailboxSearchSchema,
 } from "@quieter/app/route-search";
 import { Button } from "@quieter/ui/button";
@@ -188,9 +189,11 @@ export const SettingsSidebar = ({
               ) : (
                 <Link
                   search={
-                    mailboxSearchSchema.safeParse(returnSearch).data ?? {
-                      mailbox: "inbox",
-                    }
+                    isWorkspaceStart(returnTo.search)
+                      ? { open: "mail" }
+                      : (mailboxSearchSchema.safeParse(returnSearch).data ?? {
+                          open: "mail",
+                        })
                   }
                   to="/"
                 />

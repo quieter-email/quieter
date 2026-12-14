@@ -95,6 +95,7 @@ export const sendOrganizationTestEmail = async (input: {
     }
     if (error.status === 409) {
       throw new ORPCError("CONFLICT", {
+        data: { idempotencyConflict: error.code === "idempotency_conflict" },
         message:
           error.code === "send_uncertain"
             ? "This test may still be sending. Check your email before retrying."

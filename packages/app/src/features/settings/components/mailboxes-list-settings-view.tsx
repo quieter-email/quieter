@@ -273,7 +273,7 @@ export const MailboxesListSettingsView = ({
         }
         title="Mailboxes"
       >
-        Private mailboxes are visible only to their owners.
+        Manage your private mailboxes and the team mailboxes you can access.
       </SettingsPageHeader>
 
       <SettingsSection title="Your mailboxes">
@@ -282,7 +282,7 @@ export const MailboxesListSettingsView = ({
       {team !== undefined && (
         <SettingsRows>
           <SettingsRow
-            title="Team email"
+            title="Transactional email"
             action={
               <LinkButton
                 search={{ organizationId: teamId }}
@@ -295,8 +295,7 @@ export const MailboxesListSettingsView = ({
               </LinkButton>
             }
           >
-            Set up shared mailboxes, connect a domain, or send email from your
-            app.
+            Send email from your app and check delivery in Console.
           </SettingsRow>
         </SettingsRows>
       )}

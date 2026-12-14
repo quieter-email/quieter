@@ -34,7 +34,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { Navigate, useRouter } from "@tanstack/react-router";
 import { Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -82,6 +82,23 @@ export const SettingsScreen = ({
         : undefined,
     [from, preview, queryClient, router, shouldWarmMail, userId]
   );
+  const destination = TEAM_SETTINGS_NAV.find(
+    (item) => item.view === routeSearch.organizationView
+  );
+  if (tab === "organization" && destination && "console" in destination) {
+    return (
+      <Navigate
+        replace
+        to="/console"
+        search={{
+          domainConnect: routeSearch.domainConnect,
+          domainId: routeSearch.domainId || undefined,
+          organizationId: routeSearch.organizationId || undefined,
+          view: destination.view,
+        }}
+      />
+    );
+  }
   const { Panel } = settingsTabPanels[tab];
   const title = SETTINGS_TITLES[tab];
   const panelHasHeader =
