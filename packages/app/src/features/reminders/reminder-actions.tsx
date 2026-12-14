@@ -29,6 +29,21 @@ export const ReminderSnoozeMenu = ({
   onCustom: () => void;
 }) => {
   const mutation = useReminderMutation({ demo, reminder });
+  const snooze = (delay: "hour" | 1 | 7) => {
+    const from = Math.max(Date.now(), Date.parse(reminder.dueAt));
+    mutation.mutate({
+      dueAt:
+        delay === "hour"
+          ? new Date(from + 60 * 60_000).toISOString()
+          : getReminderPresetTime({
+              days: delay,
+              now: new Date(from),
+              timeZone: reminder.timeZone,
+            }),
+      kind: "snooze",
+      timeZone: reminder.timeZone,
+    });
+  };
   return (
     <DropdownMenuSubmenu>
       <DropdownMenuSubmenuTrigger disabled={mutation.isPending}>
@@ -37,42 +52,24 @@ export const ReminderSnoozeMenu = ({
       <DropdownMenuSubmenuContent>
         <DropdownMenuItem
           onSelect={() => {
-            mutation.mutate({
-              dueAt: new Date(Date.now() + 60 * 60_000).toISOString(),
-              kind: "snooze",
-              timeZone: reminder.timeZone,
-            });
+            snooze("hour");
           }}
         >
-          In an hour
+          An hour later
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={() => {
-            mutation.mutate({
-              dueAt: getReminderPresetTime({
-                days: 1,
-                timeZone: reminder.timeZone,
-              }),
-              kind: "snooze",
-              timeZone: reminder.timeZone,
-            });
+            snooze(1);
           }}
         >
-          Tomorrow morning
+          Next morning
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={() => {
-            mutation.mutate({
-              dueAt: getReminderPresetTime({
-                days: 7,
-                timeZone: reminder.timeZone,
-              }),
-              kind: "snooze",
-              timeZone: reminder.timeZone,
-            });
+            snooze(7);
           }}
         >
-          Next week
+          A week later
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onCustom}>Custom date...</DropdownMenuItem>
       </DropdownMenuSubmenuContent>

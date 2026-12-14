@@ -2,7 +2,10 @@
 
 import { Add01Icon, ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
-import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import {
+  useMailboxRouteSearch,
+  useMailboxSearchActions,
+} from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
 import { getZonedDateTimeFields } from "@quieter/calendar/time";
@@ -31,7 +34,7 @@ import { ReminderOptions } from "./reminder-options";
 import {
   changeUiReminder,
   createUiReminder,
-  demoReminderSession,
+  readDemoReminders,
   reminderHistoryOptions,
   reminderListOptions,
   useReminderClock,
@@ -154,6 +157,9 @@ export const RemindersPanel = ({
 }) => {
   const client = useQueryClient();
   const navigate = useMailboxSearchActions();
+  const route = useMailboxRouteSearch();
+  const calendarTimeZone =
+    route.workspace === "calendar" ? route.calendarTimeZone : undefined;
   const mode = demo ? "demo" : "remote";
   const [view, setView] = useState<"active" | "history">("active");
   const [screen, setScreen] = useState<ReminderScreen>(() => {
@@ -172,6 +178,7 @@ export const RemindersPanel = ({
     }
     const timeZone =
       request.schedule?.timeZone ??
+      calendarTimeZone ??
       Intl.DateTimeFormat().resolvedOptions().timeZone;
     return {
       initial: {
@@ -210,9 +217,9 @@ export const RemindersPanel = ({
       }
       if (demo) {
         return (
-          demoReminderSession
-            .get(mailboxId)
-            ?.find((item) => item.id === selectedId) ?? null
+          readDemoReminders(client, mailboxId).find(
+            (item) => item.id === selectedId
+          ) ?? null
         );
       }
       return await rpc.reminders.get(
@@ -275,6 +282,7 @@ export const RemindersPanel = ({
           return null;
         }
         return await changeUiReminder(
+          client,
           {
             command: { kind: "edit", ...values },
             expectedVersion: screen.reminder.version,
@@ -285,6 +293,7 @@ export const RemindersPanel = ({
         );
       }
       return await createUiReminder(
+        client,
         {
           ...values,
           ifNoActiveThreadReminder:
@@ -479,7 +488,9 @@ export const RemindersPanel = ({
                 size="icon"
                 variant="ghost"
                 onClick={() => {
-                  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+                  const timeZone =
+                    calendarTimeZone ??
+                    Intl.DateTimeFormat().resolvedOptions().timeZone;
                   setScreen({
                     initial: {
                       dueAt: getReminderPresetTime({ days: 1, timeZone }),

@@ -3,12 +3,53 @@ import type {
   CalendarEvent,
   CalendarSummary,
 } from "@quieter/calendar";
+import { getCalendarRecurrencePreview } from "@quieter/calendar/recurrence";
 import {
   calendarWallTimeToInstant,
   getCalendarDates,
 } from "@quieter/calendar/time";
 
-import { addCalendarDays } from "./calendar-event-form";
+import { addCalendarDays, getCalendarEventKey } from "./calendar-event-form";
+
+export const expandCalendarPreviewEvents = (
+  events: CalendarEvent[],
+  dates: string[],
+  timeZone: string
+): CalendarEvent[] => {
+  const exceptions = new Set(
+    events.filter((event) => event.recurringEventId).map(getCalendarEventKey)
+  );
+  return events.flatMap((event): CalendarEvent[] => {
+    if (event.status === "cancelled") {
+      return [];
+    }
+    if (!event.recurrence.length || event.recurringEventId) {
+      return [event];
+    }
+    const { issue, times } = getCalendarRecurrencePreview({
+      dates,
+      recurrence: event.recurrence,
+      time: event.time,
+      timeZone,
+    });
+    if (issue) {
+      return [event];
+    }
+    return times.flatMap((time) => {
+      const start = time.kind === "all-day" ? time.startDate : time.start;
+      const occurrence = {
+        ...event,
+        eventId: `${event.eventId}:${start}`,
+        recurrence: [],
+        recurringEventId: event.eventId,
+        time,
+      };
+      return exceptions.has(getCalendarEventKey(occurrence))
+        ? []
+        : [occurrence];
+    });
+  });
+};
 
 export const calendarPreviewEventColors = [
   "#7986cb",
