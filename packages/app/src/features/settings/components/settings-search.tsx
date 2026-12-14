@@ -9,6 +9,7 @@ import { useSettingsTeam } from "@quieter/app/features/settings/components/use-s
 import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import {
   canAccessMailboxSettingsSection,
+  canAccessTeamSettingsView,
   settingsDestinationSearch,
   supportsBrowserSettings,
 } from "@quieter/app/features/settings/domain/settings-destination";
@@ -84,9 +85,9 @@ export const SettingsSearch = ({
             : [entry];
         }
         if (entry.scope === "team") {
-          const requiresAdmin =
-            isConsoleSetting(entry.organizationView) &&
-            consoleAccess[entry.organizationView] === "admin";
+          const requiresAdmin = isConsoleSetting(entry.organizationView)
+            ? consoleAccess[entry.organizationView] === "admin"
+            : !canAccessTeamSettingsView(entry.organizationView, false);
           return teams.flatMap((team, index) => {
             const details = teamDetails[index];
             const member = details?.data?.members.find(

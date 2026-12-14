@@ -1,12 +1,16 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { readMailDomainStatus } from "@quieter/database/mail-domain-state";
-import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
+import {
+  agentMailbox,
+  managedMailboxSoleOwner,
+} from "@quieter/database/mailbox-ownership";
 import { mailbox, mailDomain } from "@quieter/database/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, not } from "drizzle-orm";
 
 import { MAILBOX_PROVIDER_MANAGED } from "../mailbox/access";
 import { assertDomainBillingAccess } from "./billing";
+import { assertCustomerMailDomain } from "./ownership";
 
 export type MailDomainCatchAll = {
   emailAddress: string;
@@ -38,7 +42,8 @@ export const setMailDomainCatchAll = async (input: {
               and(
                 eq(mailbox.id, input.mailboxId),
                 eq(mailbox.organizationId, input.organizationId),
-                eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
+                eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
+                not(agentMailbox)
               )
             )
             .for("update");
@@ -99,6 +104,7 @@ export const setMailDomainCatchAll = async (input: {
             "Verify incoming mail on this domain before changing its whole-domain inbox.",
         });
       }
+      assertCustomerMailDomain(storedDomain.domain);
       if (targetMailbox.emailAddress.split("@")[1] !== storedDomain.domain) {
         throw new ORPCError("BAD_REQUEST", {
           message: "The mailbox address must use this domain.",

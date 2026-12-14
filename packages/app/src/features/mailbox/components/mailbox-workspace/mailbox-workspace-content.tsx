@@ -608,6 +608,7 @@ const MailboxWorkspaceContentInner = ({
   const senderMailboxes = mailboxes
     .filter(
       (mailbox) =>
+        mailbox.archived !== true &&
         mailbox.provider !== "api" &&
         mailbox.connectionStatus === "connected" &&
         mailbox.grantRole !== "reader"

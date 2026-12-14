@@ -1,5 +1,7 @@
+import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
+import { agentMailbox } from "@quieter/database/mailbox-ownership";
 import { mailbox, mailboxAutomationSettings } from "@quieter/database/schema";
 import { eq } from "drizzle-orm";
 
@@ -52,8 +54,8 @@ export const setManagedMailboxPreference = async (input: {
   userId: string;
 }) =>
   await db.transaction(async (tx) => {
-    await tx
-      .select({ id: mailbox.id })
+    const [locked] = await tx
+      .select({ agentMailbox })
       .from(mailbox)
       .where(eq(mailbox.id, input.mailboxId))
       .for("update");
@@ -66,6 +68,11 @@ export const setManagedMailboxPreference = async (input: {
       tx
     );
     if (input.key === "includeApiSentMessages") {
+      if (locked?.agentMailbox && input.enabled !== false) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Agent inboxes cannot import team API messages.",
+        });
+      }
       await tx
         .update(mailbox)
         .set({

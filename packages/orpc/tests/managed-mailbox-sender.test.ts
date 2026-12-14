@@ -69,7 +69,7 @@ describe("managed mailbox catch-all", () => {
       if (sql.startsWith("select pg_advisory_xact_lock")) {
         return { rows: [] };
       }
-      if (sql.startsWith('select "id" from "mailbox"')) {
+      if (sql.startsWith('(select "id" from "mailbox"')) {
         const reserved = [
           {
             address: "owned@example.test",

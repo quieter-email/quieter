@@ -57,6 +57,7 @@ const toMailboxGroup = (
   id: group.id,
   kind: group.kind,
   mailboxes: group.mailboxes.map((mailbox) => ({
+    archived: "archived" in mailbox && mailbox.archived,
     capabilities: mailbox.capabilities,
     connectionStatus: mailbox.connectionStatus,
     displayName: mailbox.displayName,
@@ -200,6 +201,7 @@ export const useMailboxSelection = ({
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === mailboxId) ??
     mailboxes.find((mailbox) => mailbox.id === defaultMailboxId) ??
+    mailboxes.find((mailbox) => !mailbox.archived) ??
     mailboxes[0] ??
     null;
   const selectedMailboxId = selectedMailbox?.id ?? null;

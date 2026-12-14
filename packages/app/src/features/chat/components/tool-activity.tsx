@@ -15,7 +15,7 @@ import {
 } from "@quieter/ai/chat-tools";
 import { MailReference } from "@quieter/app/features/chat/components/mail-reference";
 import {
-  actionEffects,
+  getActionEffect,
   describeActionName,
   humanizeToolName,
   presentActionPreview,
@@ -137,7 +137,7 @@ const ActivityApproval = ({
       (control) => `\\u${control.codePointAt(0)?.toString(16).padStart(4, "0")}`
     );
   } else if (actionReview) {
-    const effect = actionEffects[actionReview.effect];
+    const effect = getActionEffect(actionReview);
     const preview = presentActionPreview(actionReview.preview);
     details.push(...preview.fields);
     confirmLabel = effect.confirm;

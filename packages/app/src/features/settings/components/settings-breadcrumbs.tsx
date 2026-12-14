@@ -1,6 +1,7 @@
 "use client";
 
 import { getMailboxDisplayTitle } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
+import { agentInboxesQueryOptions } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import {
   canAccessMailboxSettingsSection,
@@ -26,6 +27,7 @@ type Crumb = {
 
 export const SettingsBreadcrumbs = () => {
   const {
+    agentKeyId,
     tab,
     connectorProvider,
     mailboxId,
@@ -38,6 +40,15 @@ export const SettingsBreadcrumbs = () => {
   const { data: mailboxes, isPending: areMailboxesPending } = useQuery(
     mailboxesQueryOptions()
   );
+  const isAgentKeyDetail =
+    tab === "organization" &&
+    organizationView === "agent-inboxes" &&
+    agentKeyId !== "" &&
+    organizationId !== "";
+  const { data: agentInboxes } = useQuery({
+    ...agentInboxesQueryOptions(organizationId, agentKeyId),
+    enabled: isAgentKeyDetail,
+  });
   const isTeamDetail = tab === "organization" && organizationId !== "";
   if (
     ((tab === "mailboxes" || isTeamDetail) && organizationsState.isPending) ||
@@ -46,6 +57,7 @@ export const SettingsBreadcrumbs = () => {
     return <SettingsBreadcrumbSkeleton />;
   }
   const baseSearch = {
+    agentKeyId: "",
     connectorProvider: undefined,
     domainId: "",
     mailboxId: "",
@@ -143,12 +155,17 @@ export const SettingsBreadcrumbs = () => {
           subsection = "Tracking & metrics";
         } else if (view === "billing" && section === "usage") {
           subsection = "Team safety limits";
+        } else if (isAgentKeyDetail) {
+          subsection =
+            agentInboxes?.credentials.find(
+              (credential) => credential.id === agentKeyId
+            )?.name ?? "Key";
         }
         if (subsection && subsection !== sectionLabel) {
           crumbs.push({
             id: "team-subsection",
             label: subsection,
-            search: { ...teamSearch, organizationView, section },
+            search: { ...teamSearch, agentKeyId, organizationView, section },
           });
         }
       }

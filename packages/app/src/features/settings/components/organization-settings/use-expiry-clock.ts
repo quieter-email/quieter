@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 
 export const useExpiryClock = (
-  entries: readonly { expiresAt: Date | string | null }[]
+  items: readonly { expiresAt: Date | string | null }[],
+  refreshInterval = 2_147_483_647
 ) => {
   const [tick, setTick] = useState(0);
   // oxlint-disable-next-line react/purity -- Newly loaded entries may have expired since the last timer tick.
   const now = Date.now();
   let nextExpiry = Infinity;
-  for (const { expiresAt } of entries) {
+  for (const { expiresAt } of items) {
     if (expiresAt === null) {
       continue;
     }
@@ -31,7 +32,7 @@ export const useExpiryClock = (
     const timeout = Number.isFinite(nextExpiry)
       ? window.setTimeout(
           refresh,
-          Math.max(0, Math.min(nextExpiry - Date.now(), 2_147_483_647))
+          Math.max(0, Math.min(nextExpiry - Date.now(), refreshInterval))
         )
       : undefined;
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -39,7 +40,7 @@ export const useExpiryClock = (
       window.clearTimeout(timeout);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [nextExpiry, tick]);
+  }, [nextExpiry, refreshInterval, tick]);
 
   return now;
 };

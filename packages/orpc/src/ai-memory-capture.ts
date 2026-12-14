@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
-import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
+import {
+  agentMailbox,
+  mailboxPersonalContextOwner,
+} from "@quieter/database/mailbox-ownership";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   aiMemoryMailboxState,
@@ -37,6 +40,7 @@ import {
   lt,
   lte,
   ne,
+  not,
   or,
   sql,
 } from "drizzle-orm";
@@ -101,7 +105,7 @@ const loadMemoryMailbox = async (mailboxId: string) => {
       provider: mailbox.provider,
     })
     .from(mailbox)
-    .where(eq(mailbox.id, mailboxId))
+    .where(and(eq(mailbox.id, mailboxId), not(agentMailbox)))
     .limit(1);
   return selected;
 };
@@ -839,6 +843,7 @@ export const processPendingMailMemoryBootstrap = async (
                 .where(
                   and(
                     eq(mailbox.id, aiMemoryMailboxState.mailboxId),
+                    not(agentMailbox),
                     eq(mailbox.status, "connected")
                   )
                 )

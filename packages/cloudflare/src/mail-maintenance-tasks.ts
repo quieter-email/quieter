@@ -2,6 +2,7 @@ import { reconcileAiCreditReservations } from "@quieter/billing/ai-reservation";
 import { syncUnreportedBillingCreditUsage } from "@quieter/billing/credits";
 import { db } from "@quieter/database/client";
 import {
+  agentWebhookDelivery,
   mailbox,
   mailReminder,
   scheduledMailSend,
@@ -9,6 +10,10 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { mailMaintenanceScopeKeySchema } from "@quieter/mail/dispatch";
 import { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
+import {
+  deliverAgentWebhooks,
+  removeExpiredAgentWebhooks,
+} from "@quieter/orpc/agent-inboxes/webhooks";
 import { purgeExpiredAiGeneratedMailBodies } from "@quieter/orpc/ai-mail-authorship";
 import { processPendingAiMemoryEvents } from "@quieter/orpc/ai-memory";
 import {
@@ -53,7 +58,7 @@ import {
   readNextSemanticIndexWake,
 } from "@quieter/orpc/semantic-index";
 import { cleanupMailboxVerificationCodes } from "@quieter/orpc/verification-codes";
-import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, min, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { withProjectGmailQuota } from "./gmail-project-quota";
@@ -69,6 +74,7 @@ const globalTasks = [
   "code-retention",
   "managed-rules",
   "managed-codes",
+  "agent-webhooks",
   "agent-runs",
   "agent-usage",
   "importance",
@@ -104,6 +110,7 @@ export const mailMaintenanceDispatchSchema = z
     task === "bulk-mail-jobs" || task === "importance-backfill"
       ? scopeKey !== "global"
       : task === "scheduled-send" ||
+        task === "agent-webhooks" ||
         task === "reminder-clock" ||
         task === "memory-enroll" ||
         task === "semantic-index-enroll" ||
@@ -118,13 +125,21 @@ export const mailMaintenanceBootstrap: MailMaintenanceDispatch[] =
 
 export const searchEnrollmentIntervalMs = 5 * 60_000;
 
+export const wakeMaintenance = async (
+  env: Pick<Env, "MailMaintenanceScheduler">,
+  dispatch: MailMaintenanceDispatch
+) => {
+  const identity = JSON.stringify([dispatch.task, dispatch.scopeKey]);
+  await env.MailMaintenanceScheduler.getByName(identity).wake(dispatch);
+};
+
 const managed = { provider: "managed" } as const;
 const wakePageSize = 20;
 
 export const runMailMaintenance = async (
   { scopeKey, task }: MailMaintenanceDispatch,
   cursor: string | null,
-  env: Pick<Env, "GmailProjectQuota">
+  env: Pick<Env, "GmailProjectQuota" | "MailMaintenanceScheduler">
 ): Promise<{ nextWakeAt: number | null; cursor?: string | null }> => {
   const mailboxLanes = serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
   const scope = mailboxLanes ? managed : {};
@@ -294,6 +309,42 @@ export const runMailMaintenance = async (
     case "managed-codes": {
       await retryPendingManagedVerificationCodes();
       break;
+    }
+    case "agent-webhooks": {
+      if (scopeKey !== "global") {
+        return await deliverAgentWebhooks(scopeKey);
+      }
+      if (cursor === null && (await removeExpiredAgentWebhooks())) {
+        return { nextWakeAt: Date.now() };
+      }
+      // Bootstrap and cron recover missed wakeups. Each subscription drains independently.
+      const rows = await db
+        .select({
+          dueAt: min(agentWebhookDelivery.dueAt),
+          webhookId: agentWebhookDelivery.webhookId,
+        })
+        .from(agentWebhookDelivery)
+        .where(
+          cursor === null
+            ? undefined
+            : gt(agentWebhookDelivery.webhookId, cursor)
+        )
+        .groupBy(agentWebhookDelivery.webhookId)
+        .orderBy(agentWebhookDelivery.webhookId)
+        .limit(wakePageSize);
+      await Promise.all(
+        rows.map(async ({ dueAt, webhookId }) => {
+          await wakeMaintenance(env, {
+            dueAt: dueAt?.getTime(),
+            scopeKey: webhookId,
+            task,
+          });
+        })
+      );
+      const last = rows.at(-1);
+      return rows.length === wakePageSize && last
+        ? { cursor: last.webhookId, nextWakeAt: Date.now() }
+        : { cursor: null, nextWakeAt: local ? null : Date.now() + 60 * 60_000 };
     }
     case "agent-runs": {
       await drainMailAgentRuns({ concurrency: 2, limit: 8, ...scope });

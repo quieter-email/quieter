@@ -1,5 +1,8 @@
 import { retireChatRecovery } from "@quieter/app/features/chat/domain/chat-recovery";
-import { readUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import {
+  readUnifiedInboxPreferences,
+  isUnifiedMailboxIncluded,
+} from "@quieter/app/features/mailbox/domain/unified-inbox";
 import {
   readDefaultView,
   resolveDefaultViewSearch,
@@ -48,6 +51,7 @@ const restoredMailboxesSchema = z.object({
     z.object({
       mailboxes: z.array(
         z.object({
+          archived: z.boolean().optional(),
           connectionStatus: z.string(),
           id: z.string(),
           provider: z.enum(["api", "gmail", "managed"]),
@@ -867,15 +871,18 @@ export const restoreWarmWorkspaceQueries = async (
     urlView === "all-inboxes" ||
     (opensDefaultMailbox &&
       (parsedMailboxes.data.defaultMailboxId ?? null) === null &&
-      mailboxes.some((mailbox) => mailbox.provider !== "api"));
+      mailboxes.some((mailbox) =>
+        isUnifiedMailboxIncluded(mailbox, [], "inbox")
+      ));
   const excludedIds = allInboxes
-    ? new Set(readUnifiedInboxPreferences(userId).excludedIds)
-    : new Set<string>();
+    ? readUnifiedInboxPreferences(userId).excludedIds
+    : [];
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === urlMailboxId) ??
     mailboxes.find(
       (mailbox) => mailbox.id === parsedMailboxes.data.defaultMailboxId
     ) ??
+    mailboxes.find((mailbox) => mailbox.archived !== true) ??
     mailboxes[0];
   const singleMailboxTargets =
     selectedMailbox?.connectionStatus === "connected" ? [selectedMailbox] : [];
@@ -884,8 +891,7 @@ export const restoreWarmWorkspaceQueries = async (
         .filter(
           (mailbox) =>
             mailbox.connectionStatus === "connected" &&
-            mailbox.provider !== "api" &&
-            !excludedIds.has(mailbox.id)
+            isUnifiedMailboxIncluded(mailbox, excludedIds, "inbox")
         )
         .slice(0, WARM_MAILBOX_LIMIT)
     : singleMailboxTargets;

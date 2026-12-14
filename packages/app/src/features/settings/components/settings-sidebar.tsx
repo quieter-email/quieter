@@ -10,6 +10,7 @@ import {
   Mail01Icon,
   ChartHistogramIcon,
   UserGroupIcon,
+  InboxIcon,
   CreditCardIcon,
   AiChat01Icon,
   Plug01Icon,
@@ -17,12 +18,17 @@ import {
   PaintBoardIcon,
 } from "@hugeicons/core-free-icons";
 import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import {
+  canUpdateSettingsTeam,
+  fullOrganizationQueryOptions,
+} from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import {
   settingsDestinationSearch,
   settingsTeamSection,
+  canAccessTeamSettingsView,
   TEAM_SETTINGS_NAV,
 } from "@quieter/app/features/settings/domain/settings-destination";
 import type { SettingsDestination } from "@quieter/app/features/settings/domain/settings-destination";
@@ -51,7 +57,7 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { defaultParseSearch, Link, useRouter } from "@tanstack/react-router";
 import { m } from "motion/react";
 import { useState } from "react";
@@ -66,6 +72,7 @@ import {
 
 const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
   Account: UserIcon,
+  "Agent inboxes": InboxIcon,
   Appearance: PaintBoardIcon,
   Billing: CreditCardIcon,
   "Connected apps": Plug01Icon,
@@ -118,6 +125,14 @@ export const SettingsSidebar = ({
       userId: session?.user.id,
     });
   };
+  const { data: details } = useQuery({
+    ...fullOrganizationQueryOptions(teamId),
+    enabled: hasResolvedTeam,
+  });
+  const member = details?.members.find(
+    (item) => item.userId === session?.user.id
+  );
+  const canManage = hasResolvedTeam && canUpdateSettingsTeam(member?.role);
   const navigationLink = (
     title: string,
     destination: SettingsDestination,
@@ -267,6 +282,7 @@ export const SettingsSidebar = ({
                       <Link
                         search={(previous) => ({
                           ...previous,
+                          agentKeyId: "",
                           domainId: "",
                           mailboxId: "",
                           mailboxView: "list",
@@ -324,7 +340,9 @@ export const SettingsSidebar = ({
               </p>
             )}
             {(isTeamPending || team !== undefined) &&
-              TEAM_SETTINGS_NAV.map((item) => (
+              TEAM_SETTINGS_NAV.filter((item) =>
+                canAccessTeamSettingsView(item.view, canManage)
+              ).map((item) => (
                 <m.div
                   key={item.view}
                   layout="position"

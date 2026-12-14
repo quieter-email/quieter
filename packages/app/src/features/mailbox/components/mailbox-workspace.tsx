@@ -1031,7 +1031,8 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     : null;
   const isStartupRoute = startupSearch !== null;
   const firstInboxMailboxId =
-    mailboxes.find((mailbox) => mailbox.provider !== "api")?.id ?? null;
+    mailboxes.find((mailbox) => isUnifiedMailboxIncluded(mailbox, [], "inbox"))
+      ?.id ?? null;
   const opensAllInboxes =
     isStartupRoute && defaultMailboxId === null && firstInboxMailboxId !== null;
   const view = opensAllInboxes ? "all-inboxes" : requestedView;
@@ -1071,6 +1072,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     session.kind === "authorized" ? session.sessionId : undefined;
   const writableMailboxes = mailboxes.filter(
     (mailbox) =>
+      !mailbox.archived &&
       mailbox.connectionStatus === "connected" &&
       mailbox.provider !== "api" &&
       mailbox.grantRole !== "reader"

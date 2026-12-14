@@ -28,7 +28,10 @@ import { getBillingCreditUsage } from "@quieter/billing/credits";
 import { hasUserBillingFeature } from "@quieter/billing/entitlements";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
-import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
+import {
+  agentMailbox,
+  mailboxPersonalContextOwner,
+} from "@quieter/database/mailbox-ownership";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   aiMemory,
@@ -64,6 +67,7 @@ import {
   like,
   lt,
   ne,
+  not,
   notInArray,
   ilike,
   or,
@@ -1449,6 +1453,20 @@ const planRequestedAiMemoryUpdate = async ({
   };
 };
 
+const allowsPersonalLearning = async (
+  selected: Pick<typeof mailbox.$inferSelect, "id" | "provider">
+) => {
+  if (selected.provider === "gmail") {
+    return true;
+  }
+  const [eligible] = await db
+    .select({ id: mailbox.id })
+    .from(mailbox)
+    .where(and(eq(mailbox.id, selected.id), not(agentMailbox)))
+    .limit(1);
+  return eligible !== undefined;
+};
+
 export const requestAiMemoryUpdate = async ({
   allowMutations = true,
   changeSetSource = "settings",
@@ -1476,6 +1494,14 @@ export const requestAiMemoryUpdate = async ({
     });
   }
   const billingMailbox = await assertAccessibleMailbox({ mailboxId, userId });
+  if (
+    changeSetSource === "chat" &&
+    !(await allowsPersonalLearning(billingMailbox))
+  ) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Personal memory is unavailable in agent inboxes.",
+    });
+  }
   const prepared = await planRequestedAiMemoryUpdate({
     allowMutations,
     billingOrganizationId: billingMailbox.organizationId,
@@ -1545,7 +1571,7 @@ export const recordAiMemoryEvent = async (input: {
     const [selectedMailbox] = await tx
       .select({ organizationId: mailbox.organizationId })
       .from(mailbox)
-      .where(eq(mailbox.id, input.mailboxId))
+      .where(and(eq(mailbox.id, input.mailboxId), not(agentMailbox)))
       .limit(1);
     if (
       selectedMailbox === undefined ||
@@ -1876,6 +1902,9 @@ export const learnAiMemoryFromChatMessage = async (
     mailboxId: input.mailboxId,
     userId: input.userId,
   });
+  if (!(await allowsPersonalLearning(accessibleMailbox))) {
+    return { explicit: command !== null, status: "skipped" as const };
+  }
   const sensitive = containsProhibitedMemorySecret(text);
   let editIntent: Awaited<ReturnType<typeof classifyAiMemoryEditIntent>>;
   if (action === "remember") {
@@ -2134,10 +2163,13 @@ export const refreshAiMemoryFromEvent = async ({
     return { status: "skipped" as const };
   }
   try {
-    await assertAccessibleMailbox({
+    const source = await assertAccessibleMailbox({
       mailboxId: event.mailboxId,
       userId: event.userId,
     });
+    if (!(await allowsPersonalLearning(source))) {
+      throw new ORPCError("FORBIDDEN");
+    }
   } catch (error) {
     if (
       !(error instanceof ORPCError) ||
@@ -2656,11 +2688,14 @@ export const replaceAiMemoryFeedback = async ({
     key: `${prefix}${createHash("sha256").update(memory.key).digest("hex")}`,
   }));
   const scope = userScope(userId);
-  const [, config] = await Promise.all([
+  const [source, config] = await Promise.all([
     assertAccessibleMailbox({ mailboxId, userId }),
     getPersonalAiMemoryScopeConfig(userId),
   ]);
-  if (!config.activeLearningEnabled) {
+  if (
+    !config.activeLearningEnabled ||
+    !(await allowsPersonalLearning(source))
+  ) {
     return { changed: 0 };
   }
   const now = new Date();

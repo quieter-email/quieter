@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./agent-inboxes": "./src/agent-inboxes.ts",
     "./correspondent-history": "./src/correspondent-history.ts",
     "./reminders": "./src/reminders.ts",
     "./snippet": "./src/snippet.ts",
@@ -27,6 +28,7 @@
     "./search": "./src/search.ts",
     "./search-expression": "./src/search-expression.ts",
     "./send-mime": "./src/send-mime.ts",
+    "./publish-update": "./src/publish-update.ts",
     "./public-api": "./src/public-api.ts",
     "./public-api-routing": "./src/public-api-routing.ts",
     "./send": "./src/send.ts",
@@ -49,6 +51,7 @@
   },
   "dependencies": {
     "@quieter/env": "workspace:*",
+    "@quieter/observability": "workspace:*",
     "css-tree": "3.2.1",
     "entities": "^9.0.0",
     "fast-xml-parser": "catalog:",

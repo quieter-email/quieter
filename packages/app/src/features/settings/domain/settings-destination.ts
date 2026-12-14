@@ -46,10 +46,25 @@ export const TEAM_SETTINGS_NAV = [
     view: "delivery",
   },
   { title: "Usage & limits", view: "billing" },
+  {
+    requiresOrganizationUpdate: true,
+    title: "Agent inboxes",
+    view: "agent-inboxes",
+  },
 ] as const satisfies readonly {
+  requiresOrganizationUpdate?: boolean;
   title: string;
   view: OrganizationSettingsView;
 }[];
+
+export const canAccessTeamSettingsView = (
+  view: OrganizationSettingsView | undefined,
+  canUpdateOrganization: boolean
+) =>
+  canUpdateOrganization ||
+  !TEAM_SETTINGS_NAV.some(
+    (item) => item.view === view && "requiresOrganizationUpdate" in item
+  );
 
 export const supportsBrowserSettings = () => appRuntime.platform !== "desktop";
 
@@ -77,6 +92,7 @@ export const settingsDestinationSearch = (
   destination: SettingsDestination,
   teamId: string
 ) => ({
+  agentKeyId: "",
   connectorProvider: undefined,
   domainId: "",
   mailboxId: destination.mailboxId ?? "",

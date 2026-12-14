@@ -1,3 +1,4 @@
+import { prepareAgentInboxDomain } from "./agent-inbox-domain";
 import { createAppDatabase } from "./database";
 import { createGmailResources } from "./gmail";
 import { createHostedImap } from "./imap";
@@ -19,9 +20,12 @@ export const createInfrastructure = async (input: {
   const appDatabase = createAppDatabase(
     requireSecretResource(secretResources, "DATABASE_URL")
   );
-  const webSecretBindings = Object.values(secretBindings);
 
   const context = createDeploymentContext(secretResources);
+  const agentInboxZoneId = await prepareAgentInboxDomain(
+    context.env.QUIETER_AGENT_INBOX_ROLLOUT,
+    mailReceiptRuleSetName
+  );
   const updates = createMailUpdateResources(
     secretBindings,
     secretResources,
@@ -72,11 +76,15 @@ export const createInfrastructure = async (input: {
           updates,
         })
       : undefined;
-  const mail = await createMailResources(context, secretResources, updates.url);
+  const mail = await createMailResources(
+    context,
+    secretResources,
+    updates.url,
+    agentInboxZoneId
+  );
   await createMailDomainCleanup(context, secretResources);
   const web = createWeb(
     appDatabase,
-    webSecretBindings,
     {
       GMAIL_BODY_STORAGE_ENABLED: String(
         context.env.GMAIL_BODY_STORAGE_ENABLED ?? false

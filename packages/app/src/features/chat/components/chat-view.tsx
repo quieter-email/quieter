@@ -535,7 +535,16 @@ const ChatSession = ({
                 });
               }
             }
-            if (domain === "mail" || domain === "team") {
+            if (domain === "agentInboxes") {
+              void queryClient.invalidateQueries({
+                queryKey: ["agent-inboxes"],
+              });
+            }
+            if (
+              domain === "mail" ||
+              domain === "team" ||
+              domain === "agentInboxes"
+            ) {
               void queryClient.invalidateQueries({
                 queryKey: getMailboxesQueryKey(),
               });

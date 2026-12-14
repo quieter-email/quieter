@@ -1,3 +1,4 @@
+import { createAgentInboxDomain } from "./agent-inbox-domain";
 import type { DeploymentContext } from "./runtime";
 import { requireSecretResource } from "./secrets";
 import { deploymentEnvironment } from "./stage";
@@ -10,7 +11,8 @@ export const mailReceiptRuleSetName = "quieter-mail";
 export const createMailResources = async (
   context: DeploymentContext,
   secretResources: SecretResources,
-  liveSyncUrl: $util.Input<string>
+  liveSyncUrl: $util.Input<string>,
+  agentInboxZoneId: string | null
 ) => {
   const callerIdentity = await aws.getCallerIdentity({});
   const region = await aws.getRegion({});
@@ -113,7 +115,6 @@ export const createMailResources = async (
   );
 
   void mailBucketLifecycle;
-  void mailReceiptRolePolicy;
 
   const mailOutboundConfigurationSet = new aws.sesv2.ConfigurationSet(
     "MailOutboundConfigurationSet",
@@ -130,6 +131,19 @@ export const createMailResources = async (
       },
     }
   );
+  if (agentInboxZoneId !== null) {
+    createAgentInboxDomain({
+      bucketName: mailBucket.name,
+      configurationSetName: mailOutboundConfigurationSet.configurationSetName,
+      objectKeyPrefix: mailObjectKeyPrefix,
+      receiptPolicy: mailReceiptRolePolicy,
+      region: region.region,
+      roleArn: mailReceiptRole.arn,
+      ruleSetName: mailReceiptRuleSetName,
+      topicArn: mailReceiptTopic.arn,
+      zoneId: agentInboxZoneId,
+    });
+  }
   const mailOutboundFeedbackTopic = new sst.aws.SnsTopic(
     "MailOutboundFeedbackTopic"
   );

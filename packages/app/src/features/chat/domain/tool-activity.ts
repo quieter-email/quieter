@@ -30,7 +30,7 @@ import {
   sendMailOutputSchema,
 } from "@quieter/ai/chat-tools";
 import {
-  actionEffects,
+  getActionEffect,
   describeActionName,
   getToolName,
   humanizeToolName,
@@ -535,7 +535,7 @@ const describeActivity = (
       title = `${action ?? "Change"} “${approval.calendarReview.title}”?`;
     }
     if (approval?.actionReview) {
-      ({ title } = actionEffects[approval.actionReview.effect]);
+      ({ title } = getActionEffect(approval.actionReview));
     }
     const mailReview =
       approval?.mailReview ??

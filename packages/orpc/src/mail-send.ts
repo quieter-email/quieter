@@ -42,6 +42,7 @@ import {
   recordOrganizationMailFeedback,
 } from "./organization-mail-delivery";
 import {
+  checkAgentRecipientBudget,
   assertOrganizationOwnsVerifiedSenderDomain,
   OrganizationMailSendError,
 } from "./organization-mail-policy";
@@ -199,20 +200,11 @@ const completeMailSend = async (operation: MailSend) => {
   await publishMailboxChange(committed);
 };
 
-export const sendPreparedMail = async (input: {
-  authorizeSender?: (
-    address: string,
-    transaction: DatabaseTransaction
-  ) => Promise<void>;
-  id: string;
+const findMailSend = async (input: {
   idempotencyKey: string;
-  messageHeaderId: string;
   organizationId: string;
-  raw: string;
-  requestHash: string;
-  snapshot: MailSendSnapshot;
-}): Promise<SendMessageResult & { id: string; threadId: string }> => {
-  let [operation] = await db
+}) => {
+  const rows = await db
     .select()
     .from(organizationMailSendIdempotency)
     .where(
@@ -225,11 +217,89 @@ export const sendPreparedMail = async (input: {
       )
     )
     .limit(1);
+  return rows.at(0);
+};
+
+const finishMailSend = async (
+  operation: MailSend,
+  acceptedThisRequest: boolean
+) => {
+  if (
+    (operation.status !== "accepted" && operation.status !== "completed") ||
+    operation.response === null
+  ) {
+    throw new ORPCError("CONFLICT", {
+      data: { deliveryUncertain: true },
+      message: UNCERTAIN_DELIVERY_MESSAGE,
+    });
+  }
+  try {
+    await completeMailSend(operation);
+  } catch (error) {
+    reportError(error, { operation: "mail:complete-send" });
+  }
+  return {
+    ...operation.response,
+    id: operation.id,
+    idempotent: !acceptedThisRequest,
+    threadId: operation.snapshot?.threadId ?? operation.id,
+  };
+};
+
+export const replayAgentMailSend = async (input: {
+  credentialId: string;
+  idempotencyKey: string;
+  mailboxId: string;
+  organizationId: string;
+  requestHash: string;
+}) => {
+  const operation = await findMailSend(input);
+  if (!operation) {
+    return null;
+  }
+  if (
+    operation.requestHash !== input.requestHash ||
+    operation.snapshot?.kind !== "mailbox" ||
+    operation.snapshot.agentCredentialId !== input.credentialId ||
+    operation.snapshot.mailboxId !== input.mailboxId
+  ) {
+    throw new ORPCError("CONFLICT", {
+      data: { idempotencyConflict: true },
+      message: "Idempotency key was already used with a different message.",
+    });
+  }
+  if (operation.status === "prepared" || operation.status === "rejected") {
+    return null;
+  }
+  const { id, idempotent, messageId, threadId } = await finishMailSend(
+    operation,
+    false
+  );
+  return { id, idempotent, messageId, threadId };
+};
+
+export const sendPreparedMail = async (input: {
+  agentSecretVersion?: string;
+  authorizeSender?: (
+    address: string,
+    transaction: DatabaseTransaction
+  ) => Promise<void>;
+  id: string;
+  idempotencyKey: string;
+  messageHeaderId: string;
+  organizationId: string;
+  raw: string;
+  requestHash: string;
+  snapshot: MailSendSnapshot;
+}): Promise<SendMessageResult & { id: string; threadId: string }> => {
+  let operation = await findMailSend(input);
   const retryContentChanged =
     (operation?.status === "rejected" || operation?.status === "prepared") &&
     operation.requestHash !== input.requestHash &&
     operation.snapshot?.kind === "mailbox" &&
-    input.snapshot.kind === "mailbox";
+    input.snapshot.kind === "mailbox" &&
+    operation.snapshot.agentCredentialId === undefined &&
+    input.snapshot.agentCredentialId === undefined;
   if (
     operation !== undefined &&
     ((operation.snapshot !== null &&
@@ -251,17 +321,31 @@ export const sendPreparedMail = async (input: {
     operation.status === "rejected" ||
     operation.status === "prepared"
   ) {
-    await assertOrganizationOwnsVerifiedSenderDomain({
+    const senderDomain = await assertOrganizationOwnsVerifiedSenderDomain({
+      actorUserId: input.snapshot.actorUserId,
+      agentCredentialId: input.snapshot.agentCredentialId,
+      agentSecretVersion: input.agentSecretVersion,
+      mailboxId: input.snapshot.mailboxId,
       organizationId: input.organizationId,
       sender: input.snapshot.sender,
     });
+    const recipients = [
+      ...input.snapshot.to,
+      ...input.snapshot.cc,
+      ...input.snapshot.bcc,
+    ];
+    // Reject exhausted mailboxes before storing MIME. The team lock below decides concurrent sends.
+    if (input.snapshot.kind === "mailbox") {
+      await checkAgentRecipientBudget({
+        agentCredentialId: input.snapshot.agentCredentialId,
+        organizationId: input.organizationId,
+        recipientCount: recipients.length,
+        senderDomain,
+      });
+    }
     await assertOrganizationMailRecipientsNotSuppressed({
       organizationId: input.organizationId,
-      recipients: [
-        ...input.snapshot.to,
-        ...input.snapshot.cc,
-        ...input.snapshot.bcc,
-      ],
+      recipients,
     });
     const reusedRawObject =
       !retryContentChanged &&
@@ -386,23 +470,43 @@ export const sendPreparedMail = async (input: {
       raw,
       operation.snapshot?.sender ?? ""
     );
+    const prepared = operation;
     const claimed = await db.transaction(async (transaction) => {
       await transaction
         .select({ id: organization.id })
         .from(organization)
         .where(eq(organization.id, input.organizationId))
         .for("update");
+      let agentRecipientCount: number | null = null;
       try {
         await input.authorizeSender?.(fromAddress, transaction);
-        if (operation.snapshot !== null) {
+        if (prepared.snapshot !== null) {
+          const { snapshot } = prepared;
+          const senderDomain = await assertOrganizationOwnsVerifiedSenderDomain(
+            {
+              actorUserId: input.snapshot.actorUserId,
+              agentCredentialId: snapshot.agentCredentialId,
+              agentSecretVersion: input.agentSecretVersion,
+              mailboxId: snapshot.mailboxId,
+              organizationId: input.organizationId,
+              sender: fromAddress,
+            },
+            transaction
+          );
+          const recipients = [...snapshot.to, ...snapshot.cc, ...snapshot.bcc];
+          agentRecipientCount = await checkAgentRecipientBudget(
+            {
+              agentCredentialId: snapshot.agentCredentialId,
+              organizationId: input.organizationId,
+              recipientCount: recipients.length,
+              senderDomain,
+            },
+            transaction
+          );
           await assertOrganizationMailRecipientsNotSuppressed(
             {
               organizationId: input.organizationId,
-              recipients: [
-                ...operation.snapshot.to,
-                ...operation.snapshot.cc,
-                ...operation.snapshot.bcc,
-              ],
+              recipients,
             },
             transaction
           );
@@ -424,7 +528,7 @@ export const sendPreparedMail = async (input: {
           .set({ status: "rejected", updatedAt: new Date() })
           .where(
             and(
-              eq(organizationMailSendIdempotency.id, operation.id),
+              eq(organizationMailSendIdempotency.id, prepared.id),
               eq(
                 organizationMailSendIdempotency.requestHash,
                 input.requestHash
@@ -440,19 +544,20 @@ export const sendPreparedMail = async (input: {
         .set({
           attemptedAt: new Date(),
           snapshot:
-            operation.snapshot?.kind === "mailbox" &&
+            prepared.snapshot?.kind === "mailbox" &&
             input.snapshot.kind === "mailbox"
               ? {
-                  ...operation.snapshot,
+                  ...prepared.snapshot,
                   actorUserId: input.snapshot.actorUserId,
+                  agentRecipientCount: agentRecipientCount ?? undefined,
                 }
-              : operation.snapshot,
+              : prepared.snapshot,
           status: "submitting",
           updatedAt: new Date(),
         })
         .where(
           and(
-            eq(organizationMailSendIdempotency.id, operation.id),
+            eq(organizationMailSendIdempotency.id, prepared.id),
             eq(organizationMailSendIdempotency.requestHash, input.requestHash),
             eq(organizationMailSendIdempotency.status, "prepared")
           )
@@ -603,26 +708,7 @@ export const sendPreparedMail = async (input: {
       });
     }
   }
-  if (
-    (operation.status !== "accepted" && operation.status !== "completed") ||
-    operation.response === null
-  ) {
-    throw new ORPCError("CONFLICT", {
-      data: { deliveryUncertain: true },
-      message: UNCERTAIN_DELIVERY_MESSAGE,
-    });
-  }
-  try {
-    await completeMailSend(operation);
-  } catch (error) {
-    reportError(error, { operation: "mail:complete-send" });
-  }
-  return {
-    ...operation.response,
-    id: operation.id,
-    idempotent: !acceptedThisRequest,
-    threadId: operation.snapshot?.threadId ?? operation.id,
-  };
+  return await finishMailSend(operation, acceptedThisRequest);
 };
 
 export const recoverMailSends = async () => {

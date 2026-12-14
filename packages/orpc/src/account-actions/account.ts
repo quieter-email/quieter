@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { OrpcContext } from "../context";
 import { authorizeAccountChange, mcpAuthorizationSchema } from "./approval";
 import { bulkMailTools, chatBulkMailPrepareSchema } from "./bulk-mail";
-import type { ActionPolicy } from "./catalog";
+import type { ActionPolicy, ActionSpec } from "./catalog";
 import { orpcActions, parseActionInput, resolveOrpcAction } from "./catalog";
 import type {
   AccountActionApproval,
@@ -42,7 +42,7 @@ const CHAT_INLINE_ATTACHMENT_BYTES = 12 * 1024;
 
 const catalog = new Map(
   Object.entries(orpcActions).flatMap(([domain, actions]) =>
-    Object.entries(actions).flatMap(([name, spec]) => {
+    Object.entries<ActionSpec>(actions).flatMap(([name, spec]) => {
       if (spec === "internal") {
         return [];
       }
@@ -139,6 +139,18 @@ const permitsMcpAction = (
     return true;
   }
   const { mailboxes, permissions } = access;
+  if (domain === "agentInboxes") {
+    if (mailboxes.kind !== "all" || !permissions.manage) {
+      return false;
+    }
+    if (action === "agentInboxes.setSending") {
+      return permissions.send;
+    }
+    if (action === "agentInboxes.revoke" || action === "agentInboxes.retire") {
+      return permissions.delete;
+    }
+    return true;
+  }
   if (domain === "billing" || domain === "organizationMailUsage") {
     return permissions.billing;
   }
@@ -667,6 +679,20 @@ export const registerAccountActionTools = (
         typeof options.context === "function"
           ? options.context()
           : options.context;
+      if (entry.domain === "agentInboxes" && entry.policy !== "read") {
+        const { previewAgentInboxChange } = await import("./agent-inboxes");
+        const details = await previewAgentInboxChange(
+          account.id,
+          args.action,
+          z.record(z.string(), z.unknown()).parse(parsed)
+        );
+        if (args.action === "agentInboxes.create") {
+          input = { ...input, expectedCanSend: details.canSend };
+        }
+        preview = details;
+        preparedReview = details;
+        approvalPayload = details;
+      }
       if (args.action === "mail.startManagedRuleBackfill") {
         const scope = backfillScopeSchema.parse(parsed);
         const previewRule = await resolveOrpcAction(
@@ -778,6 +804,22 @@ export const registerAccountActionTools = (
             "The send may still complete. Check Sent and call mail.getComposeSendStatus again. If the result stays unknown and the message is absent, retry only the original request with the same mailboxId and sendOperationId.",
           status: "unknown",
         });
+      }
+      if (args.action === "agentInboxes.provision") {
+        const { credentialId } = z
+          .object({ credentialId: z.uuid() })
+          .parse(result);
+        const { organizationId } = z
+          .object({ organizationId: z.string() })
+          .parse(parsed);
+        const url = new URL("/settings", webOrigin);
+        url.search = new URLSearchParams({
+          agentKeyId: credentialId,
+          organizationId,
+          organizationView: "agent-inboxes",
+          tab: "organization",
+        }).toString();
+        return toResult({ credentialId, webUrl: url.href });
       }
       if (args.action === "mail.getAttachment") {
         return toResult(

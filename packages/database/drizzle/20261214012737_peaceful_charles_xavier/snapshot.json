@@ -1,0 +1,54 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "2fcf8de1-4cdb-4ee9-bdac-8dc278751a34",
+  "prevIds": ["7e03ea09-05bb-477f-8a66-e66e62c441a0"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agentWebhook",
+        "agent_webhook_credential_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_webhook_credential_idx",
+        "n|idx|public.agent_webhook_credential_idx",
+        "e|idx|public.agent_webhook_credential_idx",
+        "n|rel|public.agent_webhook_credential_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agentWebhook",
+        "n|sch|public",
+        "n|col|public.agentWebhook.credentialId"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "agent_webhook_credential_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "credentialId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

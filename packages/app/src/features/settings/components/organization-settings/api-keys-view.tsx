@@ -217,7 +217,7 @@ const copyText = async (value: string) => {
   }
 };
 
-const CreatedApiKeyReveal = ({
+export const CreatedApiKeyReveal = ({
   createdKey,
   onClose,
   title,

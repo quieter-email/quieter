@@ -1,5 +1,6 @@
 import {
   ACCOUNT_API_PATH,
+  AGENT_INBOXES_API_PATH,
   API_COMPATIBILITY_DATE,
   API_VERSION_HEADER,
   MCP_API_PATH,
@@ -36,8 +37,8 @@ mail; suppressed recipients and domain verification are enforced.
 ## Surfaces
 
 - Landing page: ${siteUrl}/home
-- REST API: ${siteUrl}/openapi.json describes transactional mail and
-  signed-in account reads. Use a team API key for sending, delivery status,
+- REST API: ${siteUrl}/openapi.json describes transactional mail, agent inboxes
+  and signed-in account reads. Use a team API key for sending, delivery status,
   and suppressions at ${SEND_API_PATH}, ${MESSAGES_API_PATH}/{messageId},
   and ${SUPPRESSIONS_API_PATH}. Account reads under ${ACCOUNT_API_PATH}
   use a current Quieter session. Send ${API_VERSION_HEADER} set to
@@ -53,6 +54,11 @@ mail; suppressed recipients and domain verification are enforced.
   with "Authorization: Bearer YOUR_API_KEY" and ${API_VERSION_HEADER}
   ${API_COMPATIBILITY_DATE}. Existing \`send_email\` calls work with that
   credential. Delivery lookup and suppression listing are also available.
+- Agent inboxes use a dedicated agent key on ${MCP_API_PATH} or
+  ${AGENT_INBOXES_API_PATH}. Send "Authorization: Bearer YOUR_AGENT_KEY"
+  and ${API_VERSION_HEADER} ${API_COMPATIBILITY_DATE}. Start with
+  \`agent_inboxes_list\` on MCP or POST ${AGENT_INBOXES_API_PATH}/list
+  with an empty JSON object. The key can only access its own inboxes.
 - MCP setup and permissions: https://github.com/quieter-email/quieter/blob/main/docs/mcp.md
 - Sitemap of public pages: ${siteUrl}/sitemap.xml
 

@@ -1,9 +1,11 @@
 import { serverEnv } from "@quieter/env/server";
 import {
   ACCOUNT_API_PATH,
+  AGENT_INBOXES_API_PATH,
   API_COMPATIBILITY_DATE,
   API_VERSION_HEADER,
   MCP_API_PATH,
+  readApiBearerToken,
   SEND_API_PATH,
 } from "@quieter/mail/public-api";
 import { reportError } from "@quieter/observability";
@@ -55,6 +57,13 @@ const getRateLimitPolicy = (
   }
   if (pathname === "/api/waitlist") {
     return { group: "waitlist-ingress", limit: 60, windowMs: 60_000 };
+  }
+  if (
+    pathname.startsWith(`${AGENT_INBOXES_API_PATH}/`) ||
+    (pathname === MCP_API_PATH &&
+      readApiBearerToken(headers)?.startsWith("qai_") === true)
+  ) {
+    return { group: "agent-inbox-ip", limit: 240, windowMs: 60_000 };
   }
   if (
     pathname === SEND_API_PATH ||

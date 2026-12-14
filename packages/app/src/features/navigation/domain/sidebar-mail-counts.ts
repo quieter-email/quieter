@@ -88,7 +88,7 @@ export const useSidebarMailCounts = ({
   mailboxId: string | null;
   mailboxes: readonly Pick<
     UnifiedInboxMailbox,
-    "id" | "provider" | "connectionStatus" | "importantMailEnabled"
+    "archived" | "id" | "provider" | "connectionStatus" | "importantMailEnabled"
   >[];
   userId: string;
 }): ReadonlyMap<MailboxCategory, number> => {
@@ -99,7 +99,7 @@ export const useSidebarMailCounts = ({
       mailbox.connectionStatus === "connected" &&
       (userId !== "" || isSandboxMailboxId(mailbox.id)) &&
       (allInboxesActive
-        ? mailbox.provider !== "api" && !excludedIds.includes(mailbox.id)
+        ? isUnifiedMailboxIncluded(mailbox, excludedIds, "inbox")
         : mailbox.id === mailboxId)
   );
   const mailEntries = [...new Set(entries)];

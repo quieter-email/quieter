@@ -46,6 +46,7 @@
     "package:desktop": "vp run @quieter/desktop#package"
   },
   "devDependencies": {
+    "@aws-sdk/client-sesv2": "catalog:",
     "@quieter/cloudflare": "workspace:*",
     "@quieter/env": "workspace:*",
     "@resvg/resvg-js-cli": "2.6.2-beta.1",

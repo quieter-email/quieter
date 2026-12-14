@@ -9,6 +9,15 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { readRawMailObject } from "./raw-object";
+import { managedAllMailCondition } from "./visibility";
+
+type AttachmentRequest = {
+  limits?: { maxAttachmentBytes: number; maxRawBytes: number };
+  mailboxId: string;
+  messageId: string;
+  scope?: "all_mail";
+  userId: string;
+};
 
 export const readStoredAttachments = async (
   message: Parameters<typeof readRawMailObject>[0],
@@ -21,9 +30,15 @@ export const readStoredAttachments = async (
     | "contentId"
     | "inline"
     | "id"
-  >[]
+  >[],
+  limits?: AttachmentRequest["limits"]
 ) => {
-  const parts = await parseRawMailAttachments(await readRawMailObject(message));
+  const parts = await parseRawMailAttachments(
+    await readRawMailObject(
+      message,
+      limits ? { kind: "bounded", maxBytes: limits.maxRawBytes } : undefined
+    )
+  );
   return attachments.flatMap((attachment) => {
     const matches = parts.filter(
       (part, index) =>
@@ -51,13 +66,10 @@ export const readStoredAttachments = async (
 };
 
 export const getManagedMessageAttachments = async (
-  input: {
-    mailboxId: string;
-    messageId: string;
-    userId: string;
-  } & ({ attachmentId: string } | { attachmentIds: string[] })
+  input: AttachmentRequest &
+    ({ attachmentId: string } | { attachmentIds: string[] })
 ) => {
-  const { mailboxId, messageId } = input;
+  const { mailboxId, messageId, limits } = input;
   await getAuthorizedManagedMailbox(input);
   const attachmentIds =
     "attachmentId" in input ? [input.attachmentId] : input.attachmentIds;
@@ -69,6 +81,7 @@ export const getManagedMessageAttachments = async (
         rawObjectBucket: managedMailMessage.rawObjectBucket,
         rawObjectKey: managedMailMessage.rawObjectKey,
         rawObjectProvider: managedMailMessage.rawObjectProvider,
+        rawSizeBytes: managedMailMessage.rawSizeBytes,
         s3Bucket: managedMailMessage.s3Bucket,
         s3Key: managedMailMessage.s3Key,
       },
@@ -85,7 +98,8 @@ export const getManagedMessageAttachments = async (
       and(
         inArray(managedMailAttachment.id, attachmentIds),
         eq(managedMailAttachment.messageId, messageId),
-        eq(managedMailAttachment.mailboxId, mailboxId)
+        eq(managedMailAttachment.mailboxId, mailboxId),
+        input.scope === "all_mail" ? managedAllMailCondition : undefined
       )
     )
     .limit(attachmentIds.length);
@@ -93,18 +107,28 @@ export const getManagedMessageAttachments = async (
   if (first === undefined) {
     return [];
   }
+  if (
+    limits &&
+    ((first.message.rawSizeBytes ?? 0) > limits.maxRawBytes ||
+      records.some(
+        ({ attachment }) => attachment.size > limits.maxAttachmentBytes
+      ))
+  ) {
+    throw new ORPCError("PAYLOAD_TOO_LARGE", {
+      message:
+        "This attachment or its original message exceeds the download limit.",
+    });
+  }
   return await readStoredAttachments(
     first.message,
-    records.map(({ attachment }) => attachment)
+    records.map(({ attachment }) => attachment),
+    limits
   );
 };
 
-export const getManagedMessageAttachment = async (input: {
-  attachmentId: string;
-  mailboxId: string;
-  messageId: string;
-  userId: string;
-}) => {
+export const getManagedMessageAttachment = async (
+  input: AttachmentRequest & { attachmentId: string }
+) => {
   const [attachment] = await getManagedMessageAttachments(input);
   if (attachment === undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Attachment not found." });

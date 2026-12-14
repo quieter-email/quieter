@@ -108,6 +108,7 @@ type MailSidebarProps = {
     id: string;
     kind: "division" | "organization" | "unassigned";
     mailboxes: {
+      archived?: boolean;
       capabilities: MailboxCapabilities;
       connectionStatus: "connected" | "needs_reconnect";
       divisionName?: string | null;

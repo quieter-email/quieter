@@ -6,11 +6,14 @@ import type { DatabaseTransaction } from "@quieter/database/client";
 import { inboundMailDomainReady } from "@quieter/database/mail-domain-state";
 import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import {
+  agentMailbox,
   mailboxDepartureOwnerIds,
+  mailboxPersonalContextOwner,
   managedMailboxSoleOwner,
 } from "@quieter/database/mailbox-ownership";
 import type { MailboxGrantRole } from "@quieter/database/schema";
 import {
+  agentInbox,
   mailbox,
   mailboxAutomationSettings,
   mailboxDivisionGrant,
@@ -23,10 +26,12 @@ import {
   organizationMailboxPreferences,
   user,
 } from "@quieter/database/schema";
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { activeInbox } from "../agent-inboxes/access";
 import { assertDomainBillingAccess } from "../mail-domain/billing";
+import { assertCustomerMailDomain } from "../mail-domain/ownership";
 import { listMailUpdateRecipients } from "../mail-updates";
 import { revokeManagedImapCredentialsForUsers } from "../managed-mail/imap/revocation";
 import { assertOrganizationManager } from "../organization/divisions";
@@ -35,6 +40,7 @@ import {
   getStrongestMailboxGrantRole,
   MAILBOX_PROVIDER_MANAGED,
 } from "./access";
+import { activeAgentMailbox } from "./agent-restrictions";
 import {
   effectiveMailboxPreference,
   mailboxPreferenceOverrides,
@@ -45,6 +51,7 @@ import {
   canonicalizeMailboxSwitcherOrder,
   getUserMailboxPreferences,
 } from "./preferences";
+import { lockMailboxAddress } from "./sender";
 
 const normalizeEmailAddress = (emailAddress: string) =>
   emailAddress.trim().toLowerCase();
@@ -55,6 +62,8 @@ const getManagedMailboxRecord = async (
 ) => {
   const [record] = await database
     .select({
+      activeAgentMailbox,
+      agentMailbox,
       canAssignFirstOwner: sql<boolean>`(
         ${mailbox.managedOwnerUserId} is null
         and not exists (
@@ -281,7 +290,7 @@ const writeMailboxAccessGrant = async (
   }
 };
 
-const enqueueManagedMailboxMemory = async (
+export const enqueueManagedMailboxMemory = async (
   tx: DatabaseTransaction,
   mailboxId: string,
   previousOwnerId: string | null
@@ -291,13 +300,101 @@ const enqueueManagedMailboxMemory = async (
       public.mail_maintenance_enqueue('memory-enroll', extract(epoch from statement_timestamp()) * 1000, ${mailboxId}),
       public.mail_maintenance_enqueue('memory-bootstrap', extract(epoch from statement_timestamp()) * 1000)
     from (
-      select ${managedMailboxSoleOwner} as owner_id
+      select ${mailboxPersonalContextOwner} as owner_id
       from ${mailbox}
       where ${mailbox.id} = ${mailboxId} and ${mailbox.status} = 'connected'
     ) as eligibility
     where eligibility.owner_id is not null
       and eligibility.owner_id is distinct from ${previousOwnerId}::text
   `);
+};
+
+export const insertManagedMailbox = async (
+  tx: DatabaseTransaction,
+  input: {
+    displayName: string | null;
+    domainId: string | null;
+    emailAddress: string;
+    grants?: ManagedMailboxAccessGrant[];
+    includeApiSentMessages?: boolean;
+    mailboxId: string;
+    memberId: string;
+    now: Date;
+    organizationId: string;
+    userId: string;
+  }
+) => {
+  const { emailAddress, mailboxId, now } = input;
+  await lockMailboxAddress(tx, emailAddress);
+  const [reservation] = await tx
+    .select({
+      domainId: agentInbox.domainId,
+      id: agentInbox.id,
+      mailboxId: agentInbox.mailboxId,
+    })
+    .from(agentInbox)
+    .where(eq(agentInbox.emailAddress, emailAddress))
+    .limit(1);
+  if (reservation !== undefined) {
+    if (
+      reservation.mailboxId !== null ||
+      reservation.domainId === null ||
+      input.domainId === null ||
+      reservation.domainId === input.domainId
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message: "This address is reserved for an agent inbox.",
+      });
+    }
+    // A new domain claim releases the address, but the original operation still counts.
+    await tx
+      .update(agentInbox)
+      .set({ emailAddress: null })
+      .where(eq(agentInbox.id, reservation.id));
+  }
+  const [createdMailbox] = await tx
+    .insert(mailbox)
+    .values({
+      createdAt: now,
+      displayName: input.displayName ? input.displayName.trim() : null,
+      emailAddress,
+      id: mailboxId,
+      includeApiSentMessages: input.includeApiSentMessages ?? false,
+      includeApiSentMessagesOverride: input.includeApiSentMessages,
+      organizationId: input.organizationId,
+      provider: MAILBOX_PROVIDER_MANAGED,
+      status: "connected",
+      updatedAt: now,
+    })
+    .onConflictDoNothing({ target: mailbox.emailAddress })
+    .returning({ id: mailbox.id });
+  if (createdMailbox === undefined) {
+    throw new ORPCError("CONFLICT", {
+      message: emailAddress.startsWith("*@")
+        ? "A mailbox already exists for the whole domain. You can turn on catch-all delivery in the domain settings."
+        : "A mailbox already uses this address.",
+    });
+  }
+  await tx.insert(mailboxGrant).values({
+    createdAt: now,
+    id: randomUUID(),
+    mailboxId,
+    memberId: input.memberId,
+    role: "manager",
+    updatedAt: now,
+    userId: input.userId,
+  });
+  await tx
+    .insert(mailboxOwnership)
+    .values({ mailboxId, memberId: input.memberId });
+  for (const grant of input.grants ?? []) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Keep each grant in the mailbox creation transaction.
+    await writeMailboxAccessGrant(
+      tx,
+      { mailboxId, organizationId: input.organizationId },
+      grant
+    );
+  }
 };
 
 export const createManagedMailboxInputSchema =
@@ -338,6 +435,7 @@ export const createManagedMailbox = async (
     parsed.data.emailAddress ?? `*@${parsed.data.domain}`
   );
   const domain = emailAddress.split("@")[1] ?? "";
+  assertCustomerMailDomain(domain);
 
   const mailboxId = randomUUID();
   const now = new Date();
@@ -400,50 +498,19 @@ export const createManagedMailbox = async (
       });
     }
 
-    const [createdMailbox] = await tx
-      .insert(mailbox)
-      .values({
-        createdAt: now,
-        displayName: input.displayName ? input.displayName.trim() : null,
-        emailAddress,
-        id: mailboxId,
-        includeApiSentMessages: input.includeApiSentMessages ?? false,
-        includeApiSentMessagesOverride: input.includeApiSentMessages,
-        organizationId: input.organizationId,
-        provider: MAILBOX_PROVIDER_MANAGED,
-        status: "connected",
-        updatedAt: now,
-      })
-      .onConflictDoNothing({ target: mailbox.emailAddress })
-      .returning({ id: mailbox.id });
-    if (createdMailbox === undefined) {
-      throw new ORPCError("CONFLICT", {
-        message:
-          parsed.data.domain === undefined
-            ? "A mailbox already uses this address."
-            : "A mailbox already exists for the whole domain. You can turn on catch-all delivery in the domain settings.",
-      });
-    }
-    await tx.insert(mailboxGrant).values({
-      createdAt: now,
-      id: randomUUID(),
+    await insertManagedMailbox(tx, {
+      displayName: input.displayName ?? null,
+      domainId: receivingDomain.id,
+      emailAddress,
+      grants,
+      includeApiSentMessages: input.includeApiSentMessages,
       mailboxId,
       memberId: creatorMembership.id,
-      role: "manager",
-      updatedAt: now,
+      now,
+      organizationId: input.organizationId,
       userId: input.userId,
     });
-    await tx
-      .insert(mailboxOwnership)
-      .values({ mailboxId, memberId: creatorMembership.id });
-    for (const grant of grants) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Keep each grant in the mailbox creation transaction.
-      await writeMailboxAccessGrant(
-        tx,
-        { mailboxId, organizationId: input.organizationId },
-        grant
-      );
-    }
+    await enqueueManagedMailboxMemory(tx, mailboxId, null);
     if (input.receiveWholeDomain === true) {
       await tx
         .update(mailDomain)
@@ -454,7 +521,6 @@ export const createManagedMailbox = async (
         })
         .where(eq(mailDomain.id, receivingDomain.id));
     }
-    await enqueueManagedMailboxMemory(tx, mailboxId, null);
     return await listMailUpdateRecipients(mailboxId, tx);
   });
   return { affectedUserIds, mailboxId };
@@ -585,6 +651,7 @@ export const listDomainCatchAllTargets = async (input: {
       and(
         eq(mailbox.organizationId, mailDomain.organizationId),
         eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
+        not(agentMailbox),
         or(
           isNull(managedMailboxSoleOwner),
           eq(managedMailboxSoleOwner, input.userId)
@@ -606,8 +673,11 @@ export const getManagedMailboxDetails = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
-  const { canAssignFirstOwner, ...selectedMailbox } =
-    await assertManagedMailboxConfigurator(input.mailboxId, input.userId);
+  const {
+    canAssignFirstOwner,
+    activeAgentMailbox: lockedAccess,
+    ...selectedMailbox
+  } = await assertManagedMailboxConfigurator(input.mailboxId, input.userId);
   const [
     authorized,
     directGrants,
@@ -756,7 +826,8 @@ export const getManagedMailboxDetails = async (input: {
     accessByUser.set(userId, access);
   }
   return {
-    canManageAccess: authorized?.role === "manager" || canAssignFirstOwner,
+    canManageAccess:
+      !lockedAccess && (authorized?.role === "manager" || canAssignFirstOwner),
     directGrants,
     divisionGrants: selectedMailbox.ownerUserId === null ? divisionGrants : [],
     mailbox: {
@@ -867,6 +938,11 @@ export const updateManagedMailbox = async (input: {
       input.userId,
       tx
     );
+    if (selectedMailbox.agentMailbox && input.includeApiSentMessages === true) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Agent inboxes cannot import team API messages.",
+      });
+    }
     if (input.includeApiSentMessages !== undefined) {
       await getAuthorizedManagedMailbox(
         {
@@ -950,6 +1026,12 @@ export const changeManagedMailboxAccess = async (input: {
       .from(mailbox)
       .where(eq(mailbox.id, mailboxId))
       .for("update");
+    // An extension can still hold the inbox lock when the previous lifetime ends.
+    const [locked] = await tx
+      .select({ active: sql<boolean>`${activeInbox}` })
+      .from(agentInbox)
+      .where(eq(agentInbox.mailboxId, mailboxId))
+      .for("update");
     const selectedMailbox = await getAuthorizedManagedMailbox(
       { mailboxId, requiredRoles: ["manager"], userId },
       tx
@@ -971,6 +1053,11 @@ export const changeManagedMailboxAccess = async (input: {
       );
       return record;
     });
+    if (locked?.active) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Retire this agent inbox before changing its access.",
+      });
+    }
     const scope = { mailboxId, organizationId: selectedMailbox.organizationId };
     // Grant deletions also enroll through a database trigger for membership cascades.
     const enqueueAfterChange = grant.role !== null || grant.kind === "everyone";
