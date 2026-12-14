@@ -282,7 +282,9 @@ const describeCredential = (
   const domains = getAgentCredentialDomains(credential, overview);
   return [
     count,
-    domains.length === 0 ? "no domains" : domains.join(" and "),
+    domains.length === 0
+      ? "no domains available for new inboxes"
+      : domains.join(" and "),
     ...(credential.expiresAt === null
       ? []
       : [`expires ${formatAgentDate(credential.expiresAt, now)}`]),
@@ -527,14 +529,19 @@ const AgentKeyDetailPage = ({
             }
             title="Sending"
           >
-            Let the agent send and reply from its inboxes. Counts toward team
-            sending limits.
+            {credential.issuedByYou
+              ? "Let the agent send and reply from its inboxes. Counts toward team sending limits."
+              : "Team owners can turn sending off. Only the person who issued this key can turn it on."}
           </SettingsRow>
           <SettingsRow title="Allowed domains">
-            {[...domains, ...unavailable].join(", ") || "None available"}
+            {domains.length || unavailable.length
+              ? domains.join(", ")
+              : "None available"}
             {unavailable.length > 0 && (
               <span className="block">
-                Unavailable for new inboxes: {unavailable.join(", ")}
+                {unavailable.join(", ")}{" "}
+                {unavailable.length === 1 ? "is" : "are"} unavailable for new
+                inboxes.
               </span>
             )}
           </SettingsRow>
