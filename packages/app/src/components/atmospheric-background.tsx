@@ -25,10 +25,12 @@ type AtmosphericBackgroundProps = {
   interactive?: boolean;
   dpr?: number;
   maxFps?: number;
+  /** Composite the light field over black instead of the parent surface. */
+  opaque?: boolean;
   className?: string;
   /** Texture in the light field. Default 1. */
   grain?: number;
-  variant?: "default" | "closing";
+  variant?: "default" | "closing" | "hero";
   vignette?: boolean;
   /** Light-field strength. Default 1. */
   intensity?: number;
@@ -155,6 +157,7 @@ type AtmosphericShaderParams = {
   fadeBottom: number;
   danger: number;
   closing: number;
+  hero: number;
   vignette: number;
   mood: number;
   hardness: number;
@@ -190,6 +193,7 @@ export const AtmosphericBackground = ({
   intensity = 1,
   interactive = false,
   maxFps,
+  opaque = false,
   danger,
   variant = "default",
   vignette = true,
@@ -248,12 +252,15 @@ export const AtmosphericBackground = ({
       window.addEventListener("blur", handlePointerBlur);
     }
     const [sx, sy, sz] = session.seed;
-    const closing = variant === "closing";
+    const hero = variant === "hero";
+    const closing = variant === "closing" || hero;
     const motionSpeed = closing ? 0.7 : 1;
 
     const layoutX = f32(f32(sx - 0.5) * 0.55);
     const layoutY = f32(f32(sy - 0.5) * 0.55 - (closing ? 0.12 : 0));
-    const angA = f32((closing ? 0.34 : -0.22) + f32(sx - 0.5) * 0.55);
+    const angA = hero
+      ? 0.12 + sx * 0.16
+      : f32((closing ? 0.34 : -0.22) + f32(sx - 0.5) * 0.55);
     const angB = f32(0.48 + f32(sy - 0.5) * 0.7);
     const angC = f32(-0.61 + f32(sz - 0.5) * 0.65);
     const cosA: [number, number] = [f32(Math.cos(angA)), f32(Math.sin(angA))];
@@ -290,11 +297,12 @@ export const AtmosphericBackground = ({
       shaderParams.pointer[1] += (pointerY - shaderParams.pointer[1]) * 0.06;
       shaderParams.pointerStrength +=
         (pointerStrength - shaderParams.pointerStrength) * 0.05;
-      const currentGpu = gpuContext;
       const currentSurface = canvasSurface;
       const currentEffect = atmosphericEffect;
-      currentEffect.set({ params: shaderParams });
-      const submitted = frame(currentGpu, (currentFrame) => {
+      const params = shaderParams;
+      const submitted = frame(gpuContext, (currentFrame) => {
+        // The surface updates resolution at frame start, before this callback.
+        currentEffect.set({ params });
         currentFrame.pass(currentSurface, currentEffect);
       });
       if (maxFps !== undefined || !firstFrameReady) {
@@ -369,7 +377,8 @@ export const AtmosphericBackground = ({
 
         gpuContext = nextGpu;
         const nextSurface = surface(nextGpu, canvas, {
-          clearColor: [0, 0, 0, 0],
+          alphaMode: opaque ? "opaque" : "premultiplied",
+          clearColor: [0, 0, 0, opaque ? 1 : 0],
           dpr: dpr ?? [1, 2],
           label: "atmospheric-background",
         });
@@ -391,8 +400,9 @@ export const AtmosphericBackground = ({
           fadeTop: fadeTop === true ? 1 : 0,
           grain,
           hardness: initialGlobals.hardness,
+          hero: hero ? 1 : 0,
           intensity,
-          layoutOffset: [layoutX, layoutY],
+          layoutOffset: [layoutX, hero ? 0 : layoutY],
           mood: initialGlobals.mood,
           phase: [
             initialGlobals.phaseA,
@@ -480,6 +490,7 @@ export const AtmosphericBackground = ({
     intensity,
     interactive,
     maxFps,
+    opaque,
     session,
     variant,
     vignette,
