@@ -503,7 +503,10 @@ const DivisionDetailView = ({
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection description="Mailbox access" title="Members">
+      <SettingsSection
+        description="Members share this division’s access. To give the division access, open a mailbox in Mailboxes."
+        title="Members"
+      >
         <SettingsCard>
           {members.length > 0 ? (
             <SettingsInsetRows>

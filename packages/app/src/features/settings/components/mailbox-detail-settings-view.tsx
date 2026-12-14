@@ -66,7 +66,10 @@ export const MailboxDetailSettingsView = ({
         isAccessLoading={isAccessLoading}
         isContentManager={isContentManager}
         mailboxId={mailboxId}
-        managedMailboxQuery={managedMailboxQuery}
+        managedMailboxQuery={{
+          data: managedDetails,
+          error: managedMailboxQuery.error,
+        }}
         setManagedMailboxPreferenceMutation={asSettingsMutation(
           mutations.setManagedMailboxPreferenceMutation
         )}
