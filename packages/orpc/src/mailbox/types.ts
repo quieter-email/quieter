@@ -17,6 +17,7 @@ export type MailboxDivisionGrantSummary = {
 };
 
 export type MailboxListItem = MailboxGroupMetadata & {
+  archived: boolean;
   hasOtherAccess: boolean;
   capabilities: MailboxCapabilities;
   connectionStatus: "connected" | "needs_reconnect";

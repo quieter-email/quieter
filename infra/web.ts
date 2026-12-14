@@ -100,7 +100,6 @@ class WebTanStackStart extends sst.cloudflare.TanStackStart {
 
 export const createWeb = (
   appDatabase: ReturnType<typeof createAppDatabase>,
-  webSecretBindings: SstLinkable[],
   runtimeEnvironment: Record<string, $util.Input<string>>,
   links: SstLinkable[],
   nativeBindings: {
@@ -181,6 +180,11 @@ export const createWeb = (
     VITE_SENTRY_DSN: getEnvironmentValue("VITE_SENTRY_DSN", ""),
     ...runtimeEnvironment,
   };
+  const webSecrets = Object.fromEntries(
+    Object.entries(nativeBindings.secretBindings).filter(
+      ([name]) => name !== "AGENT_WEBHOOK_ENCRYPTION_KEY"
+    )
+  );
   const nativeWeb = nativeMode
     ? createNativeWeb({
         accountId: commandEnv.CLOUDFLARE_DEFAULT_ACCOUNT_ID ?? "",
@@ -188,13 +192,14 @@ export const createWeb = (
         linkPermissions: links,
         runtimeEnvironment: environment,
         ...nativeBindings,
+        secretBindings: webSecrets,
       })
     : null;
   const legacyWebEnvironment = {
     ...environment,
     QUIETER_BUILD_ID: commandEnv.QUIETER_BUILD_ID ?? `local-${stage}`,
   };
-  const releaseLinks = [...webSecretBindings, appDatabase, ...links];
+  const releaseLinks = [...Object.values(webSecrets), appDatabase, ...links];
   const publicServices = $dev
     ? null
     : {

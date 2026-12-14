@@ -318,7 +318,7 @@ export const ManagedMailboxDetailSettings = ({
                 {catchAllDomain === null ? "Off" : "On"}
               </Pill>
             </div>
-            {isContentManager && (
+            {isContentManager && !details.mailbox.agentMailbox && (
               <MailboxPreferenceOverrideRow
                 emailAddress={emailAddress}
                 hasAutomationAccess={hasAutomationAccess}

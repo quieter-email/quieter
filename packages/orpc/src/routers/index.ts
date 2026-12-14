@@ -9,6 +9,12 @@ export const appRouter = {
         })
       )
   ),
+  agentInboxes: lazy(
+    async () =>
+      await import("./agent-inboxes").then(({ agentInboxesRouter }) => ({
+        default: agentInboxesRouter,
+      }))
+  ),
   ai: lazy(
     async () =>
       await import("./ai").then(({ aiRouter }) => ({ default: aiRouter }))

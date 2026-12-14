@@ -1,6 +1,7 @@
 "use client";
 
 import { getMailboxDisplayTitle } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
+import { agentInboxesQueryOptions } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
 import { organizationMailDomainQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import {
@@ -27,6 +28,7 @@ type Crumb = {
 
 export const SettingsBreadcrumbs = () => {
   const {
+    agentKeyId,
     tab,
     connectorProvider,
     mailboxId,
@@ -49,6 +51,15 @@ export const SettingsBreadcrumbs = () => {
     ...organizationMailDomainQueryOptions(organizationId, domainId),
     enabled: isDomainDetail,
   });
+  const isAgentKeyDetail =
+    tab === "organization" &&
+    organizationView === "agent-inboxes" &&
+    agentKeyId !== "" &&
+    organizationId !== "";
+  const { data: agentInboxes } = useQuery({
+    ...agentInboxesQueryOptions(organizationId, agentKeyId),
+    enabled: isAgentKeyDetail,
+  });
   const isTeamDetail = tab === "organization" && organizationId !== "";
   if (
     ((tab === "mailboxes" || isTeamDetail) && organizationsState.isPending) ||
@@ -58,6 +69,7 @@ export const SettingsBreadcrumbs = () => {
     return <SettingsBreadcrumbSkeleton />;
   }
   const baseSearch = {
+    agentKeyId: "",
     connectorProvider: undefined,
     domainId: "",
     mailboxId: "",
@@ -165,12 +177,23 @@ export const SettingsBreadcrumbs = () => {
           subsection = section === "usage" ? "Team safety limits" : "";
         } else if (view === "domains" && domainId !== "") {
           subsection = domain?.domain.domain ?? "Domain";
+        } else if (isAgentKeyDetail) {
+          subsection =
+            agentInboxes?.credentials.find(
+              (credential) => credential.id === agentKeyId
+            )?.name ?? "Key";
         }
         if (subsection && subsection !== sectionLabel) {
           crumbs.push({
             id: "team-subsection",
             label: subsection,
-            search: { ...teamSearch, domainId, organizationView, section },
+            search: {
+              ...teamSearch,
+              agentKeyId,
+              domainId,
+              organizationView,
+              section,
+            },
           });
         }
       }

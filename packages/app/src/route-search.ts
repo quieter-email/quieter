@@ -145,6 +145,7 @@ const billingReturnFields = {
 
 export const settingsSearchSchema = z.object({
   ...billingReturnFields,
+  agentKeyId: z.string().trim().catch("").default(""),
   connector: connectorOAuthOutcome,
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid provider links open the connected apps overview.
   connectorProvider: connectorProviderSchema.optional().catch(undefined),

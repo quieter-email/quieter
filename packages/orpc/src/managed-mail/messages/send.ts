@@ -31,6 +31,12 @@ import { OrganizationMailSendError } from "../../organization-mail-policy";
 import { hashRequest } from "../../request-hash";
 
 export const sendManagedMailboxMessage = async (input: {
+  agent?: {
+    secretVersion: string;
+    credentialId: string;
+    idempotencyKey: string;
+    requestHash: string;
+  };
   mailboxId: string;
   message: z.infer<typeof composeMessageInputSchema>;
   userId: string;
@@ -48,22 +54,26 @@ export const sendManagedMailboxMessage = async (input: {
   }
   const { message } = input;
   const requestedAddress = message.senderAddress?.trim().toLowerCase();
-  const idempotencyKey = `compose:${input.mailboxId}:${message.sendOperationId ?? message.localId}`;
-  const [prior] = await db
-    .select({
-      sender: sql<
-        string | null
-      >`${organizationMailSendIdempotency.snapshot}->>'sender'`,
-      status: organizationMailSendIdempotency.status,
-    })
-    .from(organizationMailSendIdempotency)
-    .where(
-      and(
-        eq(organizationMailSendIdempotency.organizationId, organizationId),
-        eq(organizationMailSendIdempotency.idempotencyKey, idempotencyKey)
-      )
-    )
-    .limit(1);
+  const idempotencyKey =
+    input.agent?.idempotencyKey ??
+    `compose:${input.mailboxId}:${message.sendOperationId ?? message.localId}`;
+  const [prior] = input.agent
+    ? []
+    : await db
+        .select({
+          sender: sql<
+            string | null
+          >`${organizationMailSendIdempotency.snapshot}->>'sender'`,
+          status: organizationMailSendIdempotency.status,
+        })
+        .from(organizationMailSendIdempotency)
+        .where(
+          and(
+            eq(organizationMailSendIdempotency.organizationId, organizationId),
+            eq(organizationMailSendIdempotency.idempotencyKey, idempotencyKey)
+          )
+        )
+        .limit(1);
   const draftId = message.draftId ?? `draft:${message.localId}`;
   const [draft] = await db
     .select({
@@ -100,21 +110,23 @@ export const sendManagedMailboxMessage = async (input: {
       };
     })
   );
-  const requestHash = hashRequest({
-    bodyHtml: normalizeComposeBodyHtml(message),
-    bodyText: message.bodyText,
-    files,
-    followUpReminder: message.followUpReminder,
-    headers: message.headers,
-    recipients: message.recipients,
-    replyContext: message.replyContext,
-    senderAddress:
-      requestedAddress === selectedMailbox.emailAddress.toLowerCase()
-        ? undefined
-        : requestedAddress || undefined,
-    senderName: message.senderName?.trim() || undefined,
-    subject: message.subject,
-  });
+  const requestHash =
+    input.agent?.requestHash ??
+    hashRequest({
+      bodyHtml: normalizeComposeBodyHtml(message),
+      bodyText: message.bodyText,
+      files,
+      followUpReminder: message.followUpReminder,
+      headers: message.headers,
+      recipients: message.recipients,
+      replyContext: message.replyContext,
+      senderAddress:
+        requestedAddress === selectedMailbox.emailAddress.toLowerCase()
+          ? undefined
+          : requestedAddress || undefined,
+      senderName: message.senderName?.trim() || undefined,
+      subject: message.subject,
+    });
   if (draft !== undefined) {
     const [boundSend] = await db
       .select()
@@ -182,6 +194,7 @@ export const sendManagedMailboxMessage = async (input: {
   const parsed = await parseRawMailMessage(raw);
   try {
     const result = await sendPreparedMail({
+      agentSecretVersion: input.agent?.secretVersion,
       authorizeSender: async (address, transaction) => {
         await resolveComposeSenderAddress(
           { mailbox: selectedMailbox, mode: "send", senderAddress: address },
@@ -196,6 +209,7 @@ export const sendManagedMailboxMessage = async (input: {
       requestHash,
       snapshot: {
         actorUserId: input.userId,
+        agentCredentialId: input.agent?.credentialId,
         attachments: parsed.attachments.map((attachment, partIndex) => ({
           ...attachment,
           partIndex,
@@ -231,7 +245,18 @@ export const sendManagedMailboxMessage = async (input: {
     };
   } catch (error) {
     if (error instanceof OrganizationMailSendError) {
-      throw new ORPCError(error.status === 403 ? "FORBIDDEN" : "BAD_REQUEST", {
+      if (error.code === "agent_send_limit" && input.agent) {
+        throw new ORPCError("AGENT_SEND_LIMIT", {
+          data: { retryAfterSeconds: error.retryAfterSeconds },
+          message: error.message,
+          status: 429,
+        });
+      }
+      if (error.status === 429) {
+        throw new ORPCError("TOO_MANY_REQUESTS", { message: error.message });
+      }
+      const code = error.status === 403 ? "FORBIDDEN" : "BAD_REQUEST";
+      throw new ORPCError(code, {
         message: error.message,
         status: error.status,
       });

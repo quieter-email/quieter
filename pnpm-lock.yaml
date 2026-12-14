@@ -371,6 +371,9 @@ importers:
 
   .:
     devDependencies:
+      '@aws-sdk/client-sesv2':
+        specifier: 'catalog:'
+        version: 3.1175.0
       '@quieter/cloudflare':
         specifier: workspace:*
         version: link:packages/cloudflare
@@ -1633,6 +1636,9 @@ importers:
       '@quieter/env':
         specifier: workspace:*
         version: link:../env
+      '@quieter/observability':
+        specifier: workspace:*
+        version: link:../observability
       css-tree:
         specifier: 3.2.1
         version: 3.2.1

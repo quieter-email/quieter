@@ -36,7 +36,11 @@ export const MailLayoutRegion = ({
   return (
     <m.div
       animate={open}
-      className={cn("grid", { "grid-cols-1": axis === "block" }, className)}
+      className={cn(
+        "grid",
+        { "grid-cols-1": axis === "block", "motion-reduce:hidden": !isPresent },
+        className
+      )}
       exit={reducedMotion ? undefined : closed}
       id={id}
       inert={!isPresent}

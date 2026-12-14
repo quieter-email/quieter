@@ -61,6 +61,35 @@ export default {
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
+    if (url.pathname === "/__dev/agent-webhook") {
+      try {
+        const input = z
+          .strictObject({
+            mailboxId: z.string().min(1).max(128),
+            status: z.literal([204, 410, 503]),
+          })
+          .safeParse(await readBoundedJson(request, 4096));
+        if (
+          !input.success ||
+          serverEnv.QUIETER_LOCAL_MAIL_TRANSPORT !== "fixture"
+        ) {
+          return new Response(null, { status: 400 });
+        }
+        const { runLocalAgentWebhook } =
+          await import("@quieter/orpc/agent-inboxes/local-webhook");
+        return Response.json(
+          await withRequestDatabaseClient(
+            async () =>
+              await runLocalAgentWebhook(
+                input.data.mailboxId,
+                input.data.status
+              )
+          )
+        );
+      } catch (error) {
+        return requestErrorResponse(error, "local-agent-webhook");
+      }
+    }
     if (url.pathname === "/__dev/mail-dispatch") {
       const { repairMailDispatch } = await import("./mail-dispatch-worker");
       await repairMailDispatch(env);

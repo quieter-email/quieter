@@ -2,9 +2,11 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { outboundMailDomainReady } from "@quieter/database/mail-domain-state";
-import { mailbox, mailDomain } from "@quieter/database/schema";
+import { agentInbox, mailbox, mailDomain } from "@quieter/database/schema";
 import { composeSenderAddressSchema } from "@quieter/mail/compose/sender";
 import { and, eq, ne, sql } from "drizzle-orm";
+
+import { currentAgentReservation } from "./agent-restrictions";
 
 export const mailboxSenderDomainJoin = and(
   eq(mailDomain.catchAllMailboxId, mailbox.id),
@@ -88,6 +90,14 @@ export const resolveComposeSenderAddress = async (
     .select({ id: mailbox.id })
     .from(mailbox)
     .where(and(eq(mailbox.emailAddress, address), ne(mailbox.id, id)))
+    .unionAll(
+      database
+        .select({ id: agentInbox.id })
+        .from(agentInbox)
+        .where(
+          and(eq(agentInbox.emailAddress, address), currentAgentReservation)
+        )
+    )
     .limit(1);
   if (owner !== undefined) {
     throw new ORPCError("BAD_REQUEST", {

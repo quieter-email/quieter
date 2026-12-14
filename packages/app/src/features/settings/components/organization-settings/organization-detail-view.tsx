@@ -1,5 +1,6 @@
 "use client";
 
+import { AgentInboxesView } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes-view";
 import { ApiKeysView } from "@quieter/app/features/settings/components/organization-settings/api-keys-view";
 import { DivisionsView } from "@quieter/app/features/settings/components/organization-settings/divisions-view";
 import {
@@ -192,6 +193,19 @@ export const OrganizationDetailView = ({
         onBack={onBackToOrganization}
         organization={fullOrganization}
       />
+    );
+  }
+
+  if (view === "agent-inboxes") {
+    return canUpdateOrganization ? (
+      <AgentInboxesView
+        key={organization.id}
+        organizationId={organization.id}
+      />
+    ) : (
+      <p className="text-body text-muted-fg">
+        Only admins and owners can manage agent inboxes.
+      </p>
     );
   }
 

@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 
 import {
+  agentCredential,
+  agentInbox,
   mailbox,
   mailboxDivisionGrant,
   mailboxGrant,
@@ -17,6 +19,15 @@ export const mailboxDepartureOwnerIds = sql<string[]>`array(
   join ${member} on ${member.id} = ${mailboxOwnership.memberId}
   where ${mailboxOwnership.mailboxId} = ${mailbox.id}
     and ${member.organizationId} = ${mailbox.organizationId}
+    and not exists (
+      select 1 from ${agentInbox}
+      join ${agentCredential} on ${agentCredential.id} = ${agentInbox.credentialId}
+      where ${agentInbox.mailboxId} = ${mailbox.id}
+        and ${agentInbox.organizationId} = ${member.organizationId}
+        and ${agentCredential.organizationId} = ${member.organizationId}
+        and ${agentCredential.memberId} = ${member.id}
+        and ${agentCredential.userId} = ${member.userId}
+    )
   union
   select min(${member.userId})
   from ${mailboxGrant}
@@ -71,7 +82,13 @@ export const managedMailboxSoleOwner = sql<string | null>`(
   limit 1
 )`;
 
+export const agentMailbox = sql<boolean>`exists (
+  select 1 from ${agentInbox}
+  where ${agentInbox.mailboxId} = ${mailbox.id}
+)`;
+
 export const mailboxPersonalContextOwner = sql<string | null>`case
   when ${mailbox.provider} = 'gmail' then ${mailbox.ownerUserId}
+  when ${agentMailbox} then null
   else ${managedMailboxSoleOwner}
 end`;

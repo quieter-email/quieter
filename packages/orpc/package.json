@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./agent-inboxes": "./src/agent-inboxes/service.ts",
+    "./agent-inboxes/local-webhook": "./src/agent-inboxes/local-webhook.ts",
+    "./agent-inboxes/webhooks": "./src/agent-inboxes/webhooks.ts",
     "./account-actions": "./src/account-actions/index.ts",
     "./control/authority": "./src/control/authority.ts",
     "./control/contracts": "./src/control/contracts.ts",

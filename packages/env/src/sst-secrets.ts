@@ -1,4 +1,5 @@
 export const activeSstSecretNames = {
+  AGENT_WEBHOOK_ENCRYPTION_KEY: "AgentWebhookEncryptionKey",
   APP_SITE_PASSWORD: "AppSitePassword",
   BETTER_AUTH_SECRET: "BetterAuthSecret",
   CLICKUP_CLIENT_ID: "ClickupClientId",

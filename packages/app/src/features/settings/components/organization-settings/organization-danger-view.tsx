@@ -71,6 +71,7 @@ export const OrganizationDangerView = ({
               />
             ) : (
               <LeaveOrganizationDialog
+                isManager={activeRole === "admin" || activeRole === "owner"}
                 onLeft={onLeftOrDeleted}
                 organization={fullOrganization}
               />

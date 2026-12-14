@@ -17,6 +17,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
     emptyStringAsUndefined: true,
     onValidationError: throwEnvironmentValidationError,
     runtimeEnvStrict: {
+      AGENT_WEBHOOK_ENCRYPTION_KEY: runtimeEnv.AGENT_WEBHOOK_ENCRYPTION_KEY,
       APP_SITE_PASSWORD: runtimeEnv.APP_SITE_PASSWORD,
       AWS_DEFAULT_REGION: runtimeEnv.AWS_DEFAULT_REGION,
       AWS_REGION: runtimeEnv.AWS_REGION,
@@ -76,6 +77,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       POLAR_PRODUCT_PRO_ID: runtimeEnv.POLAR_PRODUCT_PRO_ID,
       POLAR_SANDBOX: runtimeEnv.POLAR_SANDBOX,
       POLAR_WEBHOOK_SECRET: runtimeEnv.POLAR_WEBHOOK_SECRET,
+      QUIETER_AGENT_INBOXES_ENABLED: runtimeEnv.QUIETER_AGENT_INBOXES_ENABLED,
       QUIETER_AUTH_MAIL_MODE: runtimeEnv.QUIETER_AUTH_MAIL_MODE,
       QUIETER_AUTH_MAIL_SENDER: runtimeEnv.QUIETER_AUTH_MAIL_SENDER,
       QUIETER_BACKGROUND_MODEL: runtimeEnv.QUIETER_BACKGROUND_MODEL,
@@ -128,6 +130,10 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       VITE_SENTRY_DSN: runtimeEnv.VITE_SENTRY_DSN,
     },
     server: {
+      AGENT_WEBHOOK_ENCRYPTION_KEY: z
+        .string()
+        .regex(/^[\da-f]{64}(?:,[\da-f]{64})*$/iu)
+        .optional(),
       APP_SITE_PASSWORD: optionalString,
       AWS_DEFAULT_REGION: optionalString,
       AWS_REGION: optionalString,
@@ -189,6 +195,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       POLAR_PRODUCT_PRO_ID: optionalString,
       POLAR_SANDBOX: optionalBooleanString,
       POLAR_WEBHOOK_SECRET: optionalString,
+      QUIETER_AGENT_INBOXES_ENABLED: optionalBooleanString,
       QUIETER_AUTH_MAIL_MODE: z.enum(["api", "console"]).default("api"),
       QUIETER_AUTH_MAIL_SENDER: z.email().default("auth@quieter.email"),
       QUIETER_BACKGROUND_MODEL: optionalString,

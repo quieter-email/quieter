@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { assertLocalMailApiFixtureDatabase } from "@quieter/database/client";
 import type { MailSendSnapshot } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import { getSendEnvelopeAddress } from "@quieter/mail/send";
 
 export const assertLocalMailDomain = () => {
@@ -16,15 +17,20 @@ export const assertLocalMailDomain = () => {
 export const resolveLocalMailTransport = (
   snapshot: Pick<
     MailSendSnapshot,
-    "bcc" | "cc" | "kind" | "replyTo" | "sender" | "to"
+    "agentCredentialId" | "bcc" | "cc" | "kind" | "replyTo" | "sender" | "to"
   >
 ) => {
   if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "local") {
     return false;
   }
+  const sender = getSendEnvelopeAddress(snapshot.sender);
+  const hosted =
+    snapshot.kind === "mailbox" && sender.endsWith(`@${AGENT_INBOX_DOMAIN}`);
   if (
     serverEnv.QUIETER_LOCAL_MAIL_TRANSPORT !== "fixture" ||
-    snapshot.kind !== "api"
+    (snapshot.kind !== "api" &&
+      !hosted &&
+      snapshot.agentCredentialId === undefined)
   ) {
     throw new ORPCError("FORBIDDEN", {
       message:
@@ -32,13 +38,15 @@ export const resolveLocalMailTransport = (
     });
   }
   assertLocalMailApiFixtureDatabase();
-  const addresses = [
-    snapshot.sender,
-    ...snapshot.to,
-    ...snapshot.cc,
-    ...snapshot.bcc,
-    ...snapshot.replyTo,
-  ];
+  const addresses = [...snapshot.to, ...snapshot.cc, ...snapshot.bcc];
+  if (!hosted) {
+    addresses.push(sender);
+  }
+  for (const address of snapshot.replyTo) {
+    if (getSendEnvelopeAddress(address) !== sender) {
+      addresses.push(address);
+    }
+  }
   if (
     addresses.some(
       (address) =>

@@ -1,11 +1,12 @@
 import {
   API_VERSION_HEADER,
-  MCP_API_PATH,
+  getAgentApiRoute,
   stampApiCompatibility,
 } from "@quieter/mail/public-api";
 
 import { handleQuieterMcpRequest } from "./mcp/quieter-mcp.server";
 import { withCors } from "./mcp/transactional-mail-mcp.server";
+import { handleAgentInboxRequest } from "./public-http/agent-inbox-request";
 import {
   withPublicWorkerReporting,
   withPublicWorkerRequest,
@@ -15,12 +16,21 @@ const allowedMethods = new Set(["DELETE", "GET", "HEAD", "OPTIONS", "POST"]);
 
 export default withPublicWorkerReporting({
   async fetch(request, _env, ctx) {
-    const { pathname } = new URL(request.url);
-    if (pathname.replace(/\/+$/u, "") !== MCP_API_PATH) {
+    const route = getAgentApiRoute(new URL(request.url).pathname);
+    if (route === null) {
       return new Response(null, { status: 404 });
     }
 
     const response = await withPublicWorkerRequest(request, ctx, async () => {
+      if (route.kind === "agent-inbox") {
+        if (request.method !== "POST") {
+          return Response.json(
+            { code: "method_not_allowed", error: "Method not allowed." },
+            { headers: { allow: "POST" }, status: 405 }
+          );
+        }
+        return await handleAgentInboxRequest(request, route.action);
+      }
       if (!allowedMethods.has(request.method)) {
         return new Response(null, {
           headers: { allow: [...allowedMethods].join(", ") },
@@ -32,6 +42,12 @@ export default withPublicWorkerReporting({
         ctx.waitUntil(task);
       });
     });
+    if (route.kind === "agent-inbox") {
+      const stamped = stampApiCompatibility(response);
+      stamped.headers.set("cache-control", "private, no-store");
+      return request.method === "HEAD" ? new Response(null, stamped) : stamped;
+    }
+    response.headers.set("cache-control", "private, no-store");
     return request.headers.has(API_VERSION_HEADER)
       ? withCors(stampApiCompatibility(response))
       : response;

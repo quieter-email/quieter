@@ -1,0 +1,1 @@
+ALTER TABLE "agentWebhook" ADD COLUMN "skippedEvents" integer;

@@ -266,6 +266,10 @@ vi.mock(import("@quieter/env/server"), async (importOriginal) => {
     },
   };
 });
+vi.mock(import("../src/ai-memory-capture"), async (original) => ({
+  ...(await original()),
+  captureMailboxMessageMemory: async () => null,
+}));
 vi.mock(import("../src/mail-capture"), () => ({
   processGmailMailCapture: fixtures.capture,
 }));

@@ -1,0 +1,140 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1a98985f-fa7d-483d-b725-630139bc0460",
+  "prevIds": ["2fcf8de1-4cdb-4ee9-bdac-8dc278751a34"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "agentCredential", "operationId"],
+      "writes": [
+        "s|col|public.agentCredential.operationId",
+        "n|col|public.agentCredential.operationId",
+        "e|col|public.agentCredential.operationId"
+      ],
+      "reads": ["n|tbl|public.agentCredential", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "agentCredential", "requestHash"],
+      "writes": [
+        "s|col|public.agentCredential.requestHash",
+        "n|col|public.agentCredential.requestHash",
+        "e|col|public.agentCredential.requestHash"
+      ],
+      "reads": ["n|tbl|public.agentCredential", "n|sch|public"]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "agentCredential", "keyHash"],
+      "writes": ["s|colprop|public.agentCredential.keyHash.notNull"],
+      "reads": [
+        "n|tbl|public.agentCredential",
+        "n|sch|public",
+        "n|col|public.agentCredential.keyHash"
+      ],
+      "sqlHash": "b5e26b07148452ad"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agentCredential",
+        "agent_credential_operation_unique"
+      ],
+      "writes": [
+        "s|idx|public.agent_credential_operation_unique",
+        "n|idx|public.agent_credential_operation_unique",
+        "e|idx|public.agent_credential_operation_unique",
+        "n|rel|public.agent_credential_operation_unique"
+      ],
+      "reads": [
+        "n|tbl|public.agentCredential",
+        "n|sch|public",
+        "n|col|public.agentCredential.organizationId",
+        "n|col|public.agentCredential.userId",
+        "n|col|public.agentCredential.operationId"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "operationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "requestHash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "agent_credential_operation_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organizationId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "operationId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"agentCredential\",\"keyHash\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

@@ -48,6 +48,11 @@ export const TEAM_SETTINGS_NAV = [
   },
   { title: "Usage & limits", view: "billing" },
   { title: "API keys", view: "api-keys" },
+  {
+    requiresOrganizationUpdate: true,
+    title: "Agent inboxes",
+    view: "agent-inboxes",
+  },
 ] as const satisfies readonly {
   requiresOrganizationUpdate?: boolean;
   title: string;
@@ -89,6 +94,7 @@ export const settingsDestinationSearch = (
   destination: SettingsDestination,
   teamId: string
 ) => ({
+  agentKeyId: "",
   connectorProvider: undefined,
   domainId: "",
   mailboxId: destination.mailboxId ?? "",

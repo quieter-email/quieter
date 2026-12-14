@@ -45,7 +45,7 @@ export const humanizeToolName = (name: string) =>
     .replaceAll("-", " ")
     .replace(/^./u, (character) => character.toUpperCase());
 
-export const actionEffects: Record<
+const actionEffects: Record<
   QuieterActionReview["effect"],
   { confirm: string; consequence: string; destructive: boolean; title: string }
 > = {
@@ -79,6 +79,55 @@ export const actionEffects: Record<
     destructive: false,
     title: "Confirm this change?",
   },
+};
+
+export const getActionEffect = (review: QuieterActionReview) => {
+  switch (review.action) {
+    case "agentInboxes.revoke": {
+      return {
+        confirm: "Revoke",
+        consequence:
+          "This permanently stops the agent’s access. Check whether its inboxes will also retire.",
+        destructive: true,
+        title: "Revoke this agent key?",
+      };
+    }
+    case "agentInboxes.retire": {
+      return {
+        confirm: "Retire",
+        consequence:
+          "New mail and agent access stop permanently. Existing mail stays available to people with access.",
+        destructive: true,
+        title: "Retire this inbox?",
+      };
+    }
+    case "agentInboxes.provision": {
+      return {
+        ...actionEffects.write,
+        confirm: "Create",
+        title: "Create a receive-only agent key?",
+      };
+    }
+    case "agentInboxes.create": {
+      return {
+        ...actionEffects.write,
+        confirm: "Create",
+        title: "Create this agent inbox?",
+      };
+    }
+    case "agentInboxes.update": {
+      return { ...actionEffects.write, title: "Change this inbox’s lifetime?" };
+    }
+    case "agentInboxes.setSending": {
+      return {
+        ...actionEffects.write,
+        title: "Change this agent’s sending permission?",
+      };
+    }
+    default: {
+      return actionEffects[review.effect];
+    }
+  }
 };
 
 const fieldLimit = 16;

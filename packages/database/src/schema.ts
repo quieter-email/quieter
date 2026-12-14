@@ -212,6 +212,8 @@ export type OrganizationMailUsageAlertTarget =
 export type OrganizationMailUsageDirection = "inbound" | "outbound";
 
 export type MailSendSnapshot = {
+  agentCredentialId?: string;
+  agentRecipientCount?: number;
   followUpReminder?: FollowUpReminderIntent;
   actorUserId?: string;
   rawSizeBytes: number;
@@ -4474,6 +4476,9 @@ export const organizationMailSendIdempotency = pgTable(
       table.organizationId,
       table.createdAt
     ),
+    index("organization_mail_send_agent_budget_idx")
+      .on(table.organizationId, table.attemptedAt)
+      .where(sql`${table.snapshot}->>'agentRecipientCount' is not null`),
     index("organization_mail_send_transactional_provider_idx")
       .on(table.organizationId, sql`(${table.response}->>'messageId')`)
       .where(
@@ -5352,8 +5357,126 @@ export const managementReadAuditEvent = pgTable(
   ]
 );
 
+export const agentCredential = pgTable(
+  "agentCredential",
+  {
+    allowPlatform: boolean("allowPlatform"),
+    canSend: boolean("canSend").notNull().default(false),
+    createdAt: timestamp("createdAt").notNull(),
+    domainIds: jsonb("domainIds").$type<string[]>().notNull(),
+    expiresAt: timestamp("expiresAt"),
+    id: text("id").primaryKey(),
+    keyHash: text("keyHash").unique(),
+    memberId: text("memberId").references(() => member.id, {
+      onDelete: "set null",
+    }),
+    name: text("name").notNull(),
+    operationId: text("operationId"),
+    organizationId: text("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    requestHash: text("requestHash"),
+    revokedAt: timestamp("revokedAt"),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    uniqueIndex("agent_credential_operation_unique").on(
+      table.organizationId,
+      table.userId,
+      table.operationId
+    ),
+    index("agent_credential_owner_idx").on(table.organizationId, table.userId),
+    index("agent_credential_member_idx").on(table.memberId),
+  ]
+);
+
+export const agentInbox = pgTable(
+  "agentInbox",
+  {
+    createdAt: timestamp("createdAt").notNull(),
+    credentialId: text("credentialId").notNull(),
+    domainId: text("domainId"),
+    emailAddress: text("emailAddress").unique(),
+    expiresAt: timestamp("expiresAt"),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .unique()
+      .references(() => mailbox.id, { onDelete: "set null" }),
+    operationId: text("operationId").notNull(),
+    organizationId: text("organizationId").notNull(),
+    requestHash: text("requestHash").notNull(),
+    retiredAt: timestamp("retiredAt"),
+  },
+  (table) => [
+    check(
+      "agent_inbox_reservation_check",
+      sql`${table.emailAddress} is not null or (${table.mailboxId} is null and ${table.domainId} is not null)`
+    ),
+    unique("agent_inbox_operation_unique").on(
+      table.credentialId,
+      table.operationId
+    ),
+    index("agent_inbox_org_created_idx").on(
+      table.organizationId,
+      table.createdAt
+    ),
+  ]
+);
+
+export const agentWebhook = pgTable(
+  "agentWebhook",
+  {
+    createdAt: timestamp("createdAt").notNull(),
+    credentialId: text("credentialId")
+      .notNull()
+      .references(() => agentCredential.id, { onDelete: "cascade" }),
+    encryptedEndpoint: text("encryptedEndpoint").notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .unique()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    skippedEvents: integer("skippedEvents"),
+  },
+  (table) => [index("agent_webhook_credential_idx").on(table.credentialId)]
+);
+
+export const agentWebhookDelivery = pgTable(
+  "agentWebhookDelivery",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    dueAt: timestamp("dueAt").notNull(),
+    id: text("id").primaryKey(),
+    messageId: text("messageId")
+      .notNull()
+      .references(() => managedMailMessage.id, { onDelete: "cascade" }),
+    webhookId: text("webhookId")
+      .notNull()
+      .references(() => agentWebhook.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    unique("agent_webhook_delivery_unique").on(
+      table.webhookId,
+      table.messageId
+    ),
+    index("agent_webhook_delivery_due_idx").on(table.dueAt),
+    index("agent_webhook_delivery_head_idx").on(
+      table.webhookId,
+      table.dueAt,
+      table.id
+    ),
+    index("agent_webhook_delivery_message_idx").on(table.messageId),
+  ]
+);
+
 export const tables = {
   account,
+  agentCredential,
+  agentInbox,
+  agentWebhook,
+  agentWebhookDelivery,
   aiGeneratedMailBody,
   aiMemory,
   aiMemoryChangeSet,

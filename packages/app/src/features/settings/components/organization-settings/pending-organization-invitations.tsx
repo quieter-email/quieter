@@ -20,7 +20,7 @@ import { Button } from "@quieter/ui/button";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { useInvitationClock } from "./use-invitation-clock";
+import { useExpiryClock } from "./use-expiry-clock";
 
 export const PendingOrganizationInvitations = ({
   canCancelInvitations,
@@ -97,7 +97,7 @@ export const PendingOrganizationInvitations = ({
   const pendingInvitations = [...latestInvitations.values()]
     .filter((invitation) => invitation.status === "pending")
     .toSorted((left, right) => left.email.localeCompare(right.email));
-  const now = useInvitationClock(pendingInvitations);
+  const now = useExpiryClock(pendingInvitations);
 
   if (pendingInvitations.length === 0) {
     return null;
