@@ -12,10 +12,7 @@ import {
   MailboxAccessRow,
 } from "@quieter/app/features/settings/components/mailbox-access-grants";
 import type { MailboxAccessGrant } from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
-import {
-  getSettingsReturnTo,
-  runDetached,
-} from "@quieter/app/features/settings/components/mailboxes-settings-shared";
+import { runDetached } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import { organizationDivisionsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/divisions-query";
 import {
   fullOrganizationQueryOptions,
@@ -38,7 +35,6 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
@@ -57,9 +53,11 @@ import { Text } from "@quieter/ui/text";
 import { TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { useState } from "react";
+
+import { useMailboxRoute } from "./use-mailbox-route";
 
 const AddMailboxTeamForm = ({
   isManagedFormVisible,
@@ -78,8 +76,8 @@ const AddMailboxTeamForm = ({
 }) => {
   const queryClient = useQueryClient();
   const session = authClient.useSession().data;
-  const navigate = settingsRouteApi.useNavigate();
-  const from = settingsRouteApi.useSearch({ select: (search) => search.from });
+  const navigate = useNavigate();
+  const { gmailReturnTo, inConsole, mailboxLink } = useMailboxRoute();
   const [managedDomain, setManagedDomain] = useState<string | null>(null);
   const workflowStore = useAddMailboxSettingsStore();
   const {
@@ -126,7 +124,7 @@ const AddMailboxTeamForm = ({
           />
         }
       >
-        Console
+        {inConsole ? "Domains" : "Console"}
       </Button>
       .
     </>
@@ -234,7 +232,7 @@ const AddMailboxTeamForm = ({
       await openGoogleAccountLink({
         organizationId: teamId,
         queryClient,
-        returnTo: getSettingsReturnTo("", from),
+        returnTo: gmailReturnTo(),
       });
     } catch (error) {
       toastError(error, {
@@ -269,13 +267,9 @@ const AddMailboxTeamForm = ({
                   return;
                 }
                 runDetached(async () => {
-                  await navigate({
-                    search: (previous) => ({
-                      ...previous,
-                      organizationId: value,
-                    }),
-                    to: ".",
-                  });
+                  await navigate(
+                    mailboxLink({ mailboxView: "add", organizationId: value })
+                  );
                 });
               }}
               value={teamId}

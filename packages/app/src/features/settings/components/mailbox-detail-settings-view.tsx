@@ -15,14 +15,17 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { useMailboxDetailViewState } from "@quieter/app/features/settings/components/use-mailbox-detail-view-state";
 import { Button } from "@quieter/ui/button";
-import { useNavigate } from "@tanstack/react-router";
+import { Navigate } from "@tanstack/react-router";
+
+import { useMailboxRoute } from "./use-mailbox-route";
 
 export const MailboxDetailSettingsView = ({
   mailboxId,
 }: {
   mailboxId: string;
 }) => {
-  const navigate = useNavigate({ from: "/settings" });
+  const { backToMailboxes, inConsole, organizationId, mailboxLink } =
+    useMailboxRoute();
   const {
     detailGroup,
     detailManagedDivisions,
@@ -46,6 +49,16 @@ export const MailboxDetailSettingsView = ({
   const managedDetails = managedMailboxQuery.isError
     ? undefined
     : managedMailboxQuery.data;
+  const mailboxTeamId =
+    selectedMailbox?.organizationId ?? managedDetails?.mailbox.organizationId;
+  if (inConsole && mailboxTeamId && mailboxTeamId !== organizationId) {
+    return (
+      <Navigate
+        replace
+        {...mailboxLink({ mailboxId, organizationId: mailboxTeamId })}
+      />
+    );
+  }
   const isContentManager =
     selectedMailbox?.provider === "managed" &&
     selectedMailbox.grantRole === "manager";
@@ -105,13 +118,7 @@ export const MailboxDetailSettingsView = ({
           <div className={settingsSurfaceVariants({ variant: "body" })}>
             <Button
               onClick={() => {
-                runDetached(async () => {
-                  await navigate({
-                    replace: true,
-                    search: (previous) => ({ ...previous, mailboxId: "" }),
-                    to: ".",
-                  });
-                });
+                runDetached(backToMailboxes);
               }}
               size="sm"
               type="button"

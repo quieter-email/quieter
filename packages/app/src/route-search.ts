@@ -173,9 +173,23 @@ const domainConnectResult = z
   .enum(["canceled", "error", "needs_dns", "verified"])
   .optional();
 
+const gmailConnectionResult = z
+  .enum([
+    "already_connected",
+    "calendar_connected",
+    "calendar_error",
+    "calendar_permission_required",
+    "connected",
+    "error",
+  ])
+  .optional();
+
 export const consoleSearchSchema = z.object({
   domainConnect: domainConnectResult,
   domainId: optionalMinLengthSearchString(),
+  gmail: gmailConnectionResult,
+  mailboxId: optionalMinLengthSearchString(),
+  mailboxView: z.enum(["add", "defaults", "list"]).catch("list").optional(),
   organizationId: optionalMinLengthSearchString(),
   view: z
     .enum([
@@ -186,6 +200,7 @@ export const consoleSearchSchema = z.object({
       "api-keys",
       "delivery",
       "suppressions",
+      "mailboxes",
       "members",
     ])
     .optional()
@@ -224,16 +239,7 @@ export const settingsSearchSchema = z.object({
     )
     .catch("/")
     .default("/"),
-  gmail: z
-    .enum([
-      "already_connected",
-      "calendar_connected",
-      "calendar_error",
-      "calendar_permission_required",
-      "connected",
-      "error",
-    ])
-    .optional(),
+  gmail: gmailConnectionResult,
   invitationId: optionalMinLengthSearchString(),
   mailboxId: z.string().trim().catch("").default(""),
   mailboxView: z.enum(["add", "list"]).catch("list").default("list"),
