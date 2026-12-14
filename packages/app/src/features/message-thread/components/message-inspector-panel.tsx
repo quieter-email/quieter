@@ -209,9 +209,9 @@ export const MessageInspectorPanel = ({
       open={open}
     >
       <DialogContent
-        className={cn("flex max-h-[90dvh] w-[min(92vw,34rem)] flex-col", {
-          "h-108": !deliveryEnabled,
-          "h-128": deliveryEnabled,
+        className={cn("flex max-h-[90dvh] w-[min(92vw,48rem)] flex-col", {
+          "h-144": !deliveryEnabled,
+          "h-160": deliveryEnabled,
         })}
       >
         <DialogHeader>
