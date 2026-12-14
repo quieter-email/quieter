@@ -4,17 +4,20 @@ import { getCalendarQueryKey } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { toast } from "@quieter/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useLoaderData, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
+import { useMailboxRoute } from "./use-mailbox-route";
+
 export const GmailConnectionResult = () => {
-  const navigate = useNavigate({ from: "/settings" });
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { from, gmail } = settingsRouteApi.useSearch();
-  const { gmailError, user } = settingsRouteApi.useLoaderData();
+  const { from, gmail, inConsole, mailboxId } = useMailboxRoute();
+  const { gmailError, user } = useLoaderData({
+    from: inConsole ? "/_app/console" : "/_app/settings",
+  });
   const userId = user.id;
   const handled = useRef<typeof gmail>(undefined);
 
@@ -74,13 +77,13 @@ export const GmailConnectionResult = () => {
       search: (previous) => ({
         ...previous,
         gmail: undefined,
-        ...(gmail === "error" && previous.mailboxId === ""
+        ...(gmail === "error" && mailboxId === ""
           ? { mailboxView: "add" as const }
           : {}),
       }),
       to: ".",
     });
-  }, [from, gmail, gmailError, navigate, queryClient, userId]);
+  }, [from, gmail, gmailError, mailboxId, navigate, queryClient, userId]);
 
   return null;
 };

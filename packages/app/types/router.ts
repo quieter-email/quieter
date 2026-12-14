@@ -33,7 +33,7 @@ const consoleRoute = createRoute({
   getParentRoute: () => app,
   path: "/console",
   validateSearch: zodValidator(consoleSearchSchema),
-  loader: loadUser,
+  loader: loadSettings,
 });
 const settings = createRoute({
   getParentRoute: () => app,
