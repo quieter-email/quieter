@@ -202,7 +202,6 @@ export const ConsoleTestEmail = ({
           "sent"
         ),
       });
-      onNavigate("emails");
     },
   });
 
@@ -327,17 +326,24 @@ export const ConsoleTestEmail = ({
             {canSend && (
               <Button
                 onClick={() => {
-                  send.mutate({
-                    domainId: domain.id,
-                    idempotencyKey:
-                      send.isError &&
-                      !conflictingRequest &&
-                      send.variables.domainId === domain.id &&
-                      send.variables.organizationId === organizationId
-                        ? send.variables.idempotencyKey
-                        : crypto.randomUUID(),
-                    organizationId,
-                  });
+                  send.mutate(
+                    {
+                      domainId: domain.id,
+                      idempotencyKey:
+                        send.isError &&
+                        !conflictingRequest &&
+                        send.variables.domainId === domain.id &&
+                        send.variables.organizationId === organizationId
+                          ? send.variables.idempotencyKey
+                          : crypto.randomUUID(),
+                      organizationId,
+                    },
+                    {
+                      onSuccess: () => {
+                        onNavigate("emails");
+                      },
+                    }
+                  );
                 }}
                 pending={send.isPending}
                 pendingLabel="Sending"

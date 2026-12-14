@@ -53,7 +53,7 @@ import {
   WorkspaceSidebarButton,
 } from "@quieter/ui/workspace-sidebar";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useSidebarPreferences } from "../../navigation/domain/sidebar-preferences";
 import { consoleAccess } from "../domain/console-access";
@@ -114,6 +114,7 @@ export const ConsoleSidebar = ({
   isMobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
 }) => {
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const [creating, setCreating] = useState(false);
   const { preferences, updatePreferences } = useSidebarPreferences(userId);
   const { showShortcut } = useWorkspacePreference(userId);
@@ -169,15 +170,21 @@ export const ConsoleSidebar = ({
             mode === "standard" ? undefined : (
               <IconButtonTooltip label={toggleLabel}>
                 <Button
+                  ref={toggleRef}
                   aria-label={toggleLabel}
                   aria-expanded={!collapsed}
                   size={rail ? "icon" : "icon-sm"}
                   variant="ghost"
-                  onClick={() => {
+                  onClick={(event) => {
                     updatePreferences((current) => ({
                       ...current,
                       collapsed: !collapsed,
                     }));
+                    if (event.detail === 0) {
+                      requestAnimationFrame(() =>
+                        toggleRef.current?.focus({ preventScroll: true })
+                      );
+                    }
                   }}
                 >
                   <Icon icon={SidebarLeftIcon} />

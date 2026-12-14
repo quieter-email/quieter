@@ -215,16 +215,16 @@ export const AppProviders = ({
         skipWarmRestore={initialUser?.needsOnboarding === true && !liveUserId}
         userId={userId}
       >
-        <AccountDateTimeProvider userId={userId}>
-          <KeyboardShortcutsProvider>
-            <MailtoProtocolHandler />
-            <AuthorizedSessionContext
-              value={
-                userId && sessionId && !sessionUnresolved
-                  ? { kind: "authorized", sessionId, userId }
-                  : { kind: "unavailable" }
-              }
-            >
+        <AuthorizedSessionContext
+          value={
+            userId && sessionId && !sessionUnresolved
+              ? { kind: "authorized", sessionId, userId }
+              : { kind: "unavailable" }
+          }
+        >
+          <AccountDateTimeProvider userId={userId}>
+            <KeyboardShortcutsProvider>
+              <MailtoProtocolHandler />
               {initialUser === undefined || initialUser.id === userId ? (
                 children
               ) : (
@@ -238,9 +238,9 @@ export const AppProviders = ({
                   </LinkButton>
                 </main>
               )}
-            </AuthorizedSessionContext>
-          </KeyboardShortcutsProvider>
-        </AccountDateTimeProvider>
+            </KeyboardShortcutsProvider>
+          </AccountDateTimeProvider>
+        </AuthorizedSessionContext>
       </SessionQueryProvider>
     </HotkeysProvider>
   );

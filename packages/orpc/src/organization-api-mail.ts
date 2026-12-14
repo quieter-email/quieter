@@ -26,19 +26,7 @@ import type { SendHeader } from "@quieter/mail/send";
 import { getSenderAvatarUrls } from "@quieter/mail/sender-avatar";
 import { createMailSnippet } from "@quieter/mail/snippet";
 import type { SQL } from "drizzle-orm";
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  ilike,
-  inArray,
-  isNull,
-  lt,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, lt, or } from "drizzle-orm";
 
 import {
   assertUserCanManageOrganizationSettings,
@@ -50,6 +38,7 @@ import {
   managedMailboxPreferenceDefaultsJoin,
 } from "./mailbox/preference-values";
 import { setManagedMailboxPreference } from "./mailbox/preference-writes";
+import { readStoredAttachments } from "./managed-mail/messages/attachments";
 import { recordOutboundManagedMessageForSender } from "./managed-mail/messages/outbound";
 import type { RawMailObjectReference } from "./managed-mail/messages/raw-object";
 import {
@@ -214,11 +203,59 @@ const getMessageMailboxState = async (input: {
   return toApiMessageMailboxState(row, canManageOrganization(membership.role));
 };
 
+type ApiAttachmentSummary = {
+  names: string[];
+  inlineImages: NonNullable<MessageListItem["inlineImages"]>;
+};
+
+const getApiAttachmentSummaries = async (
+  organizationId: string,
+  messageIds: string[]
+) => {
+  const summaries = new Map<string, ApiAttachmentSummary>();
+  if (messageIds.length === 0) {
+    return summaries;
+  }
+  const attachments = await db
+    .select({
+      attachmentId: organizationApiMailAttachment.id,
+      contentId: organizationApiMailAttachment.contentId,
+      fileName: organizationApiMailAttachment.fileName,
+      inline: organizationApiMailAttachment.inline,
+      messageId: organizationApiMailAttachment.messageId,
+      mimeType: organizationApiMailAttachment.mimeType,
+      size: organizationApiMailAttachment.size,
+    })
+    .from(organizationApiMailAttachment)
+    .where(
+      and(
+        eq(organizationApiMailAttachment.organizationId, organizationId),
+        inArray(organizationApiMailAttachment.messageId, messageIds)
+      )
+    )
+    .orderBy(
+      asc(organizationApiMailAttachment.createdAt),
+      asc(organizationApiMailAttachment.id)
+    );
+  for (const { messageId, contentId, inline, ...file } of attachments) {
+    const summary = summaries.get(messageId) ?? { inlineImages: [], names: [] };
+    if (inline && contentId) {
+      summary.inlineImages.push({
+        ...file,
+        contentId: contentId.replaceAll(/^<|>$/gu, ""),
+      });
+    } else {
+      summary.names.push(file.fileName);
+    }
+    summaries.set(messageId, summary);
+  }
+  return summaries;
+};
+
 const toMessageListItem = async (
   record: typeof organizationApiMailMessage.$inferSelect,
   options: {
-    attachmentCount?: number;
-    attachmentNames?: string[];
+    attachments?: ApiAttachmentSummary;
     includeApiSource?: boolean;
     mailboxState?: ApiMessageMailboxState | null;
     userId: string;
@@ -254,6 +291,9 @@ const toMessageListItem = async (
     date: record.sentAt.toISOString(),
     from: record.from,
     id: record.id,
+    inlineImages: record.rawObjectKey
+      ? options.attachments?.inlineImages
+      : undefined,
     internalDate: String(record.sentAt.getTime()),
     isUnread: false,
     labelIds: [MAILBOX_LABELS.sent],
@@ -262,8 +302,8 @@ const toMessageListItem = async (
     senderAvatarUrls: await getSenderAvatarUrls(record.from),
     snippet: record.snippet ?? undefined,
     subject: record.subject ?? undefined,
-    threadAttachmentCount: options.attachmentCount,
-    threadAttachmentNames: options.attachmentNames,
+    threadAttachmentCount: options.attachments?.names.length ?? 0,
+    threadAttachmentNames: options.attachments?.names ?? [],
     threadId: record.id,
     threadMessageCount: 1,
     to: record.to ?? undefined,
@@ -481,35 +521,9 @@ export const listOrganizationApiMailMessages = async (input: {
   }
   const hasNextPage = records.length > limit;
   const pageRecords = records.slice(0, limit);
-  const attachmentSummaries =
-    pageRecords.length === 0
-      ? []
-      : await db
-          .select({
-            count: count(),
-            messageId: organizationApiMailAttachment.messageId,
-            names: sql<
-              string[]
-            >`jsonb_agg(${organizationApiMailAttachment.fileName} order by ${organizationApiMailAttachment.createdAt}, ${organizationApiMailAttachment.id})`,
-          })
-          .from(organizationApiMailAttachment)
-          .where(
-            and(
-              eq(organizationApiMailAttachment.organizationId, organizationId),
-              inArray(
-                organizationApiMailAttachment.messageId,
-                pageRecords.map((record) => record.id)
-              ),
-              or(
-                eq(organizationApiMailAttachment.inline, false),
-                isNull(organizationApiMailAttachment.contentId),
-                eq(organizationApiMailAttachment.contentId, "")
-              )
-            )
-          )
-          .groupBy(organizationApiMailAttachment.messageId);
-  const attachmentSummaryByMessageId = new Map(
-    attachmentSummaries.map((record) => [record.messageId, record])
+  const attachmentSummaries = await getApiAttachmentSummaries(
+    organizationId,
+    pageRecords.map(({ id }) => id)
   );
   const mailboxRows =
     pageRecords.length === 0
@@ -536,10 +550,7 @@ export const listOrganizationApiMailMessages = async (input: {
       pageRecords.map(
         async (record) =>
           await toMessageListItem(record, {
-            attachmentCount:
-              attachmentSummaryByMessageId.get(record.id)?.count ?? 0,
-            attachmentNames:
-              attachmentSummaryByMessageId.get(record.id)?.names ?? [],
+            attachments: attachmentSummaries.get(record.id),
             includeApiSource: true,
             mailboxState: toApiMessageMailboxState(
               mailboxBySenderAddress.get(record.senderAddress),
@@ -551,6 +562,42 @@ export const listOrganizationApiMailMessages = async (input: {
     ),
     nextPageToken,
   };
+};
+
+export const getOrganizationApiInlineAttachments = async (input: {
+  attachmentIds: string[];
+  mailboxId: string;
+  messageId: string;
+  userId: string;
+}) => {
+  const organizationId = parseOrganizationApiMailboxId(input.mailboxId);
+  if (organizationId === null) {
+    throw new ORPCError("NOT_FOUND", { message: "API mailbox not found." });
+  }
+  const record = await findApiMessage({ ...input, organizationId });
+  if (!record.rawObjectKey) {
+    return [];
+  }
+  const attachments = await db
+    .select()
+    .from(organizationApiMailAttachment)
+    .where(
+      and(
+        eq(organizationApiMailAttachment.organizationId, organizationId),
+        eq(organizationApiMailAttachment.messageId, record.id),
+        eq(organizationApiMailAttachment.inline, true),
+        inArray(organizationApiMailAttachment.id, input.attachmentIds)
+      )
+    );
+  const images = attachments.filter(
+    (file) => Boolean(file.contentId) && file.mimeType.startsWith("image/")
+  );
+  return images.length === 0
+    ? []
+    : await readStoredAttachments(
+        { ...record, s3Bucket: null, s3Key: null },
+        images
+      );
 };
 
 export const getOrganizationApiMailThread = async (input: {
@@ -567,9 +614,13 @@ export const getOrganizationApiMailThread = async (input: {
     organizationId,
     userId: input.userId,
   });
+  const attachments = await getApiAttachmentSummaries(organizationId, [
+    record.id,
+  ]);
   return {
     messages: [
       await toMessageListItem(record, {
+        attachments: attachments.get(record.id),
         includeApiSource: true,
         userId: input.userId,
       }),

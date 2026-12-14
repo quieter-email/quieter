@@ -92,7 +92,7 @@ export const syncAuthorizedSessionUser = (live: {
 
 export const updateSessionWorkspace = (
   sessionId: string,
-  defaultWorkspace: "mail" | "console"
+  defaultWorkspace: "mail" | "console" | null
 ) => {
   if (cachedSessionUser?.sessionId !== sessionId) {
     return;

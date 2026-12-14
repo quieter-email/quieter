@@ -785,7 +785,14 @@ export const MailboxSwitcherDropdown = ({
           ])
       ),
     };
-    onReorderMailboxSwitcher(nextOrder);
+    const visibleIds = new Set(nextOrder.groupIds);
+    const reorderedIds = nextOrder.groupIds.values();
+    onReorderMailboxSwitcher({
+      groupIds: allGroups.map(({ id }) =>
+        visibleIds.has(id) ? (reorderedIds.next().value ?? id) : id
+      ),
+      mailboxIdsByGroupId: nextOrder.mailboxIdsByGroupId,
+    });
   };
   const dragManagerRef = useRef<DragDropManager<SwitcherDragData> | null>(null);
   const handleEscapeCapture = (event: ReactKeyboardEvent<HTMLElement>) => {

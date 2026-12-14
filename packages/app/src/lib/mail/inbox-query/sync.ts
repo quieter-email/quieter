@@ -109,7 +109,7 @@ export const fetchMessagesPage = async ({
       category: mailbox,
       maxResults,
       pageToken,
-      query: normalizeSearchQuery(searchQuery),
+      query: normalizeSearchQuery(searchQuery, mailboxId),
     });
   }
 
@@ -119,7 +119,7 @@ export const fetchMessagesPage = async ({
       mailboxId,
       maxResults,
       pageToken,
-      query: normalizeSearchQuery(searchQuery),
+      query: normalizeSearchQuery(searchQuery, mailboxId),
     });
   }
 
@@ -129,7 +129,7 @@ export const fetchMessagesPage = async ({
       mailboxId,
       maxResults,
       pageToken,
-      query: normalizeSearchQuery(searchQuery),
+      query: normalizeSearchQuery(searchQuery, mailboxId),
     },
     { signal }
   );
@@ -666,7 +666,7 @@ const syncOwnedMessages = async (
     mailbox === "all" ||
     mailbox === "drafts" ||
     mailbox === "later" ||
-    normalizeSearchQuery(searchQuery)
+    normalizeSearchQuery(searchQuery, mailboxId)
   ) {
     return await refreshMessagesPages(
       queryClient,
@@ -902,12 +902,12 @@ export const messagesQueryOptions = (
               category: mailbox,
               mailboxId,
               maxResults: 50,
-              query: normalizeSearchQuery(searchQuery),
+              query: normalizeSearchQuery(searchQuery, mailboxId),
             }),
           ],
         }
       : undefined;
-  const isSearch = normalizeSearchQuery(searchQuery) !== undefined;
+  const isSearch = normalizeSearchQuery(searchQuery, mailboxId) !== undefined;
   const persister = isSearch ? undefined : messagesQueryPersister;
   const refreshVolatileMailbox =
     mailbox === "drafts" || mailbox === "later" ? "always" : false;

@@ -1,7 +1,7 @@
 "use client";
 
 import { toastError } from "@quieter/app/lib/error-toast";
-import { orpc } from "@quieter/app/lib/orpc";
+import { orpc, rpc } from "@quieter/app/lib/orpc";
 import {
   persistQueryByKey,
   queryPersister,
@@ -32,10 +32,23 @@ const preferencePatchSchema = z.object({
 });
 
 export const useAccountPreferences = (enabled = true) => {
-  const query = useQuery({
-    ...orpc.accountPreferences.get.queryOptions(),
+  const session = useContext(AuthorizedSessionContext);
+  const query = useQuery<
+    Awaited<ReturnType<typeof rpc.accountPreferences.get>>
+  >({
     enabled,
     persister: queryPersister.persisterFn,
+    queryFn: async ({ signal }) => {
+      const preferences = await rpc.accountPreferences.get(undefined, {
+        signal,
+      });
+      signal.throwIfAborted();
+      if (session.kind === "authorized") {
+        updateSessionWorkspace(session.sessionId, preferences.defaultWorkspace);
+      }
+      return preferences;
+    },
+    queryKey: orpc.accountPreferences.get.queryOptions().queryKey,
   });
   const pending = useMutationState({
     filters: {

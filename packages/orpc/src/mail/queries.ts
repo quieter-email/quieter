@@ -69,6 +69,7 @@ import {
   listManagedConversationRows,
 } from "../managed-mail/messages/service";
 import {
+  getOrganizationApiInlineAttachments,
   getOrganizationApiMailInspector,
   getOrganizationApiMailDelivery,
   getOrganizationApiMailThread,
@@ -558,6 +559,16 @@ export const queriesMailOperations = {
     context: MailRequestContext;
     input: MailInputs["getInlineAttachments"];
   }) => {
+    if (isOrganizationApiMailboxId(input.mailboxId)) {
+      return await getOrganizationApiInlineAttachments({
+        attachmentIds: input.attachments.map(
+          ({ attachmentId }) => attachmentId
+        ),
+        mailboxId: input.mailboxId,
+        messageId: input.messageId,
+        userId: context.userId,
+      });
+    }
     const selectedMailbox = await assertAccessibleMailbox({
       mailboxId: input.mailboxId,
       userId: context.userId,
