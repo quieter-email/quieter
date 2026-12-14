@@ -33,6 +33,7 @@ import {
   createAgentInbox,
   inboxSummary,
 } from "../agent-inboxes/lifecycle";
+import { notifyMailboxAccess } from "../mail-updates";
 import {
   agentRecipientWindow,
   DAILY_AGENT_RECIPIENT_LIMIT,
@@ -289,43 +290,46 @@ export const agentInboxesRouter = {
   ),
   revoke: admin(
     key.extend({ retireInboxes: z.boolean().default(false) })
-  ).handler(
-    async ({ context: { owner }, input }) =>
-      await db.transaction(async (tx) => {
-        const { memberId, isOwner } = await lockAgentManager(tx, owner);
-        const now = new Date();
-        const [changed] = await tx
-          .update(agentCredential)
-          .set({ canSend: false, revokedAt: now })
+  ).handler(async ({ context: { owner }, input }) => {
+    const issuer = await db.transaction(async (tx) => {
+      const { memberId, isOwner } = await lockAgentManager(tx, owner);
+      const now = new Date();
+      const [changed] = await tx
+        .update(agentCredential)
+        .set({ canSend: false, revokedAt: now })
+        .where(
+          and(
+            eq(agentCredential.id, input.credentialId),
+            eq(agentCredential.organizationId, owner.organizationId),
+            isOwner ? undefined : eq(agentCredential.memberId, memberId),
+            isNull(agentCredential.revokedAt)
+          )
+        )
+        .returning({ id: agentCredential.id, userId: agentCredential.userId });
+      if (changed === undefined) {
+        throw new ORPCError("NOT_FOUND", { message: "Agent key not found." });
+      }
+      if (input.retireInboxes) {
+        await tx
+          .update(agentInbox)
+          .set({ retiredAt: now })
           .where(
             and(
-              eq(agentCredential.id, input.credentialId),
-              eq(agentCredential.organizationId, owner.organizationId),
-              isOwner ? undefined : eq(agentCredential.memberId, memberId),
-              isNull(agentCredential.revokedAt)
+              eq(agentInbox.credentialId, changed.id),
+              isNull(agentInbox.retiredAt)
             )
-          )
-          .returning({ id: agentCredential.id });
-        if (changed === undefined) {
-          throw new ORPCError("NOT_FOUND", { message: "Agent key not found." });
-        }
-        if (input.retireInboxes) {
-          await tx
-            .update(agentInbox)
-            .set({ retiredAt: now })
-            .where(
-              and(
-                eq(agentInbox.credentialId, changed.id),
-                isNull(agentInbox.retiredAt)
-              )
-            );
-        }
-        await tx
-          .delete(agentWebhook)
-          .where(eq(agentWebhook.credentialId, changed.id));
-        return { ok: true };
-      })
-  ),
+          );
+      }
+      await tx
+        .delete(agentWebhook)
+        .where(eq(agentWebhook.credentialId, changed.id));
+      return changed.userId;
+    });
+    if (input.retireInboxes) {
+      await notifyMailboxAccess({}, [issuer]);
+    }
+    return { ok: true };
+  }),
   setSending: admin(key.extend({ canSend: z.boolean() })).handler(
     async ({ context: { owner }, input }) =>
       await db.transaction(async (tx) => {

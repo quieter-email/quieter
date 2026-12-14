@@ -14,7 +14,7 @@ import {
 } from "@quieter/database/schema";
 import { requireServerEnv, serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import { and, eq, exists, inArray, lte, not, or } from "drizzle-orm";
+import { and, eq, exists, inArray, lte, ne, not, or } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -370,7 +370,13 @@ export const removeExpiredAgentWebhooks = async () => {
       eq(agentCredential.id, agentWebhook.credentialId)
     )
     .innerJoin(agentInbox, eq(agentInbox.mailboxId, agentWebhook.mailboxId))
-    .where(or(not(activeCredential), not(activeInbox)))
+    .where(
+      or(
+        not(activeCredential),
+        not(activeInbox),
+        ne(agentInbox.credentialId, agentWebhook.credentialId)
+      )
+    )
     .limit(limit)
     .for("update", { of: agentInbox, skipLocked: true });
   const removed = await db

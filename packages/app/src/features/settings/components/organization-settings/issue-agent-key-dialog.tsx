@@ -1,6 +1,7 @@
 "use client";
 
 import { Add01Icon, Loading03Icon } from "@hugeicons/core-free-icons";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { getAgentInboxesQueryKey } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
 import type { AgentInboxesOverview } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
 import { CreatedApiKeyReveal } from "@quieter/app/features/settings/components/organization-settings/api-keys-view";
@@ -39,6 +40,7 @@ import { Text } from "@quieter/ui/text";
 import { TextField, TextFieldInput } from "@quieter/ui/text-field";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 
 const DAY = 86_400_000;
@@ -232,180 +234,195 @@ export const IssueAgentKeyDialog = ({
         open={open}
       >
         <DialogContent className="w-[min(92vw,34rem)]">
-          {issued === null ? (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                submit();
-              }}
-            >
-              <DialogHeader>
-                <DialogTitle>Create agent key</DialogTitle>
-                <DialogDescription>
-                  The agent can create and manage its own inboxes. It can’t open
-                  personal or team mailboxes. The key is shown once.
-                </DialogDescription>
-              </DialogHeader>
+          <AnimatePresence initial={false}>
+            <MailLayoutRegion key={issued === null ? "issue" : "reveal"}>
+              {issued === null ? (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    submit();
+                  }}
+                >
+                  <DialogHeader>
+                    <DialogTitle>Create agent key</DialogTitle>
+                    <DialogDescription>
+                      The agent can create and manage its own inboxes. It can’t
+                      open personal or team mailboxes. The key is shown once.
+                    </DialogDescription>
+                  </DialogHeader>
 
-              <DialogBody spacing="5">
-                <TextField>
-                  <FieldLabel>Name</FieldLabel>
-                  <TextFieldInput
-                    aria-invalid={
-                      validationError !== null && draft.name.trim() === ""
-                    }
-                    maxLength={NAME_MAX_LENGTH}
-                    onChange={(event) => {
-                      update({ name: event.target.value });
-                    }}
-                    placeholder="Research assistant"
-                    value={draft.name}
-                  />
-                  <Text size="caption" tone="muted">
-                    Team owners can see key details and revoke access. Team
-                    admins can see inbox addresses. Reading mail requires
-                    mailbox access.
-                  </Text>
-                </TextField>
+                  <DialogBody spacing="5">
+                    <TextField>
+                      <FieldLabel>Name</FieldLabel>
+                      <TextFieldInput
+                        aria-invalid={
+                          validationError !== null && draft.name.trim() === ""
+                        }
+                        maxLength={NAME_MAX_LENGTH}
+                        onChange={(event) => {
+                          update({ name: event.target.value });
+                        }}
+                        placeholder="Research assistant"
+                        value={draft.name}
+                      />
+                      <Text size="caption" tone="muted">
+                        Team owners can see key details and revoke access. Team
+                        admins can see inbox addresses. Reading mail requires
+                        mailbox access.
+                      </Text>
+                    </TextField>
 
-                <fieldset className="space-y-2">
-                  <legend className="mb-2 text-body font-medium text-fg">
-                    Allowed domains
-                  </legend>
-                  {hasDomains ? (
-                    <div
-                      className={surfaceVariants({
-                        padding: "none",
-                        variant: "detail",
-                      })}
+                    <fieldset className="space-y-2">
+                      <legend className="mb-2 text-body font-medium text-fg">
+                        Allowed domains
+                      </legend>
+                      {hasDomains ? (
+                        <div
+                          className={surfaceVariants({
+                            padding: "none",
+                            variant: "detail",
+                          })}
+                        >
+                          {overview.platformEnabled && (
+                            <DomainChoice
+                              checked={draft.allowPlatform}
+                              detail="Random addresses, ready now"
+                              domain={AGENT_INBOX_DOMAIN}
+                              onCheckedChange={(checked) => {
+                                update({ allowPlatform: checked });
+                              }}
+                            />
+                          )}
+                          {overview.domains.map((domain) => (
+                            <DomainChoice
+                              checked={draft.domainIds.includes(domain.id)}
+                              detail="Verified, chosen names"
+                              domain={domain.domain}
+                              key={domain.id}
+                              onCheckedChange={(checked) => {
+                                update({
+                                  domainIds: checked
+                                    ? [...draft.domainIds, domain.id]
+                                    : draft.domainIds.filter(
+                                        (id) => id !== domain.id
+                                      ),
+                                });
+                              }}
+                            />
+                          ))}
+                        </div>
+                      ) : null}
+                      <Text size="caption" tone="muted">
+                        {hasDomains
+                          ? "Only verified team domains without catch-all delivery appear. The agent can't use a domain you leave unchecked."
+                          : "Verify a team domain without catch-all delivery to give agents their own addresses."}
+                      </Text>
+                    </fieldset>
+
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="min-w-0">
+                        <span
+                          className="block text-body font-medium text-fg"
+                          id="agent-key-sending-label"
+                        >
+                          Allow sending
+                        </span>
+                        <span
+                          className="mt-0.5 block text-caption/5 text-muted-fg"
+                          id="agent-key-sending-description"
+                        >
+                          Even with sending off, the agent can read mail, manage
+                          its inboxes and set up notifications.
+                        </span>
+                      </span>
+                      <Switch
+                        aria-describedby="agent-key-sending-description"
+                        aria-labelledby="agent-key-sending-label"
+                        checked={draft.canSend}
+                        onCheckedChange={(checked) => {
+                          update({ canSend: checked });
+                        }}
+                      >
+                        <SwitchThumb />
+                      </Switch>
+                    </div>
+
+                    <TextField>
+                      <FieldLabel>Key expiry</FieldLabel>
+                      <Select
+                        items={KEY_EXPIRY_OPTIONS.map(({ label, value }) => ({
+                          label,
+                          value,
+                        }))}
+                        onValueChange={(next) => {
+                          const option = KEY_EXPIRY_OPTIONS.find(
+                            (item) => item.value === next
+                          );
+                          if (option !== undefined) {
+                            update({ expiry: option.value });
+                          }
+                        }}
+                        value={draft.expiry}
+                      >
+                        <SelectTrigger>
+                          <SelectValue className="text-left" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectScrollUpArrow />
+                          <SelectList>
+                            {KEY_EXPIRY_OPTIONS.map((option) => (
+                              <SelectItem
+                                key={option.value}
+                                value={option.value}
+                              >
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectList>
+                          <SelectScrollDownArrow />
+                        </SelectContent>
+                      </Select>
+                    </TextField>
+
+                    <AnimatePresence initial={false}>
+                      {validationError !== null && (
+                        <MailLayoutRegion key="validation">
+                          <Text role="alert" tone="destructive">
+                            {validationError}
+                          </Text>
+                        </MailLayoutRegion>
+                      )}
+                    </AnimatePresence>
+                  </DialogBody>
+
+                  <DialogFooter>
+                    <DialogCloseButton disabled={issueMutation.isPending}>
+                      Cancel
+                    </DialogCloseButton>
+                    <Button
+                      disabled={issueMutation.isPending || !hasDomains}
+                      type="submit"
                     >
-                      {overview.platformEnabled && (
-                        <DomainChoice
-                          checked={draft.allowPlatform}
-                          detail="Random addresses, ready now"
-                          domain={AGENT_INBOX_DOMAIN}
-                          onCheckedChange={(checked) => {
-                            update({ allowPlatform: checked });
-                          }}
+                      {issueMutation.isPending && (
+                        <Icon
+                          aria-hidden
+                          animation="spin"
+                          icon={Loading03Icon}
                         />
                       )}
-                      {overview.domains.map((domain) => (
-                        <DomainChoice
-                          checked={draft.domainIds.includes(domain.id)}
-                          detail="Verified, chosen names"
-                          domain={domain.domain}
-                          key={domain.id}
-                          onCheckedChange={(checked) => {
-                            update({
-                              domainIds: checked
-                                ? [...draft.domainIds, domain.id]
-                                : draft.domainIds.filter(
-                                    (id) => id !== domain.id
-                                  ),
-                            });
-                          }}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                  <Text size="caption" tone="muted">
-                    {hasDomains
-                      ? "Only verified team domains without catch-all delivery appear. The agent can't use a domain you leave unchecked."
-                      : "Verify a team domain without catch-all delivery to give agents their own addresses."}
-                  </Text>
-                </fieldset>
-
-                <div className="flex items-center justify-between gap-4">
-                  <span className="min-w-0">
-                    <span
-                      className="block text-body font-medium text-fg"
-                      id="agent-key-sending-label"
-                    >
-                      Allow sending
-                    </span>
-                    <span
-                      className="mt-0.5 block text-caption/5 text-muted-fg"
-                      id="agent-key-sending-description"
-                    >
-                      Even with sending off, the agent can read mail, manage its
-                      inboxes and set up notifications.
-                    </span>
-                  </span>
-                  <Switch
-                    aria-describedby="agent-key-sending-description"
-                    aria-labelledby="agent-key-sending-label"
-                    checked={draft.canSend}
-                    onCheckedChange={(checked) => {
-                      update({ canSend: checked });
-                    }}
-                  >
-                    <SwitchThumb />
-                  </Switch>
-                </div>
-
-                <TextField>
-                  <FieldLabel>Key expiry</FieldLabel>
-                  <Select
-                    items={KEY_EXPIRY_OPTIONS.map(({ label, value }) => ({
-                      label,
-                      value,
-                    }))}
-                    onValueChange={(next) => {
-                      const option = KEY_EXPIRY_OPTIONS.find(
-                        (item) => item.value === next
-                      );
-                      if (option !== undefined) {
-                        update({ expiry: option.value });
-                      }
-                    }}
-                    value={draft.expiry}
-                  >
-                    <SelectTrigger>
-                      <SelectValue className="text-left" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectScrollUpArrow />
-                      <SelectList>
-                        {KEY_EXPIRY_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectList>
-                      <SelectScrollDownArrow />
-                    </SelectContent>
-                  </Select>
-                </TextField>
-
-                {validationError === null ? null : (
-                  <Text role="alert" tone="destructive">
-                    {validationError}
-                  </Text>
-                )}
-              </DialogBody>
-
-              <DialogFooter>
-                <DialogCloseButton disabled={issueMutation.isPending}>
-                  Cancel
-                </DialogCloseButton>
-                <Button
-                  disabled={issueMutation.isPending || !hasDomains}
-                  type="submit"
-                >
-                  {issueMutation.isPending && (
-                    <Icon aria-hidden animation="spin" icon={Loading03Icon} />
-                  )}
-                  Create key
-                </Button>
-              </DialogFooter>
-            </form>
-          ) : (
-            <CreatedApiKeyReveal
-              createdKey={issued.key}
-              onClose={finish}
-              title="Agent key created"
-            />
-          )}
+                      Create key
+                    </Button>
+                  </DialogFooter>
+                </form>
+              ) : (
+                <CreatedApiKeyReveal
+                  createdKey={issued.key}
+                  onClose={finish}
+                  title="Agent key created"
+                />
+              )}
+            </MailLayoutRegion>
+          </AnimatePresence>
         </DialogContent>
       </Dialog>
     </>

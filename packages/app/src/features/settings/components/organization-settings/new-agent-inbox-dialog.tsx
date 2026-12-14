@@ -1,6 +1,7 @@
 "use client";
 
 import { Add01Icon, Loading03Icon } from "@hugeicons/core-free-icons";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import {
   AGENT_INBOX_LIFETIMES,
   formatAgentDate,
@@ -42,6 +43,7 @@ import { TextField, TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { Toggle, ToggleGroup } from "@quieter/ui/toggle";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence } from "motion/react";
 import { useRef, useState } from "react";
 
 type Lifetime =
@@ -206,11 +208,15 @@ export const NewAgentInboxDialog = ({
                     ? ". A random ending keeps shared-domain addresses hard to guess."
                     : ". This address stays reserved while your team holds the domain, even after you delete the mailbox."}
                 </Text>
-                {validationError === null ? null : (
-                  <Text role="alert" tone="destructive">
-                    {validationError}
-                  </Text>
-                )}
+                <AnimatePresence initial={false}>
+                  {validationError !== null && (
+                    <MailLayoutRegion key="validation">
+                      <Text role="alert" tone="destructive">
+                        {validationError}
+                      </Text>
+                    </MailLayoutRegion>
+                  )}
+                </AnimatePresence>
               </TextField>
 
               <div className="space-y-2">
@@ -242,11 +248,23 @@ export const NewAgentInboxDialog = ({
                   ))}
                   <Toggle value="permanent">Permanent</Toggle>
                 </ToggleGroup>
-                <Text size="caption" tone="muted">
-                  {selectedLifetime === undefined
-                    ? "Stays open until you retire it."
-                    : `Expires ${formatAgentDate(new Date(openedAt + selectedLifetime.milliseconds), openedAt)}. New mail stops arriving then and the inbox retires. Extend or keep it any time before.`}
-                </Text>
+                <div>
+                  <AnimatePresence initial={false}>
+                    <MailLayoutRegion
+                      key={
+                        selectedLifetime === undefined
+                          ? "permanent"
+                          : "temporary"
+                      }
+                    >
+                      <Text size="caption" tone="muted">
+                        {selectedLifetime === undefined
+                          ? "Stays open until you retire it."
+                          : `Expires ${formatAgentDate(new Date(openedAt + selectedLifetime.milliseconds), openedAt)}. New mail stops arriving then and the inbox retires. Extend or keep it any time before.`}
+                      </Text>
+                    </MailLayoutRegion>
+                  </AnimatePresence>
+                </div>
               </div>
             </DialogBody>
 

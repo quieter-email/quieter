@@ -229,6 +229,14 @@ export const mailboxProcedures = {
           mailboxPreferences.defaultMailboxId
         ),
         groups: orderedGroups,
+        ...(mcpAccess || mailboxState.nextExpiry === undefined
+          ? {}
+          : {
+              refreshAfterMs: Math.max(
+                1000,
+                mailboxState.nextExpiry - Date.now()
+              ),
+            }),
       };
     }),
   listManagedMailboxAdministration: protectedProcedure

@@ -61,7 +61,16 @@ export const mailboxesQueryOptions = (enabled = true) =>
       return manifest;
     },
     queryKey: getMailboxesQueryKey(),
-    refetchInterval: MAILBOX_ACCOUNT_HEALTH_CHECK_INTERVAL_MS,
+    refetchInterval: ({ state: { data, dataUpdatedAt, status } }) =>
+      status === "error" || data?.refreshAfterMs === undefined
+        ? MAILBOX_ACCOUNT_HEALTH_CHECK_INTERVAL_MS
+        : Math.max(
+            1000,
+            Math.min(
+              MAILBOX_ACCOUNT_HEALTH_CHECK_INTERVAL_MS,
+              dataUpdatedAt + data.refreshAfterMs - Date.now()
+            )
+          ),
     refetchIntervalInBackground: false,
     refetchOnMount: "always",
     refetchOnReconnect: "always",

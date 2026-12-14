@@ -28,9 +28,11 @@ import { useState } from "react";
 import { z } from "zod";
 
 export const LeaveOrganizationDialog = ({
+  isManager,
   onLeft,
   organization,
 }: {
+  isManager: boolean;
   onLeft?: () => void;
   organization: FullOrganization;
 }) => {
@@ -127,6 +129,12 @@ export const LeaveOrganizationDialog = ({
             }}
           >
             <DialogBody spacing="3">
+              {isManager && (
+                <Text tone="muted">
+                  Leaving revokes any agent keys you issued and permanently
+                  retires their inboxes. Rejoining won’t reactivate them.
+                </Text>
+              )}
               <p className="text-body text-muted-fg">
                 Type <span className="font-medium text-fg">leave team</span>
               </p>

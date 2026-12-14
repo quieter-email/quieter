@@ -197,7 +197,7 @@ export const AgentInboxActions = ({
               )}
             </>
           )}
-          {inbox.retiredAt === null && (
+          {isActive && (
             <>
               {inbox.issuedByYou && <DropdownMenuSeparator />}
               <DropdownMenuItem

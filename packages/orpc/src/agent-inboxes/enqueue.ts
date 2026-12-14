@@ -36,7 +36,13 @@ export const enqueueAgentWebhook = async (
       agentCredential,
       eq(agentCredential.id, agentWebhook.credentialId)
     )
-    .innerJoin(agentInbox, eq(agentInbox.mailboxId, agentWebhook.mailboxId))
+    .innerJoin(
+      agentInbox,
+      and(
+        eq(agentInbox.mailboxId, agentWebhook.mailboxId),
+        eq(agentInbox.credentialId, agentWebhook.credentialId)
+      )
+    )
     .where(
       and(
         eq(agentWebhook.mailboxId, input.mailboxId),

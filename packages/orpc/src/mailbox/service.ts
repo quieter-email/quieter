@@ -266,11 +266,10 @@ const listManagedUnreadNonSpamCounts = async (mailboxIds: string[]) => {
   return new Map(rows.map((record) => [record.mailboxId, record.count]));
 };
 
-const archivedAgentMailbox = sql<boolean>`exists (
-  select 1 from ${agentInbox}
-  where ${agentInbox.mailboxId} = ${mailbox.id}
-    and not (${activeInbox})
-)`;
+const agentMailboxState = {
+  archived: sql<boolean>`${agentInbox.id} is not null and not (${activeInbox})`,
+  expiresAt: agentInbox.expiresAt,
+};
 
 export const listAccessibleMailboxState = async (input: { userId: string }) => {
   const organizations = await listUserOrganizations(input.userId);
@@ -323,7 +322,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .orderBy(asc(mailbox.emailAddress)),
     db
       .select({
-        archived: archivedAgentMailbox,
+        ...agentMailboxState,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         directGrantRole: mailboxGrant.role,
         displayName: mailbox.displayName,
@@ -346,6 +345,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         status: mailbox.status,
       })
       .from(mailbox)
+      .leftJoin(agentInbox, eq(agentInbox.mailboxId, mailbox.id))
       .leftJoin(mailDomain, mailboxSenderDomainJoin)
       .leftJoin(
         organizationMailboxPreferences,
@@ -391,7 +391,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .select({
         accessDivisionId: organizationDivision.id,
         accessDivisionName: organizationDivision.name,
-        archived: archivedAgentMailbox,
+        ...agentMailboxState,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         directGrantRole: mailboxGrant.role,
         displayName: mailbox.displayName,
@@ -444,6 +444,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
           eq(mailboxGrant.userId, input.userId)
         )
       )
+      .leftJoin(agentInbox, eq(agentInbox.mailboxId, mailbox.id))
       .leftJoin(mailDomain, mailboxSenderDomainJoin)
       .leftJoin(
         mailboxAutomationSettings,
@@ -460,7 +461,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .orderBy(asc(mailbox.emailAddress)),
     db
       .select({
-        archived: archivedAgentMailbox,
+        ...agentMailboxState,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         displayName: mailbox.displayName,
         divisionId: mailbox.divisionId,
@@ -492,6 +493,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
           eq(member.organizationId, mailbox.organizationId)
         )
       )
+      .leftJoin(agentInbox, eq(agentInbox.mailboxId, mailbox.id))
       .leftJoin(mailDomain, mailboxSenderDomainJoin)
       .leftJoin(
         mailboxAutomationSettings,
@@ -548,6 +550,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
 
   type ManagedMailboxRecord = {
     archived: boolean;
+    expiresAt: Date | null;
     hasOtherAccess: boolean;
     directGrantRole: MailboxGrantRole | null;
     displayName: string | null;
@@ -741,7 +744,13 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
     });
   }
 
-  return { groups };
+  let nextExpiry: number | undefined;
+  for (const record of managedMailboxes) {
+    if (!record.archived && record.expiresAt) {
+      nextExpiry = Math.min(nextExpiry ?? Infinity, record.expiresAt.getTime());
+    }
+  }
+  return { groups, nextExpiry };
 };
 
 export const listAccessibleGmailUnreadCounts = async (input: {

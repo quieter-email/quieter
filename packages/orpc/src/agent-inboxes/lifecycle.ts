@@ -250,8 +250,10 @@ export const createAgentInbox = async (
 export const changeAgentInbox = async (
   owner: AgentOwner & { credentialId?: string },
   input: { mailboxId: string; expiresIn: string | null } | { mailboxId: string }
-) =>
-  await db.transaction(async (tx) => {
+) => {
+  const { inbox, userId } = await db.transaction(async (tx) => {
+    // An extension can cross the old deadline while a creation counts available slots.
+    await lockOrganizationMailboxAccess(tx, owner.organizationId);
     const retire = !("expiresIn" in input);
     if (
       owner.credentialId &&
@@ -273,9 +275,7 @@ export const changeAgentInbox = async (
           owner.credentialId
             ? and(eq(agentCredential.id, owner.credentialId), activeCredential)
             : undefined,
-          retire && !owner.credentialId
-            ? isNull(agentInbox.retiredAt)
-            : activeInbox
+          activeInbox
         )
       )
       .for("update", { of: agentInbox });
@@ -291,7 +291,10 @@ export const changeAgentInbox = async (
         .update(agentInbox)
         .set({ retiredAt: now })
         .where(eq(agentInbox.mailboxId, input.mailboxId));
-      return inboxSummary({ ...row, retiredAt: now });
+      return {
+        inbox: inboxSummary({ ...row, retiredAt: now }),
+        userId: row.userId,
+      };
     }
     if (!(await agentInboxLimit(owner.organizationId, tx))) {
       throw new ORPCError("FORBIDDEN", {
@@ -316,5 +319,8 @@ export const changeAgentInbox = async (
       .update(agentInbox)
       .set({ expiresAt })
       .where(eq(agentInbox.mailboxId, input.mailboxId));
-    return inboxSummary({ ...row, expiresAt });
+    return { inbox: inboxSummary({ ...row, expiresAt }), userId: row.userId };
   });
+  await notifyMailboxAccess({}, [userId]);
+  return inbox;
+};

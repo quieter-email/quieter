@@ -1,6 +1,7 @@
 "use client";
 
 import { Add01Icon, InboxIcon, Key01Icon } from "@hugeicons/core-free-icons";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import {
   agentInboxesQueryOptions,
   formatAgentDate,
@@ -38,11 +39,19 @@ import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { Pill } from "@quieter/ui/pill";
 import type { PillTone } from "@quieter/ui/pill";
+import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import {
+  AnimatePresence,
+  m,
+  LazyMotion,
+  domMax,
+  useReducedMotion,
+} from "motion/react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -151,7 +160,7 @@ const describeInbox = (inbox: AgentInbox, now: number, showKey: boolean) => {
     parts.push("key revoked");
   }
   const lead = parts.join(", ");
-  if (status === "retired" && !inbox.issuedByYou) {
+  if (!inbox.issuedByYou) {
     return (
       <>
         {lead && `${lead}. `}
@@ -173,6 +182,18 @@ const describeInbox = (inbox: AgentInbox, now: number, showKey: boolean) => {
   return `${lead === "" ? "" : `${lead}. `}Existing mailbox access stays in place.`;
 };
 
+const AgentRow = ({ children }: { children: ReactNode }) => {
+  const reducedMotion = useReducedMotion();
+  return (
+    <m.div
+      layout={reducedMotion === true ? false : "position"}
+      transition={reorderLayoutTransition}
+    >
+      <MailLayoutRegion>{children}</MailLayoutRegion>
+    </m.div>
+  );
+};
+
 const AgentInboxRows = ({
   overview,
   inboxes,
@@ -187,37 +208,41 @@ const AgentInboxRows = ({
   showKey: boolean;
 }) => (
   <SettingsRows>
-    {inboxes.map((inbox) => (
-      <SettingsRow
-        action={
-          <div className="flex items-center gap-2">
-            <span className="hidden sm:block">
+    <AnimatePresence initial={false}>
+      {inboxes.map((inbox) => (
+        <AgentRow key={inbox.mailboxId}>
+          <SettingsRow
+            action={
+              <div className="flex items-center gap-2">
+                <span className="hidden sm:block">
+                  <InboxStatusPill inbox={inbox} now={now} />
+                </span>
+                {(inbox.issuedByYou ||
+                  getAgentInboxStatus(inbox, now) === "active") && (
+                  <AgentInboxActions
+                    canExtend={
+                      overview.limit > 0 &&
+                      (overview.platformEnabled ||
+                        !inbox.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`))
+                    }
+                    inbox={inbox}
+                    now={now}
+                    organizationId={organizationId}
+                  />
+                )}
+              </div>
+            }
+            icon={<Icon aria-hidden icon={InboxIcon} />}
+            title={inbox.emailAddress}
+          >
+            {describeInbox(inbox, now, showKey)}
+            <span className="mt-1 block sm:hidden">
               <InboxStatusPill inbox={inbox} now={now} />
             </span>
-            {(inbox.issuedByYou || !inbox.retiredAt) && (
-              <AgentInboxActions
-                canExtend={
-                  overview.limit > 0 &&
-                  (overview.platformEnabled ||
-                    !inbox.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`))
-                }
-                inbox={inbox}
-                now={now}
-                organizationId={organizationId}
-              />
-            )}
-          </div>
-        }
-        icon={<Icon aria-hidden icon={InboxIcon} />}
-        key={inbox.mailboxId}
-        title={inbox.emailAddress}
-      >
-        {describeInbox(inbox, now, showKey)}
-        <span className="mt-1 block sm:hidden">
-          <InboxStatusPill inbox={inbox} now={now} />
-        </span>
-      </SettingsRow>
-    ))}
+          </SettingsRow>
+        </AgentRow>
+      ))}
+    </AnimatePresence>
   </SettingsRows>
 );
 
@@ -342,22 +367,27 @@ const AgentInboxesOverviewPage = ({
         <EmptyRows>No agent keys yet.</EmptyRows>
       ) : (
         <SettingsRows>
-          {overview.credentials.map((credential) => {
-            const status = getAgentCredentialStatus(credential, now);
-            const pill = credentialPill[status];
-            return (
-              <SettingsNavigationRow
-                description={describeCredential(credential, overview, now)}
-                icon={<Icon aria-hidden icon={Key01Icon} />}
-                key={credential.id}
-                meta={<Pill tone={pill.tone}>{pill.label(credential)}</Pill>}
-                onClick={() => {
-                  onOpenKey(credential.id);
-                }}
-                title={credential.name}
-              />
-            );
-          })}
+          <AnimatePresence initial={false}>
+            {overview.credentials.map((credential) => {
+              const status = getAgentCredentialStatus(credential, now);
+              const pill = credentialPill[status];
+              return (
+                <AgentRow key={credential.id}>
+                  <SettingsNavigationRow
+                    description={describeCredential(credential, overview, now)}
+                    icon={<Icon aria-hidden icon={Key01Icon} />}
+                    meta={
+                      <Pill tone={pill.tone}>{pill.label(credential)}</Pill>
+                    }
+                    onClick={() => {
+                      onOpenKey(credential.id);
+                    }}
+                    title={credential.name}
+                  />
+                </AgentRow>
+              );
+            })}
+          </AnimatePresence>
         </SettingsRows>
       )}
       {keyControls}
@@ -584,23 +614,27 @@ const AgentKeyDetailPage = ({
         {inboxControls}
       </AgentSection>
 
-      {credential.revokedAt === null && (
-        <SettingsRows>
-          <SettingsRow
-            action={
-              <RevokeAgentKeyDialog
-                activeInboxCount={credential.activeInboxCount}
-                credential={credential}
-                organizationId={organizationId}
-              />
-            }
-            title="Revoke key"
-          >
-            The agent loses access right away. You can keep its inboxes open or
-            retire them. Mailbox access stays the same.
-          </SettingsRow>
-        </SettingsRows>
-      )}
+      <AnimatePresence initial={false}>
+        {credential.revokedAt === null && (
+          <MailLayoutRegion key="revoke">
+            <SettingsRows>
+              <SettingsRow
+                action={
+                  <RevokeAgentKeyDialog
+                    activeInboxCount={credential.activeInboxCount}
+                    credential={credential}
+                    organizationId={organizationId}
+                  />
+                }
+                title="Revoke key"
+              >
+                The agent loses access right away. You can keep its inboxes open
+                or retire them. Mailbox access stays the same.
+              </SettingsRow>
+            </SettingsRows>
+          </MailLayoutRegion>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
@@ -723,10 +757,12 @@ export const AgentInboxesView = ({
 }) => {
   const { agentKeyId } = settingsRouteApi.useSearch();
   return (
-    <AgentInboxPage
-      key={JSON.stringify([organizationId, agentKeyId])}
-      organizationId={organizationId}
-      agentKeyId={agentKeyId}
-    />
+    <LazyMotion features={domMax}>
+      <AgentInboxPage
+        key={JSON.stringify([organizationId, agentKeyId])}
+        organizationId={organizationId}
+        agentKeyId={agentKeyId}
+      />
+    </LazyMotion>
   );
 };
