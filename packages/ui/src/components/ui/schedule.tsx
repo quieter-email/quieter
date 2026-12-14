@@ -698,7 +698,7 @@ export const Schedule = ({
         aria-pressed={item.preview ? undefined : selectedId === item.id}
         className={cn(
           // Keep calendar colors in the marker and wash. Arbitrary provider colors cannot guarantee readable text.
-          "group/event focus-inset @container/event-card relative z-10 flex w-full min-w-0 flex-col overflow-hidden rounded-sm px-2 py-1 text-left text-body-sm leading-4 text-fg transition-colors duration-150 ease-out before:absolute before:inset-y-1 before:start-0.5 before:w-0.5 before:rounded-full before:bg-(--schedule-event-color) focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset data-dragging:opacity-35 data-selected:bg-[color-mix(in_oklab,var(--schedule-event-color)_24%,var(--panel))] data-selected:shadow-surface motion-reduce:transition-none",
+          "group/event focus-inset @container/event-card relative z-10 flex w-full min-w-0 flex-col overflow-hidden rounded-e-sm px-2 py-1 text-left text-body-sm leading-4 text-fg transition-colors duration-150 ease-out before:absolute before:inset-y-0 before:start-0 before:w-0.5 before:bg-(--schedule-event-color) focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset data-dragging:opacity-35 data-selected:bg-[color-mix(in_oklab,var(--schedule-event-color)_24%,var(--panel))] data-selected:shadow-surface motion-reduce:transition-none",
           !externalColor && toneClasses[item.tone ?? "primary"],
           {
             "bg-[color-mix(in_oklab,var(--schedule-event-color)_13%,var(--panel))] enabled:hover:bg-[color-mix(in_oklab,var(--schedule-event-color)_19%,var(--panel))]":
