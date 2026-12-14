@@ -52,7 +52,7 @@ import {
   WorkspaceSidebar,
   WorkspaceSidebarButton,
 } from "@quieter/ui/workspace-sidebar";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
 import { useSidebarPreferences } from "../../navigation/domain/sidebar-preferences";
@@ -118,7 +118,7 @@ export const ConsoleSidebar = ({
   const [creating, setCreating] = useState(false);
   const { preferences, updatePreferences } = useSidebarPreferences(userId);
   const { showShortcut } = useWorkspacePreference(userId);
-  const navigate = useNavigate();
+  const router = useRouter();
   const from = useLocation({ select: (location) => location.href });
   const collapsed = preferences.collapsed === true;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
@@ -425,7 +425,7 @@ export const ConsoleSidebar = ({
                     onRequestClose={close}
                     onCustomize={() => {
                       close?.();
-                      void navigate({
+                      void router.navigate({
                         search: {
                           from,
                           organizationId: organization?.id,
@@ -446,7 +446,12 @@ export const ConsoleSidebar = ({
         open={creating}
         onOpenChange={setCreating}
         onCreated={(organizationId) => {
-          void navigate({ search: { organizationId }, to: "/console" });
+          if (router.state.location.href === from) {
+            void router.navigate({
+              search: { organizationId },
+              to: "/console",
+            });
+          }
         }}
       />
     </>

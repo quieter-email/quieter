@@ -87,7 +87,15 @@ export const ConsoleRouteComponent = () => {
       to: "/console",
     });
   };
-  const error = organizations.error ?? mailboxes.error ?? full.error;
+  const { error: mailboxError } = mailboxes;
+  const accessDenied =
+    mailboxError !== null &&
+    "status" in mailboxError &&
+    (mailboxError.status === 401 || mailboxError.status === 403);
+  const error =
+    organizations.error ??
+    full.error ??
+    (mailboxes.isRefetchError && !accessDenied ? null : mailboxError);
   const mobileMenu = (
     <div className="shrink-0 lg:hidden">
       <IconButtonTooltip label="Open Console menu">

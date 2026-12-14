@@ -737,6 +737,7 @@ export const OnboardingScreen = () => {
   const domainsQuery = useQuery({
     ...organizationMailDomainsQueryOptions(organizationId ?? ""),
     enabled:
+      canManageTeam &&
       organizationId !== null &&
       step === "setup" &&
       (selectedIntents.includes("api") || selectedIntents.includes("custom")),
@@ -1000,6 +1001,12 @@ export const OnboardingScreen = () => {
   };
   const prefersConsole =
     selectedIntents.length === 1 && selectedIntents.includes("api");
+  let setupHint = "You can add more mailboxes later.";
+  if (prefersConsole) {
+    setupHint = canManageTeam
+      ? "You can finish setting up your domain and API key in Console."
+      : "You can view sent emails in Console.";
+  }
   const finishSetup = ({
     destination,
     withStarterActions = false,
@@ -1015,11 +1022,19 @@ export const OnboardingScreen = () => {
       prefersConsole &&
       returnUrl.pathname === "/" &&
       isWorkspaceStart(returnUrl.search);
-    finishDestination.current =
-      destination ??
-      (startInConsole
-        ? `/console?${new URLSearchParams({ ...(organizationId && { organizationId }), view: "setup" })}`
-        : originalDestination);
+    finishDestination.current = destination ?? originalDestination;
+    if (destination === undefined && startInConsole) {
+      const params = new URLSearchParams();
+      if (organizationId) {
+        params.set("organizationId", organizationId);
+      }
+      if (canManageTeam) {
+        params.set("view", "setup");
+      }
+      finishDestination.current = params.size
+        ? `/console?${params}`
+        : "/console";
+    }
     completeMutation.mutate({
       acceptedTerms: true,
       defaultWorkspace: prefersConsole ? "console" : "mail",
@@ -1445,9 +1460,7 @@ export const OnboardingScreen = () => {
                       invisible: hasAnySetup,
                     })}
                   >
-                    {prefersConsole
-                      ? "You can finish setting up your domain and API key in Console."
-                      : "You can add more mailboxes later."}
+                    {setupHint}
                   </p>
                 ) : null}
                 {nextStep === undefined ? null : (

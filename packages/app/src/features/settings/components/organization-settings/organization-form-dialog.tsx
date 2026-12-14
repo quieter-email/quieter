@@ -104,16 +104,22 @@ export const OrganizationFormDialog = ({
       }
 
       try {
-        const team = await organizationMutation.mutateAsync({
-          name: value.name.trim(),
-          slug: nextSlug,
-        });
-        setOpen(false);
-        setSubmitError(null);
-        form.reset(defaultValues);
-        if (!isEditing) {
-          onCreated?.(team.id);
-        }
+        await organizationMutation.mutateAsync(
+          {
+            name: value.name.trim(),
+            slug: nextSlug,
+          },
+          {
+            onSuccess: (team) => {
+              setOpen(false);
+              setSubmitError(null);
+              form.reset(defaultValues);
+              if (!isEditing) {
+                onCreated?.(team.id);
+              }
+            },
+          }
+        );
       } catch (mutationError) {
         if (isEditing) {
           toastError(mutationError, { boundary: "team-settings" });
@@ -166,7 +172,11 @@ export const OrganizationFormDialog = ({
       )}
 
       <Dialog
-        onOpenChange={(nextOpen) => {
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen && organizationMutation.isPending) {
+            details.cancel();
+            return;
+          }
           setOpen(nextOpen);
           if (!nextOpen) {
             resetDialog();
