@@ -132,6 +132,9 @@ jobs:
       - name: Build UI catalog
         run: vp run @quieter/ui-catalog#build
 
+      - name: Build developer documentation
+        run: vp run @quieter/docs#build
+
   migration-integration:
     name: Migration integration tests
     runs-on: ubuntu-24.04

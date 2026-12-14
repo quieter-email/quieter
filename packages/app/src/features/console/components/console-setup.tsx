@@ -26,7 +26,7 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { getApiUrl } from "@quieter/app/runtime";
+import { DOCS_ORIGIN } from "@quieter/env/public";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
 import { Button } from "@quieter/ui/button";
 import {
@@ -490,7 +490,7 @@ const SendingChecklist = (props: SetupProps) => {
         render={
           <a
             aria-label="Open the API reference"
-            href={getApiUrl("/api/openapi")}
+            href={`${DOCS_ORIGIN}/send`}
             rel="noreferrer"
             target="_blank"
           />

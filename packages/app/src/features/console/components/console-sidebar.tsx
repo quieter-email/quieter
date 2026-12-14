@@ -27,7 +27,7 @@ import {
 import type { OrganizationSummary } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
 import type { ConsoleView } from "@quieter/app/route-search";
-import { getApiUrl } from "@quieter/app/runtime";
+import { DOCS_ORIGIN } from "@quieter/env/public";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
@@ -383,7 +383,7 @@ export const ConsoleSidebar = ({
                               render={
                                 <a
                                   aria-label="Documentation"
-                                  href={getApiUrl("/api/openapi")}
+                                  href={DOCS_ORIGIN}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                 />

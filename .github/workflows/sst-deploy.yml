@@ -253,6 +253,9 @@ jobs:
       - name: Build UI catalog
         run: vp run @quieter/ui-catalog#build
 
+      - name: Build developer documentation
+        run: vp run @quieter/docs#build
+
       # Cloudflare recovery and partial applies can change resources outside
       # the last successful SST state. Refresh before planning in those cases.
       - name: Check for recovery drift since last deploy
@@ -557,3 +560,21 @@ jobs:
           entry=$(sed -n 's/.*<script type="module"[^>]*src="\([^"]*\)".*/\1/p' "$catalog_html")
           test -n "$entry"
           curl "${curl_args[@]}" --output /dev/null "$catalog_url$entry"
+
+      - name: Deploy developer documentation
+        working-directory: apps/docs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
+        run: vp exec cf deploy --prebuilt
+
+      - name: Verify developer documentation
+        timeout-minutes: 3
+        run: |
+          docs_url=https://docs.quieter.email/send
+          curl_args=(--fail --silent --show-error --connect-timeout 5 --max-time 10
+            --retry 8 --retry-all-errors --retry-delay 5)
+          curl "${curl_args[@]}" -H 'Accept: text/html' "$docs_url" -o "$RUNNER_TEMP/docs.html"
+          grep -Fq '<title>Send an email | quieter docs</title>' "$RUNNER_TEMP/docs.html"
+          curl "${curl_args[@]}" -H 'Accept: text/markdown' "$docs_url" -o "$RUNNER_TEMP/send.md"
+          grep -Fxq '# Send an email' "$RUNNER_TEMP/send.md"
