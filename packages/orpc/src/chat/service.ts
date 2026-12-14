@@ -1205,17 +1205,16 @@ const createAiChatResponseInRequest = async (
     ReturnType<typeof learnAiMemoryFromChatMessage>
   > | null = null;
 
+  const reservation: ChatMessagePart = {
+    foreground: {
+      ...validated.foreground,
+      expiresAt: Date.now() + FOREGROUND_LEASE_MS,
+    },
+    type: "data-foreground",
+  };
   if (validated.kind === "message") {
     assistantMessageId = validated.foreground.exchangeId;
-    const reservationParts: ChatMessagePart[] = [
-      {
-        foreground: {
-          ...validated.foreground,
-          expiresAt: Date.now() + FOREGROUND_LEASE_MS,
-        },
-        type: "data-foreground",
-      },
-    ];
+    const reservationParts = [reservation];
     persistedAssistantParts = reservationParts;
     const staleReservation =
       lastRow?.role === "assistant" &&
@@ -1444,7 +1443,8 @@ const createAiChatResponseInRequest = async (
     if (
       lastRow === undefined ||
       lastRow.role !== "assistant" ||
-      lastRow.id !== validated.assistantMessageId
+      lastRow.id !== validated.assistantMessageId ||
+      lastRow.parts.some((part) => part.type === "data-foreground")
     ) {
       throw new ChatRequestError(
         409,
@@ -1528,7 +1528,8 @@ const createAiChatResponseInRequest = async (
   let toolPersistence: Promise<unknown> = Promise.resolve();
   let streamErrorText: string | null = null;
   const persistInterruption = async (streamedParts: ChatMessagePart[] = []) => {
-    try {
+    // Stream cancellation can run outside the request's async database scope.
+    const pending = withRequestDatabaseClient(async (client) => {
       await toolPersistence;
       const expectedParts = persistedAssistantParts;
       if (expectedParts === null) {
@@ -1538,7 +1539,7 @@ const createAiChatResponseInRequest = async (
         streamErrorText === null
           ? CHAT_INTERRUPTED_MESSAGE
           : decodeChatStreamError(new Error(streamErrorText)).message;
-      await db.transaction(async (transaction) => {
+      await client.transaction(async (transaction) => {
         const scope = and(
           eq(chatMessage.id, assistantMessageId),
           eq(chatMessage.chatId, threadId),
@@ -1579,6 +1580,10 @@ const createAiChatResponseInRequest = async (
           })
           .where(scope);
       });
+    });
+    try {
+      input.scheduleBackgroundTask?.(pending);
+      await pending;
     } catch (error) {
       reportError(error, { operation: "chat:mark-failed-exchange" });
     }
@@ -2235,7 +2240,12 @@ const createAiChatResponseInRequest = async (
   });
   exchangeSignal.throwIfAborted();
   if (validated.kind === "continue" && persistedAssistantParts !== null) {
-    const resolvedParts: ChatMessagePart[] = transcript.at(-1)?.parts ?? [];
+    // A resolved browser tool still has a reply in flight. Stop and expiry
+    // need the reservation until the next assistant turn is durably saved.
+    const resolvedParts: ChatMessagePart[] = [
+      ...(transcript.at(-1)?.parts ?? []),
+      reservation,
+    ];
     const claimed = await replaceChatParts({
       chatId: threadId,
       expectedParts: persistedAssistantParts,

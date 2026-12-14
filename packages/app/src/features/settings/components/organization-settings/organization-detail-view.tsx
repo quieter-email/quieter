@@ -6,6 +6,7 @@ import {
   fullOrganizationQueryOptions,
   canUpdateSettingsTeam,
   hasOrganizationPermission,
+  membershipRefreshOptions,
   normalizeOrganizationRole,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import type { OrganizationSummary } from "@quieter/app/features/settings/components/organization-settings/domain";
@@ -59,7 +60,10 @@ export const OrganizationDetailView = ({
     isError: isFullOrganizationError,
     isPending: isFullOrganizationPending,
     refetch: refetchFullOrganization,
-  } = useQuery(fullOrganizationQueryOptions(organization.id));
+  } = useQuery({
+    ...fullOrganizationQueryOptions(organization.id),
+    ...(view === "members" ? membershipRefreshOptions : {}),
+  });
   const {
     data: billing,
     isError: isBillingError,

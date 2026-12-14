@@ -76,6 +76,7 @@ import { orpc, rpc } from "@quieter/app/lib/orpc";
 import {
   extractMailAddress,
   findInvalidMailAddresses,
+  getSnippetFieldLabel,
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
 import type { SnippetContextValues } from "@quieter/mail/compose/schema";
@@ -88,6 +89,16 @@ import type { MailboxProvider } from "@quieter/mail/search";
 import { parseSender } from "@quieter/mail/thread-list";
 import type { RouterInputs } from "@quieter/orpc";
 import { ActionFooter } from "@quieter/ui/action-footer";
+import {
+  AlertDialog,
+  AlertDialogCloseButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
@@ -142,13 +153,15 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
+import type { RefObject } from "react";
 
+import { snippetOptions } from "../../../lib/mail/snippets";
 import { ComposeMeetingProposal } from "../../calendar/components/meeting-proposal-picker";
 import type { MeetingReplyTarget } from "../../calendar/domain/meeting-proposals";
-import { getSnippetFieldLabel } from "../domain/inline-snippet-fields";
 import { ComposeAttachmentPreview } from "./compose-attachment-preview";
 import { ComposeRecipientField } from "./compose-recipient-field";
 import {
@@ -168,7 +181,40 @@ export type ComposeSenderMailbox = {
   senderDomain?: string | null;
 };
 
+const getSnippetContext = (
+  sender: ComposeSenderMailbox | undefined,
+  senderEmail: string | null | undefined,
+  senderName: string,
+  to: string
+) => {
+  const values: SnippetContextValues = {};
+  if (sender) {
+    values["sender.name"] = resolveMailSender(
+      sender,
+      sender.capabilities.canSetSenderName ? senderName : undefined,
+      senderEmail ?? undefined
+    ).name;
+    if (senderEmail) {
+      values["sender.email"] = senderEmail;
+    }
+  }
+  const recipients = splitMailAddressList(to);
+  if (recipients.length === 1 && findInvalidMailAddresses(to).length === 0) {
+    const recipient = parseSender(recipients[0]);
+    values["recipient.email"] = recipient.email;
+    if (recipient.name && recipients[0] !== extractMailAddress(recipients[0])) {
+      values["recipient.name"] = recipient.name;
+    }
+  }
+  return values;
+};
+
 export type ComposeSurfaceProps = {
+  openingReply?: {
+    composing: boolean;
+    field: RefObject<HTMLTextAreaElement | null>;
+    finish: () => void;
+  };
   allowSenderSwitch?: boolean;
   beforeNavigate?: () => Promise<void>;
   actionDraft?: ComposeDraftState | null;
@@ -364,6 +410,7 @@ const AttachmentNameField = ({
 };
 
 const ReadyComposeSurface = ({
+  openingReply,
   allowSenderSwitch = false,
   beforeNavigate,
   actionDraft,
@@ -437,10 +484,8 @@ const ReadyComposeSurface = ({
       ? resolveMailSender(currentSender)
       : undefined;
   const snippetsQuery = useQuery({
-    ...orpc.mailSnippets.list.queryOptions({
-      input: { mailboxId: mailboxId ?? "" },
-    }),
-    enabled: !!mailboxId && !demoMode && !managedDemoMode,
+    ...snippetOptions(mailboxId ?? "").list,
+    enabled: !!mailboxId && !demoMode,
   });
   const suggestionScope = useRecipientSuggestionScope({
     enabled:
@@ -498,6 +543,18 @@ const ReadyComposeSurface = ({
       );
     },
     persistDrafts,
+    resolveSnippetBody: (values, mode) =>
+      composeEditorRef.current?.resolveSnippetBody(
+        values.bodyHtml,
+        getSnippetContext(
+          currentSender,
+          (senderDomain === null ? "" : values.senderAddress.trim()) ||
+            mailboxSenderEmail,
+          values.senderName,
+          values.to
+        ),
+        mode
+      ),
     senderAddressRequired:
       senderDomain !== null && mailboxSenderEmail === undefined,
     senderDomain: currentSender === undefined ? undefined : senderDomain,
@@ -532,6 +589,15 @@ const ReadyComposeSurface = ({
     !composeSenderAddressSchema.safeParse(chosenSenderAddress).success;
   const senderEmail =
     (senderDomain === null ? "" : chosenSenderAddress) || mailboxSenderEmail;
+  const to = useSelector(form.store, (formState) => formState.values.to);
+  const chosenSenderName = useSelector(
+    form.store,
+    (formState) => formState.values.senderName
+  );
+  const snippetContext = useMemo(
+    () => getSnippetContext(currentSender, senderEmail, chosenSenderName, to),
+    [currentSender, senderEmail, chosenSenderName, to]
+  );
   const audioRecorder = useAudioRecorder();
   const audioSessionRef = useRef<AbortController | null>(null);
   const transcribeAudioMutation = useMutation({
@@ -572,12 +638,28 @@ const ReadyComposeSurface = ({
     !!mailboxId;
   const openingFocus = useRef<Element | null>(null);
   useLayoutEffect(() => {
-    if (document.documentElement.dataset.focusModality === "keyboard") {
+    if (
+      document.documentElement.dataset.focusModality === "keyboard" ||
+      !window.matchMedia("(pointer: coarse)").matches
+    ) {
       openingFocus.current = document.activeElement;
     }
   }, []);
-  useEffect(() => {
-    if (!editorReady || !openingFocus.current) {
+  useLayoutEffect(() => {
+    const hasRecipient = form.state.values.to.trim() !== "";
+    if (openingReply) {
+      if (!editorReady || openingReply.composing) {
+        return;
+      }
+      openingFocus.current = null;
+      const field = openingReply.field.current;
+      if (field && canEditBody) {
+        composeEditorRef.current?.takeReplyInput(field);
+      }
+      openingReply.finish();
+      return;
+    }
+    if (!openingFocus.current || (hasRecipient && !editorReady)) {
       return;
     }
     const previous = openingFocus.current;
@@ -585,19 +667,24 @@ const ReadyComposeSurface = ({
     // The editor mounts asynchronously. Don't override a later click or Tab.
     if (
       !canEditBody ||
-      document.documentElement.dataset.focusModality !== "keyboard" ||
       (document.activeElement !== previous &&
         document.activeElement !== document.body) ||
       hasOpenBlockingOverlay()
     ) {
       return;
     }
-    if (form.state.values.to.trim()) {
+    if (hasRecipient) {
       composeEditorRef.current?.focus();
     } else {
       focusComposeRecipientField();
     }
-  }, [canEditBody, editorReady, focusComposeRecipientField, form]);
+  }, [
+    canEditBody,
+    editorReady,
+    focusComposeRecipientField,
+    form,
+    openingReply,
+  ]);
 
   const focusEditorAfterRestoreRef = useRef(false);
   // The Undo button unmounts once the draft is editable again, so focus returns
@@ -665,8 +752,8 @@ const ReadyComposeSurface = ({
       ? senderUnavailable && senderMailboxes.length > 0
       : senderMailboxes.length > 1);
   const [expanded, setExpanded] = useState(false);
-  const showSubject =
-    !isInline || expanded || state.draft.draftAnchor?.seededBy === "forward";
+  const isForward = state.draft.draftAnchor?.seededBy === "forward";
+  const showSubject = !isInline || expanded || isForward;
   const [showQuotedContent, setShowQuotedContent] = useState(false);
   const hasQuotedContent =
     isInline &&
@@ -877,8 +964,13 @@ const ReadyComposeSurface = ({
   useHotkey(
     "Escape",
     (event) => {
+      // ProseMirror prevents plain Escape even when it has no command to run.
+      const fromBody =
+        event.target instanceof Element &&
+        event.target.closest("[data-compose-surface] [data-compose-body]") !==
+          null;
       if (
-        event.defaultPrevented ||
+        (event.defaultPrevented && !fromBody) ||
         event.isComposing ||
         hasOpenBlockingOverlay() ||
         document.querySelector('[role="listbox"][id^="compose-commands-"]') ||
@@ -908,23 +1000,41 @@ const ReadyComposeSurface = ({
     state.draft.saveStatus === "sending" ||
     switchingSender;
   const discardLabel = state.draft.draftId ? "Discard draft" : "Discard";
+  const discardDisabled = closeDisabled || state.draft.sendUncertain === true;
   const discardButton = (
-    <IconButtonTooltip label={discardLabel}>
-      <Button
-        aria-label={discardLabel}
-        disabled={closeDisabled || state.draft.sendUncertain === true}
-        onClick={() => {
-          void discardActiveDraft();
-        }}
-        size="icon-sm"
-        type="button"
-        variant="ghost"
-      >
-        <Icon icon={Delete02Icon} />
-      </Button>
-    </IconButtonTooltip>
+    <AlertDialog>
+      <IconButtonTooltip label={discardLabel}>
+        <AlertDialogTrigger
+          aria-label={discardLabel}
+          disabled={discardDisabled}
+          render={<Button size="icon-sm" type="button" variant="destructive" />}
+        >
+          <Icon icon={Delete02Icon} />
+        </AlertDialogTrigger>
+      </IconButtonTooltip>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard this draft?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This will delete the draft and its attachments.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCloseButton>Keep editing</AlertDialogCloseButton>
+          <AlertDialogCloseButton
+            disabled={discardDisabled}
+            onClick={() => {
+              void discardActiveDraft();
+            }}
+            variant="destructive"
+          >
+            Discard draft
+          </AlertDialogCloseButton>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
-  const expandLabel = expanded ? "Collapse reply" : "Expand reply";
+  const expandLabel = `${expanded ? "Collapse" : "Expand"} ${isForward ? "forward" : "reply"}`;
   const replyActions = isInline ? (
     <div className="flex items-center gap-0.5">
       <div className="hidden @xs:block">
@@ -1132,42 +1242,11 @@ const ReadyComposeSurface = ({
                 <ComposeEditor
                   key={JSON.stringify([
                     state.draft.draftAnchor?.sourceMessageId,
-                    state.draft.draftAnchor?.seededBy === "forward",
+                    isForward,
                   ])}
                   density={isInline ? "compact" : "comfortable"}
                   disabled={!canEditBody}
-                  getSnippetContext={() => {
-                    const values: SnippetContextValues = {};
-                    if (currentSender) {
-                      const sender = resolveMailSender(
-                        currentSender,
-                        currentSender.capabilities.canSetSenderName
-                          ? form.state.values.senderName
-                          : undefined,
-                        senderEmail ?? undefined
-                      );
-                      if (senderEmail) {
-                        values["sender.email"] = senderEmail;
-                      }
-                      values["sender.name"] = sender.name;
-                    }
-                    const { to } = form.state.values;
-                    const recipients = splitMailAddressList(to);
-                    if (
-                      recipients.length === 1 &&
-                      findInvalidMailAddresses(to).length === 0
-                    ) {
-                      const recipient = parseSender(recipients[0]);
-                      values["recipient.email"] = recipient.email;
-                      if (
-                        recipient.name &&
-                        recipients[0] !== extractMailAddress(recipients[0])
-                      ) {
-                        values["recipient.name"] = recipient.name;
-                      }
-                    }
-                    return values;
-                  }}
+                  snippetContext={snippetContext}
                   html={field.state.value}
                   quotedContentHidden={hasQuotedContent && !showQuotedContent}
                   onBlur={() => {
@@ -1190,9 +1269,7 @@ const ReadyComposeSurface = ({
                   snippets={snippetsQuery.data?.snippets}
                   snippetStatus={snippetStatus}
                   onCreateSnippet={
-                    mailboxId && !demoMode && !managedDemoMode
-                      ? setSnippetDraft
-                      : undefined
+                    mailboxId && !demoMode ? setSnippetDraft : undefined
                   }
                   onManageSnippets={
                     onManageSnippets
@@ -1534,7 +1611,7 @@ const ReadyComposeSurface = ({
                           placeholder="Add recipients"
                           suggestionScope={suggestionScope}
                           trailing={
-                            <div className="-me-2 flex shrink-0 items-center">
+                            <div className="flex shrink-0 items-center">
                               <Button
                                 chrome="toolbar"
                                 focusRing="inset"
@@ -1756,6 +1833,10 @@ const ReadyComposeSurface = ({
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent
                                           align="start"
+                                          finalFocus={() =>
+                                            attachmentFocusIdRef.current !==
+                                            attachment.id
+                                          }
                                           size="compact"
                                         >
                                           <DropdownMenuItem
@@ -1768,6 +1849,9 @@ const ReadyComposeSurface = ({
                                           <DropdownMenuItem
                                             disabled={!canEditBody}
                                             onSelect={() => {
+                                              // The field replaces the trigger. Keep the menu from restoring an older focus target.
+                                              attachmentFocusIdRef.current =
+                                                attachment.id;
                                               setRenamingAttachmentId(
                                                 attachment.id
                                               );

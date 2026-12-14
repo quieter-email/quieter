@@ -8,11 +8,13 @@ import { ALL_MAIL_RESTRICTIONS } from "@quieter/app/features/mail-actions/domain
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
-import { Button } from "@quieter/ui/button";
+import { isManagedSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceHeader } from "@quieter/ui/workspace-section";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+
+import { actionAccessLost, ActionNotice } from "./action-notice";
 
 const TITLE_POLL_MS = 2000;
 const TITLE_POLL_WINDOW_MS = 60_000;
@@ -37,6 +39,13 @@ export const MailActionsWorkspace = ({
   });
   const query = useQuery({
     ...listOptions,
+    ...(isManagedSandboxMailboxId(mailboxId) && {
+      queryFn: () => ({
+        actions: [],
+        automationEnabled: false,
+        canManage: true,
+      }),
+    }),
     refetchInterval: ({ state }) => {
       const actions = state.data?.actions ?? [];
       titlePollUntil.current ??= Date.now() + TITLE_POLL_WINDOW_MS;
@@ -73,39 +82,48 @@ export const MailActionsWorkspace = ({
   });
   const data: MailActionList | undefined = query.data;
   const canManage = data?.canManage ?? false;
+  const automationEnabled = data?.automationEnabled !== false;
   const created = data?.actions.find((action) => action.id === createdId);
   const actions = created
     ? [created, ...(data?.actions ?? []).filter((action) => action !== created)]
     : (data?.actions ?? []);
 
+  const retry = () => {
+    void query.refetch();
+  };
   let content;
   if (query.isPending) {
     content = <LoadingState label="Loading actions" />;
-  } else if (query.isError) {
+  } else if (query.isLoadingError || actionAccessLost(query.error)) {
     content = (
-      <div className="flex flex-col items-start gap-2 px-2 py-4">
-        <Text as="p" size="sm" tone="muted">
-          Could not load actions.
-        </Text>
-        <Button
-          onClick={() => {
-            void query.refetch();
-          }}
-          pending={query.isFetching}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          Try again
-        </Button>
-      </div>
+      <ActionNotice
+        message="Could not load actions."
+        onRetry={retry}
+        pending={query.isFetching}
+      />
     );
   } else {
     content = (
       <div className="space-y-2">
+        <ActionNotice
+          message={
+            query.isRefetchError
+              ? "Could not refresh actions. Showing the last saved list."
+              : null
+          }
+          onRetry={retry}
+          pending={query.isFetching}
+        />
+        {!automationEnabled && (
+          <Text as="p" className="mx-3.5 my-2" size="sm" tone="muted">
+            Automation is disabled. You can try the editor, but you can’t add or
+            run actions here.
+          </Text>
+        )}
         {canManage ? (
           <ActionComposer
-            canDictate={canManage}
+            canDictate={automationEnabled}
+            canSaveInstruction={automationEnabled}
             initialRestrictions={ALL_MAIL_RESTRICTIONS}
             mailboxId={mailboxId}
             mode="add"
@@ -156,7 +174,7 @@ export const MailActionsWorkspace = ({
             {actions.map((action) => (
               <MailActionRow
                 action={action}
-                canDictate={canManage}
+                automationEnabled={automationEnabled}
                 canManage={canManage}
                 key={action.id}
                 mailboxId={mailboxId}

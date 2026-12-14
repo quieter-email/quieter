@@ -1,32 +1,44 @@
-import { getSnippetMarkers } from "@quieter/mail/compose/schema";
+import {
+  getSnippetFieldLabel,
+  getSnippetMarkers,
+  resolveSnippetVariables,
+} from "@quieter/mail/compose/schema";
+import type { SnippetContextValues } from "@quieter/mail/compose/schema";
 import { cn } from "@quieter/ui/cn";
 import { Extension } from "@tiptap/core";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
+import { Transform } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-type SnippetField = { from: number; key: string; label: string; to: number };
+type SnippetField = {
+  from: number;
+  key: string;
+  to: number;
+  value?: string;
+};
 
-const snippetFieldsKey = new PluginKey<SnippetField[]>("composeSnippetFields");
+type SnippetState = {
+  context: SnippetContextValues;
+  fields: SnippetField[];
+};
+
+export const snippetFieldsKey = new PluginKey<SnippetState>(
+  "composeSnippetFields"
+);
 
 // The canonical marker text stays in the document so drafts, paste, undo and send checks keep working.
 // It renders at zero size behind a readable label, so the field acts as one placeholder.
 const placeholderClass =
   "inline-block whitespace-nowrap before:rounded-sm before:px-1 before:py-px before:text-body before:text-primary before:content-[attr(data-snippet-label)]";
 
-export const getSnippetFieldLabel = (key: string) => {
-  const words = key
-    .replaceAll(/(?<lower>[a-z\d])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
-    .replaceAll(/[._-]+/gu, " ")
-    .trim()
-    .toLowerCase();
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-};
-
 // Received quotes are excluded from send validation, so markers inside them are not fields to fill.
-const findSnippetFields = (doc: ProseMirrorNode) => {
+const findSnippetFields = (
+  doc: ProseMirrorNode,
+  context: SnippetContextValues
+) => {
   const fields: SnippetField[] = [];
   doc.descendants((node, position) => {
     if (typeof node.attrs["data-compose-quote"] === "string") {
@@ -38,11 +50,15 @@ const findSnippetFields = (doc: ProseMirrorNode) => {
     // Every inline leaf occupies one position, so text offsets map directly onto document positions.
     const text = node.textBetween(0, node.content.size, undefined, "\n");
     for (const marker of getSnippetMarkers(text)) {
+      const resolved = resolveSnippetVariables(
+        text.slice(marker.start, marker.end),
+        context
+      );
       fields.push({
         from: position + 1 + marker.start,
         key: marker.key,
-        label: getSnippetFieldLabel(marker.key),
         to: position + 1 + marker.end,
+        value: resolved.fields.length === 0 ? resolved.text : undefined,
       });
     }
     return false;
@@ -50,8 +66,38 @@ const findSnippetFields = (doc: ProseMirrorNode) => {
   return fields;
 };
 
+// Apply values to a separate document so copies and sends leave the draft and Undo history intact.
+const replaceSnippetFields = (transform: Transform, fields: SnippetField[]) => {
+  const { doc } = transform;
+  for (const field of fields.toReversed()) {
+    if (field.value !== undefined) {
+      transform.replaceWith(
+        field.from,
+        field.to,
+        doc.type.schema.text(field.value, doc.nodeAt(field.from)?.marks)
+      );
+    }
+  }
+};
+
+export const resolveSnippetDocument = (
+  doc: ProseMirrorNode,
+  context: SnippetContextValues,
+  mode: "draft" | "send" = "send"
+) => {
+  const fields = findSnippetFields(doc, context);
+  if (mode === "draft") {
+    for (const field of fields) {
+      field.value ??= `[${getSnippetFieldLabel(field.key)}]`;
+    }
+  }
+  const transform = new Transform(doc);
+  replaceSnippetFields(transform, fields);
+  return transform.doc;
+};
+
 const getSnippetFields = (state: EditorState) =>
-  snippetFieldsKey.getState(state) ?? [];
+  snippetFieldsKey.getState(state)?.fields ?? [];
 
 export const isSnippetFieldSelected = (state: EditorState) =>
   getSnippetFields(state).some(
@@ -74,7 +120,7 @@ export const selectNextSnippetField = (
   end = Number.POSITIVE_INFINITY
 ) => {
   const field = getSnippetFields(editor.state).find(
-    (candidate) => candidate.to > position
+    (candidate) => candidate.value === undefined && candidate.to > position
   );
   return field !== undefined && field.from < end && selectField(editor, field);
 };
@@ -109,7 +155,9 @@ export const SnippetFields = Extension.create({
         selectField(
           this.editor,
           getSnippetFields(this.editor.state).findLast(
-            (candidate) => candidate.from < this.editor.state.selection.from
+            (candidate) =>
+              candidate.value === undefined &&
+              candidate.from < this.editor.state.selection.from
           )
         ),
       Tab: () =>
@@ -119,7 +167,7 @@ export const SnippetFields = Extension.create({
   },
   addProseMirrorPlugins() {
     return [
-      new Plugin<SnippetField[]>({
+      new Plugin<SnippetState>({
         // A caret or selection edge cannot rest inside a placeholder; it takes the whole field instead.
         appendTransaction: (transactions, _oldState, state) => {
           const { selection } = state;
@@ -181,7 +229,8 @@ export const SnippetFields = Extension.create({
                       field.from === from && field.to === to,
                   }),
                   "data-snippet-field": field.key,
-                  "data-snippet-label": field.label,
+                  "data-snippet-label":
+                    field.value ?? getSnippetFieldLabel(field.key),
                   style: "font-size: 0",
                 }),
                 Decoration.inline(field.from + 1, field.to, {
@@ -219,11 +268,35 @@ export const SnippetFields = Extension.create({
             );
             return true;
           },
+          transformCopied: (slice, view) => {
+            const { selection } = view.state;
+            const fields = getSnippetFields(view.state).filter(
+              (field) =>
+                field.value !== undefined &&
+                field.from >= selection.from &&
+                field.to <= selection.to
+            );
+            if (fields.length === 0 || !slice.eq(selection.content())) {
+              return slice;
+            }
+            const copy = view.state.tr;
+            replaceSnippetFields(copy, fields);
+            return copy.selection.content();
+          },
         },
         state: {
-          apply: (transaction, value) =>
-            transaction.docChanged ? findSnippetFields(transaction.doc) : value,
-          init: (_config, state) => findSnippetFields(state.doc),
+          apply: (transaction, value) => {
+            const next: unknown = transaction.getMeta(snippetFieldsKey);
+            const context: SnippetContextValues =
+              next !== null && typeof next === "object" ? next : value.context;
+            return transaction.docChanged || context !== value.context
+              ? { context, fields: findSnippetFields(transaction.doc, context) }
+              : value;
+          },
+          init: (_config, state) => ({
+            context: {},
+            fields: findSnippetFields(state.doc, {}),
+          }),
         },
       }),
     ];

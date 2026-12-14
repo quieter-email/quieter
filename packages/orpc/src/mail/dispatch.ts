@@ -54,7 +54,7 @@ export const dispatchOrdinaryMail = async ({
     { trackedByManaged: true }
   )({
     context,
-    input: { mailboxId, message },
+    input: { mailboxId, message: { ...message, snippetSource: undefined } },
   });
   return {
     canUndo: false,

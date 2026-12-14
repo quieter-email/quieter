@@ -18,19 +18,16 @@ import {
   parseAbsoluteDate,
   parseStructuredSearchQuery,
 } from "@quieter/mail/search";
+import type { StructuredMailSearch } from "@quieter/mail/search";
 
-export const listDemoMail = (
+export const filterDemoMail = (
   messages: MessageListItem[],
   input: {
-    category: MailListCategory;
-    historyId: string;
+    category?: MailListCategory;
     labels: readonly { id: string; name: string }[];
-    maxResults?: number;
-    pageToken?: string;
-    query?: string;
+    conditions: { search: StructuredMailSearch; matchMode: "all" | "any" }[];
   }
-): ListMessagesPageResult => {
-  const search = parseStructuredSearchQuery(input.query ?? "");
+) => {
   const labels = new Map(
     input.labels.flatMap((label) => [
       [label.id.toLowerCase(), label.id],
@@ -74,7 +71,7 @@ export const listDemoMail = (
       .filter((message) => isMessageInMailbox(message, "later"))
       .map((message) => message.threadId)
   );
-  let matching = messages
+  return messages
     .map((message) => ({
       ...message,
       threadInboxIncomingMessageIds:
@@ -83,7 +80,7 @@ export const listDemoMail = (
     }))
     .filter((message) => {
       if (
-        !isMessageInMailbox(message, input.category) ||
+        (input.category && !isMessageInMailbox(message, input.category)) ||
         (input.category === "done" &&
           (inboxThreads.has(message.threadId) ||
             snoozedThreads.has(message.threadId)))
@@ -99,115 +96,142 @@ export const listDemoMail = (
       ]
         .join(" ")
         .toLowerCase();
-      if (!text.includes(search.text.toLowerCase())) {
-        return false;
-      }
-      return search.filters.every((filter) => {
-        const value = filter.value.toLowerCase();
-        const timestamp = getMessageSortTimestamp(message);
-        let matched = false;
-        // oxlint-disable-next-line default-case -- The typed filter union is exhaustively checked.
-        switch (filter.type) {
-          case "after":
-          case "before": {
-            const boundary = parseAbsoluteDate(filter.value)?.getTime();
-            if (boundary === undefined) {
+      return input.conditions.every(({ search, matchMode }) => {
+        const matches = search.filters.map((filter) => {
+          const value = filter.value.toLowerCase();
+          const timestamp = getMessageSortTimestamp(message);
+          let matched = false;
+          // oxlint-disable-next-line default-case -- The typed filter union is exhaustively checked.
+          switch (filter.type) {
+            case "after":
+            case "before": {
+              const boundary = parseAbsoluteDate(filter.value)?.getTime();
+              if (boundary === undefined) {
+                break;
+              }
+              matched =
+                filter.type === "after"
+                  ? timestamp >= boundary
+                  : timestamp < boundary;
               break;
             }
-            matched =
-              filter.type === "after"
-                ? timestamp >= boundary
-                : timestamp < boundary;
-            break;
-          }
-          case "older_than":
-          case "newer_than": {
-            const duration = /^(?<amount>\d+)(?<unit>[dmy])$/u.exec(
-              value
-            )?.groups;
-            if (duration !== undefined) {
-              const days: Record<string, number> = { d: 1, m: 30, y: 365 };
-              const boundary =
-                now -
-                Number(duration.amount) * days[duration.unit] * 86_400_000;
-              matched =
-                filter.type === "older_than"
-                  ? timestamp < boundary
-                  : timestamp >= boundary;
+            case "older_than":
+            case "newer_than": {
+              const duration = /^(?<amount>\d+)(?<unit>[dmy])$/u.exec(
+                value
+              )?.groups;
+              if (duration !== undefined) {
+                const days: Record<string, number> = { d: 1, m: 30, y: 365 };
+                const boundary =
+                  now -
+                  Number(duration.amount) * days[duration.unit] * 86_400_000;
+                matched =
+                  filter.type === "older_than"
+                    ? timestamp < boundary
+                    : timestamp >= boundary;
+              }
+              break;
             }
-            break;
+            case "has": {
+              matched =
+                value === "attachment" &&
+                (message.attachments?.length ?? 0) > 0;
+              break;
+            }
+            case "is": {
+              const flags: Record<string, boolean> = {
+                done:
+                  isMessageInMailbox(message, "done") &&
+                  !inboxThreads.has(message.threadId) &&
+                  !snoozedThreads.has(message.threadId),
+                inbound:
+                  message.direction !== "outbound" &&
+                  message.labelIds?.some(
+                    (label) =>
+                      label === MAILBOX_LABELS.sent ||
+                      label === MAILBOX_LABELS.drafts
+                  ) !== true,
+                inbox: isMessageInMailbox(message, "inbox"),
+                later: isMessageInMailbox(message, "later"),
+                outbound:
+                  message.direction === "outbound" ||
+                  message.labelIds?.some(
+                    (label) =>
+                      label === MAILBOX_LABELS.sent ||
+                      label === MAILBOX_LABELS.drafts
+                  ) === true,
+                read: !isMessageUnread(message),
+                sent: isMessageInMailbox(message, "sent"),
+                spam: message.labelIds?.includes(MAILBOX_LABELS.spam) ?? false,
+                trash:
+                  message.labelIds?.includes(MAILBOX_LABELS.trash) ?? false,
+                unread: isMessageUnread(message),
+              };
+              matched = flags[value] ?? false;
+              break;
+            }
+            case "label": {
+              matched =
+                message.labelIds?.includes(labels.get(value) ?? "") ?? false;
+              break;
+            }
+            case "header": {
+              return false;
+            }
+            case "bcc":
+            case "cc":
+            case "content":
+            case "filename":
+            case "from":
+            case "subject":
+            case "to": {
+              const fields: Record<string, (string | null | undefined)[]> = {
+                bcc: [message.bcc],
+                cc: [message.cc],
+                content: [message.bodyText, message.snippet],
+                filename:
+                  message.attachments?.map(
+                    (attachment) => attachment.fileName
+                  ) ?? [],
+                from: [message.from],
+                subject: [message.subject],
+                to: [message.to],
+              };
+              matched =
+                fields[filter.type]?.some(
+                  (field) => field?.toLowerCase().includes(value) ?? false
+                ) ?? false;
+            }
           }
-          case "has": {
-            matched =
-              value === "attachment" && (message.attachments?.length ?? 0) > 0;
-            break;
-          }
-          case "is": {
-            const flags: Record<string, boolean> = {
-              done:
-                isMessageInMailbox(message, "done") &&
-                !inboxThreads.has(message.threadId) &&
-                !snoozedThreads.has(message.threadId),
-              inbound:
-                message.direction !== "outbound" &&
-                message.labelIds?.some(
-                  (label) =>
-                    label === MAILBOX_LABELS.sent ||
-                    label === MAILBOX_LABELS.drafts
-                ) !== true,
-              inbox: isMessageInMailbox(message, "inbox"),
-              later: isMessageInMailbox(message, "later"),
-              outbound:
-                message.direction === "outbound" ||
-                message.labelIds?.some(
-                  (label) =>
-                    label === MAILBOX_LABELS.sent ||
-                    label === MAILBOX_LABELS.drafts
-                ) === true,
-              read: !isMessageUnread(message),
-              sent: isMessageInMailbox(message, "sent"),
-              spam: message.labelIds?.includes(MAILBOX_LABELS.spam) ?? false,
-              trash: message.labelIds?.includes(MAILBOX_LABELS.trash) ?? false,
-              unread: isMessageUnread(message),
-            };
-            matched = flags[value] ?? false;
-            break;
-          }
-          case "label": {
-            matched =
-              message.labelIds?.includes(labels.get(value) ?? "") ?? false;
-            break;
-          }
-          case "header": {
-            return false;
-          }
-          case "bcc":
-          case "cc":
-          case "content":
-          case "filename":
-          case "from":
-          case "subject":
-          case "to": {
-            const fields: Record<string, (string | null | undefined)[]> = {
-              bcc: [message.bcc],
-              cc: [message.cc],
-              content: [message.bodyText, message.snippet],
-              filename:
-                message.attachments?.map((attachment) => attachment.fileName) ??
-                [],
-              from: [message.from],
-              subject: [message.subject],
-              to: [message.to],
-            };
-            matched =
-              fields[filter.type]?.some(
-                (field) => field?.toLowerCase().includes(value) ?? false
-              ) ?? false;
-          }
+          return filter.negated === true ? !matched : matched;
+        });
+        if (search.text) {
+          matches.push(text.includes(search.text.toLowerCase()));
         }
-        return filter.negated === true ? !matched : matched;
+        return matchMode === "any"
+          ? matches.some(Boolean)
+          : matches.every(Boolean);
       });
     });
+};
+
+export const listDemoMail = (
+  messages: MessageListItem[],
+  input: {
+    category: MailListCategory;
+    historyId: string;
+    labels: readonly { id: string; name: string }[];
+    maxResults?: number;
+    pageToken?: string;
+    query?: string;
+  }
+): ListMessagesPageResult => {
+  const search = parseStructuredSearchQuery(input.query ?? "");
+  let matching = filterDemoMail(messages, {
+    category: input.category,
+    conditions: [{ matchMode: "all", search }],
+    labels: input.labels,
+  });
   if (input.category === "all") {
     const publishedThreadIds = new Set(
       matching

@@ -66,7 +66,13 @@ const AuthLastUsedHint = () => (
   </LazyMotion>
 );
 
-export const AuthCredentials = ({ returnTo }: { returnTo?: string }) => {
+export const AuthCredentials = ({
+  onMagicLinkSent,
+  returnTo,
+}: {
+  onMagicLinkSent?: () => void;
+  returnTo?: string;
+}) => {
   const queryClient = useQueryClient();
   const [errors, setErrors] = useState<{
     google?: string;
@@ -196,6 +202,7 @@ export const AuthCredentials = ({ returnTo }: { returnTo?: string }) => {
           }
 
           setSentTo(normalizedEmail);
+          onMagicLinkSent?.();
         } catch (error) {
           toastError(error, {
             boundary: "auth-magic-link",
@@ -449,7 +456,19 @@ export const AuthScreen = () => {
           {deviceCleanupNotice}
         </output>
       ) : null}
-      <AuthCredentials key={returnTo ?? ""} returnTo={returnTo} />
+      <AuthCredentials
+        key={returnTo ?? ""}
+        onMagicLinkSent={() => {
+          if (error === "INVALID_TOKEN") {
+            void navigate({
+              replace: true,
+              search: (previous) => ({ ...previous, error: undefined }),
+              to: ".",
+            });
+          }
+        }}
+        returnTo={returnTo}
+      />
 
       <PreviewPersonaPicker navigate={navigate} />
 

@@ -4,6 +4,7 @@ import { followUpReminderIntentSchema } from "../reminders";
 import { getUnresolvedSnippetFields } from "./snippet-variables";
 
 export {
+  getSnippetFieldLabel,
   getSnippetMarkers,
   getUnresolvedSnippetFields,
   resolveSnippetVariables,
@@ -140,6 +141,29 @@ export const getMailAddressKey = (value: string): string => {
   return normalizeMailAddressValue(value).toLowerCase();
 };
 
+export const dedupeAddresses = (
+  values: readonly string[],
+  existing: readonly string[] = []
+): string[] => {
+  const seen = new Set(existing.map(getMailAddressKey));
+  const deduped: string[] = [];
+
+  for (const value of values) {
+    const normalized = value.trim();
+    if (!normalized) {
+      continue;
+    }
+    const addressKey = getMailAddressKey(normalized);
+    if (seen.has(addressKey)) {
+      continue;
+    }
+    seen.add(addressKey);
+    deduped.push(normalized);
+  }
+
+  return deduped;
+};
+
 export const findInvalidMailAddresses = (value: string | undefined): string[] =>
   splitMailAddressList(value).filter(
     (entry) =>
@@ -270,6 +294,18 @@ export const composeSendFormValuesSchema =
         path: ["to"],
       });
     }
+    const previous: string[] = [];
+    for (const field of ["to", "cc", "bcc"] as const) {
+      const entries = splitMailAddressList(value[field]);
+      if (dedupeAddresses(entries, previous).length !== entries.length) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Remove duplicate recipients before sending.",
+          path: [field],
+        });
+      }
+      previous.push(...entries);
+    }
   });
 
 const mimeHeaderValueSchema = z
@@ -302,6 +338,11 @@ const composeInlineImageSchema = z.object({
   sourceMessageId: z.string().optional(),
 });
 
+export const composeSnippetSourceSchema = z.object({
+  bodyHtml: z.string().max(1024 * 1024),
+  bodyText: z.string().max(1024 * 1024),
+});
+
 export const composeDraftInputSchema = z.object({
   attachments: z.array(composeAttachmentSchema),
   baseRevision: z.string().optional(),
@@ -330,6 +371,7 @@ export const composeDraftInputSchema = z.object({
   sendUncertain: z.boolean().optional(),
   senderAddress: z.string().trim().optional(),
   senderName: composeSenderNameSchema.optional(),
+  snippetSource: composeSnippetSourceSchema.optional(),
   subject: z.string(),
   updatedAt: z.number(),
 });

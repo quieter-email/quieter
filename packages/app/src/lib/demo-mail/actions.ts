@@ -1,8 +1,9 @@
 import { ORPCError } from "@orpc/client";
 import { loadComposeRuntimeFile } from "@quieter/app/features/compose/domain/draft";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
+import type { MailUndoTicket } from "@quieter/app/features/mailbox/components/mail-action-undo";
 import type { MailboxActions } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
-import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
+import { applyLabelIdChanges, MAILBOX_LABELS } from "@quieter/app/lib/mail";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 import {
   applyMessageLabelChangesLocally,
@@ -38,6 +39,29 @@ export type DemoSnoozeStore = DemoMessageStore & {
   mailboxId: string;
   updateSnoozes: (update: (state: DemoSnoozeData) => DemoSnoozeData) => void;
 };
+
+const placementLabels = new Set<string>([
+  MAILBOX_LABELS.inbox,
+  MAILBOX_LABELS.spam,
+  MAILBOX_LABELS.trash,
+  MAILBOX_LABELS.sent,
+  MAILBOX_LABELS.drafts,
+]);
+
+const capturePlacement = (message: MessageListItem) => ({
+  labels: message.labelIds?.filter((id) => placementLabels.has(id)),
+  snoozeVersion: message.snooze?.version,
+  threadId: message.threadId,
+  threadLabels: message.threadLabelIds?.filter((id) => placementLabels.has(id)),
+});
+
+type DemoPlacement = ReturnType<typeof capturePlacement>;
+
+const samePlacement = (left: DemoPlacement, right: DemoPlacement) =>
+  left.threadId === right.threadId &&
+  left.snoozeVersion === right.snoozeVersion &&
+  left.labels?.join(",") === right.labels?.join(",") &&
+  left.threadLabels?.join(",") === right.threadLabels?.join(",");
 
 export const reconcileDemoSnoozes = ({
   messages,
@@ -247,11 +271,16 @@ export const createDemoActions = (
   const apply = async (
     ids: string[],
     scope: "message" | "thread",
-    command: MailCommand
+    command: MailCommand,
+    undo?: MailUndoTicket[]
   ) => {
     const selected = new Set(ids);
     const update = getMailCommandUpdater(command);
     if (command.kind === "move" || command.kind === "set-placement") {
+      const changes = new Map<
+        string,
+        { before: DemoPlacement; after: DemoPlacement }
+      >();
       store.updateSnoozes(({ messages, snoozes }) => {
         const affectedThreads = new Set<string>();
         const nextMessages = messages.flatMap((message) => {
@@ -261,7 +290,21 @@ export const createDemoActions = (
             return [message];
           }
           affectedThreads.add(message.threadId);
-          return [update(message)];
+          const next = update(message);
+          const schedule = snoozes[message.threadId];
+          if (
+            undo !== undefined &&
+            next !== message &&
+            (schedule === undefined ||
+              !isMailSnoozeLiveStatus(schedule.state.status))
+          ) {
+            const before = capturePlacement(message);
+            const after = capturePlacement(next);
+            if (!samePlacement(before, after)) {
+              changes.set(message.id, { after, before });
+            }
+          }
+          return [next];
         });
         const nextSchedules = { ...snoozes };
         for (const threadId of affectedThreads) {
@@ -290,9 +333,47 @@ export const createDemoActions = (
           snoozes: nextSchedules,
         };
       });
+      if (changes.size > 0) {
+        undo?.push({
+          mailboxId: store.mailboxId,
+          restorePreview: async () => {
+            let restored = 0;
+            store.updateMessages((messages) =>
+              messages.map((message) => {
+                const change = changes.get(message.id);
+                if (!change) {
+                  return message;
+                }
+                const { before, after } = change;
+                if (!samePlacement(capturePlacement(message), after)) {
+                  return message;
+                }
+                restored += 1;
+                return {
+                  ...message,
+                  labelIds: applyLabelIdChanges(message.labelIds, {
+                    addLabelIds: before.labels,
+                    removeLabelIds: after.labels,
+                  }),
+                  threadLabelIds:
+                    before.threadLabels === undefined
+                      ? undefined
+                      : applyLabelIdChanges(message.threadLabelIds, {
+                          addLabelIds: before.threadLabels,
+                          removeLabelIds: after.threadLabels,
+                        }),
+                };
+              })
+            );
+            await invalidate();
+            return { restored, skipped: changes.size - restored };
+          },
+        });
+      }
       await invalidate();
       return;
     }
+    const deletedFileOwners: string[] = [];
     store.updateMessages((messages) =>
       messages.flatMap((message) => {
         if (
@@ -301,10 +382,19 @@ export const createDemoActions = (
           return [message];
         }
         if (command.kind === "delete-permanently") {
-          return message.draftId !== undefined ||
-            message.labelIds?.includes(MAILBOX_LABELS.drafts) === true
-            ? []
-            : [message];
+          if (
+            message.draftId === undefined &&
+            message.labelIds?.includes(MAILBOX_LABELS.drafts) !== true
+          ) {
+            return [message];
+          }
+          if (
+            (message.attachments?.length ?? 0) > 0 ||
+            (message.inlineImages?.length ?? 0) > 0
+          ) {
+            deletedFileOwners.push(message.id);
+          }
+          return [];
         }
         if (
           command.kind === "set-importance" &&
@@ -318,7 +408,12 @@ export const createDemoActions = (
         return [update(message)];
       })
     );
-    await invalidate();
+    await Promise.all([
+      invalidate(),
+      ...deletedFileOwners.map(async (id) => {
+        await saveDemoComposeFiles(store.mailboxId, id, {});
+      }),
+    ]);
   };
   return {
     applyThreadSnooze: async (threadId, command, expectedVersion, attempt) => {
@@ -355,8 +450,8 @@ export const createDemoActions = (
     },
     deleteDrafts: async (threads) => {
       await apply(
-        threads.map((thread) => thread.threadId),
-        "thread",
+        threads.map(({ anchorMessage }) => anchorMessage.id),
+        "message",
         { kind: "delete-permanently" }
       );
     },
@@ -372,20 +467,19 @@ export const createDemoActions = (
     markThreadAsRead: async (id) => {
       await apply([id], "thread", { kind: "set-read", read: true });
     },
-    markThreadAsSpam: async (id) => {
-      await apply([id], "thread", { destination: "spam", kind: "move" });
+    markThreadAsSpam: async (id, undo) => {
+      await apply([id], "thread", { destination: "spam", kind: "move" }, undo);
     },
     markThreadAsUnread: async (id) => {
       await apply([id], "thread", { kind: "set-read", read: false });
     },
-    markThreadDone: async (id) => {
-      await apply([id], "thread", { kind: "set-placement", placement: "done" });
-      return async () => {
-        await apply([id], "thread", {
-          kind: "set-placement",
-          placement: "inbox",
-        });
-      };
+    markThreadDone: async (id, undo) => {
+      await apply(
+        [id],
+        "thread",
+        { kind: "set-placement", placement: "done" },
+        undo
+      );
     },
     markThreadsAsRead: async (threads) => {
       await apply(
@@ -394,11 +488,12 @@ export const createDemoActions = (
         { kind: "set-read", read: true }
       );
     },
-    markThreadsAsSpam: async (threads) => {
+    markThreadsAsSpam: async (threads, undo) => {
       await apply(
         threads.map((thread) => thread.threadId),
         "thread",
-        { destination: "spam", kind: "move" }
+        { destination: "spam", kind: "move" },
+        undo
       );
     },
     markThreadsAsUnread: async (threads) => {
@@ -408,38 +503,46 @@ export const createDemoActions = (
         { kind: "set-read", read: false }
       );
     },
-    markThreadsDone: async (threads) => {
+    markThreadsDone: async (threads, undo) => {
       await apply(
         threads.map((thread) => thread.threadId),
         "thread",
-        { kind: "set-placement", placement: "done" }
+        { kind: "set-placement", placement: "done" },
+        undo
       );
     },
     moveMessageToTrash: async (id) => {
       await apply([id], "message", { destination: "trash", kind: "move" });
     },
-    moveThreadToTrash: async (id) => {
-      await apply([id], "thread", { destination: "trash", kind: "move" });
+    moveThreadToTrash: async (id, _folder, undo) => {
+      await apply([id], "thread", { destination: "trash", kind: "move" }, undo);
     },
-    moveThreadsToTrash: async (threads) => {
+    moveThreadsToTrash: async (threads, undo) => {
       await apply(
         threads.map((thread) => thread.threadId),
         "thread",
-        { destination: "trash", kind: "move" }
+        { destination: "trash", kind: "move" },
+        undo
       );
     },
     placementScope,
-    returnThreadToInbox: async (id) => {
-      await apply([id], "thread", {
-        kind: "set-placement",
-        placement: "inbox",
-      });
+    returnThreadToInbox: async (id, undo) => {
+      await apply(
+        [id],
+        "thread",
+        {
+          kind: "set-placement",
+          placement: "inbox",
+        },
+        undo
+      );
     },
-    returnThreadsToInbox: async (threads) => {
+    returnThreadsToInbox: async (threads, undo) => {
       await apply(
         threads.map((thread) => thread.threadId),
         "thread",
-        { kind: "set-placement", placement: "inbox" }
+        { kind: "set-placement", placement: "inbox" },
+        undo
       );
     },
     setThreadImportance: async (id, important) => {
@@ -455,14 +558,15 @@ export const createDemoActions = (
     unmarkMessageAsSpam: async (id) => {
       await apply([id], "message", { destination: "inbox", kind: "move" });
     },
-    unmarkThreadAsSpam: async (id) => {
-      await apply([id], "thread", { destination: "inbox", kind: "move" });
+    unmarkThreadAsSpam: async (id, undo) => {
+      await apply([id], "thread", { destination: "inbox", kind: "move" }, undo);
     },
-    unmarkThreadsAsSpam: async (threads) => {
+    unmarkThreadsAsSpam: async (threads, undo) => {
       await apply(
         threads.map((thread) => thread.threadId),
         "thread",
-        { destination: "inbox", kind: "move" }
+        { destination: "inbox", kind: "move" },
+        undo
       );
     },
     unsubscribeFromMessage: async (id) => {
@@ -499,14 +603,15 @@ export const createDemoActions = (
     untrashMessage: async (id) => {
       await apply([id], "message", { destination: "inbox", kind: "move" });
     },
-    untrashThread: async (id) => {
-      await apply([id], "thread", { destination: "inbox", kind: "move" });
+    untrashThread: async (id, undo) => {
+      await apply([id], "thread", { destination: "inbox", kind: "move" }, undo);
     },
-    untrashThreads: async (threads) => {
+    untrashThreads: async (threads, undo) => {
       await apply(
         threads.map((thread) => thread.threadId),
         "thread",
-        { destination: "inbox", kind: "move" }
+        { destination: "inbox", kind: "move" },
+        undo
       );
     },
     updateMessageLabels: async (id, changes) => {

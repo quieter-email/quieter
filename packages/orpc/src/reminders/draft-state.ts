@@ -1,15 +1,56 @@
+import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { gmailComposeOperation } from "@quieter/database/schema";
+import { composeSnippetSourceSchema } from "@quieter/mail/compose/schema";
 import type { FollowUpReminderIntent } from "@quieter/mail/reminders";
+import { reportError } from "@quieter/observability";
 import { and, eq } from "drizzle-orm";
+import { z } from "zod";
 
-export const saveDraftReminderIntent = async (input: {
+import { decryptSecret, encryptSecret } from "../gmail-mailbox-access";
+
+type DraftScope = {
   mailboxId: string;
   userId: string;
   draftId: string;
-  intent?: FollowUpReminderIntent;
-}) => {
+};
+
+const sealedSourceSchema = z.object({
+  draftId: z.string(),
+  mailboxId: z.string(),
+  messageId: z.string(),
+  snippetSource: composeSnippetSourceSchema,
+  userId: z.string(),
+});
+
+export const saveDraftMetadata = async (
+  input: DraftScope & {
+    intent?: FollowUpReminderIntent;
+    messageId?: string;
+    snippetSource?: z.infer<typeof composeSnippetSourceSchema>;
+  }
+) => {
   const now = new Date();
+  const { draftId, mailboxId, messageId, snippetSource, userId } = input;
+  if (snippetSource && !messageId) {
+    throw new Error("Cannot save editable draft fields without a revision.");
+  }
+  const response =
+    snippetSource && messageId
+      ? {
+          id: draftId,
+          messageId,
+          sealedSnippetSource: encryptSecret(
+            JSON.stringify({
+              draftId,
+              mailboxId,
+              messageId,
+              snippetSource,
+              userId,
+            })
+          ),
+        }
+      : null;
   const metadata = input.intent
     ? { intent: input.intent, userId: input.userId }
     : null;
@@ -25,11 +66,12 @@ export const saveDraftReminderIntent = async (input: {
       messageHeaderId: "<metadata@compose.quieter.email>",
       operationKey: `reminder-draft:${input.userId}:${input.draftId}`,
       requestHash: "reminder-metadata",
+      response,
       status: "accepted",
       updatedAt: now,
     })
     .onConflictDoUpdate({
-      set: { followUpReminder: metadata, updatedAt: now },
+      set: { followUpReminder: metadata, response, updatedAt: now },
       target: [
         gmailComposeOperation.mailboxId,
         gmailComposeOperation.operationKey,
@@ -37,13 +79,14 @@ export const saveDraftReminderIntent = async (input: {
     });
 };
 
-export const loadDraftReminderIntent = async (input: {
-  mailboxId: string;
-  userId: string;
-  draftId: string;
-}) => {
+export const loadDraftMetadata = async (
+  input: DraftScope & { messageId?: string }
+) => {
   const [row] = await db
-    .select({ metadata: gmailComposeOperation.followUpReminder })
+    .select({
+      metadata: gmailComposeOperation.followUpReminder,
+      response: gmailComposeOperation.response,
+    })
     .from(gmailComposeOperation)
     .where(
       and(
@@ -55,7 +98,56 @@ export const loadDraftReminderIntent = async (input: {
       )
     )
     .limit(1);
-  return row?.metadata?.userId === input.userId
-    ? row.metadata.intent
-    : undefined;
+  const followUpReminder =
+    row?.metadata?.userId === input.userId ? row.metadata.intent : undefined;
+  const response = row?.response;
+  if (
+    input.messageId &&
+    response?.sealedSnippetSource &&
+    response.id === input.draftId &&
+    response.messageId === input.messageId
+  ) {
+    try {
+      const source = sealedSourceSchema.parse(
+        JSON.parse(decryptSecret(response.sealedSnippetSource))
+      );
+      if (
+        source.mailboxId === input.mailboxId &&
+        source.userId === input.userId &&
+        source.draftId === input.draftId &&
+        source.messageId === input.messageId
+      ) {
+        return { followUpReminder, snippetSource: source.snippetSource };
+      }
+    } catch {
+      // Avoid exposing draft content in decryption or validation errors.
+    }
+    reportError(new Error("Could not restore sealed draft fields"), {
+      operation: "compose:gmail-draft-fields",
+    });
+    throw new ORPCError("CONFLICT", {
+      message:
+        "The editable fields in this draft could not be restored. Try reopening it.",
+    });
+  }
+  return { followUpReminder, snippetSource: undefined };
+};
+
+export const removeDraftMetadata = async (input: DraftScope) => {
+  await db
+    .delete(gmailComposeOperation)
+    .where(
+      and(
+        eq(gmailComposeOperation.mailboxId, input.mailboxId),
+        eq(
+          gmailComposeOperation.operationKey,
+          `reminder-draft:${input.userId}:${input.draftId}`
+        )
+      )
+    )
+    .catch(() => {
+      reportError(new Error("Could not remove draft metadata"), {
+        operation: "compose:remove-draft-metadata",
+      });
+    });
 };

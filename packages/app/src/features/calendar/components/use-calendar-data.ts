@@ -9,13 +9,19 @@ import {
 import type { CalendarEventsRange } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
+import {
+  readPreviewData,
+  writePreviewData,
+} from "@quieter/app/lib/preview-session";
 import { persistQueryByKey } from "@quieter/app/lib/query-persister";
+import { calendarEventSchema, calendarSummarySchema } from "@quieter/calendar";
 import type {
   CalendarAccount,
   CalendarEvent,
   CalendarMutationResult,
   CalendarSummary,
 } from "@quieter/calendar";
+import { toast } from "@quieter/ui/toast";
 import {
   useMutation,
   useQueries,
@@ -39,7 +45,12 @@ import {
   calendarPreviewAccounts,
   calendarPreviewCalendars,
   createCalendarPreviewEvents,
+  expandCalendarPreviewEvents,
+  updatePreviewExceptions,
 } from "../domain/calendar-preview";
+
+const previewEventsSchema = calendarEventSchema.array();
+const previewCalendarsSchema = calendarSummarySchema.array();
 
 const combineCalendarQueries = (
   queries: UseQueryResult<Awaited<ReturnType<typeof rpc.calendar.calendars>>>[]
@@ -64,12 +75,14 @@ const combineEventQueries = (
 
 export const useCalendarData = ({
   date,
+  dates,
   hiddenCalendarKeys,
   preview,
   range,
   userId,
 }: {
   date: string;
+  dates: string[];
   hiddenCalendarKeys: string[];
   preview: string | null;
   range: CalendarEventsRange;
@@ -109,7 +122,14 @@ export const useCalendarData = ({
   const previewCalendarsQuery = useQuery({
     enabled: false,
     gcTime: 7 * 24 * 60 * 60 * 1000,
-    initialData: preview ? calendarPreviewCalendars : undefined,
+    initialData: preview
+      ? () =>
+          readPreviewData(
+            queryClient,
+            JSON.stringify(previewCalendarsKey),
+            previewCalendarsSchema
+          ) ?? calendarPreviewCalendars
+      : undefined,
     queryFn: () => calendarPreviewCalendars,
     queryKey: previewCalendarsKey,
     staleTime: Infinity,
@@ -175,7 +195,12 @@ export const useCalendarData = ({
     enabled: false,
     gcTime: 7 * 24 * 60 * 60 * 1000,
     initialData: preview
-      ? () => createCalendarPreviewEvents({ date, timeZone: range.timeZone })
+      ? () =>
+          readPreviewData(
+            queryClient,
+            JSON.stringify(previewKey),
+            previewEventsSchema
+          ) ?? createCalendarPreviewEvents({ date, timeZone: range.timeZone })
       : undefined,
     queryFn: () =>
       createCalendarPreviewEvents({ date, timeZone: range.timeZone }),
@@ -285,8 +310,9 @@ export const useCalendarData = ({
           (candidate) =>
             getCalendarRefKey(candidate) === getCalendarRefKey(input.ref)
         );
+        const { addMeeting: _addMeeting, ...draft } = input.draft;
         nextEvent = {
-          ...input.draft,
+          ...draft,
           ...input.ref,
           attendees: input.draft.attendees.map((guest) => ({
             ...guest,
@@ -308,9 +334,10 @@ export const useCalendarData = ({
           (candidate) =>
             getCalendarRefKey(candidate) === getCalendarRefKey(input.event)
         );
+        const { addMeeting: _addMeeting, ...changes } = input.changes;
         nextEvent = {
           ...input.event,
-          ...input.changes,
+          ...changes,
           attendees:
             input.changes.attendees?.map((guest) => {
               const existing = input.event.attendees.find(
@@ -347,14 +374,48 @@ export const useCalendarData = ({
       } else {
         nextEvent = input.event;
       }
-      queryClient.setQueryData<CalendarEvent[]>(previewKey, (current = []) => [
-        ...current.filter(
-          (event) =>
-            event.calendarId !== nextEvent.calendarId ||
-            event.eventId !== nextEvent.eventId
-        ),
-        ...(input.kind === "delete" ? [] : [nextEvent]),
-      ]);
+      let detached = false;
+      const updated = queryClient.setQueryData<CalendarEvent[]>(
+        previewKey,
+        (current = []) => {
+          const exceptions: CalendarEvent[] = [];
+          const remaining = current.filter((event) => {
+            if (getCalendarRefKey(event) !== getCalendarRefKey(nextEvent)) {
+              return true;
+            }
+            if (event.eventId === nextEvent.eventId) {
+              return false;
+            }
+            if (
+              event.recurringEventId !== nextEvent.eventId ||
+              input.kind === "respond"
+            ) {
+              return true;
+            }
+            exceptions.push(event);
+            return false;
+          });
+          if (input.kind === "update" && exceptions.length > 0) {
+            const { detached: keptSeparate, updated: occurrences } =
+              updatePreviewExceptions(exceptions, input.event, nextEvent);
+            detached = keptSeparate;
+            remaining.push(...occurrences);
+          }
+          if (input.kind !== "delete") {
+            remaining.push(nextEvent);
+          } else if (nextEvent.recurringEventId) {
+            // A deleted occurrence must still suppress its generated instance.
+            remaining.push({ ...nextEvent, status: "cancelled" });
+          }
+          return remaining;
+        }
+      );
+      writePreviewData(queryClient, JSON.stringify(previewKey), updated);
+      if (detached) {
+        toast.info(
+          "Edited dates outside the new repeat schedule were kept as separate events."
+        );
+      }
       return {
         action: (
           {
@@ -409,7 +470,7 @@ export const useCalendarData = ({
     onError: onMutationError,
     onSuccess: async (calendar) => {
       if (preview) {
-        queryClient.setQueryData<CalendarSummary[]>(
+        const updated = queryClient.setQueryData<CalendarSummary[]>(
           previewCalendarsKey,
           (current = []) =>
             current.map((candidate) =>
@@ -417,6 +478,11 @@ export const useCalendarData = ({
                 ? calendar
                 : candidate
             )
+        );
+        writePreviewData(
+          queryClient,
+          JSON.stringify(previewCalendarsKey),
+          updated
         );
         return;
       }
@@ -455,12 +521,19 @@ export const useCalendarData = ({
       }),
     [mutation.isPending, mutation.variables]
   );
+  const occurrences = useMemo(
+    () =>
+      preview
+        ? expandCalendarPreviewEvents(confirmedEvents, dates, range.timeZone)
+        : confirmedEvents,
+    [confirmedEvents, dates, preview, range.timeZone]
+  );
   const events = useMemo(() => {
-    const displayed = confirmedEvents.map(displayEvent);
-    return displayed.some((event, index) => event !== confirmedEvents[index])
+    const displayed = occurrences.map(displayEvent);
+    return displayed.some((event, index) => event !== occurrences[index])
       ? displayed
-      : confirmedEvents;
-  }, [confirmedEvents, displayEvent]);
+      : occurrences;
+  }, [occurrences, displayEvent]);
   const refresh = async () => {
     if (!preview) {
       await queryClient.invalidateQueries({

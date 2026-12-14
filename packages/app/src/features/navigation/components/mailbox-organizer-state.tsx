@@ -23,6 +23,8 @@ import type { RouterOutputs } from "@quieter/orpc";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
+import { demoRules } from "../../../lib/managed-mail/demo-rules";
+
 const getPendingRowActionKey = (id: string, action: PendingRowAction) =>
   `${id}:${action}`;
 
@@ -98,23 +100,36 @@ export const useMailboxOrganizerState = ({
       queryKey: getManagedRulesQueryKey(mailboxId),
     });
   };
+  const demo = isManagedSandboxMailboxId(mailboxId);
   const createRuleMutation = useMutation(
-    orpc.mail.createManagedRule.mutationOptions()
+    orpc.mail.createManagedRule.mutationOptions(
+      demo ? { mutationFn: demoRules.create } : {}
+    )
   );
   const deleteRuleMutation = useMutation(
-    orpc.mail.deleteManagedRule.mutationOptions()
+    orpc.mail.deleteManagedRule.mutationOptions(
+      demo ? { mutationFn: demoRules.delete } : {}
+    )
   );
   const reorderRulesMutation = useMutation(
-    orpc.mail.reorderManagedRules.mutationOptions()
+    orpc.mail.reorderManagedRules.mutationOptions(
+      demo ? { mutationFn: demoRules.reorder } : {}
+    )
   );
   const updateRuleMutation = useMutation(
-    orpc.mail.updateManagedRule.mutationOptions()
+    orpc.mail.updateManagedRule.mutationOptions(
+      demo ? { mutationFn: demoRules.update } : {}
+    )
   );
   const setRuleEnabledMutation = useMutation(
-    orpc.mail.setManagedRuleEnabled.mutationOptions()
+    orpc.mail.setManagedRuleEnabled.mutationOptions(
+      demo ? { mutationFn: demoRules.setEnabled } : {}
+    )
   );
   const previewRuleMutation = useMutation(
-    orpc.mail.previewManagedRule.mutationOptions()
+    orpc.mail.previewManagedRule.mutationOptions(
+      demo ? { mutationFn: demoRules.preview } : {}
+    )
   );
   const backfillMutation = useMutation(
     orpc.mail.startManagedRuleBackfill.mutationOptions()

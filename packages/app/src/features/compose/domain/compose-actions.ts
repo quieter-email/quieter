@@ -6,8 +6,13 @@ import {
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { parseSender } from "@quieter/app/lib/gmail/message-utils";
 import type { MessageListItem } from "@quieter/app/lib/mail";
+import {
+  DEMO_FIXTURE_ATTACHMENT_PREFIX,
+  isGmailSandboxMailboxId,
+} from "@quieter/app/lib/sandbox-mailbox";
 import { buildComposeMessageQuotes } from "@quieter/mail/compose/message-quote";
 import {
+  dedupeAddresses,
   extractMailAddress,
   getMailAddressKey,
   splitMailAddressList,
@@ -49,26 +54,6 @@ const resolveReplySender = (
       .join(", "),
     senderAddress,
   };
-};
-
-const dedupeAddresses = (values: readonly string[]): string[] => {
-  const seen = new Set<string>();
-  const deduped: string[] = [];
-
-  for (const value of values) {
-    const normalized = value.trim();
-    if (!normalized) {
-      continue;
-    }
-    const addressKey = getMailAddressKey(normalized);
-    if (seen.has(addressKey)) {
-      continue;
-    }
-    seen.add(addressKey);
-    deduped.push(normalized);
-  }
-
-  return deduped;
 };
 
 const buildOwnedAddressKeys = (currentUserEmail: string | null | undefined) => {
@@ -174,10 +159,6 @@ const getReplyRecipients = (
   }
 
   const toRecipients = dedupeAddresses(primaryRecipients);
-  const toRecipientKeys = new Set(
-    toRecipients.map((entry) => getMailAddressKey(entry))
-  );
-
   const ccRecipients = includeAll
     ? dedupeAddresses(
         filterOutOwnedAddresses(
@@ -185,7 +166,8 @@ const getReplyRecipients = (
             ? ccEntries
             : [...fromEntries, ...toEntries, ...ccEntries],
           ownedAddressKeys
-        ).filter((entry) => !toRecipientKeys.has(getMailAddressKey(entry)))
+        ),
+        toRecipients
       )
     : [];
 
@@ -279,6 +261,7 @@ export const buildComposeDraftFromMessageAction = ({
   authoredBodyText = "",
   currentUserEmail,
   existingDraftMessage,
+  mailboxId,
   message,
   senderDomain = null,
 }: {
@@ -286,6 +269,7 @@ export const buildComposeDraftFromMessageAction = ({
   authoredBodyText?: string;
   currentUserEmail: string | null | undefined;
   existingDraftMessage?: MessageListItem | null;
+  mailboxId?: string;
   message: MessageListItem;
   senderDomain?: string | null;
 }): ComposeActionDraft => {
@@ -312,8 +296,13 @@ export const buildComposeDraftFromMessageAction = ({
     size: image.size,
     sourceMessageId: message.id,
   }));
-  const forwardedAttachments = (message.attachments ?? []).map(
-    (attachment) => ({
+  const demo = mailboxId !== undefined && isGmailSandboxMailboxId(mailboxId);
+  const forwardedAttachments = (message.attachments ?? [])
+    .filter(
+      ({ attachmentId }) =>
+        !demo || !attachmentId.startsWith(DEMO_FIXTURE_ATTACHMENT_PREFIX)
+    )
+    .map((attachment) => ({
       gmailAttachmentId: attachment.attachmentId,
       id: crypto.randomUUID(),
       isInline: false as const,
@@ -321,8 +310,7 @@ export const buildComposeDraftFromMessageAction = ({
       name: attachment.fileName,
       size: attachment.size,
       sourceMessageId: message.id,
-    })
-  );
+    }));
   const { replyHtml, replyText, forwardHtml, forwardText } =
     buildComposeMessageQuotes(message);
   const actionQuote = {

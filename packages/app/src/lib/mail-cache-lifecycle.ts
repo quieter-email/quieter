@@ -1,3 +1,4 @@
+import { getManagedMailboxSettingsQueryKey } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import type { ThreadMessagesResult } from "@quieter/app/lib/mail";
 import { mailCache } from "@quieter/app/lib/mail-cache";
 import { clearRegisteredMailHtmlCaches } from "@quieter/app/lib/mail-html-cache-reset";
@@ -164,15 +165,17 @@ export const bindMailCache = (client: QueryClient) => {
     for (const listener of accessLossListeners.get(client) ?? []) {
       listener({ mailboxId });
     }
+    // Keep an open settings observer attached while rechecking team administration access.
+    void client.resetQueries({
+      exact: true,
+      queryKey: getManagedMailboxSettingsQueryKey(mailboxId),
+    });
     const mailboxOperations = orpc.key({ input: { mailboxId } });
     client.removeQueries({
       predicate: ({ queryKey }) => {
-        const [root, scope] = queryKey;
+        const [root] = queryKey;
         if (typeof root !== "string") {
           return partialMatchKey(queryKey, mailboxOperations);
-        }
-        if (root === "mail" && scope === "managed-mailbox-details") {
-          return queryKey[2] === mailboxId;
         }
         const index = mailboxIdIndex.get(root);
         return index !== undefined && queryKey[index] === mailboxId;

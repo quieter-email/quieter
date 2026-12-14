@@ -13,7 +13,9 @@ import type {
 import {
   calendarWallTimeToInstant,
   getZonedDateTimeFields,
+  moveCalendarEventTime,
 } from "@quieter/calendar/time";
+import { z } from "zod";
 
 import { parseAdvancedRecurrence } from "./calendar-recurrence";
 
@@ -187,7 +189,47 @@ export const parseCalendarEventFormTime = (
   return calendarEventTimeSchema.parse(time);
 };
 
-const calendarTimesEqual = (
+export type CalendarEventTimeChange = Partial<
+  Pick<
+    CalendarEventForm,
+    "startDate" | "startTime" | "endDate" | "endTime" | "allDay" | "timeZone"
+  >
+>;
+
+export const changeCalendarEventTime = (
+  form: CalendarEventForm,
+  changes: CalendarEventTimeChange,
+  initialTime?: CalendarEventTime
+) => {
+  const next = { ...form, ...changes };
+  if (next.startDate === form.startDate && next.startTime === form.startTime) {
+    return next;
+  }
+  try {
+    const [hour = 0, minute = 0] = next.startTime.split(":").map(Number);
+    const moved = moveCalendarEventTime({
+      date: next.startDate,
+      minute: hour * 60 + minute,
+      time: parseCalendarEventFormTime(form, initialTime),
+      timeZone: next.timeZone,
+    });
+    if (moved.kind === "all-day") {
+      return { ...next, endDate: addCalendarDays(moved.endDate, -1) };
+    }
+    const end = getZonedDateTimeFields({
+      instant: moved.end,
+      timeZone: next.timeZone,
+    });
+    return { ...next, endDate: end.date, endTime: end.time };
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof z.ZodError) {
+      return next;
+    }
+    throw error;
+  }
+};
+
+export const calendarTimesEqual = (
   left: CalendarEventTime,
   right: CalendarEventTime
 ) =>

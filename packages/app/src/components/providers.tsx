@@ -2,6 +2,7 @@
 
 import { ConsentManager } from "@quieter/app/components/consent-manager";
 import { TelemetryProvider } from "@quieter/app/components/telemetry-provider";
+import { isPublicSitePath } from "@quieter/env/public";
 import { ColorModeProvider } from "@quieter/ui/color-mode";
 import { Toaster } from "@quieter/ui/toaster";
 import { useLocation } from "@tanstack/react-router";
@@ -19,7 +20,11 @@ export const Providers = ({ children }: PropsWithChildren) => {
       initialColorMode="system"
     >
       <MotionConfig reducedMotion="user">
-        <ConsentManager>
+        <ConsentManager
+          reserveBannerSpace={
+            isPublicSitePath(pathname) || pathname === "/site-password"
+          }
+        >
           <TelemetryProvider>
             {children}
             <Toaster />

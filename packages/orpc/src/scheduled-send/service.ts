@@ -387,6 +387,7 @@ const createScheduledSendWithinLock = async (
     replyContext: payload.replyContext,
     senderAddress: payload.senderAddress,
     senderName: payload.senderName,
+    snippetSource: payload.snippetSource,
     subject: payload.subject,
   });
   if (existing !== undefined) {
@@ -876,7 +877,10 @@ const restoreCancelledSend = async (row: ScheduledSend) => {
     }
     const restored = await composeMailOperations.saveDraft({
       context: { userId: row.userId },
-      input: { draft, mailboxId: row.mailboxId },
+      input: {
+        draft: { ...draft, snippetSource: payload.snippetSource },
+        mailboxId: row.mailboxId,
+      },
     });
     const restoredDraftId = restored.draftId;
     if (

@@ -63,12 +63,16 @@ import type {
   createCalendarEventEditorStore,
 } from "../domain/calendar-event-editor";
 import {
+  changeCalendarEventTime,
   createCalendarEventForm,
   getCalendarEventFormTimeSeed,
   getCalendarRefKey,
   parseCalendarEventForm,
 } from "../domain/calendar-event-form";
-import type { CalendarEditor } from "../domain/calendar-event-form";
+import type {
+  CalendarEditor,
+  CalendarEventTimeChange,
+} from "../domain/calendar-event-form";
 import { isCalendarVersionConflict } from "../domain/calendar-mutation";
 import { calendarPreviewEventColors } from "../domain/calendar-preview";
 import { CalendarEventGuests } from "./calendar-event-guests";
@@ -143,6 +147,13 @@ export const CalendarEventEditor = ({
   const form = state.values;
   const { baseEvent } = state;
   const initialTime = editor.kind === "create" ? editor.time : baseEvent?.time;
+  const updateTime = (changes: CalendarEventTimeChange) => {
+    store.setState((current) => ({
+      ...current,
+      problem: current.conflict ? current.problem : "",
+      values: changeCalendarEventTime(current.values, changes, initialTime),
+    }));
+  };
   const timeSeed = getCalendarEventFormTimeSeed(form, initialTime);
   const clockTimes =
     timeSeed && initialTime?.kind === "timed"
@@ -575,10 +586,7 @@ export const CalendarEventEditor = ({
                       id="calendar-event-all-day"
                       checked={form.allDay}
                       onCheckedChange={(checked) => {
-                        store.setState((current) => ({
-                          ...current,
-                          values: { ...current.values, allDay: checked },
-                        }));
+                        updateTime({ allDay: checked });
                       }}
                     >
                       <CheckboxIndicator />
@@ -598,13 +606,7 @@ export const CalendarEventEditor = ({
                         chrome="ghost"
                         id="calendar-event-start-date"
                         onValueChange={(value) => {
-                          store.setState((current) => ({
-                            ...current,
-                            values: {
-                              ...current.values,
-                              startDate: value,
-                            },
-                          }));
+                          updateTime({ startDate: value });
                         }}
                         required
                         disabled={pending}
@@ -629,13 +631,7 @@ export const CalendarEventEditor = ({
                         id="calendar-event-end-date"
                         min={form.startDate}
                         onValueChange={(value) => {
-                          store.setState((current) => ({
-                            ...current,
-                            values: {
-                              ...current.values,
-                              endDate: value,
-                            },
-                          }));
+                          updateTime({ endDate: value });
                         }}
                         required
                         disabled={pending}
@@ -665,13 +661,7 @@ export const CalendarEventEditor = ({
                             chrome="ghost"
                             id="calendar-event-start-time"
                             onValueChange={(value) => {
-                              store.setState((current) => ({
-                                ...current,
-                                values: {
-                                  ...current.values,
-                                  startTime: value,
-                                },
-                              }));
+                              updateTime({ startTime: value });
                             }}
                             required
                             disabled={pending}
@@ -700,13 +690,7 @@ export const CalendarEventEditor = ({
                             chrome="ghost"
                             id="calendar-event-end-time"
                             onValueChange={(value) => {
-                              store.setState((current) => ({
-                                ...current,
-                                values: {
-                                  ...current.values,
-                                  endTime: value,
-                                },
-                              }));
+                              updateTime({ endTime: value });
                             }}
                             required
                             disabled={pending}
@@ -736,10 +720,7 @@ export const CalendarEventEditor = ({
                           disabled={pending}
                           id="calendar-event-time-zone"
                           onValueChange={(value) => {
-                            store.setState((current) => ({
-                              ...current,
-                              values: { ...current.values, timeZone: value },
-                            }));
+                            updateTime({ timeZone: value });
                           }}
                           value={form.timeZone}
                           variant="ghost"

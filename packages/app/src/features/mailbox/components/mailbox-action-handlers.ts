@@ -960,16 +960,12 @@ export const createMailboxActionHandlers = ({
         folder
       );
     },
-    markThreadDone: async (
-      threadId: string,
-      undo?: MailUndoTicket[]
-    ): Promise<(() => Promise<void>) | undefined> => {
+    markThreadDone: async (threadId: string, undo?: MailUndoTicket[]) => {
       await setSingleThreadPlacement(
         getCachedThreadPlacementTarget(threadId),
         "done",
         undo
       );
-      return undefined;
     },
     markThreadsAsRead: async (threads: ThreadListEntry[]) =>
       await runBulkMailboxCommand(threads, {

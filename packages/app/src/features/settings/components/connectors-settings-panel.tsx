@@ -513,7 +513,10 @@ export const ConnectorsSettingsPanel = () => {
     (connector) => connector.accounts.length > 0
   );
   const available = connectors.filter(
-    (connector) => connector.accounts.length === 0
+    (connector) => connector.accounts.length === 0 && connector.isConfigured
+  );
+  const unavailable = connectors.filter(
+    (connector) => connector.accounts.length === 0 && !connector.isConfigured
   );
 
   return (
@@ -546,6 +549,7 @@ export const ConnectorsSettingsPanel = () => {
         [
           { connectors: connected, title: "Connected" },
           { connectors: available, title: "Available" },
+          { connectors: unavailable, title: "Unavailable" },
         ].map(
           (group) =>
             group.connectors.length > 0 && (

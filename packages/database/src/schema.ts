@@ -4358,6 +4358,7 @@ export const gmailComposeOperation = pgTable(
     response: jsonb("response").$type<{
       id: string;
       messageId?: string;
+      sealedSnippetSource?: string;
       threadId?: string;
     }>(),
     status: text("status")

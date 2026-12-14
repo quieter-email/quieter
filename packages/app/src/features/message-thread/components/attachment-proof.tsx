@@ -6,9 +6,10 @@ import {
   ArrowRight01Icon,
   Download01Icon,
   File01Icon,
-  Folder01Icon,
   MinusSignIcon,
+  Search01Icon,
 } from "@hugeicons/core-free-icons";
+import { changeReaderLayout } from "@quieter/app/features/motion/app-motion";
 import { reportActionError, toastError } from "@quieter/app/lib/error-toast";
 import type { MessageAttachment } from "@quieter/app/lib/mail";
 import {
@@ -31,8 +32,10 @@ import { Surface } from "@quieter/ui/surface";
 import { captureException } from "@sentry/react";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryFunctionContext } from "@tanstack/react-query";
+import type { PDFPageProxy } from "pdfjs-dist";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
@@ -40,6 +43,7 @@ import {
 } from "react";
 import type { ReactElement } from "react";
 
+import { createPdfSurface } from "../../../lib/mail/attachment-pdf";
 import {
   attachmentPreviewDocument,
   attachmentPreviewImage,
@@ -56,7 +60,7 @@ export const AttachmentProofContext = createContext<
   ((file: ProofAttachment) => void) | null
 >(null);
 
-export const OpenInFilesContext = createContext<
+export const AttachmentSearchContext = createContext<
   ((file: ProofAttachment) => void) | null
 >(null);
 
@@ -129,7 +133,7 @@ const renderPdfPage = async (
     pdfPage.cleanup();
   }
   signal.throwIfAborted();
-  return { canvas, height, width };
+  return { canvas, height, pdfPage, width };
 };
 
 const loadPdfThumbnail = async (
@@ -192,6 +196,14 @@ export const AttachmentThumbnail = ({
     retry: false,
     staleTime: Infinity,
   });
+  const paint = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      if (canvas && data) {
+        canvas.getContext("2d")?.putImageData(data, 0, 0);
+      }
+    },
+    [data]
+  );
   if (!data) {
     return children ?? <Icon aria-hidden icon={File01Icon} />;
   }
@@ -203,9 +215,7 @@ export const AttachmentThumbnail = ({
         "size-full": page === undefined,
       })}
       height={data.height}
-      ref={(canvas) => {
-        canvas?.getContext("2d")?.putImageData(data, 0, 0);
-      }}
+      ref={paint}
       width={data.width}
     />
   );
@@ -218,9 +228,14 @@ const useArtwork = (
 ) => {
   const queryClient = useQueryClient();
   const [frame, setFrame] = useState<Document | null>(null);
-  const [source, setSource] = useState<ProofDocument | null>(null);
+  const [source, setSource] = useState<
+    (ProofDocument & { surface: ReturnType<typeof createPdfSurface> }) | null
+  >(null);
   const [artwork, setArtwork] = useState<Artwork | "failed" | null>(null);
   const { mailboxId, messageId, attachmentId, fileName, mimeType } = attachment;
+  const dismiss = useEffectEvent(() => {
+    changeReaderLayout(onClose);
+  });
   const close = useEffectEvent(() => {
     setArtwork("failed");
     frame?.body.replaceChildren();
@@ -238,12 +253,21 @@ const useArtwork = (
     async (
       canvas: HTMLCanvasElement,
       details: Artwork,
-      signal: AbortSignal
+      signal: AbortSignal,
+      pdfPage?: PDFPageProxy
     ) => {
       const image = await attachmentPreviewImage(canvas, signal);
       image.alt = attachment.fileName;
-      image.style.cssText = "width:100%;height:auto;display:block";
-      canvas.ownerDocument.body.replaceChildren(image);
+      const { body } = canvas.ownerDocument;
+      if (pdfPage && source) {
+        await source.surface.show(pdfPage, image, signal);
+        if (!source.surface.element.isConnected) {
+          body.replaceChildren(source.surface.element);
+        }
+      } else {
+        image.style.cssText = "width:100%;height:auto;display:block";
+        body.replaceChildren(image);
+      }
       setArtwork(details);
 
       const queryKey = getAttachmentThumbnailKey(attachment, details.page);
@@ -302,9 +326,22 @@ const useArtwork = (
         });
         signal.throwIfAborted();
         if (isPdfAttachment(mimeType, fileName)) {
+          frame.addEventListener(
+            "keydown",
+            (event) => {
+              if (event.key === "Escape") {
+                dismiss();
+              }
+            },
+            { signal }
+          );
           const pdf = await openAttachmentPdf(file, frame, signal);
           if (!signal.aborted) {
-            setSource({ pdf, signal });
+            setSource({
+              pdf,
+              signal,
+              surface: createPdfSurface(frame, signal),
+            });
           }
           return;
         }
@@ -363,7 +400,7 @@ const useArtwork = (
     const signal = AbortSignal.any([controller.signal, source.signal]);
     void (async () => {
       try {
-        const { canvas, width, height } = await renderPdfPage(
+        const { canvas, width, height, pdfPage } = await renderPdfPage(
           { pdf: source.pdf, signal },
           page,
           frame,
@@ -376,7 +413,8 @@ const useArtwork = (
             page,
             ratio: width / height,
           },
-          signal
+          signal,
+          pdfPage
         );
       } catch (error) {
         if (!signal.aborted) {
@@ -402,7 +440,10 @@ type AttachmentProofProps = {
 };
 
 const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
-  const openInFiles = useContext(OpenInFilesContext);
+  const searchByAttachment = useContext(AttachmentSearchContext);
+  const searchLabel = attachment.fileName.trim()
+    ? "Search by filename"
+    : "Search attachments";
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(100);
   const { download, status } = useAttachmentDownload();
@@ -411,8 +452,7 @@ const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
     page,
     onClose
   );
-  const ready =
-    artwork !== null && artwork !== "failed" && artwork.page === page;
+  const ready = artwork !== null && artwork !== "failed";
   const metadata = [
     pageCount > 0 ? `${pageCount} ${pageCount === 1 ? "page" : "pages"}` : null,
     attachment.size > 0 ? formatAttachmentSize(attachment.size) : null,
@@ -425,7 +465,13 @@ const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
       className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-canvas text-caption"
     >
       <header className="flex min-h-20 shrink-0 items-center gap-2 px-4">
-        <Button onClick={onClose} size="sm" variant="ghost">
+        <Button
+          onClick={() => {
+            changeReaderLayout(onClose);
+          }}
+          size="sm"
+          variant="ghost"
+        >
           <Icon aria-hidden icon={ArrowLeft01Icon} />
           Thread <Kbd size="sm">Esc</Kbd>
         </Button>
@@ -477,17 +523,17 @@ const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
             </Button>
           </IconButtonTooltip>
         </div>
-        {openInFiles && (
-          <IconButtonTooltip label="Open in Files">
+        {searchByAttachment && (
+          <IconButtonTooltip label={searchLabel}>
             <Button
-              aria-label="Open in Files"
+              aria-label={searchLabel}
               onClick={() => {
-                openInFiles(attachment);
+                searchByAttachment(attachment);
               }}
               size="icon-sm"
               variant="ghost"
             >
-              <Icon aria-hidden icon={Folder01Icon} />
+              <Icon aria-hidden icon={Search01Icon} />
             </Button>
           </IconButtonTooltip>
         )}
@@ -514,7 +560,9 @@ const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
           </output>
         )}
         <figure
-          className="m-auto shrink-0 py-5"
+          aria-busy={ready && artwork.page !== page}
+          // oxlint-disable-next-line shadcn/no-arbitrary-values -- Zoom changes the measured page width inside the scrollable viewport.
+          className="m-auto shrink-0 py-5 transition-[width] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none"
           hidden={!ready}
           style={{
             // oxlint-disable-next-line shadcn/no-inline-styles -- Fit the original page ratio inside the scrollable preview, leaving room for its caption.
@@ -528,12 +576,14 @@ const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
               className="mb-3 flex flex-wrap justify-between gap-1 text-muted-fg"
               aria-live="polite"
             >
-              <span>{pageCount > 0 ? `Page ${page}` : "Image"}</span>
+              <span>{pageCount > 0 ? `Page ${artwork.page}` : "Image"}</span>
               <span>{artwork.dimensions}</span>
             </figcaption>
           )}
           <iframe
-            className="pointer-events-none block w-full rounded-xs border-0 shadow-surface"
+            className={cn("block w-full rounded-xs border-0 shadow-surface", {
+              "pointer-events-none": !pageCount,
+            })}
             onLoad={(event) => {
               const content = event.currentTarget.contentDocument;
               if (content) {
@@ -545,7 +595,6 @@ const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
             srcDoc={attachmentPreviewDocument}
             // oxlint-disable-next-line shadcn/no-inline-styles -- The aspect ratio comes from the current PDF page or image.
             style={{ aspectRatio: ready ? artwork.ratio : undefined }}
-            tabIndex={-1}
             title={attachment.fileName}
           />
         </figure>

@@ -57,7 +57,7 @@ export const useQuickReminder = ({
         };
         attempts.current.set(key, input);
       }
-      const reminder = await createUiReminder(input, demo);
+      const reminder = await createUiReminder(queryClient, input, demo);
       return { key, reminder };
     },
     onError: (error) => {
