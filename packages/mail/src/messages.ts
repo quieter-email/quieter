@@ -64,10 +64,10 @@ export const getConversationPlacementCategory = (
   hasIncoming: boolean,
   threadLabelIds: readonly string[]
 ): "done" | "inbox" | "sent" => {
-  if (!hasIncoming) {
-    return "sent";
+  if (threadLabelIds.includes(MAILBOX_LABELS.inbox)) {
+    return "inbox";
   }
-  return threadLabelIds.includes(MAILBOX_LABELS.inbox) ? "inbox" : "done";
+  return hasIncoming ? "done" : "sent";
 };
 
 export type MessageHeader = { name: string; value: string };
