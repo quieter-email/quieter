@@ -7,6 +7,7 @@ import {
   hasOpenBlockingOverlay,
 } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import type { MessageViewProps } from "@quieter/app/features/message-thread/components/message-view-types";
+import { changeReaderLayout } from "@quieter/app/features/motion/app-motion";
 import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
@@ -111,11 +112,13 @@ export const useMailReading = ({
       }
       event.preventDefault();
       event.stopPropagation();
-      if (proof) {
-        setProofState(null);
-      } else {
-        setFocusMailbox(null);
-      }
+      changeReaderLayout(() => {
+        if (proof) {
+          setProofState(null);
+        } else {
+          setFocusMailbox(null);
+        }
+      });
     };
     window.addEventListener("keydown", exit);
     return () => {
@@ -183,13 +186,15 @@ export const useMailReading = ({
         },
         onToggleFocus: () => {
           if (proof) {
-            handleCloseProof();
+            changeReaderLayout(handleCloseProof);
             return;
           }
-          if (!focused) {
-            hideAssistant();
-          }
-          setFocusMailbox(focused ? null : mailboxId);
+          changeReaderLayout(() => {
+            if (!focused) {
+              hideAssistant();
+            }
+            setFocusMailbox(focused ? null : mailboxId);
+          });
         },
         proofMessageId: proof?.messageId,
         proofOpen: !!proof,
@@ -207,8 +212,14 @@ export const useMailReading = ({
       reading && thread
         ? (file: ProofAttachment) => {
             if (file.mailboxId === mailboxId) {
-              hideAssistant();
-              setProofState({ file, thread });
+              if (proof) {
+                setProofState({ file, thread });
+                return;
+              }
+              changeReaderLayout(() => {
+                hideAssistant();
+                setProofState({ file, thread });
+              });
             }
           }
         : null,

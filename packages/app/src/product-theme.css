@@ -20,3 +20,21 @@
     --muted-fg: oklch(0.48 0.01 264);
   }
 }
+
+:root:active-view-transition-type(mail-reader) {
+  view-transition-name: none;
+
+  [data-mail-panes] {
+    view-transition-name: mail-panes;
+  }
+
+  [data-mail-reader] {
+    view-transition-name: mail-reader;
+  }
+
+  &::view-transition-group(mail-panes),
+  &::view-transition-group(mail-reader) {
+    animation-duration: var(--app-motion-duration-layout);
+    animation-timing-function: var(--app-motion-ease-out);
+  }
+}

@@ -1,3 +1,24 @@
+import { flushSync } from "react-dom";
+
+export const changeReaderLayout = (update: () => void) => {
+  if (
+    typeof document.startViewTransition !== "function" ||
+    !CSS.supports("selector(:active-view-transition-type(mail-reader))") ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    update();
+    return;
+  }
+  // The iframe load and sidebar updates can interrupt a pending React transition.
+  document.startViewTransition({
+    types: ["mail-reader"],
+    update: () => {
+      // oxlint-disable-next-line node/no-sync -- Commit the new pane geometry before the browser takes its second snapshot.
+      flushSync(update);
+    },
+  });
+};
+
 export const appEaseOut = [0.23, 1, 0.32, 1] as const;
 export const appEaseInOut = [0.77, 0, 0.175, 1] as const;
 

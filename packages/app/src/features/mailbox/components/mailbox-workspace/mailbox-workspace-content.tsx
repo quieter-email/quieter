@@ -1477,7 +1477,7 @@ const MailboxWorkspaceContentInner = ({
                       }
                     >
                       {/* Both activities can occupy the dock while Motion measures the returning sidebar. */}
-                      <div className="absolute inset-0 flex">
+                      <div className="absolute inset-0 flex" data-mail-panes>
                         {selectedMailboxId ||
                         isMailboxesPending ||
                         isMailboxesError ? (
