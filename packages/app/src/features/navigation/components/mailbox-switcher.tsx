@@ -1378,6 +1378,7 @@ export const MailboxSwitcherDropdown = ({
                   data-mailbox-switcher-navigation-item
                   nativeButton={false}
                   render={<Link search={{ organizationId }} to="/console" />}
+                  variant="subtle-link"
                 >
                   <span className="ml-auto">Open Console</span>
                   <Icon

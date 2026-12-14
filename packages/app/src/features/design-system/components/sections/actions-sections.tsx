@@ -138,6 +138,7 @@ export const ButtonsShowcase = ({
           Ran 2 hours ago
         </Button>
         <Button variant="link">Open conversation</Button>
+        <Button variant="subtle-link">Open Console</Button>
       </ShowcaseRow>
       <ShowcaseRow label="Multiline">
         <div className="flex w-72 max-w-full">
