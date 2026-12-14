@@ -7,7 +7,7 @@ import {
   Globe02Icon,
   InboxIcon,
   Key02Icon,
-  MailSend02Icon,
+  SentIcon,
 } from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
 import { organizationApiKeysQueryOptions } from "@quieter/app/features/settings/components/organization-settings/api-keys";
@@ -51,6 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@quieter/ui/select";
+import { Separator } from "@quieter/ui/separator";
 import {
   SettingsCard,
   SettingsNavigationRow,
@@ -229,7 +230,7 @@ export const ConsoleTestEmail = ({
       }}
       treatment="primary"
     >
-      <Icon icon={MailSend02Icon} />
+      <Icon icon={SentIcon} />
       {mode !== "rail" && "Send test email"}
     </WorkspaceSidebarButton>
   );
@@ -399,6 +400,7 @@ const SendingChecklist = (props: SetupProps) => {
       </SettingsPageHeader>
       <SettingsRows>
         <SettingsRowLayout
+          variant="step"
           action={
             domain ? (
               <Pill size="xs" tone="success">
@@ -423,7 +425,11 @@ const SendingChecklist = (props: SetupProps) => {
               ? "Check the DNS records for your sending domain."
               : "Choose the domain your emails will come from.")}
         </SettingsRowLayout>
+        <div className="mx-5">
+          <Separator />
+        </div>
         <SettingsRowLayout
+          variant="step"
           action={
             hasKey ? (
               <Pill size="xs" tone="success">
@@ -446,13 +452,18 @@ const SendingChecklist = (props: SetupProps) => {
         >
           Use this key to authenticate requests from your app.
         </SettingsRowLayout>
+        <div className="mx-5">
+          <Separator />
+        </div>
         <SettingsRowLayout
+          variant="step"
           action={
             domain && hasKey ? (
               <ConsoleTestEmail {...props} inline />
             ) : undefined
           }
-          icon={<Icon icon={MailSend02Icon} />}
+          icon={<Icon icon={SentIcon} />}
+          disabled={!domain || !hasKey}
           title="Send a test email"
         >
           Check that email from your domain reaches your inbox.
@@ -529,8 +540,9 @@ export const ConsoleSetup = ({
               <div className="space-y-2.5">
                 <SettingsCard>
                   <SettingsNavigationRow
+                    variant="choice"
                     description="Send sign-in links, receipts, and updates using the API."
-                    icon={<Icon icon={MailSend02Icon} />}
+                    icon={<Icon icon={SentIcon} />}
                     onClick={() => {
                       onNavigate("setup");
                     }}
@@ -539,6 +551,7 @@ export const ConsoleSetup = ({
                 </SettingsCard>
                 <SettingsCard>
                   <SettingsNavigationRow
+                    variant="choice"
                     description="Create shared addresses and choose who can use them."
                     icon={<Icon icon={InboxIcon} />}
                     onClick={() => {

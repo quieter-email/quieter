@@ -204,21 +204,27 @@ export const SettingsRowLayout = ({
   action,
   anchorRef,
   children,
+  disabled,
   icon,
   selected,
   title,
+  variant = "default",
 }: {
   action?: ReactNode;
   anchorRef?: Ref<HTMLDivElement>;
   children?: ReactNode;
+  disabled?: boolean;
   icon?: ReactNode;
   selected?: boolean;
   title: string;
+  variant?: "default" | "step";
 }) => (
   <div
+    aria-disabled={disabled}
     ref={anchorRef}
     className={cn(settingsSurfaceVariants({ variant: "insetRow" }), {
       "bg-selection shadow-surface": selected,
+      "min-h-20 gap-3 @md:px-5": variant === "step",
     })}
   >
     {icon !== undefined && icon !== null ? (
@@ -226,8 +232,29 @@ export const SettingsRowLayout = ({
         {icon}
       </div>
     ) : null}
-    <SettingsRowText className="flex-1" title={title}>
-      {children}
+    <SettingsRowText
+      className="flex-1"
+      title={
+        variant === "step" ? (
+          <Text
+            as="span"
+            tone={disabled === true ? "muted" : "default"}
+            weight="medium"
+          >
+            {title}
+          </Text>
+        ) : (
+          title
+        )
+      }
+    >
+      {variant === "step" && typeof children === "string" ? (
+        <Text as="span" size="sm" tone="muted">
+          {children}
+        </Text>
+      ) : (
+        children
+      )}
     </SettingsRowText>
     {action !== undefined && action !== null ? (
       <div className="ml-auto shrink-0">{action}</div>
@@ -244,6 +271,7 @@ export const SettingsNavigationRow = ({
   onClick,
   onIntent,
   title,
+  variant = "default",
 }: {
   badge?: ReactNode;
   description: string;
@@ -253,12 +281,16 @@ export const SettingsNavigationRow = ({
   onClick: () => void;
   onIntent?: () => void;
   title: string;
+  variant?: "default" | "choice";
 }) => (
   <button
     className={cn(
       settingsSurfaceVariants({ variant: "insetRow" }),
       "group focus-inset text-left transition-colors first:rounded-t-section last:rounded-b-section hover:bg-control-hover focus-visible:outline-hidden",
-      { "pointer-events-none": disabled }
+      {
+        "min-h-21 @md:px-5": variant === "choice",
+        "pointer-events-none": disabled,
+      }
     )}
     disabled={disabled}
     onFocus={onIntent}
@@ -272,13 +304,29 @@ export const SettingsNavigationRow = ({
     type="button"
   >
     {icon !== undefined && icon !== null ? (
-      <div className="flex size-5 shrink-0 items-center justify-center text-muted-fg transition-colors group-hover:text-fg [&_svg]:size-4">
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-center transition-colors",
+          {
+            "size-10 rounded-section bg-secondary-control text-fg [&_svg]:size-4.5":
+              variant === "choice",
+            "size-5 text-muted-fg group-hover:text-fg [&_svg]:size-4":
+              variant === "default",
+          }
+        )}
+      >
         {icon}
       </div>
     ) : null}
     <span className="min-w-0 flex-1">
       <span className="flex items-center gap-2">
-        <span className={settingsSurfaceVariants({ variant: "title" })}>
+        <span
+          className={
+            variant === "choice"
+              ? "text-body font-medium wrap-anywhere text-fg"
+              : settingsSurfaceVariants({ variant: "title" })
+          }
+        >
           {title}
         </span>
         {badge}
@@ -286,7 +334,9 @@ export const SettingsNavigationRow = ({
       <span
         className={cn(
           "mt-0.5 block",
-          settingsSurfaceVariants({ variant: "value" })
+          variant === "choice"
+            ? "text-body-sm/5 wrap-anywhere text-muted-fg"
+            : settingsSurfaceVariants({ variant: "value" })
         )}
       >
         {description}

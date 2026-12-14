@@ -259,6 +259,7 @@ export type MailboxRouteState = {
   mailboxId?: string;
   mailto?: string;
   messageId?: string;
+  open?: "mail";
   reminderId?: string;
   query: string;
   searchFolder?: MailCategory;
@@ -310,6 +311,7 @@ export const applyMailboxSearchPatch = (
       patch.messageId === undefined
         ? state.messageId
         : normalizeSearchValue(patch.messageId),
+    open: state.open,
     query:
       patch.query === undefined ? state.query : (patch.query?.trim() ?? ""),
     reminderId:

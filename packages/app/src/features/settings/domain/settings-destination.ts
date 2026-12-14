@@ -42,27 +42,11 @@ export const TEAM_SETTINGS_NAV = [
   { title: "Members & invitations", view: "members" },
   { title: "Divisions", view: "divisions" },
   {
-    console: true,
-    title: "Domains",
-    view: "domains",
-  },
-  {
     title: "Mailbox activity",
     view: "delivery",
   },
-  {
-    console: true,
-    title: "Blocked recipients",
-    view: "suppressions",
-  },
   { title: "Usage & limits", view: "billing" },
-  {
-    console: true,
-    title: "API keys",
-    view: "api-keys",
-  },
 ] as const satisfies readonly {
-  console?: boolean;
   title: string;
   view: OrganizationSettingsView;
 }[];

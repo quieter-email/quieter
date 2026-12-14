@@ -11,7 +11,6 @@ import {
   canAccessMailboxSettingsSection,
   settingsDestinationSearch,
   supportsBrowserSettings,
-  TEAM_SETTINGS_NAV,
 } from "@quieter/app/features/settings/domain/settings-destination";
 import {
   matchSettingsEntries,
@@ -30,7 +29,10 @@ import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 
-import { consoleAccess } from "../../console/domain/console-access";
+import {
+  consoleAccess,
+  isConsoleSetting,
+} from "../../console/domain/console-access";
 
 export const SettingsSearch = ({
   children,
@@ -82,13 +84,9 @@ export const SettingsSearch = ({
             : [entry];
         }
         if (entry.scope === "team") {
-          const target = TEAM_SETTINGS_NAV.find(
-            (item) => item.view === entry.organizationView
-          );
           const requiresAdmin =
-            target !== undefined &&
-            "console" in target &&
-            consoleAccess[target.view] === "admin";
+            isConsoleSetting(entry.organizationView) &&
+            consoleAccess[entry.organizationView] === "admin";
           return teams.flatMap((team, index) => {
             const details = teamDetails[index];
             const member = details?.data?.members.find(
@@ -150,14 +148,11 @@ export const SettingsSearch = ({
   const select = (entry: SettingsSearchEntry) => {
     clear();
     onSelect(() => {
-      const destination = TEAM_SETTINGS_NAV.find(
-        (item) => item.view === entry.organizationView
-      );
-      if (destination && "console" in destination) {
+      if (isConsoleSetting(entry.organizationView)) {
         void navigate({
           search: {
             organizationId: entry.organizationId,
-            view: destination.view,
+            view: entry.organizationView,
           },
           to: "/console",
         });

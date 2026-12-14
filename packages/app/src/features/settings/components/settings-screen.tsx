@@ -38,6 +38,8 @@ import { Navigate, useRouter } from "@tanstack/react-router";
 import { Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { isConsoleSetting } from "../../console/domain/console-access";
+
 type SettingsUser = {
   email: string;
   emailVerified: boolean;
@@ -83,10 +85,10 @@ export const SettingsScreen = ({
         : undefined,
     [from, preview, queryClient, router, shouldWarmMail, userId]
   );
-  const destination = TEAM_SETTINGS_NAV.find(
-    (item) => item.view === routeSearch.organizationView
-  );
-  if (tab === "organization" && destination && "console" in destination) {
+  if (
+    tab === "organization" &&
+    isConsoleSetting(routeSearch.organizationView)
+  ) {
     return (
       <Navigate
         replace
@@ -95,7 +97,7 @@ export const SettingsScreen = ({
           domainConnect: routeSearch.domainConnect,
           domainId: routeSearch.domainId || undefined,
           organizationId: routeSearch.organizationId || undefined,
-          view: destination.view,
+          view: routeSearch.organizationView,
         }}
       />
     );

@@ -324,31 +324,29 @@ export const SettingsSidebar = ({
               </p>
             )}
             {(isTeamPending || team !== undefined) &&
-              TEAM_SETTINGS_NAV.filter((item) => !("console" in item)).map(
-                (item) => (
-                  <m.div
-                    key={item.view}
-                    layout="position"
-                    transition={reorderLayoutTransition}
-                  >
-                    {navigationLink(
-                      item.title,
-                      { organizationView: item.view, tab: "organization" },
-                      tab === "organization" &&
-                        organizationId !== "" &&
-                        settingsTeamSection(organizationView) === item.view
+              TEAM_SETTINGS_NAV.map((item) => (
+                <m.div
+                  key={item.view}
+                  layout="position"
+                  transition={reorderLayoutTransition}
+                >
+                  {navigationLink(
+                    item.title,
+                    { organizationView: item.view, tab: "organization" },
+                    tab === "organization" &&
+                      organizationId !== "" &&
+                      settingsTeamSection(organizationView) === item.view
+                  )}
+                  {item.view === "members" &&
+                    navigationLink(
+                      "Mailboxes",
+                      { tab: "mailboxes" },
+                      tab === "mailboxes" ||
+                        (tab === "organization" &&
+                          organizationView === "mailbox-defaults")
                     )}
-                    {item.view === "members" &&
-                      navigationLink(
-                        "Mailboxes",
-                        { tab: "mailboxes" },
-                        tab === "mailboxes" ||
-                          (tab === "organization" &&
-                            organizationView === "mailbox-defaults")
-                      )}
-                  </m.div>
-                )
-              )}
+                </m.div>
+              ))}
           </SettingsSidebarGroup>
         </SettingsSidebarNavigation>
       )}

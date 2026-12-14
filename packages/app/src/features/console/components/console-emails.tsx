@@ -344,7 +344,7 @@ const EmailDetail = ({
               ) : null}
             </div>
             <Text tone="muted">
-              {formatMessageDate(message, "full", timeFormat)}
+              {formatMessageDate(message, "relative", timeFormat)}
             </Text>
           </div>
           <dl className="space-y-2.5">
