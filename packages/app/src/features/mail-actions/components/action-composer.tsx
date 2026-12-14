@@ -53,6 +53,7 @@ export const ActionComposer = ({
   onCancel,
   onSubmit,
   pending,
+  saveBlocked = false,
 }: {
   canDictate: boolean;
   canSaveInstruction: boolean;
@@ -69,6 +70,7 @@ export const ActionComposer = ({
     restrictions: ActionRestrictions;
   }) => Promise<boolean>;
   pending: boolean;
+  saveBlocked?: boolean;
 }) => {
   const senderErrorId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -120,6 +122,7 @@ export const ActionComposer = ({
     selected
   );
   const disabled =
+    saveBlocked ||
     (!canSaveInstruction && mode === "add") ||
     !trimmed ||
     busy ||

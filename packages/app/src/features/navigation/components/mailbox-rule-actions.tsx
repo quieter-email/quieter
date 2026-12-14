@@ -16,6 +16,7 @@ import type {
 import { parseStructuredSearchQuery } from "@quieter/mail/search";
 import type { RouterOutputs } from "@quieter/orpc";
 import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 type CreateManagedRuleDefinitionInput = {
   actionKind: RuleActionKind;
@@ -263,6 +264,14 @@ export const useManagedMailboxRuleActions = ({
     selectedRuleLabelIds,
     ruleStopsProcessing,
   ]);
+  const [baseline, setBaseline] = useState<{
+    editingRuleId: string | null;
+    draft: string;
+  } | null>(null);
+  if (editingRuleId !== baseline?.editingRuleId) {
+    setBaseline({ draft: previewDraft, editingRuleId });
+  }
+  const dirty = baseline !== null && baseline.draft !== previewDraft;
   const preview =
     savedPreview?.draft === previewDraft ? savedPreview.result : null;
 
@@ -279,6 +288,26 @@ export const useManagedMailboxRuleActions = ({
         fallback: "Could not preview rule.",
       });
     }
+  };
+
+  const resetRule = () => {
+    setBaseline(null);
+    setRuleName("");
+    setRuleQueryDraft("");
+    setRuleMatchMode("all");
+    ruleConditionGroupsRef.current = null;
+    ruleActionsRef.current = [];
+    ruleEnabledRef.current = true;
+    ruleRevisionRef.current = "";
+    setRuleActionKind("set-labels");
+    setRuleReadState(true);
+    setRuleMoveDestination("inbox");
+    setRuleForwardRecipients("");
+    setRuleForwardIncludesAttachments(false);
+    setRuleStopsProcessing(false);
+    setSelectedRuleLabelIds([]);
+    setEditingRule(null);
+    setSavedPreview(null);
   };
 
   const saveRule = async () => {
@@ -319,22 +348,7 @@ export const useManagedMailboxRuleActions = ({
           mailboxId,
         });
       }
-      setRuleName("");
-      setRuleQueryDraft("");
-      setRuleMatchMode("all");
-      ruleConditionGroupsRef.current = null;
-      ruleActionsRef.current = [];
-      ruleEnabledRef.current = true;
-      ruleRevisionRef.current = "";
-      setRuleActionKind("set-labels");
-      setRuleReadState(true);
-      setRuleMoveDestination("inbox");
-      setRuleForwardRecipients("");
-      setRuleForwardIncludesAttachments(false);
-      setRuleStopsProcessing(false);
-      setSelectedRuleLabelIds([]);
-      setEditingRule(null);
-      setSavedPreview(null);
+      resetRule();
       await invalidateRules();
     } catch (error) {
       toastError(error, {
@@ -359,8 +373,10 @@ export const useManagedMailboxRuleActions = ({
   return {
     cancelBackfill,
     createRuleDefinition,
+    dirty,
     preview,
     previewRule,
+    resetRule,
     runOptimisticRuleUpdate,
     runRuleReorder,
     runRuleRowAction,

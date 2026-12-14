@@ -40,7 +40,11 @@ export const captureScheduledSendPayload = async (
   if (
     totalBytes > 24 * 1024 * 1024 ||
     Buffer.byteLength(message.bodyHtml) + Buffer.byteLength(message.bodyText) >
-      1024 * 1024
+      1024 * 1024 ||
+    (message.snippetSource &&
+      Buffer.byteLength(message.snippetSource.bodyHtml) +
+        Buffer.byteLength(message.snippetSource.bodyText) >
+        1024 * 1024)
   ) {
     throw new ORPCError("BAD_REQUEST", {
       message:
@@ -84,6 +88,13 @@ export const captureScheduledSendPayload = async (
     attachments,
     bodyHtml: normalizeComposeBodyHtml(message),
     inlineImages,
+    snippetSource: message.snippetSource && {
+      bodyHtml: normalizeComposeBodyHtml({
+        bodyHtml: message.snippetSource.bodyHtml,
+        inlineImages,
+      }),
+      bodyText: message.snippetSource.bodyText,
+    },
   };
 };
 
@@ -113,4 +124,5 @@ export const restoreScheduledSendPayload = (
     messageId: null,
     saveStatus: "idle",
     sendUncertain: false,
+    snippetSource: undefined,
   });

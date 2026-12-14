@@ -8,12 +8,14 @@ import {
   Edit01Icon,
   Tag01Icon,
 } from "@hugeicons/core-free-icons";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import type {
   RuleActionKind,
   MailboxOrganizerContentProps,
 } from "@quieter/app/features/navigation/components/mailbox-organizer-types";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
+import { isManagedSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import {
   getManagedMailboxRuleActions,
   managedMailboxRuleConditionGroupSchema,
@@ -56,7 +58,7 @@ import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { Toggle, ToggleGroup } from "@quieter/ui/toggle";
 import { useQuery } from "@tanstack/react-query";
-import { domMax, LazyMotion, m } from "motion/react";
+import { AnimatePresence, domMax, LazyMotion, m } from "motion/react";
 import { useState } from "react";
 
 const getPrimaryRuleAction = (actions: readonly ManagedMailboxRuleAction[]) =>
@@ -380,8 +382,29 @@ const ManagedRulePreviewActions = (props: MailboxOrganizerContentProps) => {
 
   return (
     <>
-      {preview && <RulePreviewSummary preview={preview} />}
+      <AnimatePresence initial={false}>
+        {preview && (
+          <MailLayoutRegion>
+            <RulePreviewSummary preview={preview} />
+          </MailLayoutRegion>
+        )}
+      </AnimatePresence>
       <ActionFooter>
+        <Button
+          disabled={
+            (!props.dirty && !editingRule) ||
+            createRuleMutation.isPending ||
+            editingRuleUpdatePending
+          }
+          onClick={() => {
+            void props.discardThen(props.resetRule);
+          }}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Cancel
+        </Button>
         <Button
           disabled={!validRuleInput || previewRuleMutation.isPending}
           onClick={() => void previewRule()}
@@ -747,6 +770,7 @@ const ManagedRuleRow = (props: ManagedRuleRowProps) => {
           checked={rule.enabled}
           disabled={
             rule.disabledReason !== null ||
+            props.editingRuleId === rule.id ||
             isRowActionPending(rule.id, "update")
           }
           className="shrink-0"
@@ -770,59 +794,62 @@ const ManagedRuleRow = (props: ManagedRuleRowProps) => {
         <IconButtonTooltip label={`Edit ${rule.name}`}>
           <Button
             aria-label={`Edit ${rule.name}`}
+            disabled={props.editingRuleId === rule.id}
             onClick={() => {
-              const conditionGroups = getRuleConditionGroups(
-                rule.conditionGroups
-              );
-              if (
-                hasInvalidRuleConditionGroups(
-                  rule.conditionGroups,
-                  conditionGroups
-                )
-              ) {
-                toast.error("This rule has invalid condition groups.");
-                return;
-              }
-              setEditingRule(rule);
-              ruleRevisionRef.current = rule.revision;
-              setRuleName(rule.name);
-              setRuleQueryDraft(
-                serializeStructuredSearchState(
-                  structuredMailSearchSchema.parse(rule.search)
-                )
-              );
-              setRuleMatchMode(rule.matchMode);
-              ruleConditionGroupsRef.current = conditionGroups ?? null;
-              const actions = getManagedMailboxRuleActions({
-                actions: rule.actions,
-                labelIds: rule.labelIds,
+              void props.discardThen(() => {
+                const conditionGroups = getRuleConditionGroups(
+                  rule.conditionGroups
+                );
+                if (
+                  hasInvalidRuleConditionGroups(
+                    rule.conditionGroups,
+                    conditionGroups
+                  )
+                ) {
+                  toast.error("This rule has invalid condition groups.");
+                  return;
+                }
+                setEditingRule(rule);
+                ruleRevisionRef.current = rule.revision;
+                setRuleName(rule.name);
+                setRuleQueryDraft(
+                  serializeStructuredSearchState(
+                    structuredMailSearchSchema.parse(rule.search)
+                  )
+                );
+                setRuleMatchMode(rule.matchMode);
+                ruleConditionGroupsRef.current = conditionGroups ?? null;
+                const actions = getManagedMailboxRuleActions({
+                  actions: rule.actions,
+                  labelIds: rule.labelIds,
+                });
+                const action = getPrimaryRuleAction(actions);
+                ruleActionsRef.current = actions;
+                ruleEnabledRef.current = rule.enabled;
+                setSelectedRuleLabelIds(
+                  action?.kind === "set-labels" ? action.addIds : []
+                );
+                setRuleForwardIncludesAttachments(false);
+                if (action?.kind === "set-read") {
+                  setRuleActionKind("set-read");
+                  setRuleReadState(action.read);
+                } else if (action?.kind === "move") {
+                  setRuleActionKind("move");
+                  setRuleMoveDestination(action.destination);
+                } else if (action?.kind === "forward") {
+                  setRuleActionKind("forward");
+                  setRuleForwardRecipients(action.recipients.join(", "));
+                  setRuleForwardIncludesAttachments(action.includeAttachments);
+                } else {
+                  setRuleActionKind("set-labels");
+                }
+                setRuleStopsProcessing(
+                  actions.some(
+                    (candidate) => candidate.kind === "stop-processing"
+                  )
+                );
+                setSavedPreview(null);
               });
-              const action = getPrimaryRuleAction(actions);
-              ruleActionsRef.current = actions;
-              ruleEnabledRef.current = rule.enabled;
-              setSelectedRuleLabelIds(
-                action?.kind === "set-labels" ? action.addIds : []
-              );
-              setRuleForwardIncludesAttachments(false);
-              if (action?.kind === "set-read") {
-                setRuleActionKind("set-read");
-                setRuleReadState(action.read);
-              } else if (action?.kind === "move") {
-                setRuleActionKind("move");
-                setRuleMoveDestination(action.destination);
-              } else if (action?.kind === "forward") {
-                setRuleActionKind("forward");
-                setRuleForwardRecipients(action.recipients.join(", "));
-                setRuleForwardIncludesAttachments(action.includeAttachments);
-              } else {
-                setRuleActionKind("set-labels");
-              }
-              setRuleStopsProcessing(
-                actions.some(
-                  (candidate) => candidate.kind === "stop-processing"
-                )
-              );
-              setSavedPreview(null);
             }}
             size="icon-sm"
             type="button"
@@ -889,18 +916,21 @@ const ManagedRuleRow = (props: ManagedRuleRowProps) => {
             <Icon aria-hidden icon={ArrowDown01Icon} />
           </Button>
         </IconButtonTooltip>
-        <ManagedRuleBackfillApproval
-          {...props}
-          ruleId={rule.id}
-          ruleName={rule.name}
-          enabled={rule.enabled}
-        />
+        {!isManagedSandboxMailboxId(mailboxId) && (
+          <ManagedRuleBackfillApproval
+            {...props}
+            ruleId={rule.id}
+            ruleName={rule.name}
+            enabled={rule.enabled}
+          />
+        )}
         <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
           <IconButtonTooltip label={`Delete ${rule.name}`}>
             <DialogTrigger
               render={
                 <Button
                   aria-label={`Delete ${rule.name}`}
+                  disabled={props.editingRuleId === rule.id}
                   size="icon-sm"
                   type="button"
                   variant="destructive"
@@ -1112,7 +1142,11 @@ export const ManagedMailboxRulesPanel = (
         <>
           <SettingsSectionLayout
             title="Automatic rules"
-            description="Rules run from top to bottom. Turn a rule off to pause it."
+            description={
+              isManagedSandboxMailboxId(props.mailboxId)
+                ? "Preview matches and save rules in this browser. Rules won’t run on demo mail."
+                : "Rules run from top to bottom. Turn a rule off to pause it."
+            }
           >
             <ManagedRulesList {...props} />
           </SettingsSectionLayout>

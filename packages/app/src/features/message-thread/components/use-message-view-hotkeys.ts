@@ -113,6 +113,7 @@ export const useMessageViewHotkeys = ({
           action === "forward"
             ? forwardDraftMessage
             : findLinkedDraftForMessage(threadMessages, hotkeyMessage, action),
+        mailboxId,
         message: hotkeyMessage,
         senderDomain,
       })

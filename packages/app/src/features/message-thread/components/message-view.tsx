@@ -31,6 +31,7 @@ import {
 } from "@quieter/app/features/compose/domain/compose-actions";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
+import { hasOpenBlockingOverlay } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import {
   loadComposeWorkspace,
   useWorkspaceModule,
@@ -87,6 +88,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Separator } from "@quieter/ui/separator";
 import { Text } from "@quieter/ui/text";
+import { Textarea } from "@quieter/ui/textarea";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -110,19 +112,63 @@ const composeReveal = { duration: 320, easing: "ease-in-out" };
 
 const InlineComposeSurface = (props: ComposeSurfaceProps) => {
   const module = useWorkspaceModule(loadComposeWorkspace);
-  if (!module) {
-    return (
-      <ComposerEditorFrame className="min-h-42">
-        <output
-          aria-live="polite"
-          className="grid flex-1 place-items-center text-body-sm text-muted-fg"
-        >
-          Loading composer…
-        </output>
-      </ComposerEditorFrame>
-    );
-  }
-  return <module.ComposeSurface {...props} />;
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [composing, setComposing] = useState(false);
+  const [startingReply, setStartingReply] = useState(
+    () =>
+      !!props.initialDraft?.recipients.to.trim() &&
+      props.initialDraft.sendUncertain !== true &&
+      document.documentElement.dataset.focusModality === "keyboard" &&
+      !hasOpenBlockingOverlay()
+  );
+  useLayoutEffect(() => {
+    field.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <>
+      {startingReply ? (
+        <Textarea
+          aria-label="Starting reply"
+          className="absolute inset-x-0 top-0 z-10 placeholder-shown:sr-only"
+          onCompositionStart={() => {
+            setComposing(true);
+          }}
+          onCompositionEnd={() => {
+            setComposing(false);
+          }}
+          placeholder="Write a reply"
+          ref={field}
+          tabIndex={-1}
+          variant="composer"
+        />
+      ) : null}
+      {module ? (
+        <module.ComposeSurface
+          {...props}
+          openingReply={
+            startingReply
+              ? {
+                  composing,
+                  field,
+                  finish: () => {
+                    setStartingReply(false);
+                  },
+                }
+              : undefined
+          }
+        />
+      ) : (
+        <ComposerEditorFrame className="min-h-42">
+          <output
+            aria-live="polite"
+            className="grid flex-1 place-items-center text-body-sm text-muted-fg"
+          >
+            Loading composer…
+          </output>
+        </ComposerEditorFrame>
+      )}
+    </>
+  );
 };
 
 type MessageViewContentProps = MessageViewProps &
@@ -502,6 +548,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
               action: "reply",
               authoredBodyText: suggestion.bodyText,
               currentUserEmail,
+              mailboxId,
               message: hotkeyMessage,
               senderDomain,
             }),
@@ -538,6 +585,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         : buildComposeDraftFromMessageAction({
             action: "reply",
             currentUserEmail,
+            mailboxId,
             message: source,
             senderDomain,
           })
@@ -727,6 +775,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         authoredBodyText: input.bodyText,
         currentUserEmail,
         existingDraftMessage,
+        mailboxId,
         message: source,
         senderDomain,
       });
@@ -1318,6 +1367,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                                       hotkeyMessage,
                                       "reply-all"
                                     ),
+                                  mailboxId,
                                   message: hotkeyMessage,
                                   senderDomain,
                                 })
@@ -1389,6 +1439,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                                 action: "forward",
                                 currentUserEmail,
                                 existingDraftMessage: forwardDraftMessage,
+                                mailboxId,
                                 message: hotkeyMessage,
                                 senderDomain,
                               })

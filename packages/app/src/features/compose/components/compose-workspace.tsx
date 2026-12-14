@@ -157,7 +157,9 @@ import {
   useRef,
   useState,
 } from "react";
+import type { RefObject } from "react";
 
+import { snippetOptions } from "../../../lib/mail/snippets";
 import { ComposeMeetingProposal } from "../../calendar/components/meeting-proposal-picker";
 import type { MeetingReplyTarget } from "../../calendar/domain/meeting-proposals";
 import { ComposeAttachmentPreview } from "./compose-attachment-preview";
@@ -208,6 +210,11 @@ const getSnippetContext = (
 };
 
 export type ComposeSurfaceProps = {
+  openingReply?: {
+    composing: boolean;
+    field: RefObject<HTMLTextAreaElement | null>;
+    finish: () => void;
+  };
   allowSenderSwitch?: boolean;
   beforeNavigate?: () => Promise<void>;
   actionDraft?: ComposeDraftState | null;
@@ -403,6 +410,7 @@ const AttachmentNameField = ({
 };
 
 const ReadyComposeSurface = ({
+  openingReply,
   allowSenderSwitch = false,
   beforeNavigate,
   actionDraft,
@@ -476,10 +484,8 @@ const ReadyComposeSurface = ({
       ? resolveMailSender(currentSender)
       : undefined;
   const snippetsQuery = useQuery({
-    ...orpc.mailSnippets.list.queryOptions({
-      input: { mailboxId: mailboxId ?? "" },
-    }),
-    enabled: !!mailboxId && !demoMode && !managedDemoMode,
+    ...snippetOptions(mailboxId ?? "").list,
+    enabled: !!mailboxId && !demoMode,
   });
   const suggestionScope = useRecipientSuggestionScope({
     enabled:
@@ -537,7 +543,7 @@ const ReadyComposeSurface = ({
       );
     },
     persistDrafts,
-    resolveSnippetBody: (values) =>
+    resolveSnippetBody: (values, mode) =>
       composeEditorRef.current?.resolveSnippetBody(
         values.bodyHtml,
         getSnippetContext(
@@ -546,7 +552,8 @@ const ReadyComposeSurface = ({
             mailboxSenderEmail,
           values.senderName,
           values.to
-        )
+        ),
+        mode
       ),
     senderAddressRequired:
       senderDomain !== null && mailboxSenderEmail === undefined,
@@ -640,6 +647,18 @@ const ReadyComposeSurface = ({
   }, []);
   useLayoutEffect(() => {
     const hasRecipient = form.state.values.to.trim() !== "";
+    if (openingReply) {
+      if (!editorReady || openingReply.composing) {
+        return;
+      }
+      openingFocus.current = null;
+      const field = openingReply.field.current;
+      if (field && canEditBody) {
+        composeEditorRef.current?.takeReplyInput(field);
+      }
+      openingReply.finish();
+      return;
+    }
     if (!openingFocus.current || (hasRecipient && !editorReady)) {
       return;
     }
@@ -659,7 +678,13 @@ const ReadyComposeSurface = ({
     } else {
       focusComposeRecipientField();
     }
-  }, [canEditBody, editorReady, focusComposeRecipientField, form]);
+  }, [
+    canEditBody,
+    editorReady,
+    focusComposeRecipientField,
+    form,
+    openingReply,
+  ]);
 
   const focusEditorAfterRestoreRef = useRef(false);
   // The Undo button unmounts once the draft is editable again, so focus returns
@@ -939,8 +964,13 @@ const ReadyComposeSurface = ({
   useHotkey(
     "Escape",
     (event) => {
+      // ProseMirror prevents plain Escape even when it has no command to run.
+      const fromBody =
+        event.target instanceof Element &&
+        event.target.closest("[data-compose-surface] [data-compose-body]") !==
+          null;
       if (
-        event.defaultPrevented ||
+        (event.defaultPrevented && !fromBody) ||
         event.isComposing ||
         hasOpenBlockingOverlay() ||
         document.querySelector('[role="listbox"][id^="compose-commands-"]') ||
@@ -1239,9 +1269,7 @@ const ReadyComposeSurface = ({
                   snippets={snippetsQuery.data?.snippets}
                   snippetStatus={snippetStatus}
                   onCreateSnippet={
-                    mailboxId && !demoMode && !managedDemoMode
-                      ? setSnippetDraft
-                      : undefined
+                    mailboxId && !demoMode ? setSnippetDraft : undefined
                   }
                   onManageSnippets={
                     onManageSnippets
@@ -1583,7 +1611,7 @@ const ReadyComposeSurface = ({
                           placeholder="Add recipients"
                           suggestionScope={suggestionScope}
                           trailing={
-                            <div className="-me-2 flex shrink-0 items-center">
+                            <div className="flex shrink-0 items-center">
                               <Button
                                 chrome="toolbar"
                                 focusRing="inset"

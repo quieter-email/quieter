@@ -373,6 +373,7 @@ export const createDemoActions = (
       await invalidate();
       return;
     }
+    const deletedFileOwners: string[] = [];
     store.updateMessages((messages) =>
       messages.flatMap((message) => {
         if (
@@ -381,10 +382,19 @@ export const createDemoActions = (
           return [message];
         }
         if (command.kind === "delete-permanently") {
-          return message.draftId !== undefined ||
-            message.labelIds?.includes(MAILBOX_LABELS.drafts) === true
-            ? []
-            : [message];
+          if (
+            message.draftId === undefined &&
+            message.labelIds?.includes(MAILBOX_LABELS.drafts) !== true
+          ) {
+            return [message];
+          }
+          if (
+            (message.attachments?.length ?? 0) > 0 ||
+            (message.inlineImages?.length ?? 0) > 0
+          ) {
+            deletedFileOwners.push(message.id);
+          }
+          return [];
         }
         if (
           command.kind === "set-importance" &&
@@ -398,7 +408,12 @@ export const createDemoActions = (
         return [update(message)];
       })
     );
-    await invalidate();
+    await Promise.all([
+      invalidate(),
+      ...deletedFileOwners.map(async (id) => {
+        await saveDemoComposeFiles(store.mailboxId, id, {});
+      }),
+    ]);
   };
   return {
     applyThreadSnooze: async (threadId, command, expectedVersion, attempt) => {
@@ -435,8 +450,8 @@ export const createDemoActions = (
     },
     deleteDrafts: async (threads) => {
       await apply(
-        threads.map((thread) => thread.threadId),
-        "thread",
+        threads.map(({ anchorMessage }) => anchorMessage.id),
+        "message",
         { kind: "delete-permanently" }
       );
     },

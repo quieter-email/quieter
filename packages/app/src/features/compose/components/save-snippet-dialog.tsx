@@ -6,7 +6,6 @@ import {
 } from "@quieter/app/features/compose/components/snippet-fields";
 import type { SnippetBody } from "@quieter/app/features/compose/components/snippet-fields";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { orpc } from "@quieter/app/lib/orpc";
 import { Button } from "@quieter/ui/button";
 import {
   Dialog,
@@ -21,6 +20,8 @@ import {
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+
+import { snippetOptions } from "../../../lib/mail/snippets";
 
 export const SaveSnippetDialog = ({
   initialHtml,
@@ -45,8 +46,9 @@ export const SaveSnippetDialog = ({
     text: initialText,
   }));
   const queryClient = useQueryClient();
+  const options = snippetOptions(mailboxId);
   const mutation = useMutation({
-    ...orpc.mailSnippets.create.mutationOptions(),
+    ...options.create,
     onError: (error) => {
       toastError(error, {
         boundary: "save-snippet",
@@ -55,8 +57,7 @@ export const SaveSnippetDialog = ({
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: orpc.mailSnippets.list.queryOptions({ input: { mailboxId } })
-          .queryKey,
+        queryKey: options.list.queryKey,
       });
       toast.success("Snippet saved.");
       onClose();

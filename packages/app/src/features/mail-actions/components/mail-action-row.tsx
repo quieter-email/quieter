@@ -54,6 +54,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
+import { ActionNotice } from "./action-notice";
+
 export type MailActionList = RouterOutputs["mailAgent"]["list"];
 export type MailAction = MailActionList["actions"][number];
 
@@ -85,20 +87,24 @@ const useMailActionListUpdate = (mailboxId: string) => {
         }),
       ]);
     },
-    setEnabled: (actionId: string, enabled: boolean) => {
-      const previous = queryClient.getQueryData<MailActionList>(listKey);
-      queryClient.setQueryData<MailActionList>(listKey, (current) =>
-        current
-          ? {
-              ...current,
-              actions: current.actions.map((action) =>
-                action.id === actionId ? { ...action, enabled } : action
-              ),
-            }
-          : current
-      );
+    setEnabled: (target: MailAction, enabled: boolean) => {
+      const write = (value: boolean) => {
+        queryClient.setQueryData<MailActionList>(listKey, (current) =>
+          current
+            ? {
+                ...current,
+                actions: current.actions.map((action) =>
+                  action.id === target.id && action.version === target.version
+                    ? { ...action, enabled: value }
+                    : action
+                ),
+              }
+            : current
+        );
+      };
+      write(enabled);
       return () => {
-        queryClient.setQueryData(listKey, previous);
+        write(target.enabled);
       };
     },
   };
@@ -138,14 +144,18 @@ const DeleteActionDialog = ({
   mailboxId,
   onOpenChange,
   open,
+  version,
 }: {
   action: MailAction;
   label: string;
   mailboxId: string;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  version: MailAction["version"];
 }) => {
   const { invalidate } = useMailActionListUpdate(mailboxId);
+
+  const changed = version !== action.version;
   const remove = useMutation({
     ...orpc.mailAgent.deleteAction.mutationOptions(),
     onError: (error) => {
@@ -167,16 +177,24 @@ const DeleteActionDialog = ({
             finish.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <ActionNotice
+          message={
+            changed
+              ? "This action changed. Cancel and check the latest version before deleting it."
+              : null
+          }
+        />
         <AlertDialogFooter>
           <AlertDialogCloseButton disabled={remove.isPending}>
             Cancel
           </AlertDialogCloseButton>
           <Button
+            disabled={changed}
             onClick={() => {
               remove.mutate({
                 actionId: action.id,
                 mailboxId,
-                version: action.version,
+                version,
               });
             }}
             pending={remove.isPending}
@@ -333,10 +351,13 @@ export const MailActionRow = ({
   mailboxId: string;
   onEdited: () => void;
 }) => {
-  const [dialog, setDialog] = useState<"delete" | "reviewed" | null>(null);
-  const [editing, setEditing] = useState<"conditions" | "instruction" | null>(
-    null
-  );
+  const [dialog, setDialog] = useState<
+    { version: MailAction["version"] } | "reviewed" | null
+  >(null);
+  const [editing, setEditing] = useState<{
+    base: MailAction;
+    focus: "conditions" | "instruction";
+  } | null>(null);
   const list = useMailActionListUpdate(mailboxId);
   const { invalidate } = list;
   const rollbackToggle = useRef<(() => void) | null>(null);
@@ -350,7 +371,7 @@ export const MailActionRow = ({
       rollbackToggle.current =
         input.enabled === undefined
           ? null
-          : list.setEnabled(action.id, input.enabled);
+          : list.setEnabled(action, input.enabled);
     },
     onSettled: async () => {
       rollbackToggle.current = null;
@@ -386,21 +407,29 @@ export const MailActionRow = ({
     if (isReviewed) {
       setDialog("reviewed");
     } else {
-      setEditing(focus);
+      setEditing({ base: action, focus });
     }
   };
 
   if (editing !== null) {
+    const changed = editing.base.version !== action.version;
     return (
       // The editor shares the list's Section fill, so a quiet edge marks the
       // row being edited.
       <li className="rounded-section ring-1 ring-border">
+        <ActionNotice
+          message={
+            changed && !update.isPending
+              ? "This action changed in another window. Copy your edits, then cancel and reopen the action to see the latest version."
+              : null
+          }
+        />
         <ActionComposer
           canDictate={canManage && automationEnabled}
-          canSaveInstruction={automationEnabled || !action.enabled}
-          focus={editing}
-          initialInstruction={action.instruction}
-          initialRestrictions={action.restrictions}
+          canSaveInstruction={automationEnabled || !editing.base.enabled}
+          focus={editing.focus}
+          initialInstruction={editing.base.instruction}
+          initialRestrictions={editing.base.restrictions}
           mailboxId={mailboxId}
           mode="edit"
           onCancel={() => {
@@ -411,11 +440,11 @@ export const MailActionRow = ({
               actionId: action.id,
               mailboxId,
               restrictions,
-              version: action.version,
+              version: editing.base.version,
             };
             try {
               await update.mutateAsync(
-                instruction === action.instruction.trim()
+                instruction === editing.base.instruction.trim()
                   ? input
                   : { ...input, instruction }
               );
@@ -427,6 +456,7 @@ export const MailActionRow = ({
             return false;
           }}
           pending={update.isPending}
+          saveBlocked={changed || !canManage}
         />
       </li>
     );
@@ -559,7 +589,7 @@ export const MailActionRow = ({
               <DropdownMenuItem
                 disabled={rowBusy}
                 onSelect={() => {
-                  setDialog("delete");
+                  setDialog({ version: action.version });
                 }}
                 tone="destructive"
               >
@@ -582,15 +612,16 @@ export const MailActionRow = ({
           open
         />
       ) : null}
-      {dialog === "delete" ? (
+      {dialog !== null && dialog !== "reviewed" ? (
         <DeleteActionDialog
           action={action}
           label={label}
           mailboxId={mailboxId}
           onOpenChange={(open) => {
-            setDialog(open ? "delete" : null);
+            setDialog(open ? dialog : null);
           }}
           open
+          version={dialog.version}
         />
       ) : null}
     </li>

@@ -202,11 +202,7 @@ export const ComposerFieldRow = ({
   return (
     <Field
       className={cn(
-        "min-w-0 gap-1 [--composer-field-gap:calc(var(--spacing)*2)] [--composer-field-inset:0px]",
-        {
-          "[--composer-field-label-width:calc(var(--spacing)*12)]": !inline,
-          "[--composer-field-label-width:calc(var(--spacing)*7.5)]": inline,
-        },
+        "min-w-0 gap-1 [--composer-field-gap:calc(var(--spacing)*2)] [--composer-field-inset:0px] [--composer-field-label-width:calc(var(--spacing)*12)]",
         className
       )}
       invalid={error !== undefined}

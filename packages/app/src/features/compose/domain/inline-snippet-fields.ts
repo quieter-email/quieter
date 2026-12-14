@@ -66,13 +66,10 @@ const findSnippetFields = (
   return fields;
 };
 
-// Keep markers in drafts and undo history. Only the outgoing copy gets literal values.
-export const resolveSnippetDocument = (
-  doc: ProseMirrorNode,
-  context: SnippetContextValues
-) => {
-  const transform = new Transform(doc);
-  for (const field of findSnippetFields(doc, context).toReversed()) {
+// Apply values to a separate document so copies and sends leave the draft and Undo history intact.
+const replaceSnippetFields = (transform: Transform, fields: SnippetField[]) => {
+  const { doc } = transform;
+  for (const field of fields.toReversed()) {
     if (field.value !== undefined) {
       transform.replaceWith(
         field.from,
@@ -81,6 +78,21 @@ export const resolveSnippetDocument = (
       );
     }
   }
+};
+
+export const resolveSnippetDocument = (
+  doc: ProseMirrorNode,
+  context: SnippetContextValues,
+  mode: "draft" | "send" = "send"
+) => {
+  const fields = findSnippetFields(doc, context);
+  if (mode === "draft") {
+    for (const field of fields) {
+      field.value ??= `[${getSnippetFieldLabel(field.key)}]`;
+    }
+  }
+  const transform = new Transform(doc);
+  replaceSnippetFields(transform, fields);
   return transform.doc;
 };
 
@@ -255,6 +267,21 @@ export const SnippetFields = Extension.create({
               )
             );
             return true;
+          },
+          transformCopied: (slice, view) => {
+            const { selection } = view.state;
+            const fields = getSnippetFields(view.state).filter(
+              (field) =>
+                field.value !== undefined &&
+                field.from >= selection.from &&
+                field.to <= selection.to
+            );
+            if (fields.length === 0 || !slice.eq(selection.content())) {
+              return slice;
+            }
+            const copy = view.state.tr;
+            replaceSnippetFields(copy, fields);
+            return copy.selection.content();
           },
         },
         state: {

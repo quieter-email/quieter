@@ -33,6 +33,7 @@ import {
   hasComposeDraftContent,
   getComposeAttachmentBudgetError,
   haveComposeDraftPersistedFieldsChanged,
+  prepareComposeSubmission,
   prepareLoadedComposeDraft,
   saveComposeDraft,
   scheduleComposeMessage,
@@ -274,7 +275,8 @@ export const useComposeDialogController = ({
   onUnresolvedSnippetFields: (fields: string[]) => void;
   persistDrafts?: boolean;
   resolveSnippetBody?: (
-    values: ComposeFormValues
+    values: ComposeFormValues,
+    mode: "draft" | "send"
   ) => Pick<ComposeFormValues, "bodyHtml" | "bodyText"> | null | undefined;
   senderAddressRequired?: boolean;
   senderDomain?: string | null;
@@ -741,7 +743,7 @@ export const useComposeDialogController = ({
   };
 
   const submitComposeForm = async (
-    values: ComposeFormValues,
+    editableValues: ComposeFormValues,
     schedule: ScheduledSendTime | null
   ) => {
     if (activeDraftRef.current.sendUncertain === true) {
@@ -760,7 +762,7 @@ export const useComposeDialogController = ({
       return;
     }
     if (senderDomain !== null && senderDomain !== undefined) {
-      const address = values.senderAddress.trim();
+      const address = editableValues.senderAddress.trim();
       if (address === "" && senderAddressRequired) {
         toast.error("Choose which address to send from.");
         onSenderAddressMissing?.();
@@ -789,6 +791,10 @@ export const useComposeDialogController = ({
       return;
     }
     const anchor = activeDraftRef.current.draftAnchor;
+    const body = editableValues.bodyText.includes("{{")
+      ? resolveSnippetBody?.(editableValues, "send")
+      : undefined;
+    const values = body ? { ...editableValues, ...body } : editableValues;
     let unresolvedFields: string[] = [];
     if (!anchor) {
       unresolvedFields = getUnresolvedSnippetFields(values);
@@ -844,8 +850,9 @@ export const useComposeDialogController = ({
       }
       return;
     }
-    const message = buildDraftFromForm(values);
-    setDraft({ ...message, saveStatus: "sending" });
+    const editable = buildDraftFromForm(editableValues);
+    const message = prepareComposeSubmission(editable, body);
+    setDraft({ ...editable, saveStatus: "sending" });
     const checkpointSubmission = () => {
       submittedOperationRef.current = message.sendOperationId;
       // oxlint-disable-next-line no-use-before-define -- The form invokes this handler after recovery initializes.
@@ -953,13 +960,7 @@ export const useComposeDialogController = ({
   const form = useForm({
     defaultValues,
     onSubmit: async ({ value }) => {
-      const body = value.bodyText.includes("{{")
-        ? resolveSnippetBody?.(value)
-        : undefined;
-      await submitComposeForm(
-        body ? { ...value, ...body } : value,
-        scheduleRequestRef.current
-      );
+      await submitComposeForm(value, scheduleRequestRef.current);
     },
     validationLogic: revalidateLogic(),
     validators: {
@@ -1197,7 +1198,20 @@ export const useComposeDialogController = ({
       } else if (managedDemoMode) {
         saved = await saveManagedDemoDraft(draft);
       } else {
-        saved = await saveComposeDraft(mailboxId, draft);
+        const preview =
+          values.bodyText.includes("{{") || values.bodyHtml.includes("{{")
+            ? resolveSnippetBody?.(values, "draft")
+            : null;
+        if (
+          !preview &&
+          !editorReady &&
+          getUnresolvedSnippetFields(draft).length > 0
+        ) {
+          throw new Error(
+            "Cannot save snippet fields before the editor is ready."
+          );
+        }
+        saved = await saveComposeDraft(mailboxId, draft, undefined, preview);
       }
     } catch (error) {
       if (!isCurrentComposeAction(action, { allowNewerEdits: true })) {

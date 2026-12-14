@@ -15,7 +15,6 @@ import {
 } from "@quieter/app/features/compose/components/snippet-fields";
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { orpc } from "@quieter/app/lib/orpc";
 import {
   getSnippetFieldLabel,
   getSnippetMarkers,
@@ -37,6 +36,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
+
+import { snippetOptions } from "../../../lib/mail/snippets";
 
 type SnippetDraft = {
   dirty: boolean;
@@ -76,9 +77,8 @@ export const SnippetWorkspace = ({
   onOpenSidebar: () => void;
 }) => {
   const queryClient = useQueryClient();
-  const queryOptions = orpc.mailSnippets.list.queryOptions({
-    input: { mailboxId },
-  });
+  const options = snippetOptions(mailboxId);
+  const queryOptions = options.list;
   const {
     data: snippetsData,
     isFetching: isSnippetsFetching,
@@ -94,7 +94,7 @@ export const SnippetWorkspace = ({
     await queryClient.invalidateQueries({ queryKey: queryOptions.queryKey });
   };
   const createMutation = useMutation({
-    ...orpc.mailSnippets.create.mutationOptions(),
+    ...options.create,
     onError: (error) => {
       toastError(error, {
         boundary: "mail-snippets",
@@ -112,7 +112,7 @@ export const SnippetWorkspace = ({
     },
   });
   const updateMutation = useMutation({
-    ...orpc.mailSnippets.update.mutationOptions(),
+    ...options.update,
     onError: (error) => {
       toastError(error, {
         boundary: "mail-snippets",
@@ -128,7 +128,7 @@ export const SnippetWorkspace = ({
     },
   });
   const deleteMutation = useMutation({
-    ...orpc.mailSnippets.delete.mutationOptions(),
+    ...options.delete,
     onError: (error) => {
       toastError(error, {
         boundary: "mail-snippets",

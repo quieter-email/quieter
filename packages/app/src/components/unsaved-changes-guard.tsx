@@ -18,7 +18,7 @@ const editorRouteKeys = {
   settings: ["tab", "organizationId", "mailboxId"],
 } as const;
 
-export const UnsavedChangesGuard = ({
+export const useUnsavedChangesGuard = ({
   dirty,
   scope = "mailbox",
 }: {
@@ -39,6 +39,18 @@ export const UnsavedChangesGuard = ({
     },
     []
   );
+  const confirmDiscard = async () => {
+    if (!dirty) {
+      return true;
+    }
+    if (pending.current) {
+      return false;
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    pending.current = resolve;
+    setOpen(true);
+    return !(await promise);
+  };
   useMailboxNavigationBlocker({
     enableBeforeUnload: dirty,
     shouldBlockFn: async ({ current, next }) => {
@@ -51,16 +63,10 @@ export const UnsavedChangesGuard = ({
       ) {
         return false;
       }
-      if (pending.current) {
-        return true;
-      }
-      const { promise, resolve } = Promise.withResolvers<boolean>();
-      pending.current = resolve;
-      setOpen(true);
-      return await promise;
+      return !(await confirmDiscard());
     },
   });
-  return (
+  const dialog = (
     <AlertDialog
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
@@ -73,7 +79,7 @@ export const UnsavedChangesGuard = ({
         <AlertDialogHeader>
           <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
           <AlertDialogDescription>
-            Leaving this page will discard your changes.
+            Your unsaved changes will be lost.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -90,4 +96,17 @@ export const UnsavedChangesGuard = ({
       </AlertDialogContent>
     </AlertDialog>
   );
+  const discardThen = async (proceed: () => void) => {
+    if (await confirmDiscard()) {
+      proceed();
+    }
+  };
+  return { dialog, discardThen };
+};
+
+export const UnsavedChangesGuard = (
+  props: Parameters<typeof useUnsavedChangesGuard>[0]
+) => {
+  const { dialog } = useUnsavedChangesGuard(props);
+  return dialog;
 };

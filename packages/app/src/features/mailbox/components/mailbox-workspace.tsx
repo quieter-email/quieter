@@ -953,9 +953,7 @@ const MailboxWorkspaceBody = ({
     isComposeMailbox={isComposeMailbox}
     isSnippetMailbox={isSnippetMailbox}
     isManagedDemoMode={isManagedDemoMode}
-    persistComposeDrafts={
-      !isManagedDemoMode && contentProps.selectedMailboxProvider !== "api"
-    }
+    persistComposeDrafts={contentProps.selectedMailboxProvider !== "api"}
     searchQuery={query.trim()}
     currentUserEmail={selectedMailbox?.emailAddress ?? null}
   />

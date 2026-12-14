@@ -27,4 +27,6 @@ type MailboxOrganizerController = ReturnType<
 >;
 
 export type MailboxOrganizerContentProps = MailboxOrganizerProps &
-  MailboxOrganizerController;
+  MailboxOrganizerController & {
+    discardThen: (proceed: () => void) => Promise<void>;
+  };

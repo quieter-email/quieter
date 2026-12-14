@@ -338,6 +338,11 @@ const composeInlineImageSchema = z.object({
   sourceMessageId: z.string().optional(),
 });
 
+export const composeSnippetSourceSchema = z.object({
+  bodyHtml: z.string().max(1024 * 1024),
+  bodyText: z.string().max(1024 * 1024),
+});
+
 export const composeDraftInputSchema = z.object({
   attachments: z.array(composeAttachmentSchema),
   baseRevision: z.string().optional(),
@@ -366,6 +371,7 @@ export const composeDraftInputSchema = z.object({
   sendUncertain: z.boolean().optional(),
   senderAddress: z.string().trim().optional(),
   senderName: composeSenderNameSchema.optional(),
+  snippetSource: composeSnippetSourceSchema.optional(),
   subject: z.string(),
   updatedAt: z.number(),
 });
