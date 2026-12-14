@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
 import { formatTimeMinute } from "../../lib/date-time";
@@ -90,7 +90,7 @@ export type ScheduleProps = {
     minute: number;
   }) => void;
   selectedDate?: string;
-  selectedDayHeaderRef?: Ref<HTMLDivElement>;
+  selectedDayHeaderRef?: (header: HTMLElement | null) => void;
   selectedId?: string;
   timeZoneLabel?: string;
   today: string;
@@ -780,6 +780,7 @@ export const Schedule = ({
     >
       {view === "agenda" ? (
         <h3
+          ref={date === selectedDate ? selectedDayHeaderRef : undefined}
           className={cn("text-body-sm font-medium", {
             "text-primary": date === today,
           })}

@@ -21,6 +21,7 @@ import type {
   CalendarMutationResult,
   CalendarSummary,
 } from "@quieter/calendar";
+import { toast } from "@quieter/ui/toast";
 import {
   useMutation,
   useQueries,
@@ -45,6 +46,7 @@ import {
   calendarPreviewCalendars,
   createCalendarPreviewEvents,
   expandCalendarPreviewEvents,
+  updatePreviewExceptions,
 } from "../domain/calendar-preview";
 
 const previewEventsSchema = calendarEventSchema.array();
@@ -372,9 +374,11 @@ export const useCalendarData = ({
       } else {
         nextEvent = input.event;
       }
+      let detached = false;
       const updated = queryClient.setQueryData<CalendarEvent[]>(
         previewKey,
         (current = []) => {
+          const exceptions: CalendarEvent[] = [];
           const remaining = current.filter((event) => {
             if (getCalendarRefKey(event) !== getCalendarRefKey(nextEvent)) {
               return true;
@@ -382,11 +386,21 @@ export const useCalendarData = ({
             if (event.eventId === nextEvent.eventId) {
               return false;
             }
-            return (
+            if (
               event.recurringEventId !== nextEvent.eventId ||
-              (input.kind !== "delete" && nextEvent.recurrence.length > 0)
-            );
+              input.kind === "respond"
+            ) {
+              return true;
+            }
+            exceptions.push(event);
+            return false;
           });
+          if (input.kind === "update" && exceptions.length > 0) {
+            const { detached: keptSeparate, updated: occurrences } =
+              updatePreviewExceptions(exceptions, input.event, nextEvent);
+            detached = keptSeparate;
+            remaining.push(...occurrences);
+          }
           if (input.kind !== "delete") {
             remaining.push(nextEvent);
           } else if (nextEvent.recurringEventId) {
@@ -397,6 +411,11 @@ export const useCalendarData = ({
         }
       );
       writePreviewData(queryClient, JSON.stringify(previewKey), updated);
+      if (detached) {
+        toast.info(
+          "Edited dates outside the new repeat schedule were kept as separate events."
+        );
+      }
       return {
         action: (
           {

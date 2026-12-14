@@ -229,7 +229,7 @@ export const changeCalendarEventTime = (
   }
 };
 
-const calendarTimesEqual = (
+export const calendarTimesEqual = (
   left: CalendarEventTime,
   right: CalendarEventTime
 ) =>

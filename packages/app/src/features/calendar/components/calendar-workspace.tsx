@@ -233,11 +233,18 @@ const CalendarWorkspaceContent = ({
     breakpointRem = 24 + 37;
   }
   const workspaceRef = useRef<HTMLDivElement>(null);
-  const selectedDayHeader = useRef<HTMLDivElement>(null);
-  const showSelectedDay = useCallback((header: HTMLDivElement | null) => {
-    selectedDayHeader.current = header;
-    header?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, []);
+  const selectedDayHeader = useRef<HTMLElement>(null);
+  const showSelectedDay = useCallback(
+    (header: HTMLElement | null) => {
+      selectedDayHeader.current = header;
+      header?.scrollIntoView({
+        behavior: reducedMotion === true ? "instant" : "smooth",
+        block: view === "agenda" ? "start" : "nearest",
+        inline: "nearest",
+      });
+    },
+    [reducedMotion, view]
+  );
   const navigateToDate = (nextDate: string) => {
     if (date === nextDate) {
       showSelectedDay(selectedDayHeader.current);
@@ -264,14 +271,16 @@ const CalendarWorkspaceContent = ({
       if (nextWidth !== width) {
         width = nextWidth;
         setWide(width >= breakpoint);
-        showSelectedDay(selectedDayHeader.current);
+        if (view === "week") {
+          showSelectedDay(selectedDayHeader.current);
+        }
       }
     });
     observer.observe(element);
     return () => {
       observer.disconnect();
     };
-  }, [breakpointRem, showSelectedDay]);
+  }, [breakpointRem, showSelectedDay, view]);
   const nowAxis = timeAxes.get(now.date);
   const currentMinute = nowAxis
     ? Math.floor(nowAxis.minuteAt(currentInstant))
@@ -1886,7 +1895,9 @@ const CalendarWorkspaceContent = ({
               }}
               selectedDate={date}
               selectedDayHeaderRef={
-                view === "week" ? showSelectedDay : undefined
+                view === "week" || view === "agenda"
+                  ? showSelectedDay
+                  : undefined
               }
               timeZoneLabel={timeZoneLabel}
               selectedId={

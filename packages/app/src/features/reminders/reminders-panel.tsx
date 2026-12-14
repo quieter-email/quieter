@@ -10,6 +10,15 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
 import { getZonedDateTimeFields } from "@quieter/calendar/time";
 import type { Reminder, ReminderTarget } from "@quieter/mail/reminders";
+import {
+  AlertDialog,
+  AlertDialogCloseButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { Icon } from "@quieter/ui/icon";
@@ -22,7 +31,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ReminderActions } from "./reminder-actions";
 import { ReminderDetails } from "./reminder-details";
@@ -193,6 +202,20 @@ export const RemindersPanel = ({
       requestId: request.id,
     };
   });
+  const editor = useRef<{ dirty: boolean }>(null);
+  const [discardTarget, setDiscardTarget] = useState<ReminderScreen | null>(
+    null
+  );
+  const leaveEditor = (target: ReminderScreen) => {
+    if (
+      editor.current?.dirty === true ||
+      (screen.kind === "edit" && screen.initial)
+    ) {
+      setDiscardTarget(target);
+    } else {
+      setScreen(target);
+    }
+  };
   const showList = mailboxId !== "" && screen.kind === "list";
   const upcoming = useQuery({
     ...reminderListOptions(mailboxId, "active", demo),
@@ -457,7 +480,7 @@ export const RemindersPanel = ({
           <Button
             disabled={save.isPending}
             onClick={() => {
-              setScreen({ kind: "list" });
+              leaveEditor({ kind: "list" });
             }}
             size="sm"
             variant="ghost"
@@ -521,6 +544,7 @@ export const RemindersPanel = ({
               </output>
             ) : null}
             <ReminderEditor
+              ref={editor}
               focusTitleOnOpen={!save.isPending}
               initial={
                 screen.kind === "edit"
@@ -534,7 +558,7 @@ export const RemindersPanel = ({
               }
               mailboxId={mailboxId}
               onCancel={() => {
-                setScreen(
+                leaveEditor(
                   screen.kind === "edit"
                     ? { kind: "detail", reminderId: screen.reminder.id }
                     : { kind: "list" }
@@ -662,6 +686,36 @@ export const RemindersPanel = ({
           </Text>
         </div>
       ) : null}
+      <AlertDialog
+        open={discardTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setDiscardTarget(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your changes to this reminder will be lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCloseButton>Keep editing</AlertDialogCloseButton>
+            <AlertDialogCloseButton
+              variant="destructive"
+              onClick={() => {
+                if (discardTarget) {
+                  setScreen(discardTarget);
+                }
+              }}
+            >
+              Discard changes
+            </AlertDialogCloseButton>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 };
