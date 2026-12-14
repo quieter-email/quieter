@@ -14,7 +14,7 @@
 
 .home-page,
 .home-footer {
-  background: var(--canvas);
+  background: var(--canvas) url("./grain.svg");
   color: var(--fg);
   font-family: "Geist Landing", sans-serif;
   font-weight: 400;
@@ -23,10 +23,7 @@
   --home-hero-preview-width: min(1120px, calc(100vw - 80px));
   --home-hero-preview-overlap: calc(var(--home-hero-preview-width) * 0.3075);
   --home-hero-tail: calc(var(--home-hero-preview-overlap) + 60px);
-  --home-dither-lead: 280px;
-  position: relative;
   overflow: clip;
-  isolation: isolate;
 }
 .home-muted {
   color: var(--muted-fg);
@@ -43,25 +40,42 @@
   }
 }
 
-/* Shaders sit in rounded cards; the layer clips them so previews can overflow the card. */
 .home-shader {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: inherit;
-  background: color-mix(in oklab, var(--q-blue) 14%, var(--canvas));
   pointer-events: none;
 }
-.home-hero .home-shader {
-  background: radial-gradient(
-    ellipse 95% 100% at 50% 0%,
-    color-mix(in oklab, var(--q-blue) 18%, var(--canvas)),
-    transparent
-  );
+.home-shader::after {
+  position: absolute;
+  inset: 0;
+  background: url("./grain.svg");
+  content: "";
 }
-/* The call to action asks for a brighter, crisper light band than the shader's default exposure. */
-.home-shader-contrast canvas {
-  filter: contrast(1.35) brightness(1.55);
+.home-hero .home-shader {
+  background:
+    radial-gradient(
+      ellipse 52% 28% at 0% 40%,
+      color-mix(in srgb, var(--fg) 44%, transparent),
+      transparent 80%
+    ),
+    radial-gradient(
+      ellipse 55% 28% at 100% 50%,
+      color-mix(in srgb, var(--fg) 64%, transparent),
+      transparent 85%
+    ),
+    radial-gradient(ellipse 70% 46% at 50% 40%, var(--detail), var(--canvas));
+}
+.home-closing .home-shader {
+  background: radial-gradient(
+    ellipse at 50% 75%,
+    var(--control-active),
+    var(--canvas) 75%
+  );
+  mask-image: linear-gradient(transparent, black 24%, black 76%, transparent);
+}
+.home-closing canvas {
+  filter: contrast(1.25) brightness(1.35);
 }
 
 /* Some copy is shortened at phone width; the wide text keeps the element's own display. */
@@ -106,15 +120,11 @@
     animation-delay: 800ms;
   }
 }
-.home-hero {
-  padding: 8px;
-}
 .home-hero-card {
   position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: var(--radius-xl);
   isolation: isolate;
 }
 .home-navigation {
@@ -125,7 +135,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 24px;
-  padding: 16px;
+  padding: 24px;
 }
 .home-navigation-links {
   display: flex;
@@ -159,7 +169,7 @@
 .home-hero-content {
   max-width: 880px;
   gap: 20px;
-  padding: 48px 20px 32px;
+  padding: 48px 24px 32px;
 }
 .home-hero-heading,
 .home-closing-heading {
@@ -169,7 +179,8 @@
   text-align: center;
 }
 .home-hero-heading {
-  font-size: clamp(32px, 10vw, 44px);
+  font-size: clamp(30px, 9.5vw, 44px);
+  letter-spacing: -0.05em;
   line-height: 1.08;
   text-wrap: balance;
 }
@@ -200,7 +211,7 @@
   position: relative;
   display: block;
   overflow: hidden;
-  margin-inline: 16px;
+  margin-inline: 24px;
   pointer-events: none;
   user-select: none;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
@@ -216,6 +227,14 @@
 }
 
 @media (max-width: 767.98px) {
+  .home-hero .home-shader {
+    mask-image: linear-gradient(
+      transparent,
+      rgb(0 0 0 / 20%) 42%,
+      black 64%,
+      transparent
+    );
+  }
   .home-navigation {
     reading-flow: flex-visual;
   }
@@ -245,32 +264,6 @@
 }
 
 /* Sections */
-.home-features {
-  position: relative;
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-}
-.home-dither {
-  position: absolute;
-  inset: calc(var(--home-dither-lead) * -1) 0 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-}
-.home-dither canvas {
-  display: block;
-  opacity: 0;
-  image-rendering: pixelated;
-}
-.home-dither canvas[data-ready] {
-  opacity: 0.25;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .home-dither canvas[data-ready] {
-    animation: shader-fade-in 1.5s ease-in-out backwards;
-  }
-}
 .home-feature {
   display: flex;
   min-width: 0;
@@ -359,7 +352,15 @@
   overflow: hidden;
   padding: 24px;
   border-radius: var(--radius-xl);
-  background: var(--panel);
+  background-color: var(--panel);
+  background-image:
+    url("./grain.svg"),
+    radial-gradient(
+      ellipse 100% 80% at 0% 0%,
+      color-mix(in srgb, var(--fg) 6%, transparent),
+      transparent
+    );
+  box-shadow: 0 0 0 1px var(--border);
 }
 .home-tile-heading {
   display: flex;
@@ -500,7 +501,7 @@
 .home-stage-tile {
   gap: 20px;
   padding: 24px 12px 12px;
-  background: var(--section);
+  background-color: var(--section);
 }
 .home-stage-tile > .home-tile-heading {
   padding-inline: 12px;
@@ -666,7 +667,7 @@
   grid-column: 1 / -1;
 }
 .home-plan-featured {
-  background: var(--section);
+  background-color: color-mix(in oklab, var(--q-purple) 10%, var(--panel));
 }
 .home-plan-heading {
   display: flex;
@@ -725,9 +726,6 @@
 
 /* Call to action */
 .home-closing {
-  padding: 8px;
-}
-.home-closing-card {
   position: relative;
   display: flex;
   min-height: max(560px, 90svh);
@@ -735,8 +733,6 @@
   justify-content: center;
   overflow: hidden;
   padding-inline: 20px;
-  border-radius: var(--radius-xl);
-  background: var(--canvas);
   isolation: isolate;
 }
 .home-closing-content {
@@ -765,7 +761,7 @@
   justify-content: flex-start;
   gap: 40px;
   margin-inline: auto;
-  padding: 48px 20px 32px;
+  padding: 48px 24px 32px;
 }
 .home-footer-navigation {
   display: flex;
@@ -869,24 +865,18 @@
   }
 }
 @media (min-width: 768px) {
-  .home-hero,
-  .home-closing {
-    padding: 16px;
-  }
-  .home-page {
-    --home-dither-lead: calc(var(--home-hero-tail) + 160px);
-  }
   .home-hero {
     padding-bottom: var(--home-hero-tail);
   }
   .home-hero .home-shader {
     bottom: calc(var(--home-hero-tail) * -1);
+    mask-image: linear-gradient(transparent, rgb(0 0 0 / 20%) 12%, black 42%);
   }
   .home-hero-card {
     overflow: visible;
   }
   .home-navigation {
-    padding: 24px 32px;
+    padding: 40px 48px 24px;
   }
   .home-navigation-links {
     margin-inline-start: auto;
@@ -894,10 +884,11 @@
   }
   .home-hero-content {
     gap: 24px;
-    padding: 88px 24px 40px;
+    padding: 80px 24px 40px;
   }
   .home-hero-heading {
-    font-size: clamp(48px, 5vw, 64px);
+    font-size: clamp(48px, 5vw, 72px);
+    line-height: 1.06;
   }
   .home-hero-description {
     line-height: 26px;
@@ -911,8 +902,8 @@
     border-radius: var(--radius-xl);
     background: var(--canvas);
     box-shadow:
-      0 16px 48px color-mix(in oklab, black 38%, transparent),
-      0 0 0 1px color-mix(in oklab, var(--fg) 7%, transparent);
+      0 24px 64px color-mix(in oklab, black 40%, transparent),
+      0 0 0 1px color-mix(in oklab, var(--fg) 22%, transparent);
   }
   .home-stage {
     max-width: none;
@@ -951,7 +942,7 @@
     grid-row: span 2;
     grid-template-rows: subgrid;
   }
-  .home-closing-card {
+  .home-closing {
     min-height: max(620px, 90svh);
   }
   .home-closing-content {
@@ -993,14 +984,10 @@
   }
   .home-heading,
   .home-api-title,
-  .home-details-heading h2 {
-    font-size: var(--text-title-lg);
-    line-height: var(--text-title-lg--line-height);
-    letter-spacing: var(--text-title-lg--letter-spacing);
-  }
   .home-pricing-heading h2 {
-    font-size: 42px;
-    line-height: 50px;
+    font-size: var(--text-display-md);
+    line-height: var(--text-display-md--line-height);
+    letter-spacing: var(--text-display-md--letter-spacing);
   }
   .home-description {
     line-height: 26px;
@@ -1125,6 +1112,11 @@
     width: 256px;
     flex-shrink: 0;
     gap: 12px;
+  }
+  .home-details-heading h2 {
+    font-size: var(--text-title-lg);
+    line-height: var(--text-title-lg--line-height);
+    letter-spacing: var(--text-title-lg--letter-spacing);
   }
   .home-details-heading p {
     font-size: 15px;
