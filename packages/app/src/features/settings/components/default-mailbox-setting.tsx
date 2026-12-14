@@ -67,10 +67,15 @@ export const DefaultMailboxSetting = () => {
   return (
     <>
       <SettingsSection title="Workspace">
-        {workspace.error ? (
+        {workspace.error || (!workspace.home && isError) ? (
           <SettingsErrorState
             message="Could not load workspace preferences."
-            onRetry={() => void workspace.refetch()}
+            onRetry={() => {
+              void workspace.refetch();
+              if (isError) {
+                void refetch();
+              }
+            }}
           />
         ) : (
           <SettingsRows>

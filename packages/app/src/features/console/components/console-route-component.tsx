@@ -267,9 +267,12 @@ export const ConsoleRouteComponent = () => {
         onMobileOpenChange={setMobileOpen}
       />
       {ownHeader ? (
-        content()
+        <main className="flex min-h-0 min-w-0 flex-1">{content()}</main>
       ) : (
-        <SettingsContentFrame mobileMenu={mobileMenu} scrollKey={from}>
+        <SettingsContentFrame
+          mobileMenu={mobileMenu}
+          scrollKey={`${organizationId}:${view}:${search.domainId ?? ""}`}
+        >
           {content()}
         </SettingsContentFrame>
       )}

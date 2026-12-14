@@ -11,13 +11,14 @@ import { bindMailCache } from "@quieter/app/lib/mail-cache-lifecycle";
 import { disposeMailMutations } from "@quieter/app/lib/mail-mutations";
 import { useMailUpdates } from "@quieter/app/lib/mail-updates";
 import {
-  getBlockingQueryError,
+  isNonTransientClientError,
   shouldRetryOrpcError,
 } from "@quieter/app/lib/orpc-errors";
 import { bindPreviewSession } from "@quieter/app/lib/preview-session";
 import {
   clearQueryPersistence,
   expectQueryPersistence,
+  revokePersistedMailboxManifest,
   restoreWarmWorkspaceQueries,
   setQueryPersistenceUser,
 } from "@quieter/app/lib/query-persister";
@@ -73,9 +74,11 @@ const SessionQueryProvider = ({
         onError(error, query) {
           if (
             query.meta?.clearOnAccessLoss === true &&
-            query.state.data !== undefined &&
-            getBlockingQueryError({ data: query.state.data, error })
+            isNonTransientClientError(error)
           ) {
+            if (query.queryKey[0] === "mailboxes") {
+              revokePersistedMailboxManifest(client, query.queryHash);
+            }
             // A later network error replaces the denial, but must never restore denied data.
             query.setState({ data: undefined, dataUpdatedAt: 0 });
           }

@@ -45,7 +45,6 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import { entranceMotionVariants } from "@quieter/ui/motion";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import type { DesktopSidebarMode } from "@quieter/ui/workspace-sidebar";
 import {
@@ -282,7 +281,6 @@ export const ConsoleSidebar = ({
                   <nav
                     aria-label="Console"
                     className={cn(
-                      entranceMotionVariants(),
                       "flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto",
                       { "mt-1.5": !hasSent, "mt-5": hasSent }
                     )}

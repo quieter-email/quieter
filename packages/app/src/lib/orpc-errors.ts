@@ -8,6 +8,19 @@ type OrpcErrorLike = {
   status?: unknown;
 };
 
+export const isNonTransientClientError = (error: unknown) => {
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    !("status" in error) ||
+    typeof error.status !== "number"
+  ) {
+    return false;
+  }
+  const { status } = error;
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+};
+
 export const getBlockingQueryError = <E extends object>({
   data,
   error,
@@ -18,17 +31,7 @@ export const getBlockingQueryError = <E extends object>({
   if (!error || data === null || data === undefined) {
     return error;
   }
-  if (
-    "status" in error &&
-    typeof error.status === "number" &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 408 &&
-    error.status !== 429
-  ) {
-    return error;
-  }
-  return null;
+  return isNonTransientClientError(error) ? error : null;
 };
 
 export const getErrorMessage = (error: unknown, fallback: string) =>
