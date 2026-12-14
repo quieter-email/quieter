@@ -406,11 +406,7 @@ const SendingChecklist = (props: SetupProps) => {
           variant="step"
           action={
             domain ? (
-              <Pill size="xs" tone="success">
-                <span
-                  aria-hidden
-                  className="size-1.5 rounded-full bg-current"
-                />
+              <Pill chrome="soft-dot" size="xs" tone="success">
                 Verified
               </Pill>
             ) : (

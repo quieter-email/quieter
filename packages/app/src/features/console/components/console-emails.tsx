@@ -102,8 +102,11 @@ const consoleStatusLabel = (
 };
 
 const DeliveryPill = ({ status }: { status: MessageDeliveryStatus | null }) => (
-  <Pill size="xs" tone={DELIVERY_PILL_TONES[getDeliveryStatusTone(status)]}>
-    <span aria-hidden className="size-1.5 rounded-full bg-current" />
+  <Pill
+    chrome="soft-dot"
+    size="xs"
+    tone={DELIVERY_PILL_TONES[getDeliveryStatusTone(status)]}
+  >
     {consoleStatusLabel(status)}
   </Pill>
 );

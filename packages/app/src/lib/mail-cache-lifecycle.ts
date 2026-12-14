@@ -442,10 +442,9 @@ export const bindMailCache = (client: QueryClient) => {
         }
       }
     }
-    const mailboxId =
-      key[0] === "message-thread" || key[0] === "message-inspector"
-        ? key[2]
-        : key[1];
+    const index =
+      typeof key[0] === "string" ? mailboxIdIndex.get(key[0]) : undefined;
+    const mailboxId = index === undefined ? undefined : key[index];
     if (
       event.type === "updated" &&
       event.action.type === "error" &&
