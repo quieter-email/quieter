@@ -7,7 +7,7 @@ export const consoleAccess = {
   emails: "member",
   mailboxes: "member",
   members: "member",
-  setup: "member",
-  start: "member",
+  setup: "admin",
+  start: "admin",
   suppressions: "admin",
 } as const satisfies Record<ConsoleView | "mailboxes", "admin" | "member">;

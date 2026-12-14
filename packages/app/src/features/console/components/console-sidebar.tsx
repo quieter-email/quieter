@@ -45,6 +45,7 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { entranceMotionVariants } from "@quieter/ui/motion";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import type { DesktopSidebarMode } from "@quieter/ui/workspace-sidebar";
 import {
@@ -98,6 +99,7 @@ export const ConsoleSidebar = ({
   hasSent,
   view,
   onNavigate,
+  loadingPermissions,
   isMobileOpen,
   onMobileOpenChange,
 }: {
@@ -108,6 +110,7 @@ export const ConsoleSidebar = ({
   hasSent: boolean;
   view: ConsoleView;
   onNavigate: (view: ConsoleView | "mailboxes") => void;
+  loadingPermissions: boolean;
   isMobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
 }) => {
@@ -268,10 +271,11 @@ export const ConsoleSidebar = ({
                     </IconButtonTooltip>
                   )}
                 </div>
-                {organization && (
+                {organization && !loadingPermissions && (
                   <nav
                     aria-label="Console"
                     className={cn(
+                      entranceMotionVariants(),
                       "flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto",
                       { "mt-1.5": !hasSent, "mt-5": hasSent }
                     )}

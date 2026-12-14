@@ -73,6 +73,7 @@ export const ConsoleRouteComponent = () => {
     );
   const hasSent = sendingTeams.has(organizationId);
   const view = search.view ?? (hasSent || !canManage ? "emails" : "start");
+  const canAccessView = canManage || consoleAccess[view] === "member";
   const open = (next: ConsoleView | "mailboxes", domainId?: string) => {
     if (next === "mailboxes") {
       void navigate({
@@ -135,7 +136,7 @@ export const ConsoleRouteComponent = () => {
         </SettingsPageHeader>
       );
     }
-    if (!canManage && consoleAccess[view] === "admin") {
+    if (!canAccessView) {
       return (
         <SettingsPageHeader title="Team admin access required">
           Choose another team or ask an owner to grant you access.
@@ -218,6 +219,7 @@ export const ConsoleRouteComponent = () => {
     !error &&
     team !== undefined &&
     full.isSuccess &&
+    canAccessView &&
     !organizations.isPending &&
     !mailboxes.isPending &&
     (view === "emails" || view === "start" || view === "setup");
@@ -233,6 +235,7 @@ export const ConsoleRouteComponent = () => {
       <ConsoleSidebar
         organization={team}
         teams={teams}
+        loadingPermissions={full.isPending}
         userId={user.id}
         canManage={canManage}
         hasSent={hasSent}

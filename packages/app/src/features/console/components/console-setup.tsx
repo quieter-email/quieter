@@ -27,7 +27,7 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getApiUrl } from "@quieter/app/runtime";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
-import { Button, LinkButton } from "@quieter/ui/button";
+import { Button } from "@quieter/ui/button";
 import {
   Dialog,
   DialogBody,
@@ -67,7 +67,7 @@ import {
 import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
 import type { DesktopSidebarMode } from "@quieter/ui/workspace-sidebar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { z } from "zod";
@@ -126,13 +126,17 @@ const useSendingDomains = (
           <SettingsRowLayout
             action={
               team.canManageBilling ? (
-                <LinkButton
-                  to="/settings"
-                  search={{ from, tab: "billing" }}
+                <Button
+                  nativeButton={false}
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+                  role="link"
+                  render={
+                    <Link to="/settings" search={{ from, tab: "billing" }} />
+                  }
                   size="sm"
                 >
                   View plans
-                </LinkButton>
+                </Button>
               ) : undefined
             }
             title="Sending requires an active plan"

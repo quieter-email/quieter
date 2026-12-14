@@ -25,6 +25,7 @@ import type {
 import type { SendHeader } from "@quieter/mail/send";
 import { getSenderAvatarUrls } from "@quieter/mail/sender-avatar";
 import { createMailSnippet } from "@quieter/mail/snippet";
+import type { SQL } from "drizzle-orm";
 import {
   and,
   asc,
@@ -425,26 +426,9 @@ export const listOrganizationApiMailMessages = async (input: {
   }
 
   const normalizedQuery = input.query?.trim();
-  let queryCondition;
-  if (normalizedQuery) {
-    const pattern = `%${normalizedQuery.replaceAll(/[\\%_]/gu, "\\$&")}%`;
-    queryCondition = or(
-      ilike(organizationApiMailMessage.searchText, pattern),
-      ilike(organizationApiMailMessage.to, pattern),
-      ilike(organizationApiMailMessage.cc, pattern),
-      ilike(organizationApiMailMessage.bcc, pattern),
-      eq(organizationApiMailMessage.id, normalizedQuery),
-      eq(organizationApiMailMessage.providerMessageId, normalizedQuery),
-      eq(organizationApiMailMessage.messageHeaderId, normalizedQuery)
-    );
-  }
-  const where = and(
-    eq(organizationApiMailMessage.organizationId, organizationId),
-    queryCondition
-  );
   const limit = Math.min(input.maxResults ?? API_MESSAGE_PAGE_SIZE, 100);
   const cursor = parsePageCursor(input.pageToken);
-  let cursorCondition;
+  let cursorCondition: SQL | undefined;
   if (cursor !== null) {
     cursorCondition = or(
       lt(organizationApiMailMessage.sentAt, cursor.sentAt),
@@ -454,15 +438,47 @@ export const listOrganizationApiMailMessages = async (input: {
       )
     );
   }
-  const records = await db
-    .select()
-    .from(organizationApiMailMessage)
-    .where(and(where, cursorCondition))
-    .orderBy(
-      desc(organizationApiMailMessage.sentAt),
-      desc(organizationApiMailMessage.id)
-    )
-    .limit(limit + 1);
+  const loadPage = (filter?: SQL) => {
+    const where = and(
+      eq(organizationApiMailMessage.organizationId, organizationId),
+      cursorCondition,
+      filter
+    );
+    return db
+      .select()
+      .from(organizationApiMailMessage)
+      .where(where)
+      .orderBy(
+        desc(organizationApiMailMessage.sentAt),
+        desc(organizationApiMailMessage.id)
+      )
+      .limit(limit + 1);
+  };
+  // Keep indexed ID lookups separate from substring scans. A pasted ID selects that send.
+  const exact =
+    normalizedQuery && !/\s/u.test(normalizedQuery)
+      ? await loadPage(
+          or(
+            eq(organizationApiMailMessage.id, normalizedQuery),
+            eq(organizationApiMailMessage.providerMessageId, normalizedQuery),
+            eq(organizationApiMailMessage.messageHeaderId, normalizedQuery)
+          )
+        )
+      : [];
+  let records = exact;
+  if (!normalizedQuery) {
+    records = await loadPage();
+  } else if (exact.length === 0) {
+    const pattern = `%${normalizedQuery.replaceAll(/[\\%_]/gu, "\\$&")}%`;
+    records = await loadPage(
+      or(
+        ilike(organizationApiMailMessage.searchText, pattern),
+        ilike(organizationApiMailMessage.to, pattern),
+        ilike(organizationApiMailMessage.cc, pattern),
+        ilike(organizationApiMailMessage.bcc, pattern)
+      )
+    );
+  }
   const hasNextPage = records.length > limit;
   const pageRecords = records.slice(0, limit);
   const attachmentSummaries =

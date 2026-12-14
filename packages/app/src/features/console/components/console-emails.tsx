@@ -306,9 +306,9 @@ const EmailDetail = ({
       <WorkspaceHeader>
         <div className="flex items-center gap-3">
           <div className="flex lg:order-last lg:ml-auto">
-            <IconButtonTooltip label="Back to emails">
+            <IconButtonTooltip label="Close delivery details">
               <Button
-                aria-label="Back to emails"
+                aria-label="Close delivery details"
                 // oxlint-disable-next-line jsx-a11y/no-autofocus -- Opening a delivery moves focus into the detail pane.
                 autoFocus
                 chrome="toolbar"
@@ -633,13 +633,13 @@ const EmailActivity = ({
         ) : null}
         {list.data ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" key={query}>
-            {issuesOnly && loadingStatuses ? (
+            {issuesOnly && loadingStatuses && visible.length === 0 ? (
               <LoadingState label="Loading delivery statuses" />
             ) : null}
             {visible.length === 0 && !loadingStatuses && !statusError ? (
               <div className="p-5 text-center">
                 <Text tone="muted">{emptyMessage}</Text>
-                {issuesOnly && (
+                {issuesOnly && rows.length > 0 && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -727,7 +727,9 @@ const EmailActivity = ({
               <Button
                 fullWidth
                 onClick={() => void list.fetchNextPage()}
-                pending={list.isFetchingNextPage}
+                pending={
+                  list.isFetchingNextPage || (issuesOnly && loadingStatuses)
+                }
                 size="sm"
                 variant="ghost"
               >

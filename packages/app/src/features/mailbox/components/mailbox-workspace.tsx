@@ -1278,8 +1278,12 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     return null;
   }
 
-  if (openConsole && isWorkspaceReady) {
-    return <Navigate replace to="/console" />;
+  if (openConsole) {
+    return isWorkspaceReady ? (
+      <Navigate replace to="/console" />
+    ) : (
+      <LoadingPage />
+    );
   }
   if (
     isStartupRoute &&

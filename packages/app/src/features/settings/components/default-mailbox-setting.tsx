@@ -48,6 +48,8 @@ export const DefaultMailboxSetting = () => {
       });
     },
   });
+  const resolvingWorkspace =
+    workspace.isPending || (!workspace.home && isPending);
   const items = [
     { label: "All inboxes", value: "all-inboxes" },
     ...(data?.groups ?? []).flatMap((group) =>
@@ -77,12 +79,16 @@ export const DefaultMailboxSetting = () => {
               title="Open on startup"
               action={
                 <Select
-                  disabled={workspace.isPending || workspace.isSaving}
+                  disabled={resolvingWorkspace || workspace.isSaving}
                   items={{ console: "Console", mail: "Mail" }}
-                  value={resolveWorkspace({
-                    groups: data?.groups,
-                    preference: workspace.home,
-                  })}
+                  value={
+                    resolvingWorkspace
+                      ? null
+                      : resolveWorkspace({
+                          groups: data?.groups,
+                          preference: workspace.home,
+                        })
+                  }
                   onValueChange={(value) => {
                     if (value === "mail" || value === "console") {
                       workspace.setHome(value);
@@ -94,7 +100,7 @@ export const DefaultMailboxSetting = () => {
                     size="sm"
                     className="w-36 @md:w-60"
                   >
-                    <SelectValue />
+                    <SelectValue placeholder="Loading…" />
                   </SelectTrigger>
                   <SelectContent align="end">
                     <SelectList>

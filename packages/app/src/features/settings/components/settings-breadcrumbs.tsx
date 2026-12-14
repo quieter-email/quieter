@@ -1,7 +1,6 @@
 "use client";
 
 import { getMailboxDisplayTitle } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
-import { organizationMailDomainQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import {
   canAccessMailboxSettingsSection,
@@ -33,27 +32,16 @@ export const SettingsBreadcrumbs = () => {
     mailboxView,
     organizationId,
     organizationView,
-    domainId,
     section,
   } = settingsRouteApi.useSearch();
   const { organizationsState, team, teamId } = useSettingsTeam();
   const { data: mailboxes, isPending: areMailboxesPending } = useQuery(
     mailboxesQueryOptions()
   );
-  const isDomainDetail =
-    tab === "organization" &&
-    organizationView === "domains" &&
-    domainId !== "" &&
-    organizationId !== "";
-  const { data: domain, isPending: isDomainPending } = useQuery({
-    ...organizationMailDomainQueryOptions(organizationId, domainId),
-    enabled: isDomainDetail,
-  });
   const isTeamDetail = tab === "organization" && organizationId !== "";
   if (
     ((tab === "mailboxes" || isTeamDetail) && organizationsState.isPending) ||
-    (tab === "mailboxes" && areMailboxesPending) ||
-    (isDomainDetail && isDomainPending)
+    (tab === "mailboxes" && areMailboxesPending)
   ) {
     return <SettingsBreadcrumbSkeleton />;
   }
@@ -151,26 +139,16 @@ export const SettingsBreadcrumbs = () => {
           search: { ...teamSearch, organizationView: view },
         });
         let subsection = "";
-        if (view === "members") {
-          subsection =
-            organizationView === "divisions"
-              ? "Access groups"
-              : "Members & invitations";
-        } else if (view === "delivery") {
-          subsection =
-            organizationView === "suppressions"
-              ? "Blocked recipients"
-              : "Tracking & metrics";
-        } else if (view === "billing") {
-          subsection = section === "usage" ? "Team safety limits" : "";
-        } else if (view === "domains" && domainId !== "") {
-          subsection = domain?.domain.domain ?? "Domain";
+        if (view === "delivery") {
+          subsection = "Tracking & metrics";
+        } else if (view === "billing" && section === "usage") {
+          subsection = "Team safety limits";
         }
         if (subsection && subsection !== sectionLabel) {
           crumbs.push({
             id: "team-subsection",
             label: subsection,
-            search: { ...teamSearch, domainId, organizationView, section },
+            search: { ...teamSearch, organizationView, section },
           });
         }
       }
