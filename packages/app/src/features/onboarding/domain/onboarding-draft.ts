@@ -4,6 +4,7 @@ import { z } from "zod";
 
 const onboardingDestinations = new Set([
   "/",
+  "/console",
   "/desktop/auth",
   "/oauth/consent",
   "/oauth/login",

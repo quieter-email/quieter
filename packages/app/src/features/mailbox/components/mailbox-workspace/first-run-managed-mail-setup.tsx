@@ -5,16 +5,11 @@ import {
   ArrowLeft01Icon,
   CheckmarkCircle01Icon,
   Globe02Icon,
-  Key02Icon,
   Loading03Icon,
   Mail01Icon,
   Wallet02Icon,
 } from "@hugeicons/core-free-icons";
 import { BillingProductCard } from "@quieter/app/features/settings/components/billing-product-card";
-import {
-  getOrganizationApiKeysQueryKey,
-  organizationApiKeysQueryOptions,
-} from "@quieter/app/features/settings/components/organization-settings/api-keys";
 import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { RegisterDomainDialog } from "@quieter/app/features/settings/components/organization-settings/register-domain-dialog";
@@ -28,11 +23,8 @@ import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { rethrowClassified } from "@quieter/app/lib/orpc-errors";
-import { getApiUrl, openExternalUrl } from "@quieter/app/runtime";
-import { ORGANIZATION_API_KEY_CONFIG_ID } from "@quieter/auth/organization-api-key";
-import { SEND_API_PATH } from "@quieter/mail/public-api";
-import { Button, buttonVariants } from "@quieter/ui/button";
+import { openExternalUrl } from "@quieter/app/runtime";
+import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
@@ -62,7 +54,6 @@ const setupSteps = [
   { icon: Wallet02Icon, id: "billing", label: "Billing" },
   { icon: Globe02Icon, id: "domain", label: "Domain" },
   { icon: Mail01Icon, id: "mailbox", label: "Mailbox" },
-  { icon: Key02Icon, id: "api-key", label: "API key" },
 ] as const;
 
 const getOrganizationName = (
@@ -92,11 +83,10 @@ const FirstRunSetupHeader = ({
         Back
       </Button>
       <Text as="h1" size="lg" weight="medium">
-        Set up managed mail
+        Create a mailbox
       </Text>
       <Text className="mt-1 max-w-2xl" size="sm" tone="muted">
-        Send and receive from your own domain with managed mailboxes and API
-        keys.
+        Use your own domain to send and receive email.
       </Text>
     </div>
     <Select
@@ -261,6 +251,7 @@ const FirstRunDomainStep = ({
           </Pill>
         ))}
         <RegisterDomainDialog
+          forMailbox
           onCreated={onCreated}
           organizationId={organizationId}
         >
@@ -270,6 +261,7 @@ const FirstRunDomainStep = ({
       </div>
     ) : (
       <RegisterDomainDialog
+        forMailbox
         onCreated={onCreated}
         organizationId={organizationId}
       >
@@ -414,119 +406,6 @@ const FirstRunMailboxStep = ({
   </section>
 );
 
-const FirstRunApiKeyStep = ({
-  createdApiKey,
-  hasApiKey,
-  hasManagedAccess,
-  isPending,
-  onCreate,
-}: {
-  createdApiKey: string | null;
-  hasApiKey: boolean;
-  hasManagedAccess: boolean;
-  isPending: boolean;
-  onCreate: () => void;
-}) => {
-  const hasCreatedApiKey = createdApiKey !== null && createdApiKey !== "";
-  const renderApiKeyBody = () => {
-    if (hasCreatedApiKey) {
-      return (
-        <div className="space-y-3">
-          <p className="inline-flex items-center gap-2 text-body text-success">
-            <Icon aria-hidden icon={CheckmarkCircle01Icon} />
-            API key created. Store it before leaving this screen.
-          </p>
-          <Button
-            fullWidth
-            onClick={() => {
-              if (createdApiKey !== null) {
-                void navigator.clipboard.writeText(createdApiKey);
-                toast.success("Copied API key to clipboard.");
-              }
-            }}
-            size="auto"
-            type="button"
-            variant="outline"
-          >
-            <code className="font-mono text-caption break-all">
-              {createdApiKey}
-            </code>
-          </Button>
-          <a
-            aria-label="Open API reference"
-            className={cn(buttonVariants({ variant: "outline" }))}
-            href={getApiUrl("/api/openapi")}
-            rel="noreferrer"
-            target="_blank"
-          >
-            Open API reference
-          </a>
-        </div>
-      );
-    }
-
-    if (hasApiKey) {
-      return (
-        <div className="space-y-2">
-          <p className="inline-flex items-center gap-2 text-body text-success">
-            <Icon aria-hidden icon={CheckmarkCircle01Icon} />
-            This organization already has an API key.
-          </p>
-          <a
-            aria-label="Open API reference"
-            className={cn(buttonVariants({ variant: "outline" }))}
-            href={getApiUrl("/api/openapi")}
-            rel="noreferrer"
-            target="_blank"
-          >
-            Open API reference
-          </a>
-        </div>
-      );
-    }
-
-    return (
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          disabled={!hasManagedAccess || isPending}
-          onClick={onCreate}
-          size="sm"
-          type="button"
-        >
-          {isPending ? (
-            <Icon aria-hidden animation="spin" icon={Loading03Icon} />
-          ) : (
-            <Icon aria-hidden icon={Key02Icon} />
-          )}
-          Create API key
-        </Button>
-        <a
-          aria-label="Open API reference"
-          className={cn(buttonVariants({ variant: "ghost" }))}
-          href={getApiUrl("/api/openapi")}
-          rel="noreferrer"
-          target="_blank"
-        >
-          Open API reference
-        </a>
-      </div>
-    );
-  };
-
-  return (
-    <section className="space-y-3 border-t border-border pt-5">
-      <div>
-        <h2 className="text-body font-medium text-fg">4. Create an API key</h2>
-        <p className="mt-1 text-body text-muted-fg">
-          Use an organization API key to send messages through{" "}
-          <span className="font-mono">{SEND_API_PATH}</span>.
-        </p>
-      </div>
-      {renderApiKeyBody()}
-    </section>
-  );
-};
-
 export const FirstRunManagedMailSetup = ({
   onBack,
   organizations,
@@ -551,7 +430,6 @@ export const FirstRunManagedMailSetup = ({
     selectableOrganizations[0]?.id ?? ""
   );
   const [localPart, setLocalPart] = useState("");
-  const [createdApiKey, setCreatedApiKey] = useState<string | null>(null);
   const selectedOrganization = selectableOrganizations.find(
     (organization) => organization.id === organizationId
   );
@@ -570,10 +448,6 @@ export const FirstRunManagedMailSetup = ({
     ...organizationMailDomainsQueryOptions(organizationId),
     enabled: organizationId.length > 0,
   });
-  const { data: apiKeysData } = useQuery({
-    ...organizationApiKeysQueryOptions(organizationId),
-    enabled: organizationId.length > 0 && hasManagedAccess,
-  });
   const verifiedDomains = (domainsData?.domains ?? []).filter(
     (domain) => domain.inboundStatus === "verified"
   );
@@ -583,7 +457,6 @@ export const FirstRunManagedMailSetup = ({
     selectedOrganization?.mailboxes.some(
       (mailbox) => mailbox.provider === "managed"
     ) === true;
-  const hasApiKey = (apiKeysData?.apiKeys ?? []).length > 0;
   const trimmedLocalPart = localPart.trim();
   const returnTo = useLocation({ select: (location) => location.href });
   const openRegisteredDomain = (domainId: string) => {
@@ -620,50 +493,7 @@ export const FirstRunManagedMailSetup = ({
       toast.success("Managed mailbox created.");
     },
   });
-  const createApiKeyMutation = useMutation({
-    mutationFn: async (requestOrgId: string) => {
-      const response = await authClient.apiKey.create({
-        configId: ORGANIZATION_API_KEY_CONFIG_ID,
-        expiresIn: 60 * 60 * 24 * 365,
-        name: "Managed mail setup",
-        organizationId: requestOrgId,
-        prefix: "quieter_",
-      });
-
-      if (response.error) {
-        rethrowClassified(response.error, "Could not create API key.");
-      }
-
-      const createdKey = response.data?.key;
-      if (createdKey === undefined || createdKey === "") {
-        throw new Error("Could not read the created API key.");
-      }
-
-      return { key: createdKey, organizationId: requestOrgId };
-    },
-    mutationKey: ["first-run", "organization-api-key", organizationId],
-    onError: (error) => {
-      toastError(error, {
-        boundary: "onboarding",
-        fallback: "Could not create API key.",
-      });
-    },
-    onSuccess: async (result) => {
-      // Only apply the response if it matches the currently selected organization
-      if (result.organizationId === organizationId) {
-        setCreatedApiKey(result.key);
-        void navigator.clipboard.writeText(result.key);
-        toast.success("API key created and copied.");
-      }
-      // Always invalidate for the originating organization
-      await queryClient.invalidateQueries({
-        queryKey: getOrganizationApiKeysQueryKey(result.organizationId),
-      });
-    },
-  });
-
   const stepStatus = {
-    "api-key": hasApiKey,
     billing: hasManagedAccess,
     domain: verifiedDomains.length > 0,
     mailbox: hasManagedMailbox,
@@ -678,7 +508,6 @@ export const FirstRunManagedMailSetup = ({
         onBack={onBack}
         onOrganizationChange={(nextOrganizationId) => {
           setOrganizationId(nextOrganizationId);
-          setCreatedApiKey(null);
           setSelectedDomain(undefined);
         }}
         organizationId={organizationId}
@@ -747,16 +576,6 @@ export const FirstRunManagedMailSetup = ({
             onSelectedDomainChange={setSelectedDomain}
             selectedDomain={domain}
             verifiedDomains={verifiedDomains}
-          />
-
-          <FirstRunApiKeyStep
-            createdApiKey={createdApiKey}
-            hasApiKey={hasApiKey}
-            hasManagedAccess={hasManagedAccess}
-            isPending={createApiKeyMutation.isPending}
-            onCreate={() => {
-              createApiKeyMutation.mutate(organizationId);
-            }}
           />
         </div>
       </div>

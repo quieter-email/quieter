@@ -8,26 +8,19 @@ import {
   Settings01Icon,
   UserIcon,
   Mail01Icon,
+  ChartHistogramIcon,
   UserGroupIcon,
-  Key01Icon,
-  GlobeIcon,
   CreditCardIcon,
   AiChat01Icon,
   Plug01Icon,
   CodeIcon,
-  MailSend02Icon,
   PaintBoardIcon,
 } from "@hugeicons/core-free-icons";
 import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
-import {
-  canUpdateSettingsTeam,
-  fullOrganizationQueryOptions,
-} from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import {
-  canAccessTeamSettingsView,
   settingsDestinationSearch,
   settingsTeamSection,
   TEAM_SETTINGS_NAV,
@@ -41,6 +34,10 @@ import {
 } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
+import {
+  consoleSearchSchema,
+  mailboxSearchSchema,
+} from "@quieter/app/route-search";
 import { Button } from "@quieter/ui/button";
 import {
   DropdownMenu,
@@ -53,8 +50,8 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useRouter } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { defaultParseSearch, Link, useRouter } from "@tanstack/react-router";
 import { m } from "motion/react";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -67,17 +64,14 @@ import {
 } from "./settings-sidebar-layout";
 
 const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
-  "API keys": Key01Icon,
   Account: UserIcon,
   Appearance: PaintBoardIcon,
   Billing: CreditCardIcon,
-  "Blocked recipients": MailSend02Icon,
   "Connected apps": Plug01Icon,
-  Delivery: MailSend02Icon,
   Development: CodeIcon,
   Divisions: UserGroupIcon,
-  Domains: GlobeIcon,
   General: Settings01Icon,
+  "Mailbox activity": ChartHistogramIcon,
   Mailboxes: Mail01Icon,
   "Members & invitations": UserGroupIcon,
   Memories: AiChat01Icon,
@@ -88,11 +82,13 @@ const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
 export const SettingsSidebar = ({
   internalNavigation,
   onRequestClose,
+  returnTo,
   searchInput,
   searchResults,
 }: {
   internalNavigation?: ReactNode;
   onRequestClose?: () => void;
+  returnTo: URL;
   searchInput: ReactNode;
   searchResults?: ReactNode;
 }) => {
@@ -106,7 +102,13 @@ export const SettingsSidebar = ({
     useSettingsTeam();
   const { data: session } = authClient.useSession();
   const hasResolvedTeam = team !== undefined && !isTeamPending;
+  const returnSearch = defaultParseSearch(returnTo.search);
+  const backToConsole = returnTo.pathname === "/console";
+  const backLabel = backToConsole ? "Back to Console" : "Back to mail";
   const warmBackToMail = () => {
+    if (backToConsole) {
+      return;
+    }
     void warmInboxDestination({
       from,
       isSandboxMode: preview !== null,
@@ -115,14 +117,6 @@ export const SettingsSidebar = ({
       userId: session?.user.id,
     });
   };
-  const { data: details } = useQuery({
-    ...fullOrganizationQueryOptions(teamId),
-    enabled: hasResolvedTeam,
-  });
-  const member = details?.members.find(
-    (item) => item.userId === session?.user.id
-  );
-  const canManage = hasResolvedTeam && canUpdateSettingsTeam(member?.role);
   const navigationLink = (
     title: string,
     destination: SettingsDestination,
@@ -176,16 +170,34 @@ export const SettingsSidebar = ({
       header={
         <>
           <SidebarNavItem
-            entry={{ icon: ArrowLeft01Icon, label: "Back to mail" }}
+            entry={{ icon: ArrowLeft01Icon, label: backLabel }}
             nativeButton={false}
             onFocus={warmBackToMail}
             onMouseEnter={warmBackToMail}
             onPointerDown={warmBackToMail}
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
             role="link"
-            render={<Link to={from} />}
+            render={
+              backToConsole ? (
+                <Link
+                  search={
+                    consoleSearchSchema.safeParse(returnSearch).data ?? {}
+                  }
+                  to="/console"
+                />
+              ) : (
+                <Link
+                  search={
+                    mailboxSearchSchema.safeParse(returnSearch).data ?? {
+                      mailbox: "inbox",
+                    }
+                  }
+                  to="/"
+                />
+              )
+            }
           >
-            Back to mail
+            {backLabel}
           </SidebarNavItem>
           {onRequestClose && (
             <IconButtonTooltip label="Close settings menu">
@@ -309,31 +321,31 @@ export const SettingsSidebar = ({
               </p>
             )}
             {(isTeamPending || team !== undefined) &&
-              TEAM_SETTINGS_NAV.filter((item) =>
-                canAccessTeamSettingsView(item.view, canManage)
-              ).map((item) => (
-                <m.div
-                  key={item.view}
-                  layout="position"
-                  transition={reorderLayoutTransition}
-                >
-                  {navigationLink(
-                    item.title,
-                    { organizationView: item.view, tab: "organization" },
-                    tab === "organization" &&
-                      organizationId !== "" &&
-                      settingsTeamSection(organizationView) === item.view
-                  )}
-                  {item.view === "members" &&
-                    navigationLink(
-                      "Mailboxes",
-                      { tab: "mailboxes" },
-                      tab === "mailboxes" ||
-                        (tab === "organization" &&
-                          organizationView === "mailbox-defaults")
+              TEAM_SETTINGS_NAV.filter((item) => !("console" in item)).map(
+                (item) => (
+                  <m.div
+                    key={item.view}
+                    layout="position"
+                    transition={reorderLayoutTransition}
+                  >
+                    {navigationLink(
+                      item.title,
+                      { organizationView: item.view, tab: "organization" },
+                      tab === "organization" &&
+                        organizationId !== "" &&
+                        settingsTeamSection(organizationView) === item.view
                     )}
-                </m.div>
-              ))}
+                    {item.view === "members" &&
+                      navigationLink(
+                        "Mailboxes",
+                        { tab: "mailboxes" },
+                        tab === "mailboxes" ||
+                          (tab === "organization" &&
+                            organizationView === "mailbox-defaults")
+                      )}
+                  </m.div>
+                )
+              )}
           </SettingsSidebarGroup>
         </SettingsSidebarNavigation>
       )}

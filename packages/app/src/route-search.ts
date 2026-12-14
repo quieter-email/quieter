@@ -133,6 +133,36 @@ export const mailboxSearchSchema = z.object({
   workspace: optionalLiteralSearchValue("calendar"),
 });
 
+export const isWorkspaceStart = (search: string) => {
+  const params = new URLSearchParams(search);
+  return [...params].every(
+    ([key, value]) =>
+      (key === "mailbox" && value === "inbox") ||
+      (key === "query" && value === "")
+  );
+};
+
+export const consoleSearchSchema = z.object({
+  domainId: optionalMinLengthSearchString(),
+  organizationId: optionalMinLengthSearchString(),
+  view: z
+    .enum([
+      "start",
+      "setup",
+      "emails",
+      "domains",
+      "api-keys",
+      "delivery",
+      "suppressions",
+      "members",
+    ])
+    .optional(),
+});
+
+export type ConsoleView = NonNullable<
+  z.infer<typeof consoleSearchSchema>["view"]
+>;
+
 const billingReturnFields = {
   billing: z
     .enum(["canceled", "simulated", "success"])

@@ -35,6 +35,7 @@ import type { OrganizationSettingsView } from "@quieter/app/features/settings/do
 import { useQuery } from "@tanstack/react-query";
 
 export const OrganizationDetailView = ({
+  consoleMode = false,
   domainId,
   onBackToList,
   onBackToOrganization,
@@ -44,6 +45,7 @@ export const OrganizationDetailView = ({
   userId,
   view,
 }: {
+  consoleMode?: boolean;
   domainId: string;
   onBackToList: () => void;
   onBackToOrganization: () => void;
@@ -208,6 +210,7 @@ export const OrganizationDetailView = ({
         key={fullOrganization.id}
         onBack={onBackToOrganization}
         organization={fullOrganization}
+        transactionalOnly={consoleMode}
       />
     );
   }

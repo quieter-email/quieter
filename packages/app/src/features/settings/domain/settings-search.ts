@@ -55,6 +55,24 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Account",
   },
   {
+    description: "Preferences / Workspace",
+    id: "workspace",
+    keywords: "default startup mail console home workspace",
+    scope: "personal",
+    section: "workspace",
+    tab: "overview",
+    title: "Open on startup",
+  },
+  {
+    description: "Preferences / Workspace",
+    id: "workspace-shortcut",
+    keywords: "mail console switch sidebar pin",
+    scope: "personal",
+    section: "workspace-shortcut",
+    tab: "overview",
+    title: "Workspace shortcut",
+  },
+  {
     description: "Preferences / Default view",
     id: "default-view",
     keywords:
@@ -238,7 +256,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Divisions",
   },
   {
-    description: "Domains / Mail routing and setup",
+    description: "Console / Mail routing and setup",
     id: "domains",
     keywords: "dns domain routing verification",
     organizationView: "domains",
@@ -247,16 +265,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Domains",
   },
   {
-    description: "Delivery / Tracking & metrics",
+    description: "Mailboxes / Tracking & metrics",
     id: "delivery",
-    keywords: "tracking metrics delivery",
+    keywords: "tracking metrics delivery analytics mailbox activity",
     organizationView: "delivery",
     scope: "team",
     tab: "organization",
-    title: "Delivery",
+    title: "Mailbox activity",
   },
   {
-    description: "Blocked recipients",
+    description: "Console / Blocked recipients",
     id: "blocked",
     keywords: "bounces complaints spam suppressions",
     organizationView: "suppressions",
@@ -283,7 +301,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Usage & limits",
   },
   {
-    description: "API keys",
+    description: "Console / API keys",
     id: "keys",
     keywords: "api keys tokens",
     organizationView: "api-keys",

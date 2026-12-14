@@ -1,0 +1,416 @@
+"use client";
+
+import {
+  Add01Icon,
+  ArrowDown01Icon,
+  ArrowLeftRightIcon,
+  ArrowRight01Icon,
+  ArrowUpRight01Icon,
+  BanIcon,
+  BookOpen01Icon,
+  ChartHistogramIcon,
+  ComputerTerminal01Icon,
+  Globe02Icon,
+  InboxIcon,
+  Key02Icon,
+  Mail01Icon,
+  Home01Icon,
+  SidebarLeftIcon,
+  UserGroupIcon,
+} from "@hugeicons/core-free-icons";
+import { SidebarFooterLinks } from "@quieter/app/features/navigation/components/sidebar-footer-links";
+import {
+  SidebarMode,
+  SidebarNavItem,
+} from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import type { OrganizationSummary } from "@quieter/app/features/settings/components/organization-settings/domain";
+import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
+import type { ConsoleView } from "@quieter/app/route-search";
+import { getApiUrl } from "@quieter/app/runtime";
+import { Button } from "@quieter/ui/button";
+import { cn } from "@quieter/ui/cn";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@quieter/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@quieter/ui/dropdown-menu";
+import { Icon } from "@quieter/ui/icon";
+import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import type { DesktopSidebarMode } from "@quieter/ui/workspace-sidebar";
+import {
+  WorkspaceSidebar,
+  WorkspaceSidebarButton,
+} from "@quieter/ui/workspace-sidebar";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+
+import { useSidebarPreferences } from "../../navigation/domain/sidebar-preferences";
+import { useWorkspacePreference } from "../domain/workspace-preference";
+import { ConsoleTestEmail } from "./console-setup";
+
+const groups = [
+  {
+    items: [
+      { icon: Mail01Icon, label: "Emails", view: "emails" },
+      {
+        admin: true,
+        icon: ChartHistogramIcon,
+        label: "Analytics",
+        view: "delivery",
+      },
+      {
+        admin: true,
+        icon: BanIcon,
+        label: "Blocked recipients",
+        view: "suppressions",
+      },
+    ],
+    title: "Sending",
+  },
+  {
+    items: [
+      { admin: true, icon: Globe02Icon, label: "Domains", view: "domains" },
+      { icon: InboxIcon, label: "Mailboxes", view: "mailboxes" },
+      { icon: UserGroupIcon, label: "Members", view: "members" },
+    ],
+    title: "Team",
+  },
+  {
+    items: [
+      { admin: true, icon: Key02Icon, label: "API keys", view: "api-keys" },
+    ],
+    title: "Developers",
+  },
+] as const;
+
+export const ConsoleSidebar = ({
+  organization,
+  teams,
+  userId,
+  canManage,
+  hasSent,
+  view,
+  onNavigate,
+  isMobileOpen,
+  onMobileOpenChange,
+}: {
+  organization: OrganizationSummary | undefined;
+  teams: OrganizationSummary[];
+  userId: string;
+  canManage: boolean;
+  hasSent: boolean;
+  view: ConsoleView;
+  onNavigate: (view: ConsoleView | "mailboxes") => void;
+  isMobileOpen: boolean;
+  onMobileOpenChange: (open: boolean) => void;
+}) => {
+  const [creating, setCreating] = useState(false);
+  const { preferences, updatePreferences } = useSidebarPreferences(userId);
+  const { showShortcut } = useWorkspacePreference(userId);
+  const navigate = useNavigate();
+  const from = useLocation({ select: (location) => location.href });
+  const collapsed = preferences.collapsed === true;
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  return (
+    <>
+      <WorkspaceSidebar
+        label="Console sidebar"
+        isMobileOpen={isMobileOpen}
+        onMobileOpenChange={onMobileOpenChange}
+        rail={{
+          collapsed,
+          onResize: (next) => {
+            updatePreferences((current) => ({
+              ...current,
+              collapsed: next.collapsed,
+              width: next.width ?? current.width,
+            }));
+          },
+          width: preferences.width,
+        }}
+      >
+        {(close, mode: DesktopSidebarMode | "standard" = "standard") => {
+          const rail = mode === "rail";
+          const trigger = (
+            <DropdownMenuTrigger
+              nativeButton
+              aria-label={`Switch team, ${organization?.name ?? "Console"}`}
+              render={
+                <WorkspaceSidebarButton mode={mode} treatment="switcher" />
+              }
+            >
+              {rail ? (
+                <Icon icon={ComputerTerminal01Icon} />
+              ) : (
+                <span className="flex min-w-0 flex-col items-start gap-0.5">
+                  <span className="flex items-center gap-1">
+                    <Icon icon={ComputerTerminal01Icon} />
+                    Console
+                    <Icon icon={ArrowDown01Icon} tone="muted" size={12} />
+                  </span>
+                  <span className="max-w-full truncate text-caption font-normal text-muted-fg">
+                    {organization?.name ?? "Choose team"}
+                  </span>
+                </span>
+              )}
+            </DropdownMenuTrigger>
+          );
+          const toggle =
+            mode === "standard" ? undefined : (
+              <IconButtonTooltip label={toggleLabel}>
+                <Button
+                  aria-label={toggleLabel}
+                  aria-expanded={!collapsed}
+                  size={rail ? "icon" : "icon-sm"}
+                  variant="ghost"
+                  onClick={() => {
+                    updatePreferences((current) => ({
+                      ...current,
+                      collapsed: !collapsed,
+                    }));
+                  }}
+                >
+                  <Icon icon={SidebarLeftIcon} />
+                </Button>
+              </IconButtonTooltip>
+            );
+          return (
+            <SidebarMode value={mode}>
+              <div
+                className={cn("relative z-10 flex min-h-0 flex-1 flex-col", {
+                  "px-3.5 pt-7 pb-4": mode === "expanded",
+                  "px-4 pt-8 pb-4.5": rail,
+                  "px-4 py-6": mode === "standard",
+                })}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <DropdownMenu>
+                    {rail ? (
+                      <IconButtonTooltip label="Switch team">
+                        {trigger}
+                      </IconButtonTooltip>
+                    ) : (
+                      trigger
+                    )}
+                    <DropdownMenuContent
+                      align="start"
+                      size="compact"
+                      className="w-68"
+                    >
+                      <p className="px-2 py-1 text-caption font-medium text-muted-fg">
+                        Teams
+                      </p>
+                      {teams.map((team) => (
+                        <DropdownMenuCheckboxItem
+                          key={team.id}
+                          checked={team.id === organization?.id}
+                          closeOnSelect
+                          render={
+                            <Link
+                              to="/console"
+                              search={{ organizationId: team.id }}
+                            />
+                          }
+                          onClick={close}
+                        >
+                          <span className="truncate">{team.name}</span>
+                        </DropdownMenuCheckboxItem>
+                      ))}
+                      <DropdownMenuSeparator />
+                      <div className="grid grid-cols-2">
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            close?.();
+                            setCreating(true);
+                          }}
+                        >
+                          <Icon icon={Add01Icon} />
+                          Create team
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          render={
+                            <Link
+                              to="/"
+                              search={{ mailbox: "inbox", view: "inbox" }}
+                            />
+                          }
+                        >
+                          <span className="ml-auto">Open Mail</span>
+                          <Icon icon={ArrowRight01Icon} tone="muted" />
+                        </DropdownMenuItem>
+                      </div>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  {!rail && toggle}
+                </div>
+                {organization && (
+                  <nav
+                    aria-label="Console"
+                    className={cn(
+                      "flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto",
+                      { "mt-1.5": !hasSent, "mt-5": hasSent }
+                    )}
+                  >
+                    {canManage &&
+                      (hasSent ? (
+                        <ConsoleTestEmail
+                          key={organization.id}
+                          canManage
+                          mode={mode}
+                          organizationId={organization.id}
+                          onNavigate={(next) => {
+                            close?.();
+                            onNavigate(next);
+                          }}
+                        />
+                      ) : (
+                        <SidebarNavItem
+                          entry={{
+                            icon: Home01Icon,
+                            label: "Get started",
+                          }}
+                          active={view === "start" || view === "setup"}
+                          onClick={() => {
+                            close?.();
+                            onNavigate("start");
+                          }}
+                        >
+                          Get started
+                        </SidebarNavItem>
+                      ))}
+                    {groups.map((group) => (
+                      <Collapsible
+                        className="shrink-0"
+                        defaultOpen
+                        key={group.title + mode}
+                      >
+                        {!rail && (
+                          <div className="flex h-6 items-center px-2.5">
+                            <CollapsibleTrigger variant="navigation">
+                              {group.title}
+                            </CollapsibleTrigger>
+                          </div>
+                        )}
+                        <CollapsiblePanel>
+                          {group.items.map((item) => {
+                            if ("admin" in item && !canManage) {
+                              return null;
+                            }
+                            const active = view === item.view;
+                            return (
+                              <SidebarNavItem
+                                key={item.view}
+                                entry={item}
+                                active={active}
+                                aria-current={active ? "page" : undefined}
+                                nativeButton={false}
+                                onClick={close}
+                                render={
+                                  item.view === "mailboxes" ? (
+                                    <Link
+                                      to="/settings"
+                                      search={{
+                                        from,
+                                        organizationId: organization.id,
+                                        tab: "mailboxes",
+                                      }}
+                                    />
+                                  ) : (
+                                    <Link
+                                      to="/console"
+                                      search={{
+                                        organizationId: organization.id,
+                                        view: item.view,
+                                      }}
+                                    />
+                                  )
+                                }
+                              >
+                                {item.label}
+                              </SidebarNavItem>
+                            );
+                          })}
+                          {group.title === "Developers" && (
+                            <SidebarNavItem
+                              entry={{
+                                icon: BookOpen01Icon,
+                                label: "Documentation",
+                              }}
+                              nativeButton={false}
+                              render={
+                                <a
+                                  aria-label="Documentation"
+                                  href={getApiUrl("/api/openapi")}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                />
+                              }
+                            >
+                              Documentation
+                              <Icon
+                                icon={ArrowUpRight01Icon}
+                                className="ml-auto"
+                                tone="muted"
+                              />
+                            </SidebarNavItem>
+                          )}
+                        </CollapsiblePanel>
+                      </Collapsible>
+                    ))}
+                  </nav>
+                )}
+                <div className="mt-auto flex flex-col pt-3">
+                  {showShortcut && (
+                    <SidebarNavItem
+                      entry={{ icon: Mail01Icon, label: "Open Mail" }}
+                      nativeButton={false}
+                      render={
+                        <Link
+                          to="/"
+                          search={{ mailbox: "inbox", view: "inbox" }}
+                        />
+                      }
+                    >
+                      Open Mail
+                      <Icon
+                        className="ml-auto"
+                        icon={ArrowLeftRightIcon}
+                        tone="muted"
+                      />
+                    </SidebarNavItem>
+                  )}
+                  <SidebarFooterLinks
+                    expand={rail ? toggle : undefined}
+                    organizationId={organization?.id}
+                    onRequestClose={close}
+                    onCustomize={() => {
+                      close?.();
+                      void navigate({
+                        search: {
+                          from,
+                          organizationId: organization?.id,
+                          section: "workspace-shortcut",
+                          tab: "overview",
+                        },
+                        to: "/settings",
+                      });
+                    }}
+                  />
+                </div>
+              </div>
+            </SidebarMode>
+          );
+        }}
+      </WorkspaceSidebar>
+      <OrganizationFormDialog open={creating} onOpenChange={setCreating} />
+    </>
+  );
+};

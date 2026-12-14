@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowRight02Icon,
   Loading03Icon,
   Mail01Icon,
   Settings01Icon,
@@ -466,8 +467,7 @@ const NoMailboxWorkspace = ({
               Connect a mailbox
             </Text>
             <p className="mx-auto mt-2 max-w-md text-body text-muted-fg">
-              Connect Gmail, or set up managed mail to send and receive from
-              your own domain with managed mailboxes and API keys.
+              Connect an existing inbox or create a new one.
             </p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
               <Button
@@ -497,23 +497,18 @@ const NoMailboxWorkspace = ({
               >
                 <span className="flex items-center gap-2 text-body font-medium text-fg">
                   <Icon aria-hidden icon={Mail01Icon} />
-                  Set up managed mail
+                  Create a mailbox
                 </span>
                 <span className="mt-2 block text-body text-muted-fg">
-                  Use your own domain with managed mailboxes and API keys.
+                  Send and receive email on your own domain.
                 </span>
               </Button>
             </div>
-            <div className="mt-4">
-              <LinkButton
-                onFocus={warmSettings}
-                onMouseEnter={warmSettings}
-                onPointerDown={warmSettings}
-                search={{ from: returnTo }}
-                to="/settings"
-                variant="ghost"
-              >
-                Open settings
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1">
+              <Text tone="muted">Setting up email for a team or app?</Text>
+              <LinkButton to="/console" size="sm" variant="ghost">
+                Open Console
+                <Icon aria-hidden icon={ArrowRight02Icon} />
               </LinkButton>
             </div>
             {connectError ? (

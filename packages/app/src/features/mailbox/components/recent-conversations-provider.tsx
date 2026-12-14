@@ -69,6 +69,13 @@ export const RecentConversationsProvider = ({
       history.loseAccess(loss);
     });
     const unsubscribeCache = client.getQueryCache().subscribe((event) => {
+      if (
+        event.type !== "added" &&
+        event.type !== "updated" &&
+        event.type !== "removed"
+      ) {
+        return;
+      }
       const key: unknown = event.query.queryKey;
       if (
         Array.isArray(key) &&

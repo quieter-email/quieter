@@ -192,7 +192,11 @@ export const useMailboxSelection = ({
   const mailboxGroups = (mailboxesData?.groups ?? []).map((group) =>
     toMailboxGroup(group, gmailUnreadCountsByMailboxId)
   );
-  const mailboxes = mailboxGroups.flatMap((group) => group.mailboxes);
+  const mailboxes = mailboxGroups.flatMap((group) =>
+    group.mailboxes.filter(
+      (item) => item.provider !== "api" || item.id === mailboxId
+    )
+  );
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === mailboxId) ??
     mailboxes.find((mailbox) => mailbox.id === defaultMailboxId) ??

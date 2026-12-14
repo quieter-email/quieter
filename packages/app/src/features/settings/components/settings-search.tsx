@@ -12,6 +12,7 @@ import {
   canAccessTeamSettingsView,
   settingsDestinationSearch,
   supportsBrowserSettings,
+  TEAM_SETTINGS_NAV,
 } from "@quieter/app/features/settings/domain/settings-destination";
 import {
   matchSettingsEntries,
@@ -142,6 +143,19 @@ export const SettingsSearch = ({
   const select = (entry: SettingsSearchEntry) => {
     clear();
     onSelect();
+    const destination = TEAM_SETTINGS_NAV.find(
+      (item) => item.view === entry.organizationView
+    );
+    if (destination && "console" in destination) {
+      void navigate({
+        search: {
+          organizationId: entry.organizationId,
+          view: destination.view,
+        },
+        to: "/console",
+      });
+      return;
+    }
     void navigate({
       search: (previous) => ({
         ...previous,

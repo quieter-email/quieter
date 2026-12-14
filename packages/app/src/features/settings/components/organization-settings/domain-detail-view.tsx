@@ -193,7 +193,10 @@ export const DomainDetailView = ({
   organization: FullOrganization;
 }) => {
   const navigate = useNavigate({ from: "/settings" });
-  const { domainConnect } = settingsRouteApi.useSearch();
+  const domainConnect = settingsRouteApi.useSearch({
+    select: (search) => search.domainConnect,
+    shouldThrow: false,
+  });
   const queryClient = useQueryClient();
   const [removeOpen, setRemoveOpen] = useState(false);
   const { data, error, isError, isPending } = useQuery(

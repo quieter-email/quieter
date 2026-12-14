@@ -3,6 +3,7 @@
 import type { RestoreUndoneDraft } from "@quieter/app/features/compose/components/held-send-toast";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { parseMailtoComposeDraft } from "@quieter/app/features/compose/domain/mailto";
+import { resolveWorkspace } from "@quieter/app/features/console/domain/workspace-preference";
 import {
   APP_SHORTCUT_EVENT_OPTIONS,
   claimAppShortcut,
@@ -45,6 +46,7 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import { isWorkspaceStart } from "@quieter/app/route-search";
 import { appRuntime } from "@quieter/app/runtime";
 import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -72,6 +74,7 @@ import {
 
 type MailboxWorkspaceProps = {
   user: {
+    defaultWorkspace?: "mail" | "console" | null;
     id?: string | null;
     email?: string | null;
     name?: string | null;
@@ -1014,6 +1017,10 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     mailboxId,
     queryClient,
   });
+  const openConsole =
+    !isSandboxMode &&
+    isWorkspaceStart(initialSearch) &&
+    resolveWorkspace(user.defaultWorkspace, mailboxGroups) === "console";
   const startupSearch = opensDefaultMailbox
     ? resolveDefaultViewSearch({
         search: initialSearch,
@@ -1078,6 +1085,11 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     ) {
       return;
     }
+    if (openConsole) {
+      startupViewAppliedRef.current = true;
+      void router.navigate({ replace: true, to: "/console" });
+      return;
+    }
     const { mailbox, workspace: startupWorkspace } = startupSearch;
     if (selectedMailboxId === null && startupWorkspace !== "calendar") {
       return;
@@ -1126,6 +1138,8 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     importantMailEnabled,
     isWorkspaceReady,
     newComposeMailboxId,
+    openConsole,
+    router,
     selectedMailboxId,
     selectedMailboxProvider,
     setMailboxSearch,

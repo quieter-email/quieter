@@ -27,6 +27,7 @@ import {
   warmInboxDestination,
 } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
@@ -59,20 +60,27 @@ export const SettingsScreen = ({
   const preview = usePreviewPersona();
   const routeSearch = settingsRouteApi.useSearch();
   const { from, tab } = routeSearch;
+  const returnTo = new URL(
+    getSafeAuthReturnTo(from) ?? "/",
+    "https://quieter.local"
+  );
+  const shouldWarmMail = returnTo.pathname === "/";
   const userId = session.data?.user.id ?? initialUser.id;
   useEffect(
     () =>
-      scheduleBackgroundPrefetch(queryClient, async (signal) => {
-        await warmInboxDestination({
-          from,
-          isSandboxMode: preview !== null,
-          queryClient,
-          router,
-          signal,
-          userId,
-        });
-      }),
-    [from, preview, queryClient, router, userId]
+      shouldWarmMail
+        ? scheduleBackgroundPrefetch(queryClient, async (signal) => {
+            await warmInboxDestination({
+              from,
+              isSandboxMode: preview !== null,
+              queryClient,
+              router,
+              signal,
+              userId,
+            });
+          })
+        : undefined,
+    [from, preview, queryClient, router, shouldWarmMail, userId]
   );
   const { Panel } = settingsTabPanels[tab];
   const title = SETTINGS_TITLES[tab];
@@ -122,6 +130,7 @@ export const SettingsScreen = ({
             {(close) => (
               <SidebarMode value={close ? "standard" : "expanded"}>
                 <SettingsSidebar
+                  returnTo={returnTo}
                   onRequestClose={close}
                   internalNavigation={renderInternalNavigation?.(close)}
                   searchInput={input}

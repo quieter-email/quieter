@@ -1,4 +1,8 @@
 import {
+  resolveWorkspace,
+  useWorkspacePreference,
+} from "@quieter/app/features/console/domain/workspace-preference";
+import {
   SettingsErrorState,
   SettingsRow,
   SettingsRows,
@@ -24,10 +28,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@quieter/ui/select";
+import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export const DefaultMailboxSetting = () => {
   const userId = authClient.useSession().data?.user.id ?? "";
+  const workspace = useWorkspacePreference(userId);
   const defaultView = useDefaultView(userId);
   const queryClient = useQueryClient();
   const { data, error, isError, isPending, refetch } = useQuery(
@@ -59,97 +65,160 @@ export const DefaultMailboxSetting = () => {
   ];
 
   return (
-    <SettingsSection title="Mail">
-      {isError ? (
-        <SettingsErrorState
-          message={error.message}
-          onRetry={() => {
-            void refetch();
-          }}
-        />
-      ) : (
-        <SettingsRows>
-          <SettingsRow
-            action={
-              <Select
-                disabled={!userId}
-                items={DEFAULT_VIEW_OPTIONS}
-                onValueChange={(value) => {
-                  const option = DEFAULT_VIEW_OPTIONS.find(
-                    (item) => item.value === value
-                  );
-                  if (option) {
-                    setDefaultView(userId, option.value);
-                  }
-                }}
-                value={defaultView}
-              >
-                <SelectTrigger
-                  aria-label="Default view"
-                  className="w-36 @md:w-60"
-                  size="sm"
+    <>
+      <SettingsSection title="Workspace">
+        {workspace.error ? (
+          <SettingsErrorState
+            message="Could not load workspace preferences."
+            onRetry={() => void workspace.refetch()}
+          />
+        ) : (
+          <SettingsRows>
+            <SettingsRow
+              anchor="workspace"
+              title="Open on startup"
+              action={
+                <Select
+                  disabled={workspace.isPending || workspace.isSaving}
+                  items={{ console: "Console", mail: "Mail" }}
+                  value={resolveWorkspace(workspace.home, data?.groups ?? [])}
+                  onValueChange={(value) => {
+                    if (value === "mail" || value === "console") {
+                      workspace.setHome(value);
+                    }
+                  }}
                 >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  <SelectList>
-                    {DEFAULT_VIEW_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectList>
-                </SelectContent>
-              </Select>
-            }
-            anchor="default-view"
-            title="Default view"
-          >
-            Choose what opens when you start Quieter on this device.
-          </SettingsRow>
-          <SettingsRow
-            action={
-              <Select
-                disabled={isPending || setDefaultMailboxMutation.isPending}
-                items={items}
-                onValueChange={(value) => {
-                  if (value === null) {
-                    return;
-                  }
-                  setDefaultMailboxMutation.mutate({
-                    mailboxId: value === "all-inboxes" ? null : value,
-                  });
-                }}
-                value={data?.defaultMailboxId ?? "all-inboxes"}
-              >
-                <SelectTrigger
-                  aria-label="Default mailbox"
-                  className="w-36 @md:w-60"
-                  pending={isPending || setDefaultMailboxMutation.isPending}
-                  size="sm"
+                  <SelectTrigger
+                    aria-label="Open on startup"
+                    size="sm"
+                    className="w-36 @md:w-60"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectList>
+                      <SelectItem value="mail">Mail</SelectItem>
+                      <SelectItem value="console">Console</SelectItem>
+                    </SelectList>
+                  </SelectContent>
+                </Select>
+              }
+            >
+              Choose which workspace opens when you start Quieter.
+            </SettingsRow>
+            <SettingsRow
+              anchor="workspace-shortcut"
+              title="Workspace shortcut"
+              action={
+                <Switch
+                  aria-label="Workspace shortcut"
+                  disabled={workspace.isPending || workspace.isSaving}
+                  checked={workspace.showShortcut}
+                  onCheckedChange={(checked) => {
+                    workspace.setShowShortcut(checked);
+                  }}
                 >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  <SelectList>
-                    {items.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        <span className="block max-w-72 truncate">
-                          {item.label}
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectList>
-                </SelectContent>
-              </Select>
-            }
-            anchor="default-mailbox"
-            title="Default mailbox"
-          >
-            Choose which mailbox to use when opening mail.
-          </SettingsRow>
-        </SettingsRows>
-      )}
-    </SettingsSection>
+                  <SwitchThumb />
+                </Switch>
+              }
+            >
+              Show a shortcut to the other workspace above Settings.
+            </SettingsRow>
+          </SettingsRows>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Mail">
+        {isError ? (
+          <SettingsErrorState
+            message={error.message}
+            onRetry={() => {
+              void refetch();
+            }}
+          />
+        ) : (
+          <SettingsRows>
+            <SettingsRow
+              action={
+                <Select
+                  disabled={!userId}
+                  items={DEFAULT_VIEW_OPTIONS}
+                  onValueChange={(value) => {
+                    const option = DEFAULT_VIEW_OPTIONS.find(
+                      (item) => item.value === value
+                    );
+                    if (option) {
+                      setDefaultView(userId, option.value);
+                    }
+                  }}
+                  value={defaultView}
+                >
+                  <SelectTrigger
+                    aria-label="Default view"
+                    className="w-36 @md:w-60"
+                    size="sm"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectList>
+                      {DEFAULT_VIEW_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectList>
+                  </SelectContent>
+                </Select>
+              }
+              anchor="default-view"
+              title="Default view"
+            >
+              Choose what opens in Mail on this device.
+            </SettingsRow>
+            <SettingsRow
+              action={
+                <Select
+                  disabled={isPending || setDefaultMailboxMutation.isPending}
+                  items={items}
+                  onValueChange={(value) => {
+                    if (value === null) {
+                      return;
+                    }
+                    setDefaultMailboxMutation.mutate({
+                      mailboxId: value === "all-inboxes" ? null : value,
+                    });
+                  }}
+                  value={data?.defaultMailboxId ?? "all-inboxes"}
+                >
+                  <SelectTrigger
+                    aria-label="Default mailbox"
+                    className="w-36 @md:w-60"
+                    pending={isPending || setDefaultMailboxMutation.isPending}
+                    size="sm"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectList>
+                      {items.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          <span className="block max-w-72 truncate">
+                            {item.label}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectList>
+                  </SelectContent>
+                </Select>
+              }
+              anchor="default-mailbox"
+              title="Default mailbox"
+            >
+              Choose which mailbox to use when opening mail.
+            </SettingsRow>
+          </SettingsRows>
+        )}
+      </SettingsSection>
+    </>
   );
 };

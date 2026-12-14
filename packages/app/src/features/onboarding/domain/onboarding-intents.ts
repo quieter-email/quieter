@@ -5,7 +5,7 @@ export const ONBOARDING_INTENT_OPTIONS = [
     title: "Bring my Gmail inboxes into quieter",
   },
   {
-    description: "Send transactional mail from a verified domain.",
+    description: "Set up a domain and API keys in Console.",
     id: "api",
     requiresManagedBilling: true,
     title: "Send mail through the API or MCP",

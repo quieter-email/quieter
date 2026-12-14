@@ -7,6 +7,7 @@ import { zodValidator } from "@tanstack/zod-adapter";
 import { z } from "zod";
 
 import {
+  consoleSearchSchema,
   mailboxSearchSchema,
   onboardingSearchSchema,
   settingsSearchSchema,
@@ -26,6 +27,12 @@ const inbox = createRoute({
   getParentRoute: () => app,
   path: "/",
   validateSearch: zodValidator(mailboxSearchSchema),
+  loader: loadUser,
+});
+const consoleRoute = createRoute({
+  getParentRoute: () => app,
+  path: "/console",
+  validateSearch: zodValidator(consoleSearchSchema),
   loader: loadUser,
 });
 const settings = createRoute({
@@ -52,6 +59,13 @@ const designSystem = createRoute({
 
 export const router = createRouter({
   routeTree: root.addChildren([
-    app.addChildren([inbox, settings, onboarding, auth, designSystem]),
+    app.addChildren([
+      inbox,
+      consoleRoute,
+      settings,
+      onboarding,
+      auth,
+      designSystem,
+    ]),
   ]),
 });

@@ -20,6 +20,7 @@ import {
 } from "@dnd-kit/react";
 import type { DragDropEventHandlers } from "@dnd-kit/react";
 import {
+  Add01Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
   Loading03Icon,
@@ -54,7 +55,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
 import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import {
   animate,
   AnimatePresence,
@@ -104,6 +105,7 @@ type MailboxSummaryProps = {
 
 type MailboxSwitcherDropdownProps = {
   accountLabel?: string;
+  organizationId?: string;
   allInboxesActive?: boolean;
   onSelectAllInboxes?: () => void;
   embedded?: boolean;
@@ -477,12 +479,6 @@ const MailboxInboxStatus = ({
     return null;
   }
 
-  if (mailbox.provider === "api") {
-    return (
-      <span className="shrink-0 text-caption text-muted-fg">Send only</span>
-    );
-  }
-
   if (!hasUnreadMail(mailbox)) {
     return null;
   }
@@ -668,10 +664,11 @@ const getFocusedNavigationItem = (
 
 export const MailboxSwitcherDropdown = ({
   accountLabel,
+  organizationId,
   allInboxesActive = false,
   onSelectAllInboxes,
   embedded = false,
-  groups,
+  groups: allGroups,
   isLoading = false,
   onReorderMailboxSwitcher,
   onReconnectMailbox,
@@ -685,9 +682,14 @@ export const MailboxSwitcherDropdown = ({
   const rail = mode === "rail";
   const queryClient = useQueryClient();
   const router = useRouter();
-  const mailboxes = groups.flatMap((group) => group.mailboxes);
+  const returnTo = useLocation({ select: (location) => location.href });
+  const mailboxes = allGroups.flatMap((group) => group.mailboxes);
   const { primaryLabel, secondaryLabel, selectedMailbox } =
     getMailboxSwitcherSummary(mailboxes, selectedMailboxId);
+  const groups = allGroups.map((group) => ({
+    ...group,
+    mailboxes: group.mailboxes.filter((mailbox) => mailbox.provider !== "api"),
+  }));
   const loadingEmpty = isLoading && mailboxes.length === 0;
   const selectionLabel = allInboxesActive ? "All inboxes" : primaryLabel;
   const selectionDescription = allInboxesActive
@@ -1101,7 +1103,7 @@ export const MailboxSwitcherDropdown = ({
         onKeyDownCapture={handleEscapeCapture}
         align="start"
         // oxlint-disable-next-line shadcn/no-restyle -- Bound the search field and mailbox list together.
-        className="max-h-[min(26rem,calc(100dvh-1rem))] w-[min(20rem,calc(100vw-2rem))]"
+        className="max-h-[min(26rem,calc(100dvh-1rem))] w-67 max-w-[calc(100vw-2rem)]"
         scroll="viewport"
         side={side}
       >
@@ -1296,32 +1298,53 @@ export const MailboxSwitcherDropdown = ({
               )}
             </div>
           </DropdownMenuViewport>
-          {groups.length > 0 && !embedded && (
+          {!embedded && (
             <div
               className="shrink-0 px-1.5 pb-1.5"
               onKeyDown={handleArrowNavigation}
               ref={footerRef}
             >
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onFocus={warmMailboxSettings}
-                onMouseEnter={warmMailboxSettings}
-                onPointerDown={warmMailboxSettings}
-                render={
-                  <Link
-                    search={{
-                      from: "/",
-                      mailboxId: "",
-                      tab: "mailboxes",
-                    }}
-                    to="/settings"
-                  />
-                }
-                data-mailbox-switcher-navigation-item
+              <div
+                className="grid grid-cols-2"
+                data-mailbox-switcher-navigation-row
               >
-                <Icon aria-hidden icon={Settings01Icon} tone="muted" />
-                <span className="text-muted-fg">Mailbox settings</span>
-              </DropdownMenuItem>
+                <DropdownMenuItem
+                  nativeButton={false}
+                  onFocus={warmMailboxSettings}
+                  onMouseEnter={warmMailboxSettings}
+                  onPointerDown={warmMailboxSettings}
+                  render={
+                    <Link
+                      search={{
+                        from: returnTo,
+                        mailboxView: "add",
+                        organizationId,
+                        tab: "mailboxes",
+                      }}
+                      to="/settings"
+                    />
+                  }
+                  data-mailbox-switcher-navigation-item
+                >
+                  <Icon aria-hidden icon={Add01Icon} />
+                  Add mailbox
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-mailbox-switcher-navigation-action
+                  data-mailbox-switcher-navigation-item
+                  nativeButton={false}
+                  render={<Link search={{ organizationId }} to="/console" />}
+                >
+                  <span className="ml-auto">Open Console</span>
+                  <Icon
+                    aria-hidden
+                    icon={ArrowRight01Icon}
+                    size={12}
+                    tone="muted"
+                  />
+                </DropdownMenuItem>
+              </div>
             </div>
           )}
           {isOpen &&

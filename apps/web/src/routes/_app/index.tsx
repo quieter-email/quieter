@@ -1,5 +1,8 @@
 import { LoadingPage } from "@quieter/app/components/loading-page";
-import { mailboxSearchSchema } from "@quieter/app/route-search";
+import {
+  isWorkspaceStart,
+  mailboxSearchSchema,
+} from "@quieter/app/route-search";
 import { loadAuthorizedSessionUser } from "@quieter/app/session-user";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { zodValidator } from "@tanstack/zod-adapter";
@@ -28,6 +31,13 @@ export const Route = createFileRoute("/_app/")({
         search: { returnTo: location.href },
         to: "/onboarding",
       });
+    }
+
+    if (
+      isWorkspaceStart(location.searchStr) &&
+      user.defaultWorkspace === "console"
+    ) {
+      throw redirect({ to: "/console", replace: true });
     }
 
     return {
