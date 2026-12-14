@@ -46,6 +46,9 @@
   overflow: hidden;
   pointer-events: none;
 }
+.home-shader canvas {
+  background-color: var(--canvas);
+}
 .home-shader::after {
   position: absolute;
   inset: 0;

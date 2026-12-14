@@ -290,11 +290,12 @@ export const AtmosphericBackground = ({
       shaderParams.pointer[1] += (pointerY - shaderParams.pointer[1]) * 0.06;
       shaderParams.pointerStrength +=
         (pointerStrength - shaderParams.pointerStrength) * 0.05;
-      const currentGpu = gpuContext;
       const currentSurface = canvasSurface;
       const currentEffect = atmosphericEffect;
-      currentEffect.set({ params: shaderParams });
-      const submitted = frame(currentGpu, (currentFrame) => {
+      const params = shaderParams;
+      const submitted = frame(gpuContext, (currentFrame) => {
+        // The surface updates resolution at frame start, before this callback.
+        currentEffect.set({ params });
         currentFrame.pass(currentSurface, currentEffect);
       });
       if (maxFps !== undefined || !firstFrameReady) {
