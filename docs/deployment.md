@@ -30,6 +30,14 @@ The workflow builds the public site before SST planning. SST tracks a hash of it
 
 For a hosted development stage, run `vp run @quieter/site#build` before SST preview or deployment. Local development builds both Workers through `vp run dev`.
 
+### Developer documentation
+
+The protected **Deploy SST Stack** workflow builds `apps/docs` and deploys its prebuilt Worker and static assets to `docs.quieter.email`. Cloudflare provisions the custom domain and certificate. The workflow checks both HTML and Markdown on the send reference page.
+
+Run `vp run @quieter/env#build`, `vp run @quieter/observability#build`, then `vp run @quieter/docs#dev` to preview the site at `http://127.0.0.1:3002`. No keys or mailboxes are required. Add articles in `apps/docs/content` and list their slugs in `apps/docs/src/pages.ts`. Use a single title and unique plain-text second-level headings for the section links.
+
+Every page uses the same Markdown source for both formats. Request `Accept: text/markdown`, set `Format: markdown` or `X-Format: markdown`, or append `?format=md`. Recognized agents get Markdown even with browser-style headers. Explicit Markdown quality weights take precedence. With a wildcard or absent Accept header, curl and wget also get Markdown. Use `?format=html` to force browser output. The site lists the direct Markdown URLs in `/llms.txt`, including `/index.md` for the quickstart.
+
 ### Developer API Workers
 
 The router forwards the developer mail REST endpoints and OpenAPI documents to the Mail API Worker. It forwards `/api/mcp` to the MCP Worker. The app remains the OAuth issuer and serves sign-in, consent, callbacks, and discovery. Clients use the same public URLs, compatibility headers, API keys, and OAuth grants.

@@ -35,10 +35,10 @@ import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { isWorkspaceStart } from "@quieter/app/route-search";
-import { appRuntime, getApiUrl, openExternalUrl } from "@quieter/app/runtime";
+import { appRuntime, openExternalUrl } from "@quieter/app/runtime";
 import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
-import { TERMS_VERSION } from "@quieter/env/public";
+import { DOCS_ORIGIN, TERMS_VERSION } from "@quieter/env/public";
 import type { RouterOutputs } from "@quieter/orpc";
 import { starterMailActions } from "@quieter/orpc/mail-agent/contracts";
 import type { StarterMailActionId } from "@quieter/orpc/mail-agent/contracts";
@@ -416,7 +416,7 @@ const SendingPlaybook = ({
             <li>
               <a
                 className="rounded-sm text-fg underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-                href={getApiUrl("/api/openapi")}
+                href={`${DOCS_ORIGIN}/send`}
                 rel="noreferrer"
                 target="_blank"
               >

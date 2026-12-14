@@ -38,7 +38,6 @@ import {
   SidebarMailboxNav,
 } from "@quieter/app/features/navigation/components/sidebar-mailbox-nav";
 import {
-  SidebarMailboxNavItem,
   SidebarMode,
   SidebarNavItem,
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
@@ -92,6 +91,7 @@ import {
 } from "./sidebar-context-menu";
 import { SidebarCustomizeDialog } from "./sidebar-customize-dialog";
 import { SidebarFooterLinks } from "./sidebar-footer-links";
+import { SidebarMailboxNavItem } from "./sidebar-mailbox-nav-item";
 import {
   SidebarCustomizeMotionContext,
   SidebarSectionItems,

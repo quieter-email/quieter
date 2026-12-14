@@ -14,16 +14,14 @@ import {
 import type { IconSvgElement } from "@hugeicons/react";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import type { KeyboardShortcutId } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
-import {
-  SidebarMailboxNavItem,
-  SidebarMode,
-} from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import { SidebarMode } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { use } from "react";
 
 import { useSidebarMailCounts } from "../domain/sidebar-mail-counts";
 import type { SidebarItemLayout } from "../domain/sidebar-preferences";
 import { SidebarContextMenu } from "./sidebar-context-menu";
+import { SidebarMailboxNavItem } from "./sidebar-mailbox-nav-item";
 import { SidebarSectionItems } from "./sidebar-section-items";
 
 const SIDEBAR_MAILBOX_ITEMS: readonly {

@@ -17,7 +17,6 @@ import {
   normalizeLabelSelectionKey,
 } from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { MailSidebar } from "@quieter/app/features/navigation/components/mail-sidebar";
-import { SidebarMailboxNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
@@ -55,6 +54,7 @@ import {
 } from "./sidebar-label-actions";
 import type { SidebarLabelDialogState } from "./sidebar-label-actions";
 import { SidebarLabelLoading } from "./sidebar-label-nav";
+import { SidebarMailboxNavItem } from "./sidebar-mailbox-nav-item";
 import { SidebarSectionItems } from "./sidebar-section-items";
 
 export const UnifiedSidebarLabelNav = ({
