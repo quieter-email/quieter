@@ -16,6 +16,12 @@ export const HomeAtmosphericBackground = (
   props: ComponentProps<typeof AtmosphericBackground>
 ) => (
   <Suspense fallback={null}>
-    <AtmosphericBackground dpr={1} maxFps={30} vignette={false} {...props} />
+    <AtmosphericBackground
+      dpr={1}
+      maxFps={30}
+      opaque
+      vignette={false}
+      {...props}
+    />
   </Suspense>
 );

@@ -14,19 +14,17 @@
 
 .home-page,
 .home-footer {
-  background: var(--canvas) url("./grain.svg");
+  background: color-mix(in srgb, var(--canvas) 40%, black) url("./grain.svg");
+  background-blend-mode: overlay;
   color: var(--fg);
   font-family: "Geist Landing", sans-serif;
   font-weight: 400;
 }
 .home-page {
-  --home-hero-preview-width: min(1120px, calc(100vw - 80px));
-  --home-hero-preview-overlap: calc(var(--home-hero-preview-width) * 0.3075);
-  --home-hero-tail: calc(var(--home-hero-preview-overlap) + 60px);
   overflow: clip;
 }
 .home-muted {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
 }
 .home-reveal:focus-within,
 .home-reveal:focus-within .home-reveal {
@@ -44,38 +42,42 @@
   position: absolute;
   inset: 0;
   margin: 8px;
+  isolation: isolate;
   overflow: hidden;
   border-radius: var(--radius-xl);
   pointer-events: none;
 }
-.home-shader canvas {
-  background-color: var(--canvas);
+.home-hero canvas {
+  filter: contrast(1.05) saturate(0.9);
 }
 .home-shader::after {
   position: absolute;
   inset: 0;
   background: url("./grain.svg");
+  mix-blend-mode: overlay;
   content: "";
 }
 .home-hero .home-shader {
+  grid-area: 1 / 1 / 4 / -1;
+  margin-bottom: 0;
   background:
     radial-gradient(
-      ellipse 52% 28% at 0% 40%,
-      color-mix(in srgb, var(--fg) 44%, transparent),
-      transparent 80%
+      ellipse 48% 28% at 0% 60%,
+      color-mix(in srgb, var(--q-blue) 56%, transparent),
+      transparent
     ),
     radial-gradient(
-      ellipse 55% 28% at 100% 50%,
-      color-mix(in srgb, var(--fg) 64%, transparent),
-      transparent 85%
+      ellipse 48% 32% at 100% 48%,
+      color-mix(in srgb, var(--q-blue) 72%, transparent),
+      transparent
     ),
-    radial-gradient(ellipse 70% 46% at 50% 40%, var(--detail), var(--canvas));
+    black;
 }
 .home-closing .home-shader {
   background: radial-gradient(
-    ellipse at 50% 75%,
-    var(--control-active),
-    var(--canvas) 75%
+    ellipse 84% 18% at 25% 78%,
+    color-mix(in srgb, var(--q-blue) 52%, black),
+    black
   );
 }
 .home-closing canvas {
@@ -126,9 +128,10 @@
 }
 .home-hero-card {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* The shader ends between the two equal rows spanned by the inbox. */
+  grid-template-rows: auto auto 1fr 1fr;
   isolation: isolate;
 }
 .home-navigation {
@@ -152,7 +155,7 @@
   min-height: 28px;
   align-items: center;
   border-radius: var(--radius-xs);
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body-sm);
   line-height: 20px;
   transition: color 150ms ease-out;
@@ -169,6 +172,19 @@
   flex-direction: column;
   align-items: center;
   margin-inline: auto;
+}
+.home-hero-content::before,
+.home-closing-content::before {
+  position: absolute;
+  inset: -20% -10%;
+  z-index: -1;
+  background: radial-gradient(
+    ellipse closest-side,
+    rgb(0 0 0 / 28%),
+    transparent
+  );
+  content: "";
+  pointer-events: none;
 }
 .home-hero-content {
   max-width: 880px;
@@ -191,7 +207,7 @@
 .home-hero-description {
   max-width: 520px;
   text-wrap: balance;
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body-lg);
   line-height: 24px;
   text-align: center;
@@ -208,6 +224,7 @@
   max-width: 384px;
 }
 .home-hero-preview {
+  grid-row: 3 / span 2;
   position: relative;
   z-index: 1;
 }
@@ -301,7 +318,7 @@
 }
 .home-description,
 .home-chapter-description {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body-lg);
   line-height: 24px;
 }
@@ -334,7 +351,7 @@
   line-height: 22px;
 }
 .home-fact p {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body);
   line-height: 20px;
 }
@@ -349,6 +366,7 @@
   padding: 24px;
   border-radius: var(--radius-xl);
   background-color: var(--panel);
+  background-blend-mode: overlay, normal;
   background-image:
     url("./grain.svg"),
     radial-gradient(
@@ -377,7 +395,7 @@
   letter-spacing: var(--text-title-sm--letter-spacing);
 }
 .home-tile-heading p {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: 15px;
   line-height: 24px;
 }
@@ -411,7 +429,7 @@
   line-height: 22px;
 }
 .home-tile-small p {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body);
   line-height: 20px;
 }
@@ -447,7 +465,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body-sm);
   line-height: 16px;
 }
@@ -458,7 +476,7 @@
 }
 .home-path-heading p {
   max-width: 440px;
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: 15px;
   line-height: 24px;
 }
@@ -479,7 +497,7 @@
 }
 .home-path-rows dd {
   max-width: 45%;
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   text-align: right;
 }
 .home-path-link {
@@ -490,7 +508,7 @@
   transition: color 150ms ease-out;
 }
 .home-path-link:hover {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
 }
 
 /* Gmail bento */
@@ -549,7 +567,7 @@
   gap: 8px;
 }
 .home-list-heading p {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: 15px;
   line-height: 24px;
 }
@@ -566,7 +584,7 @@
   gap: 12px;
 }
 .home-api-description {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body-lg);
   line-height: 24px;
 }
@@ -594,7 +612,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: 15px;
   line-height: 22px;
 }
@@ -606,7 +624,7 @@
   gap: 8px;
 }
 .home-details-heading p {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body-lg);
   line-height: 24px;
 }
@@ -645,7 +663,7 @@
   letter-spacing: -0.03em;
 }
 .home-pricing-heading p {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body-lg);
   line-height: 24px;
 }
@@ -671,7 +689,7 @@
   gap: 8px;
 }
 .home-plan-heading > p {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: 15px;
   line-height: 22px;
 }
@@ -699,7 +717,7 @@
   font-variant-numeric: tabular-nums;
 }
 .home-plan-period {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body);
   /* Matches the price's 40px line, as inline text in the design sets the row height. */
   line-height: 40px;
@@ -715,7 +733,7 @@
   line-height: 22px;
 }
 .home-pricing-notes {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body);
   line-height: 20px;
 }
@@ -781,13 +799,13 @@
   line-height: 22px;
 }
 .home-footer-column h2 {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-caption);
   font-weight: 400;
   line-height: 18px;
 }
 .home-footer-copyright {
-  color: var(--muted-fg);
+  color: var(--q-gray-fg);
   font-size: var(--text-body);
   line-height: 20px;
 }
@@ -864,15 +882,6 @@
   .home-shader {
     margin: 16px;
   }
-  .home-hero {
-    padding-bottom: var(--home-hero-tail);
-  }
-  .home-hero .home-shader {
-    bottom: calc(var(--home-hero-tail) * -1);
-  }
-  .home-hero-card {
-    overflow: visible;
-  }
   .home-navigation {
     padding: 40px 48px 24px;
   }
@@ -882,7 +891,7 @@
   }
   .home-hero-content {
     gap: 24px;
-    padding: 80px 24px 40px;
+    padding: 80px 24px 56px;
   }
   .home-hero-heading {
     font-size: clamp(48px, 5vw, 72px);
@@ -892,8 +901,8 @@
     line-height: 26px;
   }
   .home-hero-preview {
-    width: var(--home-hero-preview-width);
-    margin: 16px auto calc(var(--home-hero-preview-overlap) * -1);
+    width: min(1120px, calc(100vw - 80px));
+    margin-inline: auto;
   }
   .home-hero-preview-frame {
     margin-inline: 0;
