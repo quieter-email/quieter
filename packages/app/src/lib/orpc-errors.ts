@@ -8,6 +8,29 @@ type OrpcErrorLike = {
   status?: unknown;
 };
 
+export const getBlockingQueryError = <E extends object>({
+  data,
+  error,
+}: {
+  data: unknown;
+  error: E | null;
+}) => {
+  if (!error || data === null || data === undefined) {
+    return error;
+  }
+  if (
+    "status" in error &&
+    typeof error.status === "number" &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.status !== 429
+  ) {
+    return error;
+  }
+  return null;
+};
+
 export const getErrorMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message.trim() !== ""
     ? error.message

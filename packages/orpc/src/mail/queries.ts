@@ -842,7 +842,11 @@ export const queriesMailOperations = {
       if (organizationId === null || organizationId.length === 0) {
         throw new ORPCError("NOT_FOUND", { message: "API mailbox not found." });
       }
-      await assertUserOrganizationMember({ organizationId, userId });
+      await assertUserOrganizationMember({
+        organizationId,
+        resource: "mailbox",
+        userId,
+      });
       throw new ORPCError("BAD_REQUEST", {
         message: "Conversation refresh is unavailable for this mailbox.",
       });
@@ -1213,6 +1217,7 @@ export const queriesMailOperations = {
       }
       await assertUserOrganizationMember({
         organizationId,
+        resource: "mailbox",
         userId: context.userId,
       });
       return {

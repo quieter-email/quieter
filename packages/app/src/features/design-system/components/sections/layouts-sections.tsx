@@ -187,7 +187,7 @@ export const SettingsLayoutsShowcase = () => {
           <SettingsCard>
             <SettingsRowLayout
               variant="step"
-              disabled
+              muted
               title="Invite teammates"
               icon={<Icon icon={LayoutRightIcon} />}
             >

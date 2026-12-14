@@ -51,7 +51,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@quieter/ui/select";
-import { Separator } from "@quieter/ui/separator";
 import {
   SettingsCard,
   SettingsNavigationRow,
@@ -68,7 +67,7 @@ import {
 import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
 import type { DesktopSidebarMode } from "@quieter/ui/workspace-sidebar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { z } from "zod";
@@ -180,6 +179,8 @@ export const ConsoleTestEmail = ({
   inline?: boolean;
 }) => {
   const { organizationId, onNavigate } = props;
+  const router = useRouter();
+  const from = useLocation({ select: (location) => location.href });
   const [open, setOpen] = useState(false);
   const [domainId, setDomainId] = useState<string | null>(null);
   const { data: session } = authClient.useSession();
@@ -341,7 +342,9 @@ export const ConsoleTestEmail = ({
                     },
                     {
                       onSuccess: () => {
-                        onNavigate("emails");
+                        if (router.state.location.href === from) {
+                          onNavigate("emails");
+                        }
                       },
                     }
                   );
@@ -404,6 +407,10 @@ const SendingChecklist = (props: SetupProps) => {
           action={
             domain ? (
               <Pill size="xs" tone="success">
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-full bg-current"
+                />
                 Verified
               </Pill>
             ) : (
@@ -425,9 +432,6 @@ const SendingChecklist = (props: SetupProps) => {
               ? "Check the DNS records for your sending domain."
               : "Choose the domain your emails will come from.")}
         </SettingsRowLayout>
-        <div className="mx-5">
-          <Separator />
-        </div>
         <SettingsRowLayout
           variant="step"
           action={
@@ -452,9 +456,6 @@ const SendingChecklist = (props: SetupProps) => {
         >
           Use this key to authenticate requests from your app.
         </SettingsRowLayout>
-        <div className="mx-5">
-          <Separator />
-        </div>
         <SettingsRowLayout
           variant="step"
           action={
@@ -463,7 +464,7 @@ const SendingChecklist = (props: SetupProps) => {
             ) : undefined
           }
           icon={<Icon icon={SentIcon} />}
-          disabled={!domain || !hasKey}
+          muted={!domain || !hasKey}
           title="Send a test email"
         >
           Check that email from your domain reaches your inbox.

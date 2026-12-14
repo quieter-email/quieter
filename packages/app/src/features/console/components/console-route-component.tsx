@@ -3,6 +3,7 @@
 import { Menu01Icon } from "@hugeicons/core-free-icons";
 import {
   fullOrganizationQueryOptions,
+  getFullOrganizationQueryKey,
   canUpdateSettingsTeam,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationDetailView } from "@quieter/app/features/settings/components/organization-settings/organization-detail-view";
@@ -15,22 +16,25 @@ import {
   settingsFrameClassName,
   SettingsPanelLoading,
 } from "@quieter/app/features/settings/components/settings-loading-page";
+import { subscribeMailboxAccessLoss } from "@quieter/app/lib/mail-cache-lifecycle";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
+import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import type { ConsoleView } from "@quieter/app/route-search";
+import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getRouteApi,
   Navigate,
   useLocation,
   useNavigate,
 } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { consoleAccess } from "../domain/console-access";
 import { ConsoleEmails } from "./console-emails";
@@ -66,8 +70,27 @@ export const ConsoleRouteComponent = () => {
     ...fullOrganizationQueryOptions(organizationId),
     enabled: Boolean(team),
   });
+  const client = useQueryClient();
+  const { refetch: refetchTeams } = organizations;
+  useEffect(() => {
+    const mailboxId =
+      organizationId && getOrganizationApiMailboxId(organizationId);
+    return subscribeMailboxAccessLoss(client, (loss) => {
+      if (mailboxId && loss.mailboxId === mailboxId && !loss.threadId) {
+        void client.resetQueries({
+          exact: true,
+          queryKey: getFullOrganizationQueryKey(organizationId),
+        });
+        void refetchTeams();
+      }
+    });
+  }, [client, organizationId, refetchTeams]);
+  const error =
+    getBlockingQueryError(organizations) ??
+    getBlockingQueryError(full) ??
+    getBlockingQueryError(mailboxes);
   const canManage =
-    !full.isError &&
+    !error &&
     canUpdateSettingsTeam(
       full.data?.members.find((member) => member.userId === user.id)?.role
     );
@@ -87,15 +110,6 @@ export const ConsoleRouteComponent = () => {
       to: "/console",
     });
   };
-  const { error: mailboxError } = mailboxes;
-  const accessDenied =
-    mailboxError !== null &&
-    "status" in mailboxError &&
-    (mailboxError.status === 401 || mailboxError.status === 403);
-  const error =
-    organizations.error ??
-    full.error ??
-    (mailboxes.isRefetchError && !accessDenied ? null : mailboxError);
   const mobileMenu = (
     <div className="shrink-0 lg:hidden">
       <IconButtonTooltip label="Open Console menu">
@@ -135,7 +149,7 @@ export const ConsoleRouteComponent = () => {
         />
       );
     }
-    if (!team) {
+    if (!team || !full.data) {
       return (
         <SettingsPageHeader
           title={teams.length ? "Team unavailable" : "Create a team"}
@@ -226,7 +240,7 @@ export const ConsoleRouteComponent = () => {
   const ownHeader =
     !error &&
     team !== undefined &&
-    full.isSuccess &&
+    Boolean(full.data) &&
     canAccessView &&
     !organizations.isPending &&
     !mailboxes.isPending &&

@@ -25,7 +25,10 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { rethrowClassified } from "@quieter/app/lib/orpc-errors";
+import {
+  getBlockingQueryError,
+  rethrowClassified,
+} from "@quieter/app/lib/orpc-errors";
 import {
   ORGANIZATION_API_KEY_CONFIG_ID,
   ORGANIZATION_API_KEY_MAX_EXPIRATION_DAYS,
@@ -909,13 +912,9 @@ export const ApiKeysView = ({
   onBack: () => void;
   organization: FullOrganization;
 }) => {
-  const {
-    data: apiKeysData,
-    error: apiKeysError,
-    isError: isApiKeysError,
-    isPending: isApiKeysPending,
-  } = useQuery(organizationApiKeysQueryOptions(organization.id));
-  const apiKeys = apiKeysData?.apiKeys ?? [];
+  const keys = useQuery(organizationApiKeysQueryOptions(organization.id));
+  const apiKeysError = getBlockingQueryError(keys);
+  const apiKeys = keys.data?.apiKeys ?? [];
   const manageApiKeysReason = getManageApiKeysReason({
     billingAccessUnknown,
     billingPending,
@@ -932,13 +931,13 @@ export const ApiKeysView = ({
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader
         action={
-          manageApiKeysReason === null ? (
+          manageApiKeysReason === null && !apiKeysError ? (
             <CreateApiKeyDialog organizationId={organization.id} />
           ) : (
             <MutedActionButton
               icon={<Icon aria-hidden icon={Key02Icon} />}
               label="Create"
-              reason={manageApiKeysReason}
+              reason={manageApiKeysReason ?? "Could not load API keys."}
             />
           )
         }
@@ -958,8 +957,8 @@ export const ApiKeysView = ({
         apiKeys={apiKeys}
         canManageApiKeys={canManageApiKeys}
         errorMessage={apiKeysError?.message}
-        isError={isApiKeysError}
-        isPending={isApiKeysPending}
+        isError={apiKeysError !== null}
+        isPending={keys.isPending}
         organizationId={organization.id}
       />
     </div>

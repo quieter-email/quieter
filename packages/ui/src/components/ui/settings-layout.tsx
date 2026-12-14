@@ -168,16 +168,29 @@ export const SettingsRowText = ({
   children,
   className,
   title,
+  variant = "default",
+  muted,
 }: {
   children?: ReactNode;
   className?: string;
   title: ReactNode;
+  variant?: "default" | "step";
+  muted?: boolean;
 }) => (
   <div className={cn("min-w-0", className)}>
-    <p className={settingsSurfaceVariants({ variant: "title" })}>{title}</p>
+    <p
+      className={cn(settingsSurfaceVariants({ variant: "title" }), {
+        "text-body font-medium": variant === "step",
+        "text-muted-fg": muted,
+      })}
+    >
+      {title}
+    </p>
     {children !== undefined && children !== null ? (
       <div
-        className={cn("mt-0.5", settingsSurfaceVariants({ variant: "value" }))}
+        className={cn("mt-0.5", settingsSurfaceVariants({ variant: "value" }), {
+          "text-body-sm/5": variant === "step",
+        })}
       >
         {children}
       </div>
@@ -204,7 +217,7 @@ export const SettingsRowLayout = ({
   action,
   anchorRef,
   children,
-  disabled,
+  muted,
   icon,
   selected,
   title,
@@ -213,18 +226,18 @@ export const SettingsRowLayout = ({
   action?: ReactNode;
   anchorRef?: Ref<HTMLDivElement>;
   children?: ReactNode;
-  disabled?: boolean;
+  muted?: boolean;
   icon?: ReactNode;
   selected?: boolean;
   title: string;
   variant?: "default" | "step";
 }) => (
   <div
-    aria-disabled={disabled}
     ref={anchorRef}
     className={cn(settingsSurfaceVariants({ variant: "insetRow" }), {
       "bg-selection shadow-surface": selected,
-      "min-h-20 gap-3 @md:px-5": variant === "step",
+      "relative min-h-20 gap-3 before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-border first:before:hidden @md:px-5 @md:before:inset-x-5":
+        variant === "step",
     })}
   >
     {icon !== undefined && icon !== null ? (
@@ -234,27 +247,11 @@ export const SettingsRowLayout = ({
     ) : null}
     <SettingsRowText
       className="flex-1"
-      title={
-        variant === "step" ? (
-          <Text
-            as="span"
-            tone={disabled === true ? "muted" : "default"}
-            weight="medium"
-          >
-            {title}
-          </Text>
-        ) : (
-          title
-        )
-      }
+      title={title}
+      muted={muted}
+      variant={variant}
     >
-      {variant === "step" && typeof children === "string" ? (
-        <Text as="span" size="sm" tone="muted">
-          {children}
-        </Text>
-      ) : (
-        children
-      )}
+      {children}
     </SettingsRowText>
     {action !== undefined && action !== null ? (
       <div className="ml-auto shrink-0">{action}</div>

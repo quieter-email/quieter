@@ -197,6 +197,7 @@ const getMessageMailboxState = async (input: {
     }),
     assertUserOrganizationMember({
       organizationId: input.organizationId,
+      resource: "mailbox",
       userId: input.userId,
     }),
   ]);
@@ -317,6 +318,7 @@ const findApiMessage = async (input: {
 }) => {
   await assertUserOrganizationMember({
     organizationId: input.organizationId,
+    resource: "mailbox",
     userId: input.userId,
   });
 
@@ -459,6 +461,7 @@ export const listOrganizationApiMailMessages = async (input: {
   }
   const membership = await assertUserOrganizationMember({
     organizationId,
+    resource: "mailbox",
     userId: input.userId,
   });
   if (input.category !== "sent") {
@@ -696,6 +699,7 @@ export const listOrganizationApiMailDeliveryStatuses = async (input: {
   }
   await assertUserOrganizationMember({
     organizationId,
+    resource: "mailbox",
     userId: input.userId,
   });
 

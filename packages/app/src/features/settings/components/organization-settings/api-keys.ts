@@ -1,4 +1,5 @@
 import { authClient } from "@quieter/app/lib/auth";
+import { rethrowClassified } from "@quieter/app/lib/orpc-errors";
 import { ORGANIZATION_API_KEY_CONFIG_ID } from "@quieter/auth/organization-api-key";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -18,7 +19,7 @@ export const organizationApiKeysQueryOptions = (organizationId: string) =>
       });
 
       if (response.error) {
-        throw new Error(response.error.message ?? "Could not load API keys.");
+        return rethrowClassified(response.error, "Could not load API keys.");
       }
 
       return response.data;

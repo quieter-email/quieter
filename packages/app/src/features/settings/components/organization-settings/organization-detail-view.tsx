@@ -33,6 +33,7 @@ import {
   userBillingQueryOptions,
 } from "@quieter/app/features/settings/domain/billing";
 import type { OrganizationSettingsView } from "@quieter/app/features/settings/domain/organization-settings-view";
+import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
 import { useQuery } from "@tanstack/react-query";
 
 export const OrganizationDetailView = ({
@@ -56,22 +57,16 @@ export const OrganizationDetailView = ({
   userId: string;
   view: OrganizationSettingsView;
 }) => {
-  const {
-    data: fullOrganization,
-    error: fullOrganizationError,
-    isError: isFullOrganizationError,
-    isPending: isFullOrganizationPending,
-    refetch: refetchFullOrganization,
-  } = useQuery({
+  const details = useQuery({
     ...fullOrganizationQueryOptions(organization.id),
     ...(view === "members" ? membershipRefreshOptions : {}),
   });
-  const {
-    data: billing,
-    isError: isBillingError,
-    isPending: isBillingPending,
-    isSuccess: isBillingSuccess,
-  } = useQuery(userBillingQueryOptions());
+  const fullOrganization = details.data;
+  const fullOrganizationError = getBlockingQueryError(details);
+  const billingQuery = useQuery(userBillingQueryOptions());
+  const { data: billing, isPending: isBillingPending } = billingQuery;
+  const isBillingError = getBlockingQueryError(billingQuery) !== null;
+  const isBillingSuccess = !isBillingPending && !isBillingError;
   const activeMember =
     fullOrganization?.members.find((member) => member.userId === userId) ??
     null;
@@ -99,16 +94,16 @@ export const OrganizationDetailView = ({
   const canUseTeamFeatures =
     isBillingSuccess && teamBilling?.hasAccess === true;
 
-  if (isFullOrganizationPending) {
+  if (details.isPending) {
     return <SettingsLoadingState className="min-h-64" label="Loading team" />;
   }
 
-  if (isFullOrganizationError) {
+  if (fullOrganizationError) {
     return (
       <SettingsErrorState
         message={fullOrganizationError.message ?? "Could not load team."}
         onRetry={() => {
-          void refetchFullOrganization();
+          void details.refetch();
         }}
       />
     );
