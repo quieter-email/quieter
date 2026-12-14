@@ -204,7 +204,7 @@ export const NewAgentInboxDialog = ({
                   </span>
                   {isHosted
                     ? ". A random ending keeps shared-domain addresses hard to guess."
-                    : "."}
+                    : ". This address stays reserved while your team holds the domain, even after you delete the mailbox."}
                 </Text>
                 {validationError === null ? null : (
                   <Text role="alert" tone="destructive">

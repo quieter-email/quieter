@@ -73,6 +73,7 @@ const encryptionKeys = ({
       JSON.stringify(["quieter:agent-webhook:v1", id, credentialId, mailboxId])
     )
     .digest("hex");
+  // The shared crypto helper calls its single v1 encryption key legacyKey.
   return { legacyKey: key };
 };
 

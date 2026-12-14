@@ -170,44 +170,41 @@ export const agentInboxUsage = async (
   return usage;
 };
 
+export const inboxCredential = and(
+  eq(agentCredential.id, agentInbox.credentialId),
+  eq(agentCredential.organizationId, agentInbox.organizationId)
+);
+export const connectedAgentMailbox = and(
+  eq(mailbox.id, agentInbox.mailboxId),
+  eq(mailbox.emailAddress, agentInbox.emailAddress),
+  eq(mailbox.organizationId, agentInbox.organizationId),
+  eq(mailbox.provider, "managed"),
+  eq(mailbox.status, "connected")
+);
+export const agentInboxFields = {
+  createdAt: agentInbox.createdAt,
+  credentialId: agentInbox.credentialId,
+  emailAddress: agentInbox.emailAddress,
+  expiresAt: agentInbox.expiresAt,
+  mailboxId: mailbox.id,
+  retiredAt: agentInbox.retiredAt,
+};
+
 export const ownedInboxQuery = (
   database: Pick<DatabaseTransaction, "select"> = db
 ) =>
   database
     .select({
+      ...agentInboxFields,
       canSend: agentCredential.canSend,
-      createdAt: agentInbox.createdAt,
-      credentialExpiresAt: agentCredential.expiresAt,
-      credentialId: agentCredential.id,
-      credentialName: agentCredential.name,
-      credentialRevokedAt: agentCredential.revokedAt,
       domainId: agentInbox.domainId,
-      emailAddress: agentInbox.emailAddress,
-      expiresAt: agentInbox.expiresAt,
-      mailboxId: mailbox.id,
       organizationId: agentCredential.organizationId,
-      retiredAt: agentInbox.retiredAt,
       userId: agentCredential.userId,
     })
     .from(agentInbox)
-    .innerJoin(
-      agentCredential,
-      and(
-        eq(agentCredential.id, agentInbox.credentialId),
-        eq(agentCredential.organizationId, agentInbox.organizationId)
-      )
-    )
+    .innerJoin(agentCredential, inboxCredential)
     .innerJoin(member, agentMembership)
-    .innerJoin(
-      mailbox,
-      and(
-        eq(mailbox.id, agentInbox.mailboxId),
-        eq(mailbox.emailAddress, agentInbox.emailAddress),
-        eq(mailbox.organizationId, agentInbox.organizationId),
-        eq(mailbox.provider, "managed"),
-        eq(mailbox.status, "connected")
-      )
-    )
+    .innerJoin(mailbox, connectedAgentMailbox)
     .innerJoin(
       mailboxGrant,
       and(

@@ -56,7 +56,7 @@ if (file) {
 
 Use `inbox.emailAddress` to receive mail. By default, Quieter generates a unique address like `research-27c32af80e61@agents.quieter.dev`. Add `domain: "example.com"` to request `research@example.com` on an authorized domain. If that address is taken, choose another name.
 
-Omit `expiresIn` for a permanent inbox. For a temporary inbox, use whole hours or days from `1h` to `30d`. Call `agent.inboxes.update({ mailboxId, expiresIn: "7d" })` to extend its life or pass `expiresIn: null` to keep it. Use `agent.inboxes.retire({ mailboxId })` to stop delivery and agent access. The human owner keeps the mail history.
+Omit `expiresIn` for a permanent inbox. For a temporary inbox, use whole hours or days from `1h` to `30d`. Call `agent.inboxes.update({ mailboxId, expiresIn: "7d" })` to extend its life or pass `expiresIn: null` to keep it. Use `agent.inboxes.retire({ mailboxId })` to stop delivery and agent access. The human owner keeps the mail history. Custom addresses stay reserved for the current domain claim even after mailbox deletion. This prevents a different agent or a catch-all inbox from receiving future account recovery messages.
 
 ### Read mail and reply
 
@@ -94,7 +94,7 @@ await agent.inboxes.send({
 
 Pass a `signal` to cancel the wait. Cancellation needs `AbortSignal.any` (Node.js 20.3 or later). The default timeout is one minute. Use whole seconds or minutes up to 24 hours. A timeout raises `TimeoutError`. Polling honors HTTP 429 responses and counts against your agent's request limit.
 
-Before creating an inbox or sending mail, save a UUID as `operationId` for the job. The SDK generates one if omitted. A successful response includes `operationId`. On an HTTP or transport error, read `error.idempotencyKey` and retry with that same `operationId` and unchanged input. The SDK never retries writes automatically.
+Before creating an inbox or sending mail, save a UUID as `operationId` for the job. The SDK generates one if omitted. A successful response includes `operationId`. On an HTTP or transport error, read `error.idempotencyKey` and retry with that same `operationId` and unchanged input. The SDK never retries writes automatically. Retry sends only within seven days of the first attempt. After that, the receipt can expire and another attempt can send and charge again.
 
 ### Subscribe to incoming mail
 
@@ -104,7 +104,7 @@ For each POST, reject timestamps more than five minutes from the current time. C
 
 A `message.received` event contains `id`, `mailboxId`, `messageId` and `threadId`. Deduplicate events by `id`. Return a 2xx response after recording the event. Use `agent.inboxes.thread` to retrieve the message.
 
-Notifications are best effort. A subscription holds up to 100 pending events. New events can be skipped while the queue is full. Use search to catch up after outages. Return HTTP 410 to unsubscribe.
+Notifications are best effort. A subscription holds up to 100 pending events. New events can be skipped while the queue is full. Periodically call `search` with `receivedAfter` set to the last processed receipt time. Allow a short overlap and deduplicate by message ID to catch up after outages. Return HTTP 410 to unsubscribe.
 
 ## Recover a transactional send
 

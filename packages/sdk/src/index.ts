@@ -131,11 +131,14 @@ export class Quieter {
     headers.set("authorization", `Bearer ${this.#apiKey}`);
     headers.set(API_VERSION_HEADER, API_COMPATIBILITY_DATE);
     let response: Response;
+    let json: unknown;
     try {
       response = await this.#fetch(
         typeof path === "string" ? new URL(path.slice(1), this.baseUrl) : path,
         { method: "GET", ...init, headers }
       );
+      json = await response.json().catch(() => null);
+      init.signal?.throwIfAborted();
     } catch (error) {
       if (idempotencyKey !== undefined) {
         throw new QuieterTransportError(
@@ -146,8 +149,6 @@ export class Quieter {
       }
       throw error;
     }
-    const json: unknown = await response.json().catch(() => null);
-    init.signal?.throwIfAborted();
     if (!response.ok) {
       const error = z
         .object({

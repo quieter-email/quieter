@@ -82,7 +82,7 @@ Expect `verified: true` and a retry time about 30 seconds ahead. Run `vp run dev
 
 ## Access and delivery limits
 
-Admins manage their own keys. Team owners can also inspect key metadata and inbox addresses across the team, revoke any key and retire any inbox. Only the issuer can change sending, create inboxes under that key or extend their lifetime in settings. Reading mail still requires an explicit mailbox grant.
+Admins manage their own keys. Team owners can also inspect key metadata and inbox addresses across the team, turn off sending, revoke any key and retire any inbox. Only the issuer can turn on sending, create inboxes under that key or extend their lifetime in settings. Reading mail still requires an explicit mailbox grant.
 
 Removing an issuer or taking away their last manager role revokes their keys and retires their inboxes, including any kept after an earlier revocation. A later promotion does not restore access. When the issuer leaves, their mailbox grant ends. If a retired inbox has no remaining owner, a team manager can assign one in **Mailboxes**. Transferred mailboxes retain their owners. Deleting a team clears custom reservations and removes team and request identifiers from hosted address reservations.
 

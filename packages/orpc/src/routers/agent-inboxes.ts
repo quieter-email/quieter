@@ -7,6 +7,7 @@ import {
   agentCredential,
   agentInbox,
   agentWebhook,
+  mailbox,
   mailDomain,
   user,
 } from "@quieter/database/schema";
@@ -22,7 +23,9 @@ import {
   activeInbox,
   lockAgentManager,
   agentInboxLimit,
-  ownedInboxQuery,
+  connectedAgentMailbox,
+  agentInboxFields,
+  inboxCredential,
 } from "../agent-inboxes/access";
 import {
   availableDomain,
@@ -193,8 +196,28 @@ export const agentInboxesRouter = {
       )
       .limit(pageSize + 1)
       .offset(input.keyPage * pageSize);
-    const inboxes = await ownedInboxQuery()
-      .where(scope)
+    // Oversight includes retained archives after the issuer leaves. It never grants mail access.
+    const inboxes = await db
+      .select({
+        ...agentInboxFields,
+        canSend: agentCredential.canSend,
+        credentialExpiresAt: agentCredential.expiresAt,
+        credentialName: agentCredential.name,
+        credentialRevokedAt: agentCredential.revokedAt,
+        issuerMemberId: agentCredential.memberId,
+      })
+      .from(agentInbox)
+      .innerJoin(mailbox, connectedAgentMailbox)
+      .leftJoin(agentCredential, inboxCredential)
+      .where(
+        and(
+          eq(agentInbox.organizationId, organizationId),
+          isOwner ? undefined : eq(agentCredential.memberId, memberId),
+          input.credentialId
+            ? eq(agentInbox.credentialId, input.credentialId)
+            : undefined
+        )
+      )
       .orderBy(
         desc(sql`${activeInbox}`),
         desc(agentInbox.createdAt),
@@ -203,11 +226,13 @@ export const agentInboxesRouter = {
       .limit(pageSize + 1)
       .offset(input.inboxPage * pageSize);
     const domains = await db
-      .select({ domain: mailDomain.domain, id: mailDomain.id })
+      .select({
+        available: sql<boolean>`coalesce(${availableDomain},false)`,
+        domain: mailDomain.domain,
+        id: mailDomain.id,
+      })
       .from(mailDomain)
-      .where(
-        and(eq(mailDomain.organizationId, organizationId), availableDomain)
-      )
+      .where(eq(mailDomain.organizationId, organizationId))
       .orderBy(asc(mailDomain.domain));
     const usage = await agentInboxUsage(organizationId);
     return {
@@ -220,21 +245,22 @@ export const agentInboxesRouter = {
         expiresAt: row.expiresAt?.toISOString() ?? null,
         revokedAt: row.revokedAt?.toISOString() ?? null,
       })),
-      domains,
+      domains: domains.filter((domain) => domain.available),
       hasMoreInboxes: inboxes.length > pageSize,
       hasMoreKeys: credentials.length > pageSize,
       inboxes: inboxes.slice(0, pageSize).map((row) => ({
         ...inboxSummary(row),
         credential: {
-          canSend: row.canSend,
+          canSend: row.canSend === true,
           expiresAt: row.credentialExpiresAt?.toISOString() ?? null,
-          name: row.credentialName,
+          name: row.credentialName ?? "Former agent key",
           revokedAt: row.credentialRevokedAt?.toISOString() ?? null,
         },
-        issuedByYou: row.userId === owner.userId,
+        issuedByYou: row.issuerMemberId === memberId,
       })),
       limit: await agentInboxLimit(organizationId),
       platformEnabled: serverEnv.QUIETER_AGENT_INBOXES_ENABLED === true,
+      unavailableDomains: domains.filter((domain) => !domain.available),
     };
   }),
   retire: admin(team.extend(agentInboxInputs.retire.shape)).handler(
@@ -281,30 +307,38 @@ export const agentInboxesRouter = {
       })
   ),
   setSending: admin(key.extend({ canSend: z.boolean() })).handler(
-    async ({ context: { memberId, owner }, input }) => {
-      if (input.canSend && !(await agentInboxLimit(owner.organizationId))) {
-        throw new ORPCError("FORBIDDEN", {
-          message: "Agent inboxes require Managed or Pro.",
-        });
-      }
-      const [changed] = await db
-        .update(agentCredential)
-        .set({ canSend: input.canSend })
-        .where(
-          and(
-            eq(agentCredential.id, input.credentialId),
-            eq(agentCredential.memberId, memberId),
-            activeCredential
+    async ({ context: { owner }, input }) =>
+      await db.transaction(async (tx) => {
+        const { isOwner, memberId } = await lockAgentManager(tx, owner);
+        if (
+          input.canSend &&
+          !(await agentInboxLimit(owner.organizationId, tx))
+        ) {
+          throw new ORPCError("FORBIDDEN", {
+            message: "Agent inboxes require Managed or Pro.",
+          });
+        }
+        const [changed] = await tx
+          .update(agentCredential)
+          .set({ canSend: input.canSend })
+          .where(
+            and(
+              eq(agentCredential.id, input.credentialId),
+              eq(agentCredential.organizationId, owner.organizationId),
+              isOwner && !input.canSend
+                ? undefined
+                : eq(agentCredential.memberId, memberId),
+              activeCredential
+            )
           )
-        )
-        .returning({ id: agentCredential.id });
-      if (changed === undefined) {
-        throw new ORPCError("NOT_FOUND", {
-          message: "Active agent key not found.",
-        });
-      }
-      return { ok: true };
-    }
+          .returning({ id: agentCredential.id });
+        if (changed === undefined) {
+          throw new ORPCError("NOT_FOUND", {
+            message: "Active agent key not found.",
+          });
+        }
+        return { ok: true };
+      })
   ),
   update: admin(team.extend(agentInboxInputs.update.shape)).handler(
     async ({ context: { owner }, input }) =>

@@ -617,7 +617,17 @@ const resolveInboundManagedTargets = async (
       )
     )
     .where(
-      and(inArray(agentInbox.emailAddress, envelope), currentAgentReservation)
+      and(
+        inArray(agentInbox.emailAddress, envelope),
+        currentAgentReservation,
+        // A later custom reservation must not suppress the original route check.
+        acceptedAt === undefined
+          ? undefined
+          : or(
+              isNull(agentInbox.domainId),
+              lte(agentInbox.createdAt, acceptedAt)
+            )
+      )
     );
   const reserved = new Set(reservations.map((entry) => entry.emailAddress));
   const recipients = envelope.filter(

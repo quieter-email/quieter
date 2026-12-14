@@ -42,7 +42,7 @@ import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -151,6 +151,25 @@ const describeInbox = (inbox: AgentInbox, now: number, showKey: boolean) => {
     parts.push("key revoked");
   }
   const lead = parts.join(", ");
+  if (status === "retired" && !inbox.issuedByYou) {
+    return (
+      <>
+        {lead && `${lead}. `}
+        <Link
+          to="/settings"
+          search={(previous) => ({
+            ...previous,
+            agentKeyId: "",
+            mailboxId: inbox.mailboxId,
+            mailboxView: "list",
+            tab: "mailboxes",
+          })}
+        >
+          View mailbox settings
+        </Link>
+      </>
+    );
+  }
   return `${lead === "" ? "" : `${lead}. `}Existing mailbox access stays in place.`;
 };
 
@@ -426,6 +445,14 @@ const AgentKeyDetailPage = ({
   const status = getAgentCredentialStatus(credential, now);
   const isActive = status === "active";
   const domains = getAgentCredentialDomains(credential, overview);
+  const unavailable = [
+    ...(credential.allowPlatform && !overview.platformEnabled
+      ? [AGENT_INBOX_DOMAIN]
+      : []),
+    ...overview.unavailableDomains
+      .filter((domain) => credential.domainIds.includes(domain.id))
+      .map((domain) => domain.domain),
+  ];
   const { inboxes } = overview;
   let newInboxReason: string | null = null;
   if (!isActive) {
@@ -491,7 +518,7 @@ const AgentKeyDetailPage = ({
               <SendingSwitch
                 credential={credential}
                 disabled={
-                  !credential.issuedByYou ||
+                  (!credential.issuedByYou && !credential.canSend) ||
                   !isActive ||
                   (!overview.limit && !credential.canSend)
                 }
@@ -504,7 +531,12 @@ const AgentKeyDetailPage = ({
             sending limits.
           </SettingsRow>
           <SettingsRow title="Allowed domains">
-            {domains.length === 0 ? "None available" : domains.join(", ")}
+            {[...domains, ...unavailable].join(", ") || "None available"}
+            {unavailable.length > 0 && (
+              <span className="block">
+                Unavailable for new inboxes: {unavailable.join(", ")}
+              </span>
+            )}
           </SettingsRow>
           <SettingsRow title="Key expiry">
             {credential.expiresAt === null
