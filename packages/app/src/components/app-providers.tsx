@@ -10,7 +10,10 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { bindMailCache } from "@quieter/app/lib/mail-cache-lifecycle";
 import { disposeMailMutations } from "@quieter/app/lib/mail-mutations";
 import { useMailUpdates } from "@quieter/app/lib/mail-updates";
-import { shouldRetryOrpcError } from "@quieter/app/lib/orpc-errors";
+import {
+  getBlockingQueryError,
+  shouldRetryOrpcError,
+} from "@quieter/app/lib/orpc-errors";
 import { bindPreviewSession } from "@quieter/app/lib/preview-session";
 import {
   clearQueryPersistence,
@@ -30,7 +33,11 @@ import {
 import type { SessionUser } from "@quieter/app/session-user";
 import { LinkButton } from "@quieter/ui/button";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryCache,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PropsWithChildren } from "react";
@@ -62,6 +69,18 @@ const SessionQueryProvider = ({
           retry: shouldRetryOrpcError,
         },
       },
+      queryCache: new QueryCache({
+        onError(error, query) {
+          if (
+            query.meta?.clearOnAccessLoss === true &&
+            query.state.data !== undefined &&
+            getBlockingQueryError({ data: query.state.data, error })
+          ) {
+            // A later network error replaces the denial, but must never restore denied data.
+            query.setState({ data: undefined, dataUpdatedAt: 0 });
+          }
+        },
+      }),
     });
     bindPreviewSession(client, sessionId);
     if (userId && !sessionUnresolved) {

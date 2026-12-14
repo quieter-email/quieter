@@ -52,6 +52,7 @@ const MAILBOX_METADATA_STALE_MS = 1000 * 60;
 export const mailboxesQueryOptions = (enabled = true) =>
   queryOptions<MailboxManifest>({
     enabled,
+    meta: { clearOnAccessLoss: true },
     networkMode: "offlineFirst",
     persister: queryPersister.persisterFn,
     queryFn: async ({ client, signal }) => {

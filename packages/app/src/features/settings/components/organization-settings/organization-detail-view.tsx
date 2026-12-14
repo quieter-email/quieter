@@ -66,8 +66,7 @@ export const OrganizationDetailView = ({
   const fullOrganizationError = getBlockingQueryError(details);
   const billingQuery = useQuery(userBillingQueryOptions());
   const { data: billing, isPending: isBillingPending } = billingQuery;
-  const isBillingError = getBlockingQueryError(billingQuery) !== null;
-  const isBillingSuccess = !isBillingPending && !isBillingError;
+  const { isError: isBillingError, isSuccess: isBillingSuccess } = billingQuery;
   const activeMember =
     fullOrganization?.members.find((member) => member.userId === userId) ??
     null;
@@ -181,6 +180,17 @@ export const OrganizationDetailView = ({
   }
 
   if (view === "api-keys") {
+    const billingError = getBlockingQueryError(billingQuery);
+    if (billingError) {
+      return (
+        <SettingsErrorState
+          message="Could not load billing access."
+          onRetry={() => {
+            void billingQuery.refetch();
+          }}
+        />
+      );
+    }
     return (
       <ApiKeysView
         billingAccessUnknown={billingAccessUnknown}

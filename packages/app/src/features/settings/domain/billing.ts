@@ -17,6 +17,7 @@ const billingDateFormatter = new Intl.DateTimeFormat("en", {
 
 export const userBillingQueryOptions = () =>
   queryOptions({
+    meta: { clearOnAccessLoss: true },
     queryFn: async ({ signal }) =>
       await rpc.billing.overview(undefined, { signal }),
     queryKey: USER_BILLING_QUERY_KEY,

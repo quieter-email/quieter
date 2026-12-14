@@ -9,14 +9,17 @@ import {
 } from "@hugeicons/core-free-icons";
 import { runDetached } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import {
+  getKeyResetOptions,
   getOrganizationApiKeysQueryKey,
   organizationApiKeysQueryOptions,
 } from "@quieter/app/features/settings/components/organization-settings/api-keys";
+import type { OrganizationApiKey } from "@quieter/app/features/settings/components/organization-settings/api-keys";
 import { BillingAccessNotice } from "@quieter/app/features/settings/components/organization-settings/billing-access-notice";
 import { formatCount } from "@quieter/app/features/settings/components/organization-settings/domain";
 import type { FullOrganization } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { MutedActionButton } from "@quieter/app/features/settings/components/organization-settings/settings-row";
 import {
+  SettingsErrorState,
   SettingsLoadingState,
   SettingsPageHeader,
   SettingsRow,
@@ -32,7 +35,6 @@ import {
 import {
   ORGANIZATION_API_KEY_CONFIG_ID,
   ORGANIZATION_API_KEY_MAX_EXPIRATION_DAYS,
-  ORGANIZATION_API_KEY_MIN_EXPIRATION_DAYS,
 } from "@quieter/auth/organization-api-key";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import {
@@ -80,17 +82,6 @@ import { z } from "zod";
 
 import { useExpiryClock } from "./use-expiry-clock";
 
-type OrganizationApiKey = {
-  createdAt: Date;
-  enabled: boolean;
-  expiresAt: Date | null;
-  id: string;
-  lastRequest: Date | null;
-  name: string | null;
-  prefix: string | null;
-  start: string | null;
-};
-
 const getMutationErrorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
@@ -123,28 +114,6 @@ const formatApiKeyDate = (value: Date | string | null) => {
 
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? "Unknown" : dateFormatter.format(date);
-};
-
-const getKeyResetOptions = (apiKey: OrganizationApiKey) => {
-  if (!apiKey.enabled) {
-    return { reason: "This key is disabled. Create a new key instead." };
-  }
-  if (apiKey.expiresAt === null) {
-    return { expiresIn: null, reason: null };
-  }
-  const expiresIn = Math.floor(
-    (new Date(apiKey.expiresAt).getTime() - Date.now()) / 1000
-  );
-  if (
-    !Number.isFinite(expiresIn) ||
-    expiresIn < ORGANIZATION_API_KEY_MIN_EXPIRATION_DAYS * SECONDS_PER_DAY
-  ) {
-    return {
-      reason:
-        "Reset requires at least one day remaining. Create a new key instead.",
-    };
-  }
-  return { expiresIn, reason: null };
 };
 
 const formatApiKeyPreview = (apiKey: OrganizationApiKey) => {
@@ -258,12 +227,19 @@ export const CreatedApiKeyReveal = ({
   </>
 );
 
-const CreateApiKeyDialog = ({ organizationId }: { organizationId: string }) => {
+const CreateApiKeyDialog = ({
+  organizationId,
+  disabledReason,
+}: {
+  organizationId: string;
+  disabledReason: string | null;
+}) => {
   const [open, setOpen] = useState(false);
   const [createdKey, setCreatedKey] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const createMutation = useMutation({
+    gcTime: 0,
     mutationFn: async (input: {
       expiresIn: number | null;
       name: string;
@@ -305,6 +281,9 @@ const CreateApiKeyDialog = ({ organizationId }: { organizationId: string }) => {
       name: "",
     },
     onSubmit: async ({ value }) => {
+      if (disabledReason !== null) {
+        return;
+      }
       setSubmitError(null);
       const expiration = expirationOptions.find(
         (option) => option.value === value.expiration
@@ -335,6 +314,7 @@ const CreateApiKeyDialog = ({ organizationId }: { organizationId: string }) => {
     },
   });
   const resetDialog = () => {
+    createMutation.reset();
     setCreatedKey(null);
     setSubmitError(null);
     form.reset({
@@ -342,6 +322,16 @@ const CreateApiKeyDialog = ({ organizationId }: { organizationId: string }) => {
       name: "",
     });
   };
+
+  if (disabledReason && !open) {
+    return (
+      <MutedActionButton
+        icon={<Icon aria-hidden icon={Key02Icon} />}
+        label="Create"
+        reason={disabledReason}
+      />
+    );
+  }
 
   return (
     <>
@@ -464,16 +454,21 @@ const CreateApiKeyDialog = ({ organizationId }: { organizationId: string }) => {
                   )}
                 </form.Field>
 
-                {submitError === null ? null : (
-                  <Text tone="destructive">{submitError}</Text>
-                )}
+                {disabledReason || submitError ? (
+                  <Text tone="destructive">
+                    {disabledReason ?? submitError}
+                  </Text>
+                ) : null}
               </DialogBody>
 
               <DialogFooter>
                 <DialogCloseButton disabled={createMutation.isPending}>
                   Cancel
                 </DialogCloseButton>
-                <Button disabled={createMutation.isPending} type="submit">
+                <Button
+                  disabled={createMutation.isPending || disabledReason !== null}
+                  type="submit"
+                >
                   {createMutation.isPending ? (
                     <Icon aria-hidden animation="spin" icon={Loading03Icon} />
                   ) : (
@@ -501,19 +496,26 @@ const CreateApiKeyDialog = ({ organizationId }: { organizationId: string }) => {
 
 const ResetApiKeyDialog = ({
   apiKey,
+  canReset,
+  onClosed,
   organizationId,
 }: {
   apiKey: OrganizationApiKey;
+  canReset: boolean;
+  onClosed: () => void;
   organizationId: string;
 }) => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [replacement, setReplacement] = useState<{
     key: string;
     revoked: boolean;
   } | null>(null);
   const queryClient = useQueryClient();
-  const { reason } = getKeyResetOptions(apiKey);
+  const reason = canReset
+    ? getKeyResetOptions(apiKey).reason
+    : "Reset is currently unavailable.";
   const resetMutation = useMutation({
+    gcTime: 0,
     mutationFn: async (expiresIn: number | null) => {
       const createResponse = await authClient.apiKey.create({
         configId: ORGANIZATION_API_KEY_CONFIG_ID,
@@ -572,7 +574,6 @@ const ResetApiKeyDialog = ({
   const closeDialog = async () => {
     const shouldRefresh = replacement !== null;
     setOpen(false);
-    setReplacement(null);
     if (shouldRefresh) {
       try {
         await queryClient.invalidateQueries({
@@ -591,35 +592,17 @@ const ResetApiKeyDialog = ({
           details.cancel();
           return;
         }
-        if (nextOpen) {
-          setOpen(true);
-          return;
+        if (!nextOpen) {
+          runDetached(closeDialog);
         }
-        runDetached(closeDialog);
+      }}
+      onOpenChangeComplete={(isOpen) => {
+        if (!isOpen) {
+          onClosed();
+        }
       }}
       open={open}
     >
-      <IconButtonTooltip label={reason ?? "Reset key"}>
-        <Button
-          aria-label={
-            reason === null ? "Reset key" : `Reset unavailable: ${reason}`
-          }
-          disabled={resetMutation.isPending || reason !== null}
-          onClick={() => {
-            setOpen(true);
-          }}
-          size="icon-sm"
-          type="button"
-          variant="destructive"
-        >
-          <Icon
-            aria-hidden
-            animation={resetMutation.isPending ? "spin" : undefined}
-            icon={resetMutation.isPending ? Loading03Icon : Refresh01Icon}
-          />
-        </Button>
-      </IconButtonTooltip>
-
       <AlertDialogContent>
         {replacement === null ? (
           <>
@@ -821,80 +804,100 @@ const DeleteApiKeyDialog = ({
   );
 };
 
+const ResetApiKeyButton = ({
+  apiKey,
+  onReset,
+}: {
+  apiKey: OrganizationApiKey;
+  onReset: (key: OrganizationApiKey) => void;
+}) => {
+  const { reason } = getKeyResetOptions(apiKey);
+  return (
+    <IconButtonTooltip label={reason ?? "Reset key"}>
+      <Button
+        aria-label={
+          reason === null ? "Reset key" : `Reset unavailable: ${reason}`
+        }
+        disabled={reason !== null}
+        onClick={() => {
+          onReset(apiKey);
+        }}
+        size="icon-sm"
+        type="button"
+        variant="destructive"
+      >
+        <Icon aria-hidden icon={Refresh01Icon} />
+      </Button>
+    </IconButtonTooltip>
+  );
+};
+
 const ApiKeysListSection = ({
   apiKeys,
   canManageApiKeys,
   billingAccess,
-  errorMessage,
-  isError,
-  isPending,
   organizationId,
 }: {
   apiKeys: OrganizationApiKey[];
   canManageApiKeys: boolean;
   billingAccess: "active" | "paused" | "unknown";
-  errorMessage: string | undefined;
-  isError: boolean;
-  isPending: boolean;
   organizationId: string;
 }) => {
   const now = useExpiryClock(apiKeys);
-  if (isPending) {
-    return <SettingsLoadingState label="Loading API keys" />;
-  }
-  if (isError) {
-    return (
-      <p
-        className={cn(
-          "text-body text-destructive",
-          settingsSurfaceVariants({ variant: "padding" })
-        )}
-      >
-        {errorMessage ?? "Could not load API keys."}
-      </p>
-    );
-  }
-  if (apiKeys.length === 0) {
-    return (
-      <p
-        className={cn(
-          "text-center text-body text-muted-fg",
-          settingsSurfaceVariants({ variant: "padding" })
-        )}
-      >
-        No API keys.
-      </p>
-    );
-  }
+  const [resetKey, setResetKey] = useState<OrganizationApiKey | null>(null);
+  const currentKey = resetKey && apiKeys.find((key) => key.id === resetKey.id);
   return (
-    <SettingsRows>
-      {apiKeys.map((apiKey) => (
-        <SettingsRow
-          action={
-            canManageApiKeys ? (
-              <div className="flex items-center gap-1">
-                {billingAccess === "active" && (
-                  <ResetApiKeyDialog
-                    apiKey={apiKey}
-                    organizationId={organizationId}
-                  />
-                )}
-                <DeleteApiKeyDialog
-                  apiKey={apiKey}
-                  organizationId={organizationId}
-                />
-              </div>
-            ) : undefined
-          }
-          icon={<Icon aria-hidden icon={Key02Icon} />}
-          key={apiKey.id}
-          title={apiKey.name ?? "API key"}
+    <>
+      {resetKey && canManageApiKeys && (
+        <ResetApiKeyDialog
+          apiKey={currentKey ?? resetKey}
+          canReset={billingAccess === "active" && currentKey !== undefined}
+          onClosed={() => {
+            setResetKey(null);
+          }}
+          organizationId={organizationId}
+        />
+      )}
+      {apiKeys.length === 0 ? (
+        <p
+          className={cn(
+            "text-center text-body text-muted-fg",
+            settingsSurfaceVariants({ variant: "padding" })
+          )}
         >
-          <span className="font-mono">{formatApiKeyPreview(apiKey)}</span>
-          {`. ${billingAccess === "paused" ? "Paused, subscription required" : formatApiKeyMeta(apiKey, now)}`}
-        </SettingsRow>
-      ))}
-    </SettingsRows>
+          No API keys.
+        </p>
+      ) : (
+        <SettingsRows>
+          {apiKeys.map((apiKey) => (
+            <SettingsRow
+              action={
+                canManageApiKeys ? (
+                  <div className="flex items-center gap-1">
+                    {billingAccess === "active" && (
+                      <ResetApiKeyButton
+                        apiKey={apiKey}
+                        onReset={setResetKey}
+                      />
+                    )}
+                    <DeleteApiKeyDialog
+                      apiKey={apiKey}
+                      organizationId={organizationId}
+                    />
+                  </div>
+                ) : undefined
+              }
+              icon={<Icon aria-hidden icon={Key02Icon} />}
+              key={apiKey.id}
+              title={apiKey.name ?? "API key"}
+            >
+              <span className="font-mono">{formatApiKeyPreview(apiKey)}</span>
+              {`. ${billingAccess === "paused" ? "Paused, subscription required" : formatApiKeyMeta(apiKey, now)}`}
+            </SettingsRow>
+          ))}
+        </SettingsRows>
+      )}
+    </>
   );
 };
 
@@ -931,13 +934,21 @@ export const ApiKeysView = ({
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader
         action={
-          manageApiKeysReason === null && !apiKeysError ? (
-            <CreateApiKeyDialog organizationId={organization.id} />
+          canManageApiKeys && !apiKeysError && keys.data ? (
+            <CreateApiKeyDialog
+              disabledReason={manageApiKeysReason}
+              organizationId={organization.id}
+            />
           ) : (
             <MutedActionButton
               icon={<Icon aria-hidden icon={Key02Icon} />}
               label="Create"
-              reason={manageApiKeysReason ?? "Could not load API keys."}
+              reason={
+                manageApiKeysReason ??
+                (keys.isPending
+                  ? "Loading API keys…"
+                  : "Could not load API keys.")
+              }
             />
           )
         }
@@ -952,15 +963,23 @@ export const ApiKeysView = ({
         apiKeys.length > 0 && (
           <BillingAccessNotice organizationId={organization.id} />
         )}
-      <ApiKeysListSection
-        billingAccess={billingAccess}
-        apiKeys={apiKeys}
-        canManageApiKeys={canManageApiKeys}
-        errorMessage={apiKeysError?.message}
-        isError={apiKeysError !== null}
-        isPending={keys.isPending}
-        organizationId={organization.id}
-      />
+      {apiKeysError && (
+        <SettingsErrorState
+          message={apiKeysError.message ?? "Could not load API keys."}
+          onRetry={() => {
+            void keys.refetch();
+          }}
+        />
+      )}
+      {keys.isPending && <SettingsLoadingState label="Loading API keys" />}
+      {!apiKeysError && keys.data && (
+        <ApiKeysListSection
+          billingAccess={billingAccess}
+          apiKeys={apiKeys}
+          canManageApiKeys={canManageApiKeys}
+          organizationId={organization.id}
+        />
+      )}
     </div>
   );
 };

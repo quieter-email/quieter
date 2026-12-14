@@ -219,6 +219,7 @@ export const sendOrganizationInvitation = async (input: {
 
 export const fullOrganizationQueryOptions = (organizationId: string) =>
   queryOptions({
+    meta: { clearOnAccessLoss: true },
     queryFn: async () => await loadFullOrganization(organizationId),
     queryKey: getFullOrganizationQueryKey(organizationId),
     staleTime: 30_000,
