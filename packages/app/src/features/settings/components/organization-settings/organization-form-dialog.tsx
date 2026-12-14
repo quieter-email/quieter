@@ -37,10 +37,12 @@ export const OrganizationFormDialog = ({
   organization,
   open: controlledOpen,
   onOpenChange,
+  onCreated,
 }: {
   organization?: Pick<OrganizationSummary, "id" | "name" | "slug">;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onCreated?: (organizationId: string) => void;
 }) => {
   const queryClient = useQueryClient();
   const organizationsState = authClient.useListOrganizations();
@@ -73,19 +75,16 @@ export const OrganizationFormDialog = ({
           { cause: response.error }
         );
       }
-      return response;
+      return response.data;
     },
     mutationKey: ["auth", "organization", isEditing ? "update" : "create"],
     onSuccess: async () => {
-      if (!organization) {
-        await organizationsState.refetch();
-        return;
-      }
       await Promise.all([
         organizationsState.refetch(),
-        queryClient.invalidateQueries({
-          queryKey: getFullOrganizationQueryKey(organization.id),
-        }),
+        organization &&
+          queryClient.invalidateQueries({
+            queryKey: getFullOrganizationQueryKey(organization.id),
+          }),
         queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
         queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY }),
       ]);
@@ -105,13 +104,16 @@ export const OrganizationFormDialog = ({
       }
 
       try {
-        await organizationMutation.mutateAsync({
+        const team = await organizationMutation.mutateAsync({
           name: value.name.trim(),
           slug: nextSlug,
         });
         setOpen(false);
         setSubmitError(null);
         form.reset(defaultValues);
+        if (!isEditing) {
+          onCreated?.(team.id);
+        }
       } catch (mutationError) {
         if (isEditing) {
           toastError(mutationError, { boundary: "team-settings" });

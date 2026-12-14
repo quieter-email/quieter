@@ -63,7 +63,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 const consoleStatusLabel = (
   status: MessageDeliveryEvent["eventType"] | null
@@ -246,6 +246,8 @@ const EmailDetail = ({
             <IconButtonTooltip label="Back to emails">
               <Button
                 aria-label="Back to emails"
+                // oxlint-disable-next-line jsx-a11y/no-autofocus -- Opening a delivery moves focus into the detail pane.
+                autoFocus
                 chrome="toolbar"
                 onClick={onClose}
                 size="icon-sm"
@@ -350,6 +352,8 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<string | null>(null);
   const [issuesOnly, setIssuesOnly] = useState(false);
+  const searchTrigger = useRef<HTMLButtonElement>(null);
+  const selectedRow = useRef<HTMLButtonElement | null>(null);
 
   const list = useInfiniteQuery({
     ...messagesQueryOptions(mailboxId, "sent", query),
@@ -389,6 +393,7 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
     setSearch(null);
     setQuery("");
     setSelectedId(null);
+    requestAnimationFrame(() => searchTrigger.current?.focus());
   };
 
   return (
@@ -408,6 +413,7 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
                   Emails
                 </Text>
                 <Button
+                  ref={searchTrigger}
                   chrome="toolbar"
                   onClick={() => {
                     setSearch("");
@@ -545,7 +551,8 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
                       selected?.id === message.id ? "true" : undefined
                     }
                     fullWidth
-                    onClick={() => {
+                    onClick={(event) => {
+                      selectedRow.current = event.currentTarget;
                       setSelectedId(message.id);
                     }}
                     size="auto"
@@ -611,6 +618,7 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
             message={selected}
             onClose={() => {
               setSelectedId(null);
+              requestAnimationFrame(() => selectedRow.current?.focus());
             }}
           />
         ) : (

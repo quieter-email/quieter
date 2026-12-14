@@ -410,7 +410,13 @@ export const ConsoleSidebar = ({
           );
         }}
       </WorkspaceSidebar>
-      <OrganizationFormDialog open={creating} onOpenChange={setCreating} />
+      <OrganizationFormDialog
+        open={creating}
+        onOpenChange={setCreating}
+        onCreated={(organizationId) => {
+          void navigate({ search: { organizationId }, to: "/console" });
+        }}
+      />
     </>
   );
 };
