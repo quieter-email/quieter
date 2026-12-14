@@ -6,8 +6,8 @@ import {
   ArrowRight01Icon,
   Download01Icon,
   File01Icon,
-  Folder01Icon,
   MinusSignIcon,
+  Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { reportActionError, toastError } from "@quieter/app/lib/error-toast";
 import type { MessageAttachment } from "@quieter/app/lib/mail";
@@ -56,7 +56,7 @@ export const AttachmentProofContext = createContext<
   ((file: ProofAttachment) => void) | null
 >(null);
 
-export const OpenInFilesContext = createContext<
+export const AttachmentSearchContext = createContext<
   ((file: ProofAttachment) => void) | null
 >(null);
 
@@ -402,7 +402,10 @@ type AttachmentProofProps = {
 };
 
 const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
-  const openInFiles = useContext(OpenInFilesContext);
+  const searchByAttachment = useContext(AttachmentSearchContext);
+  const searchLabel = attachment.fileName.trim()
+    ? "Search by filename"
+    : "Search attachments";
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(100);
   const { download, status } = useAttachmentDownload();
@@ -477,17 +480,17 @@ const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
             </Button>
           </IconButtonTooltip>
         </div>
-        {openInFiles && (
-          <IconButtonTooltip label="Open in Files">
+        {searchByAttachment && (
+          <IconButtonTooltip label={searchLabel}>
             <Button
-              aria-label="Open in Files"
+              aria-label={searchLabel}
               onClick={() => {
-                openInFiles(attachment);
+                searchByAttachment(attachment);
               }}
               size="icon-sm"
               variant="ghost"
             >
-              <Icon aria-hidden icon={Folder01Icon} />
+              <Icon aria-hidden icon={Search01Icon} />
             </Button>
           </IconButtonTooltip>
         )}

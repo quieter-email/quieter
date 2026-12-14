@@ -203,7 +203,18 @@ export const useMailReading = ({
       : null,
     focusSearch,
     handleCloseProof,
-    openInFiles: (file: ProofAttachment) => {
+    openProof:
+      reading && thread
+        ? (file: ProofAttachment) => {
+            if (file.mailboxId === mailboxId) {
+              hideAssistant();
+              setProofState({ file, thread });
+            }
+          }
+        : null,
+    proof,
+    reader,
+    searchByAttachment: (file: ProofAttachment) => {
       if (!mailboxId || file.mailboxId !== mailboxId) {
         return;
       }
@@ -223,16 +234,5 @@ export const useMailReading = ({
         { replace: false }
       );
     },
-    openProof:
-      reading && thread
-        ? (file: ProofAttachment) => {
-            if (file.mailboxId === mailboxId) {
-              hideAssistant();
-              setProofState({ file, thread });
-            }
-          }
-        : null,
-    proof,
-    reader,
   };
 };

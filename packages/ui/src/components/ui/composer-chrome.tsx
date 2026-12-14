@@ -227,7 +227,11 @@ export const ComposerFieldRow = ({
         {trailing}
       </div>
       {error === undefined ? null : (
-        <FieldError className="px-(--composer-field-inset) pb-2 pl-[calc(var(--composer-field-inset)+var(--composer-field-label-width)+var(--composer-field-gap))] text-caption">
+        <FieldError
+          className="px-(--composer-field-inset) pb-2 pl-[calc(var(--composer-field-inset)+var(--composer-field-label-width)+var(--composer-field-gap))] text-caption"
+          match
+          role="alert"
+        >
           {error}
         </FieldError>
       )}

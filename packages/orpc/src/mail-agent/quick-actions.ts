@@ -23,7 +23,10 @@ import { reportError } from "@quieter/observability";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 
-import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
+import {
+  getMailAutomationAiBudgetStatus,
+  mailAutomationAiRuntimeEnabled,
+} from "../mail-automation/ai-budget";
 import { enqueueMailDispatch } from "../mail-dispatch";
 import { publishMailUpdate } from "../mail-updates";
 import { signalGmailMailbox } from "../mailbox/gmail-mailbox-signal";
@@ -111,6 +114,7 @@ const canRetryRun = (
 
 export const listMailActions = async (input: ActionScope) => {
   const access = await assertAgentMailboxAccess(input);
+  const automationEnabled = mailAutomationAiRuntimeEnabled();
   const [quickActions, [reviewed], runs] = await Promise.all([
     db
       .select({
@@ -174,7 +178,7 @@ export const listMailActions = async (input: ActionScope) => {
     const run = latest.get(id);
     return run
       ? {
-          canRetry: canRetryRun(run, active),
+          canRetry: automationEnabled && canRetryRun(run, active),
           createdAt: run.createdAt,
           errorMessage: run.errorMessage,
           id: run.id,
@@ -216,6 +220,7 @@ export const listMailActions = async (input: ActionScope) => {
   ) {
     return {
       actions: actions.toSorted((a, b) => +b.createdAt - +a.createdAt),
+      automationEnabled,
       canManage: true,
     };
   }
@@ -249,6 +254,7 @@ export const listMailActions = async (input: ActionScope) => {
     actions: [...actions, ...reviewedActions].toSorted(
       (a, b) => +b.createdAt - +a.createdAt
     ),
+    automationEnabled,
     canManage: true,
   };
 };

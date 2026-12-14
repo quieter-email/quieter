@@ -322,13 +322,13 @@ const MailActionStatus = ({
 
 export const MailActionRow = ({
   action,
-  canDictate,
+  automationEnabled,
   canManage,
   mailboxId,
   onEdited,
 }: {
   action: MailAction;
-  canDictate: boolean;
+  automationEnabled: boolean;
   canManage: boolean;
   mailboxId: string;
   onEdited: () => void;
@@ -368,6 +368,7 @@ export const MailActionRow = ({
   const isReviewed = action.kind === "reviewed";
   const summary = describeActionRestrictions(action.restrictions);
   const rowBusy = toggle.isPending || update.isPending;
+  const toggleDisabled = rowBusy || (!action.enabled && !automationEnabled);
   const setEnabled = (enabled: boolean) => {
     if (enabled && isReviewed) {
       // Resuming re-activates the exact reviewed revision with its grants.
@@ -395,7 +396,8 @@ export const MailActionRow = ({
       // row being edited.
       <li className="rounded-section ring-1 ring-border">
         <ActionComposer
-          canDictate={canDictate}
+          canDictate={canManage && automationEnabled}
+          canSaveInstruction={automationEnabled || !action.enabled}
           focus={editing}
           initialInstruction={action.instruction}
           initialRestrictions={action.restrictions}
@@ -490,7 +492,8 @@ export const MailActionRow = ({
               <span className="truncate">{summary}</span>
             </Pill>
           )}
-          {action.enabled || action.status?.status === "needs_attention" ? (
+          {(automationEnabled && action.enabled) ||
+          action.status?.status === "needs_attention" ? (
             <MailActionStatus
               action={action}
               label={label}
@@ -498,7 +501,7 @@ export const MailActionRow = ({
             />
           ) : (
             <Text as="span" className="shrink-0" size="caption" tone="muted">
-              Paused
+              {action.enabled ? "Automation disabled" : "Paused"}
             </Text>
           )}
         </div>
@@ -507,7 +510,7 @@ export const MailActionRow = ({
         <Switch
           aria-label={`${action.enabled ? "Pause" : "Turn on"} ${label}`}
           checked={action.enabled}
-          disabled={!canManage || rowBusy}
+          disabled={!canManage || toggleDisabled}
           onCheckedChange={setEnabled}
           size="sm"
         >
@@ -541,7 +544,7 @@ export const MailActionRow = ({
                 Edit
               </DropdownMenuItem>
               <DropdownMenuItem
-                disabled={rowBusy}
+                disabled={toggleDisabled}
                 onSelect={() => {
                   setEnabled(!action.enabled);
                 }}

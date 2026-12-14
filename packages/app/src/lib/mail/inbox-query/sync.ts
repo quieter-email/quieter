@@ -231,8 +231,10 @@ const refreshMessagesPages = async (
     options.preserveHistoryId ?? currentMessages?.pages[0]?.historyId;
   const oldChangeVersion = currentMessages?.pages[0]?.changeVersion;
   const preserveUnrefreshedPages = options.preserveUnrefreshedPages !== false;
-  // Sandbox lists return individual messages; every other list returns one row per thread.
-  const rowScope = isSandboxMailboxId(mailboxId) ? "message" : "thread";
+  const rowScope =
+    mailbox === "drafts" || isSandboxMailboxId(mailboxId)
+      ? "message"
+      : "thread";
   let pageToken: string | undefined;
   // Intermediate publications hide the tail continuation until the refresh settles.
   let withheldContinuation:

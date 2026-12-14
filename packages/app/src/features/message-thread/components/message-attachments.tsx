@@ -7,10 +7,10 @@ import {
   Download01Icon,
   FileEditIcon,
   FileZipIcon,
-  Folder01Icon,
   Image01Icon,
   MusicNote01Icon,
   Pdf01Icon,
+  Search01Icon,
   Video01Icon,
   ViewIcon,
 } from "@hugeicons/core-free-icons";
@@ -39,8 +39,8 @@ import { ComposeAttachmentPreview } from "../../compose/components/compose-attac
 import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
 import {
   AttachmentProofContext,
+  AttachmentSearchContext,
   AttachmentThumbnail,
-  OpenInFilesContext,
   useAttachmentDownload,
 } from "./attachment-proof";
 import type { ProofAttachment } from "./attachment-proof";
@@ -211,7 +211,7 @@ const AttachmentCard = ({
 }) => {
   const { fileName, mailboxId, messageId, mimeType, size } = attachment;
   const openProof = useContext(AttachmentProofContext);
-  const openInFiles = useContext(OpenInFilesContext);
+  const searchByAttachment = useContext(AttachmentSearchContext);
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const { download, status } = useAttachmentDownload();
@@ -334,7 +334,7 @@ const AttachmentCard = ({
             File unavailable in this demo.
           </p>
         )}
-        {(!unavailable || openInFiles) && (
+        {(!unavailable || searchByAttachment) && (
           <div className="-mx-1.5 mt-2 flex flex-wrap items-center gap-1">
             {!unavailable && invitation && (
               <DropdownMenuTrigger
@@ -371,15 +371,16 @@ const AttachmentCard = ({
                 {pending ? "Downloading…" : "Download"}
               </Button>
             )}
-            {openInFiles && (
+            {searchByAttachment && (
               <Button
                 onClick={() => {
-                  openInFiles(attachment);
+                  searchByAttachment(attachment);
                 }}
                 size="text"
                 variant="ghost"
               >
-                <Icon aria-hidden icon={Folder01Icon} size={14} /> Open in Files
+                <Icon aria-hidden icon={Search01Icon} size={14} />
+                {fileName.trim() ? "Search by filename" : "Search attachments"}
               </Button>
             )}
           </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { ORPCError } from "@orpc/client";
+import { UnsavedChangesGuard } from "@quieter/app/components/unsaved-changes-guard";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
@@ -81,6 +82,10 @@ export const MemoryEditor = ({
       aria-label={memory ? "Edit memory" : "Add memory"}
       variant="detail"
     >
+      <UnsavedChangesGuard
+        dirty={content !== (memory?.content ?? "")}
+        scope="settings"
+      />
       <div className="space-y-3">
         <div>
           <form

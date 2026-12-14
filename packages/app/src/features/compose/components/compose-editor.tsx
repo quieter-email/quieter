@@ -27,6 +27,7 @@ import {
 import type { ComposeSnippetContent } from "@quieter/app/features/compose/domain/compose-commands";
 import { normalizeComposeBodyHtml } from "@quieter/app/features/compose/domain/draft";
 import { SlashCommands } from "@quieter/app/features/compose/domain/slash-commands";
+import { hasOpenBlockingOverlay } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
 import type { SnippetContextValues } from "@quieter/mail/compose/schema";
@@ -75,6 +76,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -88,6 +90,8 @@ import {
 } from "../domain/compose-quote-extension";
 import {
   isSnippetFieldSelected,
+  resolveSnippetDocument,
+  snippetFieldsKey,
   selectNextSnippetField,
   SnippetFields,
 } from "../domain/inline-snippet-fields";
@@ -110,7 +114,7 @@ type ComposeEditorProps = {
   onCreateSnippet?: (content: ComposeSnippetContent) => void;
   onManageSnippets?: () => void;
   onSlashMenuOpenChange?: (open: boolean) => void;
-  getSnippetContext?: () => SnippetContextValues;
+  snippetContext?: SnippetContextValues;
   onRecordingStart?: () => void;
   onRecordingStop?: () => void;
   onRecordingCancel?: () => void;
@@ -127,6 +131,10 @@ export type ComposeEditorHandle = {
   focusFirstSnippetField: () => boolean;
   normalizeHtml: (html: string) => string;
   getTextFromHtml: (html: string) => string;
+  resolveSnippetBody: (
+    html: string,
+    context: SnippetContextValues
+  ) => { bodyHtml: string; bodyText: string } | null;
   insertHtml: (html: string) => void;
   insertAuthoredHtml: (html: string) => boolean;
 };
@@ -180,7 +188,7 @@ export const ComposeEditor = ({
   onCreateSnippet,
   onManageSnippets,
   onSlashMenuOpenChange,
-  getSnippetContext,
+  snippetContext,
   onRecordingStart,
   onRecordingStop,
   onRecordingCancel,
@@ -200,7 +208,6 @@ export const ComposeEditor = ({
   const [linkUrl, setLinkUrl] = useState("");
   const [linkError, setLinkError] = useState("");
   const commandOptions = useRef({
-    getSnippetContext,
     onCreateSnippet,
     onManageSnippets,
     onSlashMenuOpenChange,
@@ -209,7 +216,6 @@ export const ComposeEditor = ({
   });
   useEffect(() => {
     commandOptions.current = {
-      getSnippetContext,
       onCreateSnippet,
       onManageSnippets,
       onSlashMenuOpenChange,
@@ -217,7 +223,6 @@ export const ComposeEditor = ({
       snippets,
     };
   }, [
-    getSnippetContext,
     snippets,
     snippetStatus,
     onCreateSnippet,
@@ -226,12 +231,7 @@ export const ComposeEditor = ({
   ]);
   const insertSnippet = useCallback(
     (target: Editor, range: Range, source: ComposeSnippetContent) => {
-      insertComposeSnippet(
-        target,
-        range,
-        source,
-        commandOptions.current.getSnippetContext?.() ?? {}
-      );
+      insertComposeSnippet(target, range, source);
       selectNextSnippetField(target, range.from, target.state.selection.from);
     },
     []
@@ -323,6 +323,16 @@ export const ComposeEditor = ({
     },
   });
 
+  useLayoutEffect(() => {
+    if (editor && snippetContext) {
+      editor.view.dispatch(
+        editor.state.tr
+          .setMeta(snippetFieldsKey, snippetContext)
+          .setMeta("skipTrailingNode", true)
+      );
+    }
+  }, [editor, snippetContext]);
+
   useImperativeHandle(ref, () => ({
     focus: () => {
       editor?.commands.focus();
@@ -388,6 +398,25 @@ export const ComposeEditor = ({
         "type" in content ? content.content : content,
         editor.schema
       );
+    },
+    resolveSnippetBody: (bodyHtml, context) => {
+      if (!editor) {
+        return null;
+      }
+      const source = createNodeFromContent(bodyHtml, editor.schema, {
+        slice: false,
+      });
+      if (!("type" in source)) {
+        return null;
+      }
+      const resolved = resolveSnippetDocument(source, context);
+      if (resolved === source) {
+        return null;
+      }
+      return {
+        bodyHtml: getHTMLFromFragment(resolved.content, editor.schema),
+        bodyText: getComposeDocumentText(resolved),
+      };
     },
   }));
 
@@ -1125,6 +1154,23 @@ export const ComposeEditorToolbar = ({
           aria-label="Message actions"
           chrome="plain"
           className="flex-wrap"
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Escape" ||
+              !moreOpen ||
+              event.defaultPrevented ||
+              event.nativeEvent.isComposing ||
+              hasOpenBlockingOverlay()
+            ) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            setMoreOpen(false);
+            event.currentTarget
+              .querySelector<HTMLButtonElement>("[data-compose-more-actions]")
+              ?.focus();
+          }}
         >
           <IconButtonTooltip label="Formatting">
             <ToolbarButton
@@ -1188,6 +1234,7 @@ export const ComposeEditorToolbar = ({
             <ToolbarButton
               aria-label="More actions"
               aria-expanded={moreOpen}
+              data-compose-more-actions=""
               onClick={() => {
                 setMoreOpen(!moreOpen);
               }}

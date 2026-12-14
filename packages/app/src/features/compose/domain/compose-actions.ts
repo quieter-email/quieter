@@ -8,6 +8,7 @@ import { parseSender } from "@quieter/app/lib/gmail/message-utils";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 import { buildComposeMessageQuotes } from "@quieter/mail/compose/message-quote";
 import {
+  dedupeAddresses,
   extractMailAddress,
   getMailAddressKey,
   splitMailAddressList,
@@ -49,26 +50,6 @@ const resolveReplySender = (
       .join(", "),
     senderAddress,
   };
-};
-
-const dedupeAddresses = (values: readonly string[]): string[] => {
-  const seen = new Set<string>();
-  const deduped: string[] = [];
-
-  for (const value of values) {
-    const normalized = value.trim();
-    if (!normalized) {
-      continue;
-    }
-    const addressKey = getMailAddressKey(normalized);
-    if (seen.has(addressKey)) {
-      continue;
-    }
-    seen.add(addressKey);
-    deduped.push(normalized);
-  }
-
-  return deduped;
 };
 
 const buildOwnedAddressKeys = (currentUserEmail: string | null | undefined) => {
@@ -174,10 +155,6 @@ const getReplyRecipients = (
   }
 
   const toRecipients = dedupeAddresses(primaryRecipients);
-  const toRecipientKeys = new Set(
-    toRecipients.map((entry) => getMailAddressKey(entry))
-  );
-
   const ccRecipients = includeAll
     ? dedupeAddresses(
         filterOutOwnedAddresses(
@@ -185,7 +162,8 @@ const getReplyRecipients = (
             ? ccEntries
             : [...fromEntries, ...toEntries, ...ccEntries],
           ownedAddressKeys
-        ).filter((entry) => !toRecipientKeys.has(getMailAddressKey(entry)))
+        ),
+        toRecipients
       )
     : [];
 

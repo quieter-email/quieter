@@ -551,7 +551,6 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     onBackToList,
     restoreTrashLabel:
       mailboxProvider === "managed" ? "Restore from Trash" : undefined,
-    showDoneFeedback: mobileDoneAction !== undefined,
     supportsFolders: canComposeFromMailbox,
     supportsLabels: true,
     supportsUnsubscribe: mailboxProvider === "gmail",

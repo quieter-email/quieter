@@ -73,6 +73,7 @@ export const MailActionsWorkspace = ({
   });
   const data: MailActionList | undefined = query.data;
   const canManage = data?.canManage ?? false;
+  const automationEnabled = data?.automationEnabled !== false;
   const created = data?.actions.find((action) => action.id === createdId);
   const actions = created
     ? [created, ...(data?.actions ?? []).filter((action) => action !== created)]
@@ -103,9 +104,16 @@ export const MailActionsWorkspace = ({
   } else {
     content = (
       <div className="space-y-2">
+        {!automationEnabled && (
+          <Text as="p" className="mx-3.5 my-2" size="sm" tone="muted">
+            Automation is disabled. You can try the editor, but you can’t add or
+            run actions here.
+          </Text>
+        )}
         {canManage ? (
           <ActionComposer
-            canDictate={canManage}
+            canDictate={automationEnabled}
+            canSaveInstruction={automationEnabled}
             initialRestrictions={ALL_MAIL_RESTRICTIONS}
             mailboxId={mailboxId}
             mode="add"
@@ -156,7 +164,7 @@ export const MailActionsWorkspace = ({
             {actions.map((action) => (
               <MailActionRow
                 action={action}
-                canDictate={canManage}
+                automationEnabled={automationEnabled}
                 canManage={canManage}
                 key={action.id}
                 mailboxId={mailboxId}

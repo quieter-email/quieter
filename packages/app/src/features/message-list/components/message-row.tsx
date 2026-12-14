@@ -229,7 +229,6 @@ const createRowThreadActions = ({
   keepOpenOnPlacement,
   onCloseExcluded,
   onOpenDraft,
-  showDoneFeedback,
 }: {
   activeMailbox: MessageListProps["activeMailbox"];
   anchorMessage: ThreadListEntry["anchorMessage"];
@@ -239,7 +238,6 @@ const createRowThreadActions = ({
   keepOpenOnPlacement?: boolean;
   onCloseExcluded?: () => void;
   onOpenDraft: MessageListProps["onOpenDraft"];
-  showDoneFeedback?: boolean;
 }) => {
   const rowMailboxActions = mailboxContext?.mailboxActions ?? mailboxActions;
   const rowMailboxProvider = mailboxContext?.mailboxProvider ?? mailboxProvider;
@@ -254,7 +252,6 @@ const createRowThreadActions = ({
       onOpenDraft,
       restoreTrashLabel:
         rowMailboxProvider === "managed" ? "Restore from Trash" : undefined,
-      showDoneFeedback,
       supportsFolders: rowMailboxProvider !== "api",
       supportsLabels: rowMailboxProvider !== "api",
       supportsReadState: rowMailboxProvider !== "api",
@@ -391,7 +388,11 @@ const MessageRowAvatar = ({
   return (
     <div className={mailListRowSelectionCellVariants({ layout })}>
       <button
-        aria-label={selectionAriaLabel}
+        aria-label={
+          thread.anchorMessage.draftId && thread.preview
+            ? `${selectionAriaLabel}, ${thread.preview}`
+            : selectionAriaLabel
+        }
         aria-pressed={isSelected}
         className={cn("group/selection", mailListRowParts.selectionButton)}
         onKeyDown={handleSelectionKeyDown}
@@ -524,8 +525,8 @@ const MessageRowDetails = ({
       }
       layout={wideCompactRows === true ? "adaptive" : "stacked"}
       labels={labels}
-      messageCount={thread.messageCount}
-      preview={preview}
+      messageCount={isDraftMailbox ? undefined : thread.messageCount}
+      preview={isDraftMailbox ? undefined : preview}
       footer={
         search ? (
           <div className="hidden min-w-0 flex-1 flex-col gap-3 lg:flex">
@@ -568,6 +569,13 @@ const MessageRowDetails = ({
               Draft
             </Text>
             {title}
+            {thread.preview && (
+              <span
+                className={cn("ms-3 text-muted-fg", { "lg:hidden": search })}
+              >
+                {preview}
+              </span>
+            )}
           </>
         ) : (
           title
@@ -725,7 +733,6 @@ const MessageRowSurface = ({
     mailboxProvider,
     onCloseExcluded,
     onOpenDraft,
-    showDoneFeedback: mobileDoneAction !== undefined,
   });
   const { snooze } = anchorMessage;
   const liveSnooze =
@@ -869,7 +876,7 @@ const MessageRowSurface = ({
           data-message-actions-target={thread.threadId}
         >
           <button
-            aria-label={`${openAriaLabel}${thread.anchorMessage.wasRetainedInSearch === true ? ", Previous match" : ""}${thread.isImportant ? ", Important" : ""}${liveSnooze === undefined ? "" : `, ${getMailSnoozeStatusText(liveSnooze)}`}${scheduledLabel === undefined ? "" : `, ${scheduledLabel}`}`}
+            aria-label={`${openAriaLabel}${isDraftMailbox && thread.preview ? `, ${thread.preview}` : ""}${thread.anchorMessage.wasRetainedInSearch === true ? ", Previous match" : ""}${thread.isImportant ? ", Important" : ""}${liveSnooze === undefined ? "" : `, ${getMailSnoozeStatusText(liveSnooze)}`}${scheduledLabel === undefined ? "" : `, ${scheduledLabel}`}`}
             title={
               mailboxContext === undefined
                 ? scheduledLabel

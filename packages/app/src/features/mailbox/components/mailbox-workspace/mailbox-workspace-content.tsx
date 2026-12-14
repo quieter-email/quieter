@@ -100,7 +100,7 @@ import { MailSearchFocusRequest } from "../../../message-search/components/messa
 import {
   AttachmentProof,
   AttachmentProofContext,
-  OpenInFilesContext,
+  AttachmentSearchContext,
 } from "../../../message-thread/components/attachment-proof";
 import { useMailReading } from "./use-mail-reading";
 
@@ -1469,11 +1469,11 @@ const MailboxWorkspaceContentInner = ({
               <Activity mode={calendarActive ? "hidden" : "visible"}>
                 <MailSearchHighlightProvider query={searchQuery}>
                   <MailSearchFocusRequest value={reading.consumeSearchRequest}>
-                    <OpenInFilesContext
+                    <AttachmentSearchContext
                       value={
                         selectedMailboxProvider === "api"
                           ? null
-                          : reading.openInFiles
+                          : reading.searchByAttachment
                       }
                     >
                       {/* Both activities can occupy the dock while Motion measures the returning sidebar. */}
@@ -1574,7 +1574,7 @@ const MailboxWorkspaceContentInner = ({
                           </div>
                         </div>
                       </div>
-                    </OpenInFilesContext>
+                    </AttachmentSearchContext>
                   </MailSearchFocusRequest>
                 </MailSearchHighlightProvider>
               </Activity>

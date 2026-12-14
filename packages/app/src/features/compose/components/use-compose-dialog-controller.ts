@@ -251,6 +251,7 @@ export const useComposeDialogController = ({
   onSenderAddressMissing,
   onUnresolvedSnippetFields,
   persistDrafts = true,
+  resolveSnippetBody,
   senderAddressRequired = false,
   senderDomain,
 }: {
@@ -272,6 +273,9 @@ export const useComposeDialogController = ({
   onReviewScheduled?: (mailboxId: string, scheduledSendId: string) => void;
   onUnresolvedSnippetFields: (fields: string[]) => void;
   persistDrafts?: boolean;
+  resolveSnippetBody?: (
+    values: ComposeFormValues
+  ) => Pick<ComposeFormValues, "bodyHtml" | "bodyText"> | null | undefined;
   senderAddressRequired?: boolean;
   senderDomain?: string | null;
 }) => {
@@ -949,7 +953,13 @@ export const useComposeDialogController = ({
   const form = useForm({
     defaultValues,
     onSubmit: async ({ value }) => {
-      await submitComposeForm(value, scheduleRequestRef.current);
+      const body = value.bodyText.includes("{{")
+        ? resolveSnippetBody?.(value)
+        : undefined;
+      await submitComposeForm(
+        body ? { ...value, ...body } : value,
+        scheduleRequestRef.current
+      );
     },
     validationLogic: revalidateLogic(),
     validators: {

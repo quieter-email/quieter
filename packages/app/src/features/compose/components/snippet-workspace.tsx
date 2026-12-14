@@ -8,6 +8,7 @@ import {
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { LoadingState } from "@quieter/app/components/loading-page";
+import { UnsavedChangesGuard } from "@quieter/app/components/unsaved-changes-guard";
 import {
   getSnippetEditorHtml,
   SnippetEditor,
@@ -15,7 +16,10 @@ import {
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
-import { getSnippetMarkers } from "@quieter/mail/compose/schema";
+import {
+  getSnippetFieldLabel,
+  getSnippetMarkers,
+} from "@quieter/mail/compose/schema";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -33,8 +37,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
-
-import { getSnippetFieldLabel } from "../domain/inline-snippet-fields";
 
 type SnippetDraft = {
   dirty: boolean;
@@ -477,6 +479,7 @@ export const SnippetWorkspace = ({
 
   return (
     <WorkspaceSection className="lg:left-0">
+      <UnsavedChangesGuard dirty={draft?.dirty === true} />
       <WorkspaceHeader className="@container">
         <MailSubviewHeader
           onOpenSidebar={onOpenSidebar}

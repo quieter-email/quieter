@@ -27,6 +27,7 @@ const defaultMore = { [SIDEBAR_MAIL]: ["trash", "spam", "later"] };
 
 const sidebarPreferencesSchema = z.object({
   collapsed: z.boolean().optional(),
+  collapsedLabelGroups: z.record(z.string(), z.array(z.string())).optional(),
   countEntries: z.array(z.string()),
   more: z.record(z.string(), z.array(z.string())).default(defaultMore),
   order: z.record(z.string(), z.array(z.string())).transform((order) => {

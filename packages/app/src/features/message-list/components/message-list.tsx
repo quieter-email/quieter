@@ -61,6 +61,10 @@ import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { useElementVisible } from "@quieter/app/lib/use-element-visible";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { BulkMailAction } from "@quieter/mail/bulk-jobs";
+import {
+  getSnippetFieldLabel,
+  getSnippetMarkers,
+} from "@quieter/mail/compose/schema";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import {
   getMailConversationFolder,
@@ -102,26 +106,32 @@ import { useReaderNavigation } from "./use-reader-navigation";
 const buildDraftListEntry = (
   message: MessageListItem,
   useScopedThreadId: boolean
-): ThreadListEntry => ({
-  anchorMessage: message,
-  attachmentCount:
-    message.threadAttachmentCount ?? message.attachments?.length ?? 0,
-  attachmentNames:
-    message.threadAttachmentNames ??
-    message.attachments?.map((attachment) => attachment.fileName) ??
-    [],
-  isImportant: false,
-  messageCount: Math.max(1, message.threadMessageCount ?? 0),
-  messages: [message],
-  participants: [],
-  preview: message.snippet?.trim() ?? "",
-  subject: message.subject?.trim() ?? "(No subject)",
-  threadId: useScopedThreadId
-    ? message.threadId
-    : (message.draftId ?? message.id),
-  threadLabelIds: message.threadLabelIds ?? message.labelIds ?? [],
-  unreadCount: 0,
-});
+): ThreadListEntry => {
+  let preview = message.snippet?.trim() ?? "";
+  for (const { start, end, key } of getSnippetMarkers(preview).toReversed()) {
+    preview = `${preview.slice(0, start)}[${getSnippetFieldLabel(key)}]${preview.slice(end)}`;
+  }
+  return {
+    anchorMessage: message,
+    attachmentCount:
+      message.threadAttachmentCount ?? message.attachments?.length ?? 0,
+    attachmentNames:
+      message.threadAttachmentNames ??
+      message.attachments?.map((attachment) => attachment.fileName) ??
+      [],
+    isImportant: false,
+    messageCount: Math.max(1, message.threadMessageCount ?? 0),
+    messages: [message],
+    participants: [],
+    preview,
+    subject: message.subject?.trim() ?? "(No subject)",
+    threadId: useScopedThreadId
+      ? message.threadId
+      : (message.draftId ?? message.id),
+    threadLabelIds: message.threadLabelIds ?? message.labelIds ?? [],
+    unreadCount: 0,
+  };
+};
 
 const NO_LABELS: MailboxLabel[] = [];
 const listPlacementShortcut = KEYBOARD_SHORTCUTS.find(
