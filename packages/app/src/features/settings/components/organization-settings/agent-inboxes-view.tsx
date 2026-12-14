@@ -309,6 +309,9 @@ const describeCredential = (
   }
   const domains = getAgentCredentialDomains(credential, overview);
   return [
+    ...(credential.issuedByYou && credential.pendingReveal
+      ? ["Key not revealed"]
+      : []),
     count,
     domains.length === 0
       ? "no domains available for new inboxes"
@@ -544,11 +547,9 @@ const AgentKeyDetailPage = ({
       <AgentSection title="Access">
         <SettingsRows>
           <CollectAgentKey
+            version={credential.secretVersion}
             available={
-              credential.pendingReveal &&
-              credential.issuedByYou &&
-              isActive &&
-              Boolean(overview.limit)
+              credential.issuedByYou && isActive && Boolean(overview.limit)
             }
             credentialId={credential.id}
             organizationId={organizationId}

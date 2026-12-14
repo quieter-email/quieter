@@ -2,7 +2,7 @@
 
 ## Keys created from chat or account MCP
 
-[Account actions](mcp.md#create-agent-inboxes-from-chat-or-account-mcp) can provision a key and create inboxes before the issuer connects an external agent. Provisioning counts toward the team key limit. Only the original issuer can collect the secret in a browser. Until collection the key has no secret hash and cannot authenticate. A conditional update stores the hash exactly once. If collection is interrupted after that update, revoke the key. A replacement key cannot take over an earlier key’s inboxes.
+[Account actions](mcp.md#create-agent-inboxes-from-chat-or-account-mcp) can provision a key and create inboxes before the issuer connects an external agent. Provisioning counts toward the team key limit. Only the original issuer can collect the secret in a browser. Until collection the key has no secret hash and cannot authenticate. A conditional update stores the hash exactly once. If collection is interrupted or the secret is lost, the issuer can use **Replace secret** on the active key. This invalidates the old secret and removes its webhook subscriptions while retaining the inboxes and permissions. Reconnect the agent and subscribe again. Revocation is permanent. A different key cannot take over the inboxes.
 
 Apply the credential migration before deploying these actions. It relaxes the hash constraint and adds nullable operation and request fields. Existing credentials keep their hashes. The unique index covers operations by team and issuer. If rolling back the app, retain the expanded schema and the uncollected records until all new writers have stopped.
 

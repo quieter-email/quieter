@@ -3,17 +3,21 @@ import { db } from "@quieter/database/client";
 import {
   agentCredential,
   agentInbox,
-  mailDomain,
   organization,
 } from "@quieter/database/schema";
 import {
   AGENT_INBOX_DOMAIN,
   hostedAgentPrefix,
 } from "@quieter/mail/agent-inboxes";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { ownedInboxQuery } from "../agent-inboxes/access";
+import {
+  activeCredential,
+  activeInbox,
+  ownedInboxQuery,
+} from "../agent-inboxes/access";
+import { resolveAgentKeyDomains } from "../agent-inboxes/lifecycle";
 import { assertOrganizationManager } from "../organization/divisions";
 
 const targetSchema = z.object({
@@ -42,11 +46,12 @@ export const previewAgentInboxChange = async (
   const preview: Record<string, unknown> = { team: team.name };
   if (credentialId) {
     const [credential] = await db
-      .select({ name: agentCredential.name })
+      .select({ canSend: agentCredential.canSend, name: agentCredential.name })
       .from(agentCredential)
       .where(
         and(
           eq(agentCredential.id, credentialId),
+          action === "agentInboxes.revoke" ? undefined : activeCredential,
           eq(agentCredential.organizationId, organizationId),
           owner && action !== "agentInboxes.create" && input.canSend !== true
             ? undefined
@@ -57,11 +62,15 @@ export const previewAgentInboxChange = async (
       throw new ORPCError("NOT_FOUND", { message: "Agent key not found." });
     }
     preview.agent = credential.name;
+    if (action === "agentInboxes.create") {
+      preview.canSend = credential.canSend;
+    }
   }
   if (mailboxId) {
     const [inbox] = await ownedInboxQuery().where(
       and(
         eq(agentInbox.mailboxId, mailboxId),
+        activeInbox,
         eq(agentInbox.organizationId, organizationId),
         owner && action === "agentInboxes.retire"
           ? undefined
@@ -74,28 +83,13 @@ export const previewAgentInboxChange = async (
     preview.address = inbox.emailAddress;
   }
   if (domainIds) {
-    const domains =
-      domainIds.length === 0
-        ? []
-        : await db
-            .select({ name: mailDomain.domain })
-            .from(mailDomain)
-            .where(
-              and(
-                eq(mailDomain.organizationId, organizationId),
-                inArray(mailDomain.id, domainIds)
-              )
-            )
-            .orderBy(asc(mailDomain.domain));
-    if (domains.length !== domainIds.length) {
-      throw new ORPCError("NOT_FOUND", {
-        message: "One or more domains could not be found.",
-      });
-    }
-    preview.domains = [
-      ...(input.allowPlatform === true ? [AGENT_INBOX_DOMAIN] : []),
-      ...domains.map((domain) => domain.name),
-    ];
+    const scope = await resolveAgentKeyDomains({
+      allowPlatform: input.allowPlatform === true,
+      domainIds,
+      organizationId,
+    });
+    preview.domains = scope.domains;
+    preview.allowPlatform = scope.allowPlatform;
     preview.sending = "Off";
   }
   if (action === "agentInboxes.create" && typeof input.name === "string") {
@@ -109,5 +103,5 @@ export const previewAgentInboxChange = async (
   if (action === "agentInboxes.create" || action === "agentInboxes.update") {
     preview.lifetime = input.expiresIn ?? "Permanent";
   }
-  return { ...preview, ...input };
+  return { ...input, ...preview };
 };

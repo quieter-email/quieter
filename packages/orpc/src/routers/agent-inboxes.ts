@@ -13,7 +13,7 @@ import {
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { agentInboxInputs } from "@quieter/mail/agent-inboxes";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -33,6 +33,7 @@ import {
   changeAgentInbox,
   createAgentInbox,
   inboxSummary,
+  resolveAgentKeyDomains,
 } from "../agent-inboxes/lifecycle";
 import { notifyMailboxAccess } from "../mail-updates";
 import {
@@ -43,6 +44,9 @@ import { assertOrganizationManager } from "../organization/divisions";
 import { hashRequest } from "../request-hash";
 import { browserSessionProcedure, protectedProcedure } from "./base";
 
+const secretVersion = sql<
+  string | null
+>`encode(sha256(convert_to(${agentCredential.keyHash}, 'UTF8')), 'hex')`;
 const pageSize = 50;
 const page = z.number().int().min(0).max(1_000_000).default(0);
 const team = z.object({ organizationId: z.string().min(1) });
@@ -110,6 +114,7 @@ const registerAgentKey = async (
     if (operationId) {
       const [prior] = await tx
         .select({
+          active: sql<boolean>`${activeCredential}`,
           id: agentCredential.id,
           requestHash: agentCredential.requestHash,
         })
@@ -127,6 +132,12 @@ const registerAgentKey = async (
             message: "This operation ID was used for a different agent key.",
           });
         }
+        if (!prior.active) {
+          throw new ORPCError("CONFLICT", {
+            message:
+              "This agent key has expired or been revoked. Start a new request to create another key.",
+          });
+        }
         return prior.id;
       }
     }
@@ -135,31 +146,7 @@ const registerAgentKey = async (
         message: "Your team has reached its active agent key limit.",
       });
     }
-    const allowPlatform =
-      input.allowPlatform && serverEnv.QUIETER_AGENT_INBOXES_ENABLED === true;
-    if (!allowPlatform && !input.domainIds.length) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Choose at least one available domain.",
-      });
-    }
-    if (input.domainIds.length) {
-      const domains = await tx
-        .select({ id: mailDomain.id })
-        .from(mailDomain)
-        .where(
-          and(
-            eq(mailDomain.organizationId, organizationId),
-            inArray(mailDomain.id, input.domainIds),
-            availableDomain
-          )
-        )
-        .for("share");
-      if (domains.length !== input.domainIds.length) {
-        throw new ORPCError("FORBIDDEN", {
-          message: "Choose verified domains without catch-all inboxes.",
-        });
-      }
-    }
+    const { allowPlatform } = await resolveAgentKeyDomains(input, tx);
     const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= Date.now()) {
       throw new ORPCError("BAD_REQUEST", {
@@ -191,42 +178,63 @@ const registerAgentKey = async (
   });
 
 export const agentInboxesRouter = {
-  claim: browserSessionProcedure.input(key).handler(
-    async ({ context, input }) =>
-      await db.transaction(async (tx) => {
-        const { memberId } = await lockAgentManager(tx, {
-          organizationId: input.organizationId,
-          userId: context.userId,
-        });
-        if (!(await agentInboxLimit(input.organizationId, tx))) {
-          throw new ORPCError("FORBIDDEN", {
-            message: "Agent inboxes require Managed or Pro.",
-          });
-        }
-        const secret = `qai_${randomBytes(32).toString("hex")}`;
-        const [claimed] = await tx
-          .update(agentCredential)
-          .set({ keyHash: createHash("sha256").update(secret).digest("hex") })
-          .where(
-            and(
-              eq(agentCredential.id, input.credentialId),
-              eq(agentCredential.organizationId, input.organizationId),
-              eq(agentCredential.userId, context.userId),
-              eq(agentCredential.memberId, memberId),
-              activeCredential,
-              isNull(agentCredential.keyHash)
-            )
-          )
-          .returning({ id: agentCredential.id });
-        if (claimed === undefined) {
-          throw new ORPCError("NOT_FOUND", {
-            message: "This key is no longer available to reveal.",
-          });
-        }
-        return { key: secret };
+  claim: browserSessionProcedure
+    .input(
+      key.extend({
+        replaceVersion: z
+          .string()
+          .regex(/^[0-9a-f]{64}$/u)
+          .optional(),
       })
-  ),
-  create: admin(key.extend(agentInboxInputs.create.shape)).handler(
+    )
+    .handler(
+      async ({ context, input }) =>
+        await db.transaction(async (tx) => {
+          const { memberId } = await lockAgentManager(tx, {
+            organizationId: input.organizationId,
+            userId: context.userId,
+          });
+          if (!(await agentInboxLimit(input.organizationId, tx))) {
+            throw new ORPCError("FORBIDDEN", {
+              message: "Agent inboxes require Managed or Pro.",
+            });
+          }
+          const secret = `qai_${randomBytes(32).toString("hex")}`;
+          const [claimed] = await tx
+            .update(agentCredential)
+            .set({ keyHash: createHash("sha256").update(secret).digest("hex") })
+            .where(
+              and(
+                eq(agentCredential.id, input.credentialId),
+                eq(agentCredential.organizationId, input.organizationId),
+                eq(agentCredential.userId, context.userId),
+                eq(agentCredential.memberId, memberId),
+                activeCredential,
+                input.replaceVersion
+                  ? eq(secretVersion, input.replaceVersion)
+                  : isNull(agentCredential.keyHash)
+              )
+            )
+            .returning({ id: agentCredential.id });
+          if (claimed === undefined) {
+            throw new ORPCError("NOT_FOUND", {
+              message: "This key is no longer available to reveal.",
+            });
+          }
+          if (input.replaceVersion) {
+            await tx
+              .delete(agentWebhook)
+              .where(eq(agentWebhook.credentialId, claimed.id));
+          }
+          return { key: secret };
+        })
+    ),
+  create: admin(
+    key.extend({
+      ...agentInboxInputs.create.shape,
+      expectedCanSend: z.boolean().optional(),
+    })
+  ).handler(
     async ({ context: { owner }, input }) =>
       await createAgentInbox(
         { ...owner, credentialId: input.credentialId },
@@ -287,6 +295,9 @@ export const agentInboxesRouter = {
         name: agentCredential.name,
         pendingReveal: sql<boolean>`${agentCredential.keyHash} is null`,
         revokedAt: agentCredential.revokedAt,
+        secretVersion: sql<
+          string | null
+        >`case when ${agentCredential.memberId} = ${memberId} then ${secretVersion} end`,
       })
       .from(agentCredential)
       .innerJoin(user, eq(user.id, agentCredential.userId))

@@ -681,13 +681,17 @@ export const registerAccountActionTools = (
           : options.context;
       if (entry.domain === "agentInboxes" && entry.policy !== "read") {
         const { previewAgentInboxChange } = await import("./agent-inboxes");
-        preview = await previewAgentInboxChange(
+        const details = await previewAgentInboxChange(
           account.id,
           args.action,
           z.record(z.string(), z.unknown()).parse(parsed)
         );
-        preparedReview = preview;
-        approvalPayload = preview;
+        if (args.action === "agentInboxes.create") {
+          input = { ...input, expectedCanSend: details.canSend };
+        }
+        preview = details;
+        preparedReview = details;
+        approvalPayload = details;
       }
       if (args.action === "mail.startManagedRuleBackfill") {
         const scope = backfillScopeSchema.parse(parsed);

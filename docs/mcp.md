@@ -69,7 +69,7 @@ Signed-in account MCP clients need management permission and access to all mailb
 
 For account MCP changes use `quieter_sensitive_change`. Show the returned preview and repeat the unchanged request with the returned authorization after confirmation. Use `mail.listThreads`, `mail.getThread` and the other mail actions with the new `mailboxId`. Oversight alone grants no message access.
 
-The key is ready for inbox creation immediately. For an external agent, share the `webUrl` returned by provisioning. Only the issuer can click **Reveal once** in Settings and save the secret directly to their agent’s secret store. Keep secrets out of chat and tool arguments. A dedicated agent connection can manage its own signed webhook subscriptions.
+The key is ready for inbox creation immediately. For an external agent, share the `webUrl` returned by provisioning. Only the issuer can click **Reveal once** in Settings and save the secret directly to their agent’s secret store. If the secret is lost, **Replace secret** keeps the inboxes, invalidates the old secret and removes existing webhook subscriptions. Keep secrets out of chat and tool arguments. A dedicated agent connection can manage its own signed webhook subscriptions.
 
 ## Connect an agent to its own inboxes
 

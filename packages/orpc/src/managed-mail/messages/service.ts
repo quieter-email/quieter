@@ -74,43 +74,37 @@ import { parseManagedSearchQuery } from "../search/normalization";
 import { getManagedDeliveredTo } from "./delivery-address";
 import { managedAllMailCondition } from "./visibility";
 
-type ManagedMessageSummaryRecord = Pick<
-  typeof managedMailMessage.$inferSelect,
-  | "cc"
-  | "createdAt"
-  | "direction"
-  | "from"
-  | "id"
-  | "replyTo"
-  | "sentAt"
-  | "snippet"
-  | "subject"
-  | "threadId"
-  | "to"
->;
-
 const MANAGED_MESSAGE_PAGE_SIZE = 15;
 
-const managedMessagePresentationSelection = {
-  bcc: managedMailMessage.bcc,
+const managedMessageSummarySelection = {
   cc: managedMailMessage.cc,
   createdAt: managedMailMessage.createdAt,
   direction: managedMailMessage.direction,
   from: managedMailMessage.from,
-  headers: managedMailMessage.headers,
   id: managedMailMessage.id,
-  inReplyTo: managedMailMessage.inReplyTo,
-  isRead: managedMailMessage.isRead,
-  mailboxState: managedMailMessage.mailboxState,
-  messageHeaderId: managedMailMessage.messageHeaderId,
-  providerMessageId: managedMailMessage.providerMessageId,
-  references: managedMailMessage.references,
   replyTo: managedMailMessage.replyTo,
   sentAt: managedMailMessage.sentAt,
   snippet: managedMailMessage.snippet,
   subject: managedMailMessage.subject,
   threadId: managedMailMessage.threadId,
   to: managedMailMessage.to,
+};
+
+type ManagedMessageSummaryRecord = Pick<
+  typeof managedMailMessage.$inferSelect,
+  keyof typeof managedMessageSummarySelection
+>;
+
+const managedMessagePresentationSelection = {
+  ...managedMessageSummarySelection,
+  bcc: managedMailMessage.bcc,
+  headers: managedMailMessage.headers,
+  inReplyTo: managedMailMessage.inReplyTo,
+  isRead: managedMailMessage.isRead,
+  mailboxState: managedMailMessage.mailboxState,
+  messageHeaderId: managedMailMessage.messageHeaderId,
+  providerMessageId: managedMailMessage.providerMessageId,
+  references: managedMailMessage.references,
   updatedAt: managedMailMessage.updatedAt,
 };
 
@@ -358,23 +352,38 @@ const encodeManagedPageCursor = (record: { id: string; sentAt: Date }) =>
 const selectManagedThreadAnchors = (
   where: SQL | undefined,
   preferPublished = false
-) =>
-  db
-    .selectDistinctOn(
-      [managedMailMessage.threadId],
-      managedMessagePresentationSelection
-    )
-    .from(managedMailMessage)
-    .where(where)
-    .orderBy(
-      managedMailMessage.threadId,
-      ...(preferPublished
-        ? [sql`${managedMailMessage.mailboxState} = 'draft'`]
-        : []),
-      desc(managedMailMessage.sentAt),
-      desc(managedMailMessage.id)
-    )
-    .as("matched_messages");
+) => {
+  const order = [
+    managedMailMessage.threadId,
+    ...(preferPublished
+      ? [sql`${managedMailMessage.mailboxState} = 'draft'`]
+      : []),
+    desc(managedMailMessage.sentAt),
+    desc(managedMailMessage.id),
+  ];
+  return {
+    full: () =>
+      db
+        .selectDistinctOn(
+          [managedMailMessage.threadId],
+          managedMessagePresentationSelection
+        )
+        .from(managedMailMessage)
+        .where(where)
+        .orderBy(...order)
+        .as("matched_messages"),
+    summary: () =>
+      db
+        .selectDistinctOn(
+          [managedMailMessage.threadId],
+          managedMessageSummarySelection
+        )
+        .from(managedMailMessage)
+        .where(where)
+        .orderBy(...order)
+        .as("matched_messages"),
+  };
+};
 
 const projectManagedThreadSummaries = async (
   mailboxId: string,
@@ -681,23 +690,15 @@ export const listManagedMessages = async (input: {
       : undefined
   );
   const limit = Math.min(input.maxResults ?? MANAGED_MESSAGE_PAGE_SIZE, 100);
-  const matchedMessages = selectManagedThreadAnchors(where, category === "all");
   const cursor = parseManagedPageCursor(input.pageToken);
-  const cursorCondition = cursor
-    ? or(
-        lt(matchedMessages.sentAt, cursor.sentAt),
-        and(
-          eq(matchedMessages.sentAt, cursor.sentAt),
-          lt(matchedMessages.id, cursor.id)
+  const anchors = selectManagedThreadAnchors(where, category === "all");
+  const afterCursor = ({ sentAt, id }: ReturnType<typeof anchors.summary>) =>
+    cursor
+      ? or(
+          lt(sentAt, cursor.sentAt),
+          and(eq(sentAt, cursor.sentAt), lt(id, cursor.id))
         )
-      )
-    : undefined;
-  const page = db
-    .select()
-    .from(matchedMessages)
-    .where(cursorCondition)
-    .orderBy(desc(matchedMessages.sentAt), desc(matchedMessages.id))
-    .limit(limit + 1);
+      : undefined;
   const projectPage = async <T extends ManagedMessageSummaryRecord>(
     records: T[],
     project: (
@@ -720,26 +721,27 @@ export const listManagedMessages = async (input: {
     };
   };
   if (input.projection === "summary" && correspondentEmail === undefined) {
-    const anchors = page.as("page_anchors");
-    const records = await db
-      .select({
-        cc: anchors.cc,
-        createdAt: anchors.createdAt,
-        direction: anchors.direction,
-        from: anchors.from,
-        id: anchors.id,
-        replyTo: anchors.replyTo,
-        sentAt: anchors.sentAt,
-        snippet: anchors.snippet,
-        subject: anchors.subject,
-        threadId: anchors.threadId,
-        to: anchors.to,
-      })
-      .from(anchors)
-      .orderBy(desc(anchors.sentAt), desc(anchors.id));
-    return await projectPage(records, projectManagedThreadSummaries);
+    const summary = anchors.summary();
+    return await projectPage(
+      await db
+        .select()
+        .from(summary)
+        .where(afterCursor(summary))
+        .orderBy(desc(summary.sentAt), desc(summary.id))
+        .limit(limit + 1),
+      projectManagedThreadSummaries
+    );
   }
-  return await projectPage(await page, projectManagedThreadAnchors);
+  const full = anchors.full();
+  return await projectPage(
+    await db
+      .select()
+      .from(full)
+      .where(afterCursor(full))
+      .orderBy(desc(full.sentAt), desc(full.id))
+      .limit(limit + 1),
+    projectManagedThreadAnchors
+  );
 };
 
 export const listManagedConversationRows = async (input: {
@@ -763,7 +765,7 @@ export const listManagedConversationRows = async (input: {
       ne(managedMailMessage.mailboxState, "draft")
     )
   );
-  const records = await db.select().from(anchors);
+  const records = await db.select().from(anchors.full());
   return await projectManagedThreadAnchors(input.mailboxId, records, {
     preferredAnchorIds: input.preferredAnchorIds,
   });

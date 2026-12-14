@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import {
   inboundMailDomainReady,
   outboundMailDomainReady,
@@ -20,7 +21,7 @@ import {
   hostedAgentPrefix,
 } from "@quieter/mail/agent-inboxes";
 import type { agentInboxInputs } from "@quieter/mail/agent-inboxes";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { notifyMailboxAccess } from "../mail-updates";
@@ -111,9 +112,48 @@ export const availableDomain = and(
   isNull(mailDomain.catchAllMailboxId)
 );
 
+export const resolveAgentKeyDomains = async (
+  {
+    organizationId,
+    domainIds,
+    allowPlatform,
+  }: { organizationId: string; domainIds: string[]; allowPlatform: boolean },
+  database?: DatabaseTransaction
+) => {
+  const hosted =
+    allowPlatform && serverEnv.QUIETER_AGENT_INBOXES_ENABLED === true;
+  if (!hosted && domainIds.length === 0) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose at least one available domain.",
+    });
+  }
+  const names = hosted ? [AGENT_INBOX_DOMAIN] : [];
+  if (domainIds.length) {
+    const query = (database ?? db)
+      .select({ name: mailDomain.domain })
+      .from(mailDomain)
+      .where(
+        and(
+          eq(mailDomain.organizationId, organizationId),
+          inArray(mailDomain.id, domainIds),
+          availableDomain
+        )
+      )
+      .orderBy(asc(mailDomain.domain));
+    const domains = database ? await query.for("share") : await query;
+    if (domains.length !== domainIds.length) {
+      throw new ORPCError("FORBIDDEN", {
+        message: "Choose verified domains without catch-all inboxes.",
+      });
+    }
+    names.push(...domains.map((domain) => domain.name));
+  }
+  return { allowPlatform: hosted, domains: names };
+};
+
 export const createAgentInbox = async (
   actor: AgentOwner & { credentialId: string },
-  input: CreateInput
+  input: CreateInput & { expectedCanSend?: boolean }
 ) => {
   const domain = input.domain ?? AGENT_INBOX_DOMAIN;
   const requestHash = createHash("sha256")
@@ -125,6 +165,7 @@ export const createAgentInbox = async (
     const [credential] = await tx
       .select({
         allowPlatform: agentCredential.allowPlatform,
+        canSend: agentCredential.canSend,
         domainIds: agentCredential.domainIds,
         memberId: member.id,
       })
@@ -166,6 +207,15 @@ export const createAgentInbox = async (
         });
       }
       return inboxSummary(existing);
+    }
+    if (
+      input.expectedCanSend !== undefined &&
+      credential.canSend !== input.expectedCanSend
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "This key’s sending permission changed. Review it before creating the inbox.",
+      });
     }
     const now = new Date();
     const usage = await agentInboxUsage(organizationId, tx);

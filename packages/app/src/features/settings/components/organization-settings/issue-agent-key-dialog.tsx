@@ -10,6 +10,15 @@ import { SettingsRow } from "@quieter/app/features/settings/components/settings-
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogCloseButton,
+} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
@@ -434,18 +443,22 @@ export const CollectAgentKey = ({
   credentialId,
   organizationId,
   available,
+  version,
 }: {
   credentialId: string;
   organizationId: string;
   available: boolean;
+  version: string | null;
 }) => {
   const queryClient = useQueryClient();
   const [secret, setSecret] = useState<string | null>(null);
+  const [replacement, setReplacement] = useState<string | null>(null);
   const claim = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (replaceVersion: string | null) => {
       const result = await rpc.agentInboxes.claim({
         credentialId,
         organizationId,
+        replaceVersion: replaceVersion ?? undefined,
       });
       setSecret(result.key);
     },
@@ -457,6 +470,7 @@ export const CollectAgentKey = ({
       });
     },
     onSettled: async () => {
+      setReplacement(null);
       await queryClient.invalidateQueries({
         queryKey: getAgentInboxesQueryKey(organizationId),
       });
@@ -466,27 +480,68 @@ export const CollectAgentKey = ({
     <>
       <AnimatePresence initial={false}>
         {available && (
-          <MailLayoutRegion key="collect">
+          <MailLayoutRegion key={version === null ? "collect" : "replace"}>
             <SettingsRow
               title="Agent key"
               action={
                 <Button
                   size="sm"
+                  variant={version === null ? "default" : "destructive"}
                   disabled={claim.isPending}
                   onClick={() => {
-                    claim.mutate();
+                    if (version === null) {
+                      claim.mutate(null);
+                    } else {
+                      setReplacement(version);
+                    }
                   }}
                 >
-                  Reveal once
+                  {version === null ? "Reveal once" : "Replace secret"}
                 </Button>
               }
             >
-              Copy the key to connect an external agent. It won’t appear in
-              chat.
+              {version === null
+                ? "Copy the key to connect an external agent. It won’t appear in chat."
+                : "If you lost the secret, replace it to reconnect the agent to the same inboxes."}
             </SettingsRow>
           </MailLayoutRegion>
         )}
       </AnimatePresence>
+      <AlertDialog
+        open={replacement !== null && secret === null}
+        onOpenChange={(open) => {
+          if (!open && !claim.isPending) {
+            setReplacement(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace this agent’s secret?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The current secret stops working immediately. The agent keeps its
+              inboxes and permissions. Connect it with the new secret and set up
+              its webhooks again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCloseButton disabled={claim.isPending}>
+              Cancel
+            </AlertDialogCloseButton>
+            <Button
+              variant="destructive"
+              disabled={claim.isPending || !available || replacement === null}
+              onClick={() => {
+                if (replacement !== null) {
+                  claim.mutate(replacement);
+                }
+              }}
+            >
+              Replace secret
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <Dialog
         open={secret !== null}
         onOpenChange={(_, details) => {

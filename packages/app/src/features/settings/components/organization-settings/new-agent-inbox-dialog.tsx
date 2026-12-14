@@ -77,6 +77,7 @@ export const NewAgentInboxDialog = ({
       return await rpc.agentInboxes.create({
         credentialId: credential.id,
         domain,
+        expectedCanSend: credential.canSend,
         expiresIn: lifetime === "permanent" ? undefined : lifetime,
         name: name.trim(),
         operationId,
@@ -150,8 +151,13 @@ export const NewAgentInboxDialog = ({
             <DialogHeader>
               <DialogTitle>New inbox</DialogTitle>
               <DialogDescription>
-                Created under {credential.name}. The agent can use it right
-                away.
+                {credential.name}{" "}
+                {credential.canSend
+                  ? "can read and send mail"
+                  : "can only read mail"}{" "}
+                in this inbox.
+                {credential.pendingReveal &&
+                  " Collect the key to connect your agent."}
               </DialogDescription>
             </DialogHeader>
 
