@@ -14,7 +14,12 @@ import {
 } from "@quieter/database/schema";
 import { and, eq, gt, gte, count, isNull, or, sql } from "drizzle-orm";
 
-export type AgentOwner = { organizationId: string; userId: string };
+import type { OrpcContext } from "../context";
+
+export type AgentOwner = Pick<OrpcContext, "scheduleBackgroundTask"> & {
+  organizationId: string;
+  userId: string;
+};
 export type AgentActor = AgentOwner & {
   credentialId: string;
   canSend: boolean;

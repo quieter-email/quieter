@@ -86,8 +86,9 @@ export const getAgentThread = async (
 ) => {
   const { mailboxId, userId } = actor;
   const { threadId } = input;
-  const { messages } = await getManagedThread({
+  const { messages, nextPageToken, bodyOmitted } = await getManagedThread({
     mailboxId,
+    page: { messageId: input.messageId, pageToken: input.pageToken },
     scope: "all_mail",
     threadId,
     userId,
@@ -106,6 +107,7 @@ export const getAgentThread = async (
         ...(message.inlineImages ?? []),
       ],
       bodyHtml: message.bodyHtml,
+      bodyOmitted: bodyOmitted === true ? true : undefined,
       bodyText: message.bodyText,
       verificationCode:
         latestCode?.messageId === message.id
@@ -116,6 +118,7 @@ export const getAgentThread = async (
             }
           : undefined,
     })),
+    nextPageToken,
     threadId,
   };
 };

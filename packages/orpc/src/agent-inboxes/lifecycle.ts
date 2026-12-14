@@ -243,7 +243,7 @@ export const createAgentInbox = async (
     await tx.insert(agentInbox).values(record);
     return inboxSummary(record);
   });
-  await notifyMailboxAccess({}, [userId]);
+  await notifyMailboxAccess(actor, [userId]);
   return result;
 };
 
@@ -321,6 +321,6 @@ export const changeAgentInbox = async (
       .where(eq(agentInbox.mailboxId, input.mailboxId));
     return { inbox: inboxSummary({ ...row, expiresAt }), userId: row.userId };
   });
-  await notifyMailboxAccess({}, [userId]);
+  await notifyMailboxAccess(owner, [userId]);
   return inbox;
 };

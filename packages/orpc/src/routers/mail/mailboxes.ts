@@ -428,8 +428,18 @@ export const mailboxProcedures = {
       const mailboxState = await listAccessibleMailboxState({
         userId: context.userId,
       });
+      // Hidden archives have no position in a drag operation.
+      const visibleGroups = mailboxState.groups.map((group) => {
+        const submitted = new Set(input.mailboxIdsByGroupId[group.id]);
+        return {
+          ...group,
+          mailboxes: group.mailboxes.filter(
+            (item) => !item.archived || submitted.has(item.id)
+          ),
+        };
+      });
       const canonicalOrder = canonicalizeMailboxSwitcherOrder(
-        mailboxState.groups,
+        visibleGroups,
         input
       );
       await db

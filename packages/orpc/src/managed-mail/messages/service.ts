@@ -695,25 +695,96 @@ export const listManagedConversationRows = async (input: {
   });
 };
 
+type ThreadPage = { messageId?: string; pageToken?: string };
+
+const selectThreadPage = async (where: SQL | undefined, page: ThreadPage) => {
+  if (page.messageId !== undefined && page.pageToken !== undefined) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Use a message ID or a page token, not both.",
+    });
+  }
+  const cursor = parseManagedPageCursor(page.pageToken);
+  const message = managedMailMessage;
+  // Measure stored bodies in PostgreSQL before loading any of them into the Worker.
+  const candidates = await db
+    .select({
+      bytes: sql<number>`coalesce(octet_length(${message.bodyText}), 0) + coalesce(octet_length(${message.bodyHtml}), 0)`,
+      id: message.id,
+      sentAt: message.sentAt,
+    })
+    .from(message)
+    .where(
+      and(
+        where,
+        page.messageId === undefined
+          ? undefined
+          : eq(message.id, page.messageId),
+        cursor
+          ? or(
+              gt(message.sentAt, cursor.sentAt),
+              and(eq(message.sentAt, cursor.sentAt), gt(message.id, cursor.id))
+            )
+          : undefined
+      )
+    )
+    .orderBy(asc(message.sentAt), asc(message.id))
+    .limit(MANAGED_MESSAGE_PAGE_SIZE + 1);
+  const maxBytes = 2 * 1024 * 1024;
+  let total = 0;
+  const ids: string[] = [];
+  for (const record of candidates) {
+    if (
+      ids.length === MANAGED_MESSAGE_PAGE_SIZE ||
+      (ids.length > 0 && total + record.bytes > maxBytes)
+    ) {
+      break;
+    }
+    ids.push(record.id);
+    total += record.bytes;
+  }
+  const last = candidates[ids.length - 1];
+  return {
+    ids,
+    nextPageToken:
+      ids.length > 0 && ids.length < candidates.length
+        ? encodeManagedPageCursor(last)
+        : undefined,
+    omitBody: total > maxBytes,
+  };
+};
+
 export const getManagedThread = async (input: {
   mailboxId: string;
   scope?: "all_mail";
+  page?: ThreadPage;
   threadId: string;
   userId: string;
-}): Promise<ThreadMessagesResult> => {
+}): Promise<
+  ThreadMessagesResult & { nextPageToken?: string; bodyOmitted?: boolean }
+> => {
   await getAuthorizedManagedMailbox({
     mailboxId: input.mailboxId,
     userId: input.userId,
   });
+  const where = and(
+    eq(managedMailMessage.mailboxId, input.mailboxId),
+    eq(managedMailMessage.threadId, input.threadId),
+    input.scope === "all_mail" ? managedAllMailCondition : undefined
+  );
+  const page = input.page
+    ? await selectThreadPage(where, input.page)
+    : undefined;
   const records = await db
-    .select()
+    .select({
+      ...managedMessagePresentationSelection,
+      bodyHtml:
+        page?.omitBody === true ? sql<null>`null` : managedMailMessage.bodyHtml,
+      bodyText:
+        page?.omitBody === true ? sql<null>`null` : managedMailMessage.bodyText,
+    })
     .from(managedMailMessage)
     .where(
-      and(
-        eq(managedMailMessage.mailboxId, input.mailboxId),
-        eq(managedMailMessage.threadId, input.threadId),
-        input.scope === "all_mail" ? managedAllMailCondition : undefined
-      )
+      and(where, page ? inArray(managedMailMessage.id, page.ids) : undefined)
     )
     .orderBy(asc(managedMailMessage.sentAt), asc(managedMailMessage.id));
 
@@ -810,6 +881,9 @@ export const getManagedThread = async (input: {
     )
     .map((record) => record.id);
   return {
+    ...(page
+      ? { bodyOmitted: page.omitBody, nextPageToken: page.nextPageToken }
+      : {}),
     messages: await hydrateMailImportance(
       input.mailboxId,
       messages.map((message) => ({

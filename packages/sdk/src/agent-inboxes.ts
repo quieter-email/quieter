@@ -101,7 +101,7 @@ export const createAgentInboxClient = (request: Request) => {
           // A person may have moved the thread to Trash since the search.
           // oxlint-disable-next-line eslint/no-await-in-loop -- Stop after the first visible match.
           const result = await thread(
-            { mailboxId, threadId: match.threadId },
+            { mailboxId, messageId: match.id, threadId: match.threadId },
             { signal }
           ).catch((error: unknown) => {
             if (error instanceof QuieterApiError && error.status === 404) {

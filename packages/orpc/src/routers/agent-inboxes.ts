@@ -51,6 +51,7 @@ const admin = <S extends z.ZodType<{ organizationId: string }>>(schema: S) =>
     .use(async ({ context, next }, input) => {
       const owner = {
         organizationId: input.organizationId,
+        scheduleBackgroundTask: context.scheduleBackgroundTask,
         userId: context.userId,
       };
       const membership = await assertOrganizationManager(owner);
@@ -134,7 +135,6 @@ export const agentInboxesRouter = {
         const secret = `qai_${randomBytes(32).toString("hex")}`;
         const credentialId = randomUUID();
         await tx.insert(agentCredential).values({
-          ...owner,
           allowPlatform,
           canSend: input.canSend,
           createdAt: new Date(),
@@ -144,6 +144,8 @@ export const agentInboxesRouter = {
           keyHash: createHash("sha256").update(secret).digest("hex"),
           memberId,
           name: input.name,
+          organizationId,
+          userId: owner.userId,
         });
         return { credentialId, key: secret };
       })
@@ -292,6 +294,9 @@ export const agentInboxesRouter = {
     key.extend({ retireInboxes: z.boolean().default(false) })
   ).handler(async ({ context: { owner }, input }) => {
     const issuer = await db.transaction(async (tx) => {
+      if (input.retireInboxes) {
+        await lockOrganizationMailboxAccess(tx, owner.organizationId);
+      }
       const { memberId, isOwner } = await lockAgentManager(tx, owner);
       const now = new Date();
       const [changed] = await tx
@@ -313,12 +318,7 @@ export const agentInboxesRouter = {
         await tx
           .update(agentInbox)
           .set({ retiredAt: now })
-          .where(
-            and(
-              eq(agentInbox.credentialId, changed.id),
-              isNull(agentInbox.retiredAt)
-            )
-          );
+          .where(and(eq(agentInbox.credentialId, changed.id), activeInbox));
       }
       await tx
         .delete(agentWebhook)
@@ -326,7 +326,7 @@ export const agentInboxesRouter = {
       return changed.userId;
     });
     if (input.retireInboxes) {
-      await notifyMailboxAccess({}, [issuer]);
+      await notifyMailboxAccess(owner, [issuer]);
     }
     return { ok: true };
   }),

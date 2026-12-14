@@ -221,7 +221,7 @@ export const AgentInboxActions = ({
           }
           setConfirmRetire(nextOpen);
         }}
-        open={confirmRetire}
+        open={isActive && confirmRetire}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -236,7 +236,7 @@ export const AgentInboxActions = ({
               Cancel
             </AlertDialogCloseButton>
             <Button
-              disabled={retireMutation.isPending}
+              disabled={!isActive || retireMutation.isPending}
               onClick={() => {
                 retireMutation.mutate();
               }}

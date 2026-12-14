@@ -56,7 +56,7 @@ if (file) {
 
 Use `inbox.emailAddress` to receive mail. By default, Quieter generates a unique address like `research-27c32af80e61@agents.quieter.dev`. Add `domain: "example.com"` to request `research@example.com` on an authorized domain. If that address is taken, choose another name.
 
-Omit `expiresIn` for a permanent inbox. For a temporary inbox, use whole hours or days from `1h` to `30d`. Call `agent.inboxes.update({ mailboxId, expiresIn: "7d" })` to extend its life or pass `expiresIn: null` to keep it. Use `agent.inboxes.retire({ mailboxId })` to stop delivery and agent access. The human owner keeps the mail history. Custom addresses stay reserved for the current domain claim even after mailbox deletion. This prevents a different agent or a catch-all inbox from receiving future account recovery messages.
+Omit `expiresIn` for a permanent inbox. For a temporary inbox, use whole hours or days from `1h` to `30d`. Call `agent.inboxes.update({ mailboxId, expiresIn: "7d" })` to extend its life or pass `expiresIn: null` to keep it. Use `agent.inboxes.retire({ mailboxId })` on an active inbox to stop delivery and agent access. An expired inbox already has both disabled. Retiring an expired or previously retired inbox returns HTTP 404. The human owner keeps the mail history. Custom addresses stay reserved for the current domain claim even after mailbox deletion. This prevents a different agent or a catch-all inbox from receiving future account recovery messages.
 
 ### Read mail and reply
 
@@ -64,7 +64,9 @@ Use `agent.inboxes.list()` to retrieve your inboxes. Call `agent.inboxes.search(
 
 Agents cannot access drafts, spam or trash. Attachment downloads support files up to 4 MiB when the entire original email, including encoded attachments, fits within 8 MiB. Larger downloads return HTTP 413.
 
-`waitForMessage` polls the inbox and returns a full matching message. Existing mail can match. To wait for new mail, set `after` to the last message’s `receivedAt` timestamp. For a fresh inbox, use `inbox.createdAt`. Both come from Quieter, so a fast local clock won’t skip replies. Quieter filters by the time it received each message, so a delayed reply can still match even if its sender dated it earlier. To use the same cutoff with `search`, pass `receivedAfter: after.toISOString()`.
+Thread pages are oldest first. Pass the returned `nextPageToken` as `pageToken` until it is absent. To fetch one search result directly, use `agent.inboxes.thread({ mailboxId, threadId, messageId })`. Each page holds up to 15 messages with up to 2 MiB of text and HTML bodies combined. If a single body exceeds that limit, the page contains just that message, with `bodyOmitted: true` and its attachment metadata. An authorized person can open the original in Quieter.
+
+`waitForMessage` polls the inbox and returns a matching message with the same body limit. Existing mail can match. To wait for new mail, set `after` to the last message’s `receivedAt` timestamp. For a fresh inbox, use `inbox.createdAt`. Both come from Quieter, so a fast local clock won’t skip replies. Quieter filters by the time it received each message, so a delayed reply can still match even if its sender dated it earlier. To use the same cutoff with `search`, pass `receivedAfter: after.toISOString()`.
 
 ```ts
 const { mailboxId } = inbox;
@@ -108,7 +110,7 @@ A `message.received` event contains `id`, `mailboxId`, `messageId` and `threadId
 
 Notifications are best effort. A subscription holds up to 100 pending events. While the queue is full, new notifications are skipped. Subsequent signed events include `skippedEvents`, the total skipped for this subscription. Treat a missing count as zero. Store the highest count seen per subscription, since retries can arrive out of order. Reconcile periodically even without a signal, since delivery can also fail completely.
 
-When the count increases or after an outage, page through `search` with `receivedAfter` slightly before the last processed receipt time. Search returns one summary per conversation. Fetch each matching `thread`, process all its inbound messages and deduplicate by message ID. Advance the checkpoint only after processing all pages. Return HTTP 410 to unsubscribe.
+When the count increases or after an outage, page through `search` with `receivedAfter` slightly before the last processed receipt time. Search returns one summary per conversation. Fetch every page of each matching `thread`, process all its inbound messages and deduplicate by message ID. Advance the checkpoint only after processing all pages. Return HTTP 410 to unsubscribe.
 
 ## Recover a transactional send
 

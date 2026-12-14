@@ -28,6 +28,7 @@ import {
 } from "@quieter/ui/dialog";
 import { FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
+import { InputAddon, InputGroup } from "@quieter/ui/input-group";
 import {
   Select,
   SelectContent,
@@ -156,11 +157,13 @@ export const NewAgentInboxDialog = ({
 
             <DialogBody spacing="5">
               <TextField>
-                <FieldLabel>Address</FieldLabel>
-                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)]">
+                <FieldLabel htmlFor="agent-inbox-address">Address</FieldLabel>
+                <InputGroup>
                   <TextFieldInput
                     aria-invalid={validationError !== null}
                     autoComplete="off"
+                    chrome="attached"
+                    id="agent-inbox-address"
                     maxLength={64}
                     onChange={(event) => {
                       setValidationError(null);
@@ -169,9 +172,10 @@ export const NewAgentInboxDialog = ({
                     placeholder="research"
                     value={name}
                   />
+                  <InputAddon aria-hidden>@</InputAddon>
                   <Select
                     items={domains.map((item) => ({
-                      label: `@${item}`,
+                      label: item,
                       value: item,
                     }))}
                     onValueChange={(next) => {
@@ -181,33 +185,46 @@ export const NewAgentInboxDialog = ({
                     }}
                     value={domain}
                   >
-                    <SelectTrigger aria-label="Domain">
-                      <SelectValue className="text-left" />
+                    <SelectTrigger
+                      id="agent-inbox-domain"
+                      aria-labelledby={undefined}
+                      aria-label="Domain"
+                      size="sm"
+                      variant="attached"
+                      className="w-1/2 max-w-56"
+                    >
+                      <SelectValue />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent align="end">
                       <SelectScrollUpArrow />
                       <SelectList>
                         {domains.map((item) => (
                           <SelectItem key={item} value={item}>
-                            @{item}
+                            {item}
                           </SelectItem>
                         ))}
                       </SelectList>
                       <SelectScrollDownArrow />
                     </SelectContent>
                   </Select>
+                </InputGroup>
+                <div>
+                  <AnimatePresence initial={false}>
+                    <MailLayoutRegion key={domain}>
+                      <Text size="caption" tone="muted">
+                        Becomes{" "}
+                        <span className="font-mono wrap-anywhere text-fg">
+                          {isHosted
+                            ? `${localPart}-…@${domain}`
+                            : `${localPart}@${domain}`}
+                        </span>
+                        {isHosted
+                          ? ". A random ending keeps shared-domain addresses hard to guess."
+                          : ". This address stays reserved while your team holds the domain, even after you delete the mailbox."}
+                      </Text>
+                    </MailLayoutRegion>
+                  </AnimatePresence>
                 </div>
-                <Text size="caption" tone="muted">
-                  Becomes{" "}
-                  <span className="font-mono text-fg">
-                    {isHosted
-                      ? `${localPart}-…@${domain}`
-                      : `${localPart}@${domain}`}
-                  </span>
-                  {isHosted
-                    ? ". A random ending keeps shared-domain addresses hard to guess."
-                    : ". This address stays reserved while your team holds the domain, even after you delete the mailbox."}
-                </Text>
                 <AnimatePresence initial={false}>
                   {validationError !== null && (
                     <MailLayoutRegion key="validation">

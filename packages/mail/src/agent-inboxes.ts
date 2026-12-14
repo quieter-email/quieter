@@ -67,7 +67,12 @@ export const agentInboxInputs = {
     mailboxId,
     url: z.url({ protocol: /^https$/u }).max(2048),
   }),
-  thread: z.strictObject({ mailboxId, threadId: messageId }),
+  thread: z.strictObject({
+    mailboxId,
+    messageId: messageId.optional(),
+    pageToken: z.string().max(4096).optional(),
+    threadId: messageId,
+  }),
   unsubscribe: z.strictObject({ mailboxId }),
   update: z.strictObject({ expiresIn: expiresIn.nullable(), mailboxId }),
 };
@@ -96,6 +101,7 @@ const fileSchema = z.object({
 const messageSchema = summarySchema.extend({
   attachments: z.array(fileSchema),
   bodyHtml: z.string().optional(),
+  bodyOmitted: z.boolean().optional(),
   bodyText: z.string().optional(),
   verificationCode: z
     .object({
@@ -125,7 +131,11 @@ export const agentInboxOutputs = {
   search: searchSchema,
   send: sendSchema,
   subscribe: z.object({ secret: z.string().min(1) }),
-  thread: z.object({ messages: z.array(messageSchema), threadId: z.string() }),
+  thread: z.object({
+    messages: z.array(messageSchema),
+    nextPageToken: z.string().optional(),
+    threadId: z.string(),
+  }),
   unsubscribe: okSchema,
   update: agentInboxSchema,
 } satisfies Record<AgentInboxAction, z.ZodType>;
