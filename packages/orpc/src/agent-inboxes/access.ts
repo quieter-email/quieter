@@ -114,13 +114,14 @@ export const authenticateAgentCredential = async (
       canSend: agentCredential.canSend,
       credentialId: agentCredential.id,
       organizationId: agentCredential.organizationId,
+      secretVersion: agentSecretVersion,
       userId: agentCredential.userId,
     })
     .from(agentCredential)
     .innerJoin(member, agentMembership)
     .where(and(eq(agentCredential.keyHash, keyHash), activeCredential))
     .limit(1);
-  if (actor === undefined) {
+  if (actor === undefined || actor.secretVersion === null) {
     throw new ORPCError("UNAUTHORIZED");
   }
   if (!(await agentInboxLimit(actor.organizationId))) {
@@ -130,7 +131,7 @@ export const authenticateAgentCredential = async (
   }
   return {
     ...actor,
-    secretVersion: createHash("sha256").update(keyHash).digest("hex"),
+    secretVersion: actor.secretVersion,
   };
 };
 

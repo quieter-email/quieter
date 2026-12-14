@@ -208,6 +208,12 @@ export const resolveAgentInboxCreation = async (
   input: CreateInput,
   tx?: DatabaseTransaction
 ) => {
+  const limit = await agentInboxLimit(organizationId, tx);
+  if (!limit) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Agent inboxes require Managed or Pro.",
+    });
+  }
   const domain = input.domain ?? AGENT_INBOX_DOMAIN;
   const requestHash = createHash("sha256")
     .update(JSON.stringify([input.name, domain, input.expiresIn ?? null]))
@@ -228,6 +234,17 @@ export const resolveAgentInboxCreation = async (
       });
     }
     return { existing: inboxSummary(existing) };
+  }
+  const usage = await agentInboxUsage(organizationId, tx);
+  if (usage.active >= limit) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Your team has reached its active agent inbox limit.",
+    });
+  }
+  if (usage.created >= limit * 2) {
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message: "Your team has reached its daily inbox creation limit.",
+    });
   }
   const address = await resolveAgentInboxAddress(
     organizationId,
@@ -272,12 +289,6 @@ export const createAgentInbox = async (
         message: "This agent no longer has access.",
       });
     }
-    const limit = await agentInboxLimit(organizationId, tx);
-    if (!limit) {
-      throw new ORPCError("FORBIDDEN", {
-        message: "Agent inboxes require Managed or Pro.",
-      });
-    }
     const resolved = await resolveAgentInboxCreation(
       organizationId,
       credentialId,
@@ -299,17 +310,6 @@ export const createAgentInbox = async (
       });
     }
     const now = new Date();
-    const usage = await agentInboxUsage(organizationId, tx);
-    if (usage.active >= limit) {
-      throw new ORPCError("FORBIDDEN", {
-        message: "Your team has reached its active agent inbox limit.",
-      });
-    }
-    if (usage.created >= limit * 2) {
-      throw new ORPCError("TOO_MANY_REQUESTS", {
-        message: "Your team has reached its daily inbox creation limit.",
-      });
-    }
     const mailboxId = randomUUID();
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
