@@ -10,10 +10,7 @@ import { cn } from "@quieter/ui/cn";
 import { Pill } from "@quieter/ui/pill";
 import type { ReactNode } from "react";
 
-import {
-  HomeAtmosphericBackground,
-  HomeFeatureDitherBackground,
-} from "./lazy-webgl-backgrounds";
+import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
 import {
   DeliveryPreview,
   KeyValueListPreview,
@@ -735,27 +732,21 @@ const Pricing = () => (
 
 const Closing = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-closing">
-    <div className="home-closing-card">
-      <div aria-hidden className="home-shader home-shader-contrast">
-        <HomeAtmosphericBackground />
-      </div>
-      <div className="home-closing-content">
-        <Reveal as="h2" className="home-closing-heading" stagger={0.2}>
-          <RevealChild as="span">Email can do more without</RevealChild>{" "}
-          <RevealChild as="span">asking more from you.</RevealChild>
-        </Reveal>
-        <Reveal
-          className="home-waitlist-wrap"
-          delay={0.4}
-          id="closing-waitlist"
-        >
-          <WaitlistForm
-            className="home-waitlist"
-            initialOutcome={outcome}
-            source="closing"
-          />
-        </Reveal>
-      </div>
+    <div aria-hidden className="home-shader">
+      <HomeAtmosphericBackground />
+    </div>
+    <div className="home-closing-content">
+      <Reveal as="h2" className="home-closing-heading" stagger={0.2}>
+        <RevealChild as="span">Email can do more without</RevealChild>{" "}
+        <RevealChild as="span">asking more from you.</RevealChild>
+      </Reveal>
+      <Reveal className="home-waitlist-wrap" delay={0.4} id="closing-waitlist">
+        <WaitlistForm
+          className="home-waitlist"
+          initialOutcome={outcome}
+          source="closing"
+        />
+      </Reveal>
     </div>
   </section>
 );
@@ -765,8 +756,7 @@ export const HomeSections = ({
 }: {
   closingOutcome?: WaitlistOutcome;
 }) => (
-  <div className="home-features">
-    <HomeFeatureDitherBackground />
+  <>
     <TwoWaysIn />
     <GmailChapter />
     <ManagedChapter />
@@ -774,5 +764,5 @@ export const HomeSections = ({
     <SmallThings />
     <Pricing />
     <Closing outcome={closingOutcome} />
-  </div>
+  </>
 );
