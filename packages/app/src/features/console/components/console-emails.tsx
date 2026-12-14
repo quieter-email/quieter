@@ -32,6 +32,7 @@ import {
   getMessageDeliveryOptions,
   getMessageListDeliveryOptions,
 } from "@quieter/app/features/message-delivery/domain/message-delivery-query";
+import type { MessageBodyLoadState } from "@quieter/app/features/message-thread/components/message-body";
 import { MessageBody } from "@quieter/app/features/message-thread/components/message-body";
 import {
   appEaseOut,
@@ -45,7 +46,9 @@ import {
 } from "@quieter/app/lib/gmail/message-utils";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 import { messagesQueryOptions } from "@quieter/app/lib/mail/inbox-query/index";
+import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import {
+  hasRenderableMessageBody,
   getMessageSortTimestamp,
   getOrganizationApiMailboxId,
 } from "@quieter/mail/messages";
@@ -260,6 +263,36 @@ const EmailDetail = ({
   const [showBody, setShowBody] = useState(false);
   const { timeFormat } = useDateTimePreferences();
   const delivery = useQuery(getMessageDeliveryOptions(mailboxId, message.id));
+  const hasBody = hasRenderableMessageBody(message);
+  const thread = useQuery(
+    getThreadWithDetailsOptions(
+      mailboxId,
+      message.threadId,
+      showBody && !hasBody,
+      {
+        id: message.id,
+        includeDrafts: false,
+        threadMessageCount: message.threadMessageCount,
+      }
+    )
+  );
+  const fullMessage = hasBody
+    ? message
+    : thread.data?.messages.find((item) => item.id === message.id);
+  let bodyLoadState: MessageBodyLoadState = { kind: "ready" };
+  if (
+    !fullMessage ||
+    (!hasRenderableMessageBody(fullMessage) &&
+      (fullMessage.snippet?.trim() ?? "") !== "")
+  ) {
+    if (thread.isPaused) {
+      bodyLoadState = { kind: "paused" };
+    } else if (thread.isPending || thread.isFetching) {
+      bodyLoadState = { kind: "loading" };
+    } else {
+      bodyLoadState = { error: thread.error, kind: "error" };
+    }
+  }
   const fields = [
     ["From", message.from],
     ["To", message.to],
@@ -360,9 +393,11 @@ const EmailDetail = ({
             <CollapsiblePanel keepMounted={false}>
               <div className="pt-6">
                 <MessageBody
+                  bodyLoadState={bodyLoadState}
                   loadExternalImages={false}
                   mailboxId={mailboxId}
-                  message={message}
+                  message={fullMessage ?? message}
+                  onRetry={() => void thread.refetch()}
                 />
               </div>
             </CollapsiblePanel>

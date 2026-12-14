@@ -24,7 +24,12 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+  getRouteApi,
+  Navigate,
+  useLocation,
+  useNavigate,
+} from "@tanstack/react-router";
 import { useState } from "react";
 
 import { consoleAccess } from "../domain/console-access";
@@ -218,6 +223,13 @@ export const ConsoleRouteComponent = () => {
     (view === "emails" || view === "start" || view === "setup");
   return (
     <div className={settingsFrameClassName}>
+      {!search.organizationId && team && !error && (
+        <Navigate
+          replace
+          to="/console"
+          search={{ ...search, organizationId: team.id }}
+        />
+      )}
       <ConsoleSidebar
         organization={team}
         teams={teams}
