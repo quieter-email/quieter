@@ -33,7 +33,8 @@ export default $config({
     const { createSstConfigEnv } = await import("@quieter/env/sst");
     const env = createSstConfigEnv({ production: $app.stage === "production" });
     const secrets = createSecretInfrastructure(
-      env.GMAIL_BODY_STORAGE_ENABLED === true
+      env.GMAIL_BODY_STORAGE_ENABLED === true,
+      env.QUIETER_AGENT_INBOX_ROLLOUT
     );
     return createInfrastructure(secrets);
   },

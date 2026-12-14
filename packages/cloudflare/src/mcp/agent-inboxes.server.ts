@@ -1,4 +1,5 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { serverEnv } from "@quieter/env/server";
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 
 import { agentInboxOperations } from "../public-http/agent-inbox-operations";
@@ -34,7 +35,10 @@ export const handleAgentInboxMcpRequest = async (
       name,
       outputSchema,
     } of agentInboxOperations) {
-      if (action === "send" && !actor.canSend) {
+      if (
+        (action === "send" && !actor.canSend) ||
+        (action === "subscribe" && !serverEnv.AGENT_WEBHOOK_ENCRYPTION_KEY)
+      ) {
         continue;
       }
       registrar.registerTool(

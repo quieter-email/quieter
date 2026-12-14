@@ -1,6 +1,7 @@
 import { activeSstSecretNames, sstSecretNames } from "@quieter/env/sst-secrets";
 import type { SstSecretName } from "@quieter/env/sst-secrets";
 
+import type { DeploymentContext } from "./runtime";
 import { production } from "./stage";
 import type { SecretBindings, SecretResources } from "./types";
 
@@ -42,7 +43,8 @@ export const requireSecretBinding = (
 };
 
 export const createSecretInfrastructure = (
-  gmailBodyStorageEnabled: boolean
+  gmailBodyStorageEnabled: boolean,
+  agentInboxRollout: DeploymentContext["env"]["QUIETER_AGENT_INBOX_ROLLOUT"]
 ) => {
   const secretResources: SecretResources = {};
   for (const [environmentName, secretName] of Object.entries(sstSecretNames)) {
@@ -55,6 +57,8 @@ export const createSecretInfrastructure = (
     secretResources[environmentName] = new sst.Secret(
       secretName,
       optionalSecretNames.has(environmentName) ||
+        (environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY" &&
+          agentInboxRollout === "off") ||
         (environmentName === "GMAIL_BODY_ENCRYPTION_KEY" &&
           !gmailBodyStorageEnabled)
         ? ""
@@ -83,6 +87,7 @@ export const createSecretInfrastructure = (
       }
       if (
         environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY" &&
+        (agentInboxRollout !== "off" || keys !== "") &&
         !/^[\da-f]{64}(?:,[\da-f]{64})*$/iu.test(keys)
       ) {
         throw new Error("AgentWebhookEncryptionKey requires 32-byte hex keys.");

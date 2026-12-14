@@ -141,11 +141,14 @@ export const subscribeAgentInbox = async ({
   url,
   secretVersion,
 }: Subscription & { url: string; secretVersion: string }) => {
+  if (!serverEnv.AGENT_WEBHOOK_ENCRYPTION_KEY) {
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        "Webhook subscriptions are unavailable. Use inbox search to check for new mail.",
+    });
+  }
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
-    if (
-      serverEnv.QUIETER_LOCAL_MAIL_TRANSPORT !== "fixture" ||
-      !serverEnv.AGENT_WEBHOOK_ENCRYPTION_KEY
-    ) {
+    if (serverEnv.QUIETER_LOCAL_MAIL_TRANSPORT !== "fixture") {
       throw new ORPCError("FORBIDDEN", {
         message: "Enable the local webhook fixture to subscribe.",
       });
