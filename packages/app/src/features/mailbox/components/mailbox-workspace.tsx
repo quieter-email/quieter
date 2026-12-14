@@ -46,7 +46,7 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
-import { resolveWorkspace } from "@quieter/app/route-search";
+import { isWorkspaceStart, resolveWorkspace } from "@quieter/app/route-search";
 import { appRuntime } from "@quieter/app/runtime";
 import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -1281,7 +1281,12 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   if (openConsole && isWorkspaceReady) {
     return <Navigate replace to="/console" />;
   }
-  if (isStartupRoute && isMailboxesPending && !user.defaultWorkspace) {
+  if (
+    isStartupRoute &&
+    mailboxesQuery.isPending &&
+    !user.defaultWorkspace &&
+    isWorkspaceStart(initialSearch)
+  ) {
     return <LoadingPage />;
   }
 

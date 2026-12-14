@@ -15,7 +15,6 @@ import {
   settingsFrameClassName,
   SettingsPanelLoading,
 } from "@quieter/app/features/settings/components/settings-loading-page";
-import { canAccessTeamSettingsView } from "@quieter/app/features/settings/domain/settings-destination";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import type { ConsoleView } from "@quieter/app/route-search";
@@ -28,6 +27,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { consoleAccess } from "../domain/console-access";
 import { ConsoleEmails } from "./console-emails";
 import { ConsoleSetup } from "./console-setup";
 import { ConsoleSidebar } from "./console-sidebar";
@@ -130,7 +130,7 @@ export const ConsoleRouteComponent = () => {
         </SettingsPageHeader>
       );
     }
-    if (!canAccessTeamSettingsView(view, canManage)) {
+    if (!canManage && consoleAccess[view] === "admin") {
       return (
         <SettingsPageHeader title="Team admin access required">
           Choose another team or ask an owner to grant you access.

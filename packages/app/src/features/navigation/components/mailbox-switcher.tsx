@@ -128,13 +128,13 @@ const getMailboxSwitcherSummary = (
 ) => {
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === selectedMailboxId) ??
-    mailboxes[0] ??
+    mailboxes.find((mailbox) => mailbox.provider !== "api") ??
     null;
   const selectedDisplayName = selectedMailbox?.displayName?.trim();
   const primaryLabel =
     selectedDisplayName || (selectedMailbox?.emailAddress ?? "no mailbox");
   const secondaryLabel =
-    (selectedDisplayName
+    (selectedDisplayName && selectedMailbox?.provider !== "api"
       ? selectedMailbox?.emailAddress
       : selectedMailbox?.groupName) ?? "No team";
 
@@ -692,7 +692,10 @@ export const MailboxSwitcherDropdown = ({
   });
   const mailboxes = groups.flatMap((group) => group.mailboxes);
   const { primaryLabel, secondaryLabel, selectedMailbox } =
-    getMailboxSwitcherSummary(mailboxes, selectedMailboxId);
+    getMailboxSwitcherSummary(
+      allGroups.flatMap((group) => group.mailboxes),
+      selectedMailboxId
+    );
   const loadingEmpty = isLoading && mailboxes.length === 0;
   const selectionLabel = allInboxesActive ? "All inboxes" : primaryLabel;
   const selectionDescription = allInboxesActive

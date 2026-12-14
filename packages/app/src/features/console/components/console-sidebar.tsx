@@ -26,7 +26,6 @@ import {
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import type { OrganizationSummary } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
-import { canAccessTeamSettingsView } from "@quieter/app/features/settings/domain/settings-destination";
 import type { ConsoleView } from "@quieter/app/route-search";
 import { getApiUrl } from "@quieter/app/runtime";
 import { Button } from "@quieter/ui/button";
@@ -56,6 +55,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { useSidebarPreferences } from "../../navigation/domain/sidebar-preferences";
+import { consoleAccess } from "../domain/console-access";
 import { useWorkspacePreference } from "../domain/workspace-preference";
 import { ConsoleTestEmail } from "./console-setup";
 
@@ -319,7 +319,8 @@ export const ConsoleSidebar = ({
                         <CollapsiblePanel>
                           {group.items.map((item) => {
                             if (
-                              !canAccessTeamSettingsView(item.view, canManage)
+                              !canManage &&
+                              consoleAccess[item.view] === "admin"
                             ) {
                               return null;
                             }

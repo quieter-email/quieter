@@ -9,7 +9,6 @@ import { useSettingsTeam } from "@quieter/app/features/settings/components/use-s
 import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import {
   canAccessMailboxSettingsSection,
-  canAccessTeamSettingsView,
   settingsDestinationSearch,
   supportsBrowserSettings,
   TEAM_SETTINGS_NAV,
@@ -29,6 +28,8 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
+
+import { consoleAccess } from "../../console/domain/console-access";
 
 export const SettingsSearch = ({
   children,
@@ -80,16 +81,21 @@ export const SettingsSearch = ({
             : [entry];
         }
         if (entry.scope === "team") {
+          const target = TEAM_SETTINGS_NAV.find(
+            (item) => item.view === entry.organizationView
+          );
+          const requiresAdmin =
+            target !== undefined &&
+            "console" in target &&
+            consoleAccess[target.view] === "admin";
           return teams.flatMap((team, index) => {
             const details = teamDetails[index];
             const member = details?.data?.members.find(
               (item) => item.userId === userId
             );
             if (
-              !canAccessTeamSettingsView(
-                entry.organizationView,
-                details?.isSuccess && canUpdateSettingsTeam(member?.role)
-              )
+              requiresAdmin &&
+              !(details?.isSuccess && canUpdateSettingsTeam(member?.role))
             ) {
               return [];
             }

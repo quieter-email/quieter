@@ -134,7 +134,10 @@ export const mailboxSearchSchema = z.object({
   workspace: optionalLiteralSearchValue("calendar"),
 });
 
-export const isWorkspaceStart = (search: string, includeMailSwitch = false) => {
+export const isWorkspaceStart = (
+  search: string,
+  { includeMailSwitch = false }: { includeMailSwitch?: boolean } = {}
+) => {
   const params = new URLSearchParams(search);
   return [...params].every(
     ([key, value]) =>

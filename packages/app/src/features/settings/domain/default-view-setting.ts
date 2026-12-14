@@ -90,7 +90,7 @@ export const resolveDefaultViewSearch = ({
   mailbox: Exclude<DefaultView, "calendar">;
   workspace?: "calendar";
 } | null => {
-  if (!isWorkspaceStart(search, true)) {
+  if (!isWorkspaceStart(search, { includeMailSwitch: true })) {
     return null;
   }
   return view === "calendar"

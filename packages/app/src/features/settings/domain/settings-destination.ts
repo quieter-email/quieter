@@ -1,6 +1,5 @@
 import type { OrganizationSettingsView } from "@quieter/app/features/settings/domain/organization-settings-view";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
-import type { ConsoleView } from "@quieter/app/route-search";
 import { appRuntime } from "@quieter/app/runtime";
 import type { RouterOutputs } from "@quieter/orpc";
 
@@ -44,43 +43,29 @@ export const TEAM_SETTINGS_NAV = [
   { title: "Divisions", view: "divisions" },
   {
     console: true,
-    requiresOrganizationUpdate: true,
     title: "Domains",
     view: "domains",
   },
   {
-    requiresOrganizationUpdate: true,
     title: "Mailbox activity",
     view: "delivery",
   },
   {
     console: true,
-    requiresOrganizationUpdate: true,
     title: "Blocked recipients",
     view: "suppressions",
   },
   { title: "Usage & limits", view: "billing" },
   {
     console: true,
-    requiresOrganizationUpdate: true,
     title: "API keys",
     view: "api-keys",
   },
 ] as const satisfies readonly {
   console?: boolean;
-  requiresOrganizationUpdate?: boolean;
   title: string;
   view: OrganizationSettingsView;
 }[];
-
-export const canAccessTeamSettingsView = (
-  view: OrganizationSettingsView | ConsoleView | "mailboxes" | undefined,
-  canUpdateOrganization: boolean
-) =>
-  canUpdateOrganization ||
-  !TEAM_SETTINGS_NAV.some(
-    (item) => item.view === view && "requiresOrganizationUpdate" in item
-  );
 
 export const supportsBrowserSettings = () => appRuntime.platform !== "desktop";
 
