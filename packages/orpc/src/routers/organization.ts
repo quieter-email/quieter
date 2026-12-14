@@ -25,7 +25,7 @@ import {
   getOrganizationMailboxPreferences,
   setOrganizationMailboxPreference,
 } from "../organization/mailbox-preferences";
-import { protectedProcedure } from "./base";
+import { browserSessionProcedure, protectedProcedure } from "./base";
 
 const recipientSchema = z.string().trim().pipe(z.email().max(320));
 const organizationIdSchema = z.string().trim().min(1);
@@ -85,13 +85,20 @@ export const organizationRouter = {
   getMailDeliveryMetrics: protectedProcedure
     .route({ method: "GET" })
     .input(
-      z.object({
-        from: z.coerce.date().optional(),
-        mailboxId: z.string().trim().min(1).optional(),
-        organizationId: organizationIdSchema,
-        range: mailActivityRangeSchema.optional(),
-        to: z.coerce.date().optional(),
-      })
+      z
+        .object({
+          from: z.coerce.date().optional(),
+          mailboxId: z.string().trim().min(1).optional(),
+          organizationId: organizationIdSchema,
+          range: mailActivityRangeSchema.optional(),
+          to: z.coerce.date().optional(),
+          transactionalOnly: z.boolean().optional(),
+        })
+        .refine(
+          (input) =>
+            input.transactionalOnly !== true || input.mailboxId === undefined,
+          "Choose a mailbox or transactional email."
+        )
     )
     .handler(async ({ context, input }) => {
       await assertUserCanManageOrganizationSettings({
@@ -105,6 +112,7 @@ export const organizationRouter = {
         mailboxId: input.mailboxId,
         organizationId: input.organizationId,
         to,
+        transactionalOnly: input.transactionalOnly,
       });
       return { ...metrics, to: to ?? new Date() };
     }),
@@ -179,6 +187,22 @@ export const organizationRouter = {
         userId: context.userId,
       });
       return await reconcileOrganizationMailDeliveryRecipients(input);
+    }),
+  sendTestEmail: browserSessionProcedure
+    .input(
+      z.strictObject({
+        domainId: z.string().trim().min(1),
+        idempotencyKey: z.uuid(),
+        organizationId: organizationIdSchema,
+      })
+    )
+    .handler(async ({ context, input }) => {
+      const { sendOrganizationTestEmail } =
+        await import("../organization-test-email");
+      return await sendOrganizationTestEmail({
+        ...input,
+        userId: context.userId,
+      });
     }),
   setDivisionMember: protectedProcedure
     .input(

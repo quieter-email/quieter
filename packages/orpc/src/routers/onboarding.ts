@@ -10,6 +10,7 @@ export const onboardingRouter = {
     .input(
       z.object({
         acceptedTerms: z.literal(true),
+        defaultWorkspace: z.enum(["mail", "console"]).optional(),
         name: z.string().trim().min(1).max(120),
         starterActions: starterMailActionSelectionSchema.optional(),
         team: z
@@ -23,6 +24,7 @@ export const onboardingRouter = {
     )
     .handler(async ({ context, input }) => {
       await completeOnboarding({
+        defaultWorkspace: input.defaultWorkspace,
         name: input.name,
         starterActions: context.onboardingComplete
           ? undefined

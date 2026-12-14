@@ -17,6 +17,7 @@ export const getSessionUserForRequest = async (
   }
 
   return {
+    defaultWorkspace: session.user.defaultWorkspace,
     email: session.user.email,
     emailVerified: session.user.emailVerified,
     id: session.user.id,

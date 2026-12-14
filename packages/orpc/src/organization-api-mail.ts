@@ -425,9 +425,15 @@ export const listOrganizationApiMailMessages = async (input: {
   const normalizedQuery = input.query?.trim();
   let queryCondition;
   if (normalizedQuery) {
-    queryCondition = ilike(
-      organizationApiMailMessage.searchText,
-      `%${normalizedQuery.replaceAll(/[\\%_]/gu, "\\$&")}%`
+    const pattern = `%${normalizedQuery.replaceAll(/[\\%_]/gu, "\\$&")}%`;
+    queryCondition = or(
+      ilike(organizationApiMailMessage.searchText, pattern),
+      ilike(organizationApiMailMessage.to, pattern),
+      ilike(organizationApiMailMessage.cc, pattern),
+      ilike(organizationApiMailMessage.bcc, pattern),
+      eq(organizationApiMailMessage.id, normalizedQuery),
+      eq(organizationApiMailMessage.providerMessageId, normalizedQuery),
+      eq(organizationApiMailMessage.messageHeaderId, normalizedQuery)
     );
   }
   const where = and(

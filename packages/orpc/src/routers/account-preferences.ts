@@ -7,6 +7,8 @@ import { publishMailUpdate } from "../mail-updates";
 import { protectedProcedure } from "./base";
 
 const preferencesSelection = {
+  defaultWorkspace: user.defaultWorkspace,
+  showWorkspaceShortcut: user.showWorkspaceShortcut,
   timeFormat: user.timeFormat,
   undoSendEnabled: user.undoSendEnabled,
   weekStartsOn: user.weekStartsOn,
@@ -25,6 +27,8 @@ export const accountPreferencesRouter = {
         throw errors.NOT_FOUND();
       }
       return {
+        defaultWorkspace: preferences.defaultWorkspace,
+        showWorkspaceShortcut: preferences.showWorkspaceShortcut ?? false,
         timeFormat: preferences.timeFormat ?? "24h",
         undoSendEnabled: preferences.undoSendEnabled ?? true,
         weekStartsOn: preferences.weekStartsOn ?? 1,
@@ -34,6 +38,8 @@ export const accountPreferencesRouter = {
     .input(
       z
         .object({
+          defaultWorkspace: z.enum(["mail", "console"]).optional(),
+          showWorkspaceShortcut: z.boolean().optional(),
           timeFormat: z.enum(["12h", "24h"]).optional(),
           undoSendEnabled: z.boolean().optional(),
           weekStartsOn: z
@@ -50,6 +56,8 @@ export const accountPreferencesRouter = {
         })
         .refine(
           (input) =>
+            input.defaultWorkspace !== undefined ||
+            input.showWorkspaceShortcut !== undefined ||
             input.timeFormat !== undefined ||
             input.undoSendEnabled !== undefined ||
             input.weekStartsOn !== undefined,
@@ -78,6 +86,8 @@ export const accountPreferencesRouter = {
         await notification;
       }
       return {
+        defaultWorkspace: preferences.defaultWorkspace,
+        showWorkspaceShortcut: preferences.showWorkspaceShortcut ?? false,
         timeFormat: preferences.timeFormat ?? "24h",
         undoSendEnabled: preferences.undoSendEnabled ?? true,
         weekStartsOn: preferences.weekStartsOn ?? 1,

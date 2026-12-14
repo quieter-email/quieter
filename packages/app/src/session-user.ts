@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const sessionUserSchema = z.object({
+  defaultWorkspace: z.enum(["mail", "console"]).nullish(),
   email: z.string(),
   emailVerified: z.boolean(),
   id: z.string(),
@@ -87,6 +88,16 @@ export const syncAuthorizedSessionUser = (live: {
     return;
   }
   cachedSessionUser = undefined;
+};
+
+export const updateSessionWorkspace = (
+  sessionId: string,
+  defaultWorkspace: "mail" | "console"
+) => {
+  if (cachedSessionUser?.sessionId !== sessionId) {
+    return;
+  }
+  cachedSessionUser = { ...cachedSessionUser, defaultWorkspace };
 };
 
 export const purgeAuthorizedSessionUser = (sessionId?: string) => {
