@@ -5,11 +5,13 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { zodValidator } from "@tanstack/zod-adapter";
 
 import { getSessionUser } from "#/lib/auth.functions";
+import { getGmailCallbackError } from "#/lib/gmail-callback-result.functions";
 
 export const Route = createFileRoute("/_app/console")({
   validateSearch: zodValidator(consoleSearchSchema),
+  loaderDeps: ({ search }) => ({ gmail: search.gmail }),
   ssr: "data-only",
-  loader: async ({ location }) => {
+  loader: async ({ deps, location }) => {
     const user = await loadAuthorizedSessionUser(getSessionUser);
     if (!user || user.needsOnboarding) {
       throw redirect({
@@ -17,7 +19,10 @@ export const Route = createFileRoute("/_app/console")({
         to: user ? "/onboarding" : "/auth",
       });
     }
-    return { user };
+    return {
+      gmailError: deps.gmail === "error" ? await getGmailCallbackError() : null,
+      user,
+    };
   },
   head: () => ({ meta: [{ title: "Console | quieter" }] }),
   pendingMs: 0,

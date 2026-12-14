@@ -26,4 +26,4 @@ export const consoleAccess = {
   members: "member",
   setup: "admin",
   start: "admin",
-} as const satisfies Record<ConsoleView | "mailboxes", "admin" | "member">;
+} as const satisfies Record<ConsoleView, "admin" | "member">;

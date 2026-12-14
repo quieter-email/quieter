@@ -1,4 +1,3 @@
-import { getSettingsReturnTo } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import { getManagedMailboxSettingsQueryKey as getManagedDetailsQueryKey } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import { getOrganizationMailDomainsQueryKey } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { authClient } from "@quieter/app/lib/auth";
@@ -16,8 +15,9 @@ import { orpc } from "@quieter/app/lib/orpc";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
 import type { RouterOutputs } from "@quieter/orpc";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+
+import { useMailboxRoute } from "./use-mailbox-route";
 
 type MailboxesQueryData = RouterOutputs["mail"]["listMailboxes"];
 type ManagedDetailsQueryData =
@@ -56,7 +56,7 @@ const patchMailboxFlag = (
 export const useMailboxDetailMutations = (
   selectedMailboxId: string | undefined
 ) => {
-  const navigate = useNavigate({ from: "/settings" });
+  const { backToMailboxes, gmailReturnTo } = useMailboxRoute();
   const queryClient = useQueryClient();
   const userId = authClient.useSession().data?.user.id;
   const [startingGmailMailboxId, setStartingGmailMailboxId] = useState<
@@ -172,11 +172,7 @@ export const useMailboxDetailMutations = (
       queryClient.invalidateQueries({
         queryKey: getGmailUnreadCountsQueryKey(),
       }),
-      navigate({
-        replace: true,
-        search: (previous) => ({ ...previous, mailboxId: "", section: "" }),
-        to: ".",
-      }),
+      backToMailboxes(),
     ]);
   };
   const deleteManagedMailboxMutation = useMutation({
@@ -298,7 +294,7 @@ export const useMailboxDetailMutations = (
         organizationId:
           input?.organizationId ?? input?.organizations[0]?.id ?? "",
         queryClient,
-        returnTo: getSettingsReturnTo(input?.mailboxId),
+        returnTo: gmailReturnTo(input?.mailboxId),
       });
     } catch (error) {
       toastError(error, {

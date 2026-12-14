@@ -108,7 +108,7 @@ export const ConsoleSidebar = ({
   canManage: boolean;
   hasSent: boolean;
   view: ConsoleView;
-  onNavigate: (view: ConsoleView | "mailboxes") => void;
+  onNavigate: (view: ConsoleView) => void;
   loadingPermissions: boolean;
   isMobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
@@ -347,24 +347,13 @@ export const ConsoleSidebar = ({
                                 role="link"
                                 onClick={close}
                                 render={
-                                  item.view === "mailboxes" ? (
-                                    <Link
-                                      to="/settings"
-                                      search={{
-                                        from,
-                                        organizationId: organization.id,
-                                        tab: "mailboxes",
-                                      }}
-                                    />
-                                  ) : (
-                                    <Link
-                                      to="/console"
-                                      search={{
-                                        organizationId: organization.id,
-                                        view: item.view,
-                                      }}
-                                    />
-                                  )
+                                  <Link
+                                    to="/console"
+                                    search={{
+                                      organizationId: organization.id,
+                                      view: item.view,
+                                    }}
+                                  />
                                 }
                               >
                                 {item.label}

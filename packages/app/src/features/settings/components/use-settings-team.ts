@@ -1,10 +1,11 @@
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import { useQuery } from "@tanstack/react-query";
 
+import { useMailboxRoute } from "./use-mailbox-route";
+
 export const useSettingsTeam = () => {
-  const { organizationId, mailboxId, from } = settingsRouteApi.useSearch();
+  const { organizationId, mailboxId, from = "/" } = useMailboxRoute();
   const organizationsState = useOrderedOrganizations();
   const { data, isPending: areMailboxesPending } = useQuery(
     mailboxesQueryOptions()
