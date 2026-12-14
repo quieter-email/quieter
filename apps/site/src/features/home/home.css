@@ -43,7 +43,9 @@
 .home-shader {
   position: absolute;
   inset: 0;
+  margin: 8px;
   overflow: hidden;
+  border-radius: var(--radius-xl);
   pointer-events: none;
 }
 .home-shader canvas {
@@ -75,7 +77,6 @@
     var(--control-active),
     var(--canvas) 75%
   );
-  mask-image: linear-gradient(transparent, black 24%, black 76%, transparent);
 }
 .home-closing canvas {
   filter: contrast(1.25) brightness(1.35);
@@ -230,14 +231,6 @@
 }
 
 @media (max-width: 767.98px) {
-  .home-hero .home-shader {
-    mask-image: linear-gradient(
-      transparent,
-      rgb(0 0 0 / 20%) 42%,
-      black 64%,
-      transparent
-    );
-  }
   .home-navigation {
     reading-flow: flex-visual;
   }
@@ -868,12 +861,14 @@
   }
 }
 @media (min-width: 768px) {
+  .home-shader {
+    margin: 16px;
+  }
   .home-hero {
     padding-bottom: var(--home-hero-tail);
   }
   .home-hero .home-shader {
     bottom: calc(var(--home-hero-tail) * -1);
-    mask-image: linear-gradient(transparent, rgb(0 0 0 / 20%) 12%, black 42%);
   }
   .home-hero-card {
     overflow: visible;

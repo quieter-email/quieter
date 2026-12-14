@@ -43,7 +43,7 @@ const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-hero">
     <div className="home-hero-card">
       <div aria-hidden className="home-shader">
-        <HomeAtmosphericBackground fadeBottom variant="closing" />
+        <HomeAtmosphericBackground variant="closing" />
       </div>
       <header className="home-navigation">
         <Link aria-label="quieter home" to="/home">
