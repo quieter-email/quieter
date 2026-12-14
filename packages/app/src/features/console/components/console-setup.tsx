@@ -11,6 +11,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
 import { organizationApiKeysQueryOptions } from "@quieter/app/features/settings/components/organization-settings/api-keys";
+import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import {
   SettingsErrorState,
@@ -68,7 +69,7 @@ import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
 import type { DesktopSidebarMode } from "@quieter/ui/workspace-sidebar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -82,10 +83,14 @@ type SetupProps = {
   ) => void;
 };
 
+type SendingDomains =
+  | { kind: "notice"; notice: ReactElement }
+  | { kind: "ready"; hasDomains: boolean; verified: OrganizationMailDomain[] };
+
 const useSendingDomains = (
   { organizationId, canManage }: SetupProps,
   enabled: boolean
-) => {
+): SendingDomains => {
   const from = useLocation({ select: (location) => location.href });
   const billing = useQuery({
     ...userBillingQueryOptions(),
@@ -99,6 +104,7 @@ const useSendingDomains = (
 
   if (!canManage) {
     return {
+      kind: "notice",
       notice: (
         <Text tone="muted">
           Only team owners and admins can set up sending and send test emails.
@@ -107,10 +113,14 @@ const useSendingDomains = (
     };
   }
   if (billing.isPending) {
-    return { notice: <SettingsLoadingState label="Checking sending access" /> };
+    return {
+      kind: "notice",
+      notice: <SettingsLoadingState label="Checking sending access" />,
+    };
   }
   if (billing.isError || team?.isAvailable !== true) {
     return {
+      kind: "notice",
       notice: (
         <SettingsErrorState
           message="Could not check sending access."
@@ -121,6 +131,7 @@ const useSendingDomains = (
   }
   if (!team.hasAccess) {
     return {
+      kind: "notice",
       notice: (
         <SettingsRows>
           <SettingsRowLayout
@@ -150,10 +161,14 @@ const useSendingDomains = (
     };
   }
   if (domains.isPending) {
-    return { notice: <SettingsLoadingState label="Loading domains" /> };
+    return {
+      kind: "notice",
+      notice: <SettingsLoadingState label="Loading domains" />,
+    };
   }
   if (domains.isError) {
     return {
+      kind: "notice",
       notice: (
         <SettingsErrorState
           message="Could not load domains."
@@ -163,7 +178,8 @@ const useSendingDomains = (
     };
   }
   return {
-    pending: domains.data.domains.length > 0,
+    hasDomains: domains.data.domains.length > 0,
+    kind: "ready",
     verified: domains.data.domains.filter(
       (domain) => domain.outboundStatus === "verified"
     ),
@@ -184,9 +200,12 @@ export const ConsoleTestEmail = ({
   const [open, setOpen] = useState(false);
   const [domainId, setDomainId] = useState<string | null>(null);
   const { data: session } = authClient.useSession();
-  const { notice, verified = [] } = useSendingDomains(props, open);
+  const domains = useSendingDomains(props, open);
   const domain =
-    verified.find((item) => item.id === domainId) ?? verified.at(0);
+    domains.kind === "ready"
+      ? (domains.verified.find((item) => item.id === domainId) ??
+        domains.verified.at(0))
+      : undefined;
   const queryClient = useQueryClient();
   const send = useMutation({
     ...orpc.organization.sendTestEmail.mutationOptions(),
@@ -236,10 +255,10 @@ export const ConsoleTestEmail = ({
     </WorkspaceSidebarButton>
   );
   const canSend =
+    domains.kind === "ready" &&
     domain !== undefined &&
-    session?.user.emailVerified === true &&
-    notice === undefined;
-  const needsDomain = notice === undefined && domain === undefined;
+    session?.user.emailVerified === true;
+  const needsDomain = domains.kind === "ready" && domain === undefined;
   return (
     <>
       {mode === "rail" ? (
@@ -263,24 +282,22 @@ export const ConsoleTestEmail = ({
             </DialogDescription>
           </DialogHeader>
           <DialogBody spacing="3">
-            {notice}
+            {domains.kind === "notice" && domains.notice}
             {needsDomain && (
               <Text tone="muted">
                 Verify a sending domain before sending a test.
               </Text>
             )}
-            {notice === undefined &&
-              domain !== undefined &&
-              session?.user.emailVerified !== true && (
-                <Text tone="muted">
-                  Verify your account email before sending a test.
-                </Text>
-              )}
+            {domain !== undefined && session?.user.emailVerified !== true && (
+              <Text tone="muted">
+                Verify your account email before sending a test.
+              </Text>
+            )}
             {canSend && (
               <>
                 <Select
                   disabled={send.isPending}
-                  items={verified.map((item) => ({
+                  items={domains.verified.map((item) => ({
                     label: `test@${item.domain}`,
                     value: item.id,
                   }))}
@@ -293,7 +310,7 @@ export const ConsoleTestEmail = ({
                   <SelectContent>
                     <SelectScrollUpArrow />
                     <SelectList>
-                      {verified.map((item) => (
+                      {domains.verified.map((item) => (
                         <SelectItem key={item.id} value={item.id}>
                           test@{item.domain}
                         </SelectItem>
@@ -364,14 +381,14 @@ export const ConsoleTestEmail = ({
 
 const SendingChecklist = (props: SetupProps) => {
   const { organizationId, onNavigate } = props;
-  const { notice, verified, pending } = useSendingDomains(props, true);
+  const domains = useSendingDomains(props, true);
   const apiKeys = useQuery({
     ...organizationApiKeysQueryOptions(organizationId),
-    enabled: verified !== undefined,
+    enabled: domains.kind === "ready",
   });
   const now = useExpiryClock(apiKeys.data?.apiKeys ?? []);
-  if (notice) {
-    return notice;
+  if (domains.kind === "notice") {
+    return domains.notice;
   }
   if (apiKeys.isPending) {
     return <SettingsLoadingState label="Loading API keys" />;
@@ -389,7 +406,7 @@ const SendingChecklist = (props: SetupProps) => {
       key.enabled &&
       (key.expiresAt === null || new Date(key.expiresAt).getTime() > now)
   );
-  const domain = verified.at(0);
+  const domain = domains.verified.at(0);
   let nextStep = "Verify a domain to send email from your app.";
   if (domain) {
     nextStep = hasKey
@@ -416,7 +433,7 @@ const SendingChecklist = (props: SetupProps) => {
                 }}
                 size="sm"
               >
-                {pending ? "View domains" : "Add domain"}
+                {domains.hasDomains ? "View domains" : "Add domain"}
               </Button>
             )
           }
@@ -424,7 +441,7 @@ const SendingChecklist = (props: SetupProps) => {
           title="Verify a domain"
         >
           {domain?.domain ??
-            (pending
+            (domains.hasDomains
               ? "Check the DNS records for your sending domain."
               : "Choose the domain your emails will come from.")}
         </SettingsRowLayout>
