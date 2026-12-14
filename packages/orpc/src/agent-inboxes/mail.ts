@@ -166,6 +166,7 @@ export const sendAgentMessage = async (
     credentialId: actor.credentialId,
     idempotencyKey: `agent:${actor.credentialId}:${mailboxId}:${operationId}`,
     requestHash: hashRequest(input),
+    secretVersion: actor.secretVersion,
   };
   const replay = await replayAgentMailSend({
     ...agent,

@@ -216,7 +216,9 @@ export const agentInboxesRouter = {
             .returning({ id: agentCredential.id });
           if (claimed === undefined) {
             throw new ORPCError("NOT_FOUND", {
-              message: "This key is no longer available to reveal.",
+              message: input.replaceVersion
+                ? "The key changed or is no longer active. Refresh its details before replacing the secret."
+                : "This key is no longer available to reveal.",
             });
           }
           if (input.replaceVersion) {
@@ -235,7 +237,7 @@ export const agentInboxesRouter = {
   ).handler(
     async ({ context: { owner }, input }) =>
       await createAgentInbox(
-        { ...owner, credentialId: input.credentialId },
+        { ...owner, asManager: true, credentialId: input.credentialId },
         input
       )
   ),

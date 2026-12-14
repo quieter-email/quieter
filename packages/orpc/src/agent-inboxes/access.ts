@@ -21,6 +21,7 @@ export type AgentOwner = Pick<OrpcContext, "scheduleBackgroundTask"> & {
   userId: string;
 };
 export type AgentActor = AgentOwner & {
+  secretVersion: string;
   credentialId: string;
   canSend: boolean;
 };
@@ -103,7 +104,7 @@ export const lockActiveAgentCredential = async (
 
 export const authenticateAgentCredential = async (
   key: string
-): Promise<AgentActor & { secretVersion: string }> => {
+): Promise<AgentActor> => {
   if (!/^qai_[\da-f]{64}$/u.test(key)) {
     throw new ORPCError("UNAUTHORIZED");
   }

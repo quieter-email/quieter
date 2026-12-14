@@ -12,7 +12,7 @@ import {
   getActiveAgentInbox,
   ownedInboxQuery,
 } from "./access";
-import type { authenticateAgentCredential } from "./access";
+import type { AgentActor } from "./access";
 import { changeAgentInbox, createAgentInbox, inboxSummary } from "./lifecycle";
 import {
   getAgentAttachment,
@@ -25,7 +25,7 @@ import { subscribeAgentInbox, unsubscribeAgentInbox } from "./webhooks";
 export { authenticateAgentCredential } from "./access";
 
 export const executeAgentInboxAction = async (
-  actor: Awaited<ReturnType<typeof authenticateAgentCredential>>,
+  actor: AgentActor,
   action: AgentInboxAction,
   input: unknown
 ) => {
@@ -48,7 +48,7 @@ export const executeAgentInboxAction = async (
     if (!inbox) {
       throw new ORPCError("NOT_FOUND", { message: "Active inbox not found." });
     }
-    return inbox;
+    return { ...inbox, secretVersion };
   };
   switch (action) {
     case "list": {

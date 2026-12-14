@@ -18,6 +18,7 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
   activeCredential,
+  agentSecretVersion,
   activeInbox,
   lockActiveAgentCredential,
   ownedInboxQuery,
@@ -45,6 +46,7 @@ export class OrganizationMailSendError extends Error {
 }
 
 type SenderAuthorization = {
+  agentSecretVersion?: string;
   organizationId: string;
   sender: string;
   mailboxId?: string;
@@ -140,6 +142,7 @@ const authorizeAgentSender = async (
   if (
     !input.mailboxId ||
     !input.actorUserId ||
+    !input.agentSecretVersion ||
     (transaction &&
       !(await lockActiveAgentCredential(transaction, credentialId)))
   ) {
@@ -154,6 +157,7 @@ const authorizeAgentSender = async (
         activeCredential,
         activeInbox,
         eq(agentCredential.id, credentialId),
+        eq(agentSecretVersion, input.agentSecretVersion),
         eq(agentCredential.userId, input.actorUserId),
         eq(agentCredential.organizationId, input.organizationId),
         eq(agentCredential.canSend, true),

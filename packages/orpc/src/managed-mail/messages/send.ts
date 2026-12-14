@@ -31,7 +31,12 @@ import { OrganizationMailSendError } from "../../organization-mail-policy";
 import { hashRequest } from "../../request-hash";
 
 export const sendManagedMailboxMessage = async (input: {
-  agent?: { credentialId: string; idempotencyKey: string; requestHash: string };
+  agent?: {
+    secretVersion: string;
+    credentialId: string;
+    idempotencyKey: string;
+    requestHash: string;
+  };
   mailboxId: string;
   message: z.infer<typeof composeMessageInputSchema>;
   userId: string;
@@ -189,6 +194,7 @@ export const sendManagedMailboxMessage = async (input: {
   const parsed = await parseRawMailMessage(raw);
   try {
     const result = await sendPreparedMail({
+      agentSecretVersion: input.agent?.secretVersion,
       authorizeSender: async (address, transaction) => {
         await resolveComposeSenderAddress(
           { mailbox: selectedMailbox, mode: "send", senderAddress: address },

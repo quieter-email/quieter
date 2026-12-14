@@ -37,7 +37,7 @@ import {
   lockAgentManager,
   ownedInboxQuery,
 } from "./access";
-import type { AgentOwner } from "./access";
+import type { AgentOwner, AgentActor } from "./access";
 
 type CreateInput = z.infer<typeof agentInboxInputs.create>;
 type InboxRecord = Pick<
@@ -152,14 +152,97 @@ export const resolveAgentKeyDomains = async (
   return { allowPlatform: hosted, domains: names };
 };
 
-export const createAgentInbox = async (
-  actor: AgentOwner & { credentialId: string; secretVersion?: string },
-  input: CreateInput & { expectedCanSend?: boolean }
+const resolveAgentInboxAddress = async (
+  organizationId: string,
+  credential: Pick<
+    typeof agentCredential.$inferSelect,
+    "allowPlatform" | "domainIds"
+  >,
+  name: string,
+  domain: string,
+  tx?: DatabaseTransaction
+) => {
+  let domainId: string | null = null;
+  if (domain === AGENT_INBOX_DOMAIN) {
+    if (
+      credential.allowPlatform !== true ||
+      serverEnv.QUIETER_AGENT_INBOXES_ENABLED !== true
+    ) {
+      throw new ORPCError("FORBIDDEN", {
+        message:
+          "Quieter addresses are not available yet. Choose an authorized domain.",
+      });
+    }
+  } else {
+    const query = (tx ?? db)
+      .select({ id: mailDomain.id })
+      .from(mailDomain)
+      .where(
+        and(
+          eq(mailDomain.organizationId, organizationId),
+          eq(mailDomain.domain, domain),
+          inArray(mailDomain.id, credential.domainIds),
+          availableDomain
+        )
+      );
+    const [selected] = tx ? await query.for("update") : await query;
+    if (selected === undefined) {
+      throw new ORPCError("FORBIDDEN", {
+        message:
+          "Choose an authorized, verified domain without a catch-all inbox.",
+      });
+    }
+    domainId = selected.id;
+  }
+  const emailAddress = mailboxAddress(name, domain);
+  return { domainId, emailAddress };
+};
+
+export const resolveAgentInboxCreation = async (
+  organizationId: string,
+  credentialId: string,
+  credential: Pick<
+    typeof agentCredential.$inferSelect,
+    "allowPlatform" | "domainIds"
+  >,
+  input: CreateInput,
+  tx?: DatabaseTransaction
 ) => {
   const domain = input.domain ?? AGENT_INBOX_DOMAIN;
   const requestHash = createHash("sha256")
     .update(JSON.stringify([input.name, domain, input.expiresIn ?? null]))
     .digest("hex");
+  const [existing] = await (tx ?? db)
+    .select()
+    .from(agentInbox)
+    .where(
+      and(
+        eq(agentInbox.credentialId, credentialId),
+        eq(agentInbox.operationId, input.operationId)
+      )
+    );
+  if (existing !== undefined) {
+    if (existing.requestHash !== requestHash) {
+      throw new ORPCError("CONFLICT", {
+        message: "Use a new operation ID for a different inbox.",
+      });
+    }
+    return { existing: inboxSummary(existing) };
+  }
+  const address = await resolveAgentInboxAddress(
+    organizationId,
+    credential,
+    input.name,
+    domain,
+    tx
+  );
+  return { ...address, requestHash };
+};
+
+export const createAgentInbox = async (
+  actor: AgentActor | (AgentOwner & { credentialId: string; asManager: true }),
+  input: CreateInput & { expectedCanSend?: boolean }
+) => {
   const { organizationId, userId, credentialId } = actor;
   const result = await db.transaction(async (tx) => {
     await lockOrganizationMailboxAccess(tx, organizationId);
@@ -175,9 +258,9 @@ export const createAgentInbox = async (
       .where(
         and(
           eq(agentCredential.id, credentialId),
-          actor.secretVersion
-            ? eq(agentSecretVersion, actor.secretVersion)
-            : undefined,
+          "asManager" in actor
+            ? undefined
+            : eq(agentSecretVersion, actor.secretVersion),
           eq(agentCredential.userId, userId),
           eq(agentCredential.organizationId, organizationId),
           activeCredential
@@ -195,23 +278,17 @@ export const createAgentInbox = async (
         message: "Agent inboxes require Managed or Pro.",
       });
     }
-    const [existing] = await tx
-      .select()
-      .from(agentInbox)
-      .where(
-        and(
-          eq(agentInbox.credentialId, credentialId),
-          eq(agentInbox.operationId, input.operationId)
-        )
-      );
-    if (existing !== undefined) {
-      if (existing.requestHash !== requestHash) {
-        throw new ORPCError("CONFLICT", {
-          message: "Use a new operation ID for a different inbox.",
-        });
-      }
-      return inboxSummary(existing);
+    const resolved = await resolveAgentInboxCreation(
+      organizationId,
+      credentialId,
+      credential,
+      input,
+      tx
+    );
+    if (resolved.existing) {
+      return resolved.existing;
     }
+    const { emailAddress, domainId, requestHash } = resolved;
     if (
       input.expectedCanSend !== undefined &&
       credential.canSend !== input.expectedCanSend
@@ -233,39 +310,6 @@ export const createAgentInbox = async (
         message: "Your team has reached its daily inbox creation limit.",
       });
     }
-    let domainId: string | null = null;
-    if (domain === AGENT_INBOX_DOMAIN) {
-      if (
-        credential.allowPlatform !== true ||
-        serverEnv.QUIETER_AGENT_INBOXES_ENABLED !== true
-      ) {
-        throw new ORPCError("FORBIDDEN", {
-          message:
-            "Quieter addresses are not available yet. Choose an authorized domain.",
-        });
-      }
-    } else {
-      const [selected] = await tx
-        .select({ id: mailDomain.id })
-        .from(mailDomain)
-        .where(
-          and(
-            eq(mailDomain.organizationId, organizationId),
-            eq(mailDomain.domain, domain),
-            inArray(mailDomain.id, credential.domainIds),
-            availableDomain
-          )
-        )
-        .for("update");
-      if (selected === undefined) {
-        throw new ORPCError("FORBIDDEN", {
-          message:
-            "Choose an authorized, verified domain without a catch-all inbox.",
-        });
-      }
-      domainId = selected.id;
-    }
-    const emailAddress = mailboxAddress(input.name, domain);
     const mailboxId = randomUUID();
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
@@ -301,8 +345,30 @@ export const createAgentInbox = async (
   return result;
 };
 
+export const resolveAgentInboxExtension = (
+  row: { emailAddress: string; expiresAt: Date | null },
+  expiresIn: string | null,
+  now: Date
+) => {
+  if (
+    row.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`) &&
+    serverEnv.QUIETER_AGENT_INBOXES_ENABLED !== true
+  ) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Extensions for Quieter addresses are paused.",
+    });
+  }
+  const expiresAt = expiration(now, expiresIn);
+  if (row.expiresAt === null || (expiresAt && expiresAt <= row.expiresAt)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose a longer lifetime for this temporary inbox.",
+    });
+  }
+  return expiresAt;
+};
+
 export const changeAgentInbox = async (
-  owner: AgentOwner & { credentialId?: string; secretVersion?: string },
+  owner: AgentActor | (AgentOwner & { credentialId?: never }),
   input: { mailboxId: string; expiresIn: string | null } | { mailboxId: string }
 ) => {
   const { inbox, userId } = await db.transaction(async (tx) => {
@@ -322,9 +388,9 @@ export const changeAgentInbox = async (
       .where(
         and(
           eq(agentInbox.mailboxId, input.mailboxId),
-          owner.secretVersion
-            ? eq(agentSecretVersion, owner.secretVersion)
-            : undefined,
+          owner.credentialId === undefined
+            ? undefined
+            : eq(agentSecretVersion, owner.secretVersion),
           retire && manager?.isOwner === true
             ? undefined
             : eq(agentCredential.userId, owner.userId),
@@ -358,20 +424,7 @@ export const changeAgentInbox = async (
         message: "Agent inboxes require Managed or Pro.",
       });
     }
-    if (
-      row.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`) &&
-      serverEnv.QUIETER_AGENT_INBOXES_ENABLED !== true
-    ) {
-      throw new ORPCError("FORBIDDEN", {
-        message: "Extensions for Quieter addresses are paused.",
-      });
-    }
-    const expiresAt = expiration(now, input.expiresIn);
-    if (row.expiresAt === null || (expiresAt && expiresAt <= row.expiresAt)) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Choose a longer lifetime for this temporary inbox.",
-      });
-    }
+    const expiresAt = resolveAgentInboxExtension(row, input.expiresIn, now);
     await tx
       .update(agentInbox)
       .set({ expiresAt })

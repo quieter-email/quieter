@@ -279,6 +279,7 @@ export const replayAgentMailSend = async (input: {
 };
 
 export const sendPreparedMail = async (input: {
+  agentSecretVersion?: string;
   authorizeSender?: (
     address: string,
     transaction: DatabaseTransaction
@@ -323,6 +324,7 @@ export const sendPreparedMail = async (input: {
     const senderDomain = await assertOrganizationOwnsVerifiedSenderDomain({
       actorUserId: input.snapshot.actorUserId,
       agentCredentialId: input.snapshot.agentCredentialId,
+      agentSecretVersion: input.agentSecretVersion,
       mailboxId: input.snapshot.mailboxId,
       organizationId: input.organizationId,
       sender: input.snapshot.sender,
@@ -484,6 +486,7 @@ export const sendPreparedMail = async (input: {
             {
               actorUserId: input.snapshot.actorUserId,
               agentCredentialId: snapshot.agentCredentialId,
+              agentSecretVersion: input.agentSecretVersion,
               mailboxId: snapshot.mailboxId,
               organizationId: input.organizationId,
               sender: fromAddress,
