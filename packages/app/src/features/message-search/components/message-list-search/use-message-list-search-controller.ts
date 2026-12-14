@@ -62,7 +62,7 @@ type SearchDraft = {
 
 type SearchOverlay = {
   scope: string;
-  editingFilterId: string | null;
+  filterMenu: { editingFilterId: string | null } | null;
 };
 
 export const useMessageListSearchController = ({
@@ -106,7 +106,8 @@ export const useMessageListSearchController = ({
   ]);
   const activeOverlay = overlay?.scope === searchScope ? overlay : null;
   const isSearchOpen = activeOverlay !== null;
-  const editingFilterId = activeOverlay?.editingFilterId ?? null;
+  const filterMenu = activeOverlay?.filterMenu ?? null;
+  const editingFilterId = filterMenu?.editingFilterId ?? null;
   const committedState =
     mailboxProvider === "api" && searchMailboxes === undefined
       ? { filters: [], text: committedSearchQuery }
@@ -154,7 +155,7 @@ export const useMessageListSearchController = ({
     .map(([sourceMailboxId]) => sourceMailboxId)
     .toSorted();
   const loadLabels =
-    isSearchOpen ||
+    filterMenu !== null ||
     committedState.filters.some((filter) => filter.type === "label");
   const labelQueries = useQueries({
     queries: labelSourceIds.map((sourceMailboxId) =>
@@ -202,7 +203,7 @@ export const useMessageListSearchController = ({
     labelSourceIds.length > 0 ||
     onFindRelated !== undefined;
 
-  const isDropdownOpen = isSearchOpen && canOpenFilters;
+  const isDropdownOpen = filterMenu !== null && canOpenFilters;
   const quickFilters =
     wide && activeMailbox === "inbox"
       ? availableFilterOptions.flatMap(({ filter }) => {
@@ -230,16 +231,19 @@ export const useMessageListSearchController = ({
   };
 
   const openDropdown = (filterId: string | null = null) => {
-    setOverlay({ editingFilterId: filterId, scope: searchScope });
+    setOverlay({
+      filterMenu: { editingFilterId: filterId },
+      scope: searchScope,
+    });
   };
 
-  const closeDropdown = () => {
+  const closeSearch = () => {
     draftRevision.current += 1;
     setOverlay(null);
   };
 
   const dismissSearch = () => {
-    closeDropdown();
+    closeSearch();
     requestAnimationFrame(() => {
       (
         searchTriggerRef.current ??
@@ -251,7 +255,7 @@ export const useMessageListSearchController = ({
 
   const toggleDropdown = (moveFocus: boolean) => {
     if (isDropdownOpen) {
-      dismissSearch();
+      focusSearch();
       return;
     }
     openDropdown();
@@ -432,7 +436,7 @@ export const useMessageListSearchController = ({
 
     toast.dismiss(searchNoticeId);
     setDraft(null);
-    closeDropdown();
+    closeSearch();
     if (query !== "" && searchFolder !== committedFolder) {
       void onScrollToTop();
       onSearchScopeChange(searchFolder, query);
@@ -475,7 +479,7 @@ export const useMessageListSearchController = ({
     }
     const text = normalizeSearchText(currentState.text);
     if (text.length === 0) {
-      closeDropdown();
+      closeSearch();
       onFindRelated("");
       return;
     }
@@ -556,7 +560,11 @@ export const useMessageListSearchController = ({
     if (event.key === "Escape" && isSearchOpen) {
       event.preventDefault();
       event.stopPropagation();
-      dismissSearch();
+      if (isDropdownOpen) {
+        focusSearch();
+      } else {
+        dismissSearch();
+      }
     }
   };
 
@@ -681,7 +689,7 @@ export const useMessageListSearchController = ({
   const focusSearch = () => {
     // oxlint-disable-next-line node/no-sync -- Mobile keyboards need the input mounted and focused in the initiating click.
     flushSync(() => {
-      openDropdown();
+      setOverlay({ filterMenu: null, scope: searchScope });
     });
     const input = textInputRef.current;
     input?.focus();
@@ -736,7 +744,7 @@ export const useMessageListSearchController = ({
       }
 
       if (isSearchOpen) {
-        closeDropdown();
+        closeSearch();
       } else {
         draftRevision.current += 1;
       }
