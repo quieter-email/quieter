@@ -91,12 +91,15 @@ export const SemanticSearchResults = ({
   } else if (search.isError) {
     announcement = "Search could not finish.";
   } else if (search.data !== undefined) {
-    if (search.data.items.length === 0) {
+    const count = search.data.items.length;
+    if (count === 0) {
       announcement = "No matches found.";
+    } else if (count === 1) {
+      announcement = search.data.truncated ? "Top result shown." : "1 result.";
     } else {
       announcement = search.data.truncated
-        ? `Top ${search.data.items.length} results shown.`
-        : `${search.data.items.length} results.`;
+        ? `Top ${count} results shown.`
+        : `${count} results.`;
     }
   }
 
@@ -149,8 +152,10 @@ export const SemanticSearchResults = ({
         <>
           {search.data.truncated ? (
             <Text className="mx-3 my-2" size="caption" tone="muted">
-              Showing the top {search.data.items.length} matches. Use more
-              specific terms to narrow your search.
+              {search.data.items.length === 1
+                ? "Showing the top match."
+                : `Showing the top ${search.data.items.length} matches.`}{" "}
+              Use more specific terms to narrow your search.
             </Text>
           ) : null}
           {search.data.items.length === 0 ? (

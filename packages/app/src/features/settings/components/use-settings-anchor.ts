@@ -1,5 +1,6 @@
 import type { SettingsSectionId } from "@quieter/app/features/settings/domain/settings-destination";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
+import { useLocation } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
 
 export const useSettingsAnchor = (anchor: SettingsSectionId | undefined) => {
@@ -9,10 +10,43 @@ export const useSettingsAnchor = (anchor: SettingsSectionId | undefined) => {
   });
   const ref = useRef<HTMLDivElement>(null);
   const selected = anchor !== undefined && section === anchor;
+  const selection = useLocation({
+    select: ({ state }): string | undefined => {
+      if (!selected) {
+        return undefined;
+      }
+      return "settingsSearchId" in state &&
+        typeof state.settingsSearchId === "string"
+        ? state.settingsSearchId
+        : section;
+    },
+  });
   useLayoutEffect(() => {
-    if (selected) {
-      ref.current?.scrollIntoView({ block: "center" });
+    const target = ref.current;
+    if (!selection || !target) {
+      return;
     }
-  }, [selected]);
+    target.scrollIntoView({ block: "center" });
+    const control = target.querySelector<HTMLElement>(
+      ':is(button, input:not([type="hidden"]), textarea, a[href], [tabindex]):not(:disabled, [aria-disabled="true"], [tabindex="-1"])'
+    );
+    if (control) {
+      control.focus({ preventScroll: true });
+      return;
+    }
+    if (!target.hasAttribute("tabindex")) {
+      target.tabIndex = -1;
+      target.addEventListener(
+        "blur",
+        () => {
+          target.removeAttribute("tabindex");
+        },
+        {
+          once: true,
+        }
+      );
+    }
+    target.focus({ preventScroll: true });
+  }, [selection]);
   return { ref, selected };
 };

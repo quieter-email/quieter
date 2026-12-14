@@ -35,7 +35,7 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, useRouter } from "@tanstack/react-router";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 type SettingsUser = {
@@ -54,6 +54,7 @@ export const SettingsScreen = ({
   renderInternalNavigation?: (onRequestClose?: () => void) => ReactNode;
 }) => {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const pendingSearchResult = useRef<(() => void) | null>(null);
   const router = useRouter();
   const queryClient = useQueryClient();
   const session = authClient.useSession();
@@ -121,8 +122,14 @@ export const SettingsScreen = ({
   return (
     <SettingsSearch
       scope={contentKey}
-      onSelect={() => {
-        setIsMobileOpen(false);
+      onSelect={(openResult) => {
+        if (isMobileOpen) {
+          // Wait for the drawer to release focus before focusing the matched setting.
+          pendingSearchResult.current = openResult;
+          setIsMobileOpen(false);
+        } else {
+          openResult();
+        }
       }}
     >
       {({ clear, input, results, searching }) => (
@@ -141,6 +148,12 @@ export const SettingsScreen = ({
                 clear();
               }
               setIsMobileOpen(open);
+            }}
+            onMobileOpenChangeComplete={(open) => {
+              if (!open) {
+                pendingSearchResult.current?.();
+                pendingSearchResult.current = null;
+              }
             }}
             label="Settings sidebar"
           >

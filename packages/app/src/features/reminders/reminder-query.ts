@@ -1,10 +1,15 @@
 import { ORPCError } from "@orpc/client";
 import { rpc } from "@quieter/app/lib/orpc";
+import {
+  readPreviewData,
+  writePreviewData,
+} from "@quieter/app/lib/preview-session";
 import { getNextZonedDateBoundary } from "@quieter/calendar/time";
 import {
   REMINDER_DUE_SUMMARY_LIMIT,
   REMINDER_DUE_WINDOW_MS,
   REMINDER_LIST_PAGE_SIZE,
+  reminderSchema,
 } from "@quieter/mail/reminders";
 import type {
   ChangeReminder,
@@ -12,12 +17,25 @@ import type {
   Reminder,
 } from "@quieter/mail/reminders";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import type { InfiniteData, QueryKey } from "@tanstack/react-query";
+import type {
+  InfiniteData,
+  QueryClient,
+  QueryKey,
+} from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 type ReminderPage = Awaited<ReturnType<typeof rpc.reminders.list>>;
 
-export const demoReminderSession = new Map<string, Reminder[]>();
+const demoRemindersSchema = reminderSchema.array();
+
+export const readDemoReminders = (client: QueryClient, mailboxId: string) => {
+  const reminders = readPreviewData(
+    client,
+    `reminders:${mailboxId}`,
+    demoRemindersSchema
+  );
+  return reminders?.filter((item) => item.mailboxId === mailboxId) ?? [];
+};
 
 export const reminderListOptions = (
   mailboxId: string,
@@ -26,10 +44,10 @@ export const reminderListOptions = (
 ) =>
   queryOptions({
     enabled: mailboxId !== "",
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ client, signal }) => {
       if (demo) {
         return {
-          items: (demoReminderSession.get(mailboxId) ?? []).filter(
+          items: readDemoReminders(client, mailboxId).filter(
             (item) => item.status === "active"
           ),
           nextCursor: null,
@@ -66,7 +84,7 @@ export const reminderHistoryOptions = (mailboxId: string, demo: boolean) =>
     enabled: mailboxId !== "",
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     initialPageParam: "",
-    queryFn: async ({ pageParam, signal }) => {
+    queryFn: async ({ client, pageParam, signal }) => {
       if (!demo) {
         return await rpc.reminders.list(
           {
@@ -77,7 +95,7 @@ export const reminderHistoryOptions = (mailboxId: string, demo: boolean) =>
           { signal }
         );
       }
-      const sorted = (demoReminderSession.get(mailboxId) ?? []).toSorted(
+      const sorted = readDemoReminders(client, mailboxId).toSorted(
         compareReminderDueOrder
       );
       const start = sorted.findIndex((item) => item.id === pageParam) + 1;
@@ -102,12 +120,12 @@ export const reminderHistoryOptions = (mailboxId: string, demo: boolean) =>
 export const reminderDueSummaryOptions = (mailboxId: string, demo: boolean) =>
   queryOptions({
     enabled: mailboxId !== "",
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ client, signal }) => {
       if (!demo) {
         return await rpc.reminders.dueSummary({ mailboxId }, { signal });
       }
       const cutoff = Date.now() + REMINDER_DUE_WINDOW_MS;
-      const active = (demoReminderSession.get(mailboxId) ?? [])
+      const active = readDemoReminders(client, mailboxId)
         .filter((item) => item.status === "active")
         .toSorted(compareReminderDueOrder);
       const due = active.filter((item) => Date.parse(item.dueAt) <= cutoff);
@@ -139,6 +157,7 @@ export const reminderDueSummaryOptions = (mailboxId: string, demo: boolean) =>
   });
 
 export const createUiReminder = async (
+  client: QueryClient,
   input: CreateReminder,
   demo: boolean
 ) => {
@@ -147,7 +166,7 @@ export const createUiReminder = async (
   }
   const { ifNoActiveThreadReminder, requestId, ...values } = input;
   const { mailboxId, target } = values;
-  const existing = demoReminderSession.get(mailboxId) ?? [];
+  const existing = readDemoReminders(client, mailboxId);
   const replay = existing.find((item) => item.id === requestId);
   if (replay !== undefined) {
     return replay;
@@ -178,18 +197,19 @@ export const createUiReminder = async (
     updatedAt: now,
     version: 1,
   };
-  demoReminderSession.set(mailboxId, [...existing, reminder]);
+  writePreviewData(client, `reminders:${mailboxId}`, [...existing, reminder]);
   return reminder;
 };
 
 export const changeUiReminder = async (
+  client: QueryClient,
   input: ChangeReminder,
   demo: boolean
 ) => {
   if (!demo) {
     return await rpc.reminders.change(input);
   }
-  const existing = demoReminderSession.get(input.mailboxId) ?? [];
+  const existing = readDemoReminders(client, input.mailboxId);
   const current = existing.find((item) => item.id === input.reminderId);
   if (current === undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Reminder not found." });
@@ -234,8 +254,9 @@ export const changeUiReminder = async (
     reminder.firedAt = null;
     reminder.scheduleVersion += 1;
   }
-  demoReminderSession.set(
-    input.mailboxId,
+  writePreviewData(
+    client,
+    `reminders:${input.mailboxId}`,
     existing.map((item) => (item.id === reminder.id ? reminder : item))
   );
   return reminder;

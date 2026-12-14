@@ -116,6 +116,7 @@ const hashComposeRequest = async (draft: ComposeDraftInput) => {
     headers: draft.headers,
     recipients: draft.recipients,
     replyContext: draft.replyContext,
+    snippetSource: draft.snippetSource,
     subject: draft.subject,
   });
 };

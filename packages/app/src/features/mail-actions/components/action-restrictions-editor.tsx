@@ -37,7 +37,8 @@ import { useRef, useState } from "react";
 import { z } from "zod";
 
 export type Condition = "body" | "semantic" | "sender" | "subject";
-type SenderDraft = {
+export type TermDrafts = Record<Exclude<Condition, "semantic">, string>;
+type TermDraft = {
   error?: { id: string; message: string };
   onChange: (value: string) => void;
   value: string;
@@ -83,36 +84,39 @@ const termLimits = { body: 8, sender: 32, subject: 8 } as const;
  */
 export const splitConditions = (
   value: ActionRestrictions,
-  senderDraft: string,
-  added: ReadonlySet<Condition>
+  selected?: ReadonlySet<Condition>
 ) => {
   const hasValue: Record<Condition, boolean> = {
     body: value.bodyIncludes.length > 0,
     semantic: value.semantic.trim().length > 0,
-    sender: value.senderAddresses.length > 0 || senderDraft.length > 0,
+    sender: value.senderAddresses.length > 0,
     subject: value.subjectIncludes.length > 0,
   };
-  const isShown = (id: Condition) => hasValue[id] || added.has(id);
+  const shown = conditions.filter(
+    ({ id }) => selected?.has(id) ?? hasValue[id]
+  );
   return {
     available: conditions
-      .filter((condition) => !isShown(condition.id))
+      .filter((condition) => !shown.includes(condition))
       .map((condition) => condition.id),
-    shown: conditions.filter((condition) => isShown(condition.id)),
+    incomplete: shown.some(({ id }) => !hasValue[id]),
+    shown,
   };
 };
 
 const TermsField = ({
   disabled,
+  draft,
   focusOnMount,
   label,
   limit,
   mailboxId,
   onChange,
   placeholder,
-  senderDraft,
   terms,
 }: {
   disabled: boolean;
+  draft: TermDraft;
   focusOnMount: boolean;
   label: string;
   limit: number;
@@ -120,13 +124,10 @@ const TermsField = ({
   mailboxId: string | null;
   onChange: (terms: string[]) => void;
   placeholder: string;
-  senderDraft?: SenderDraft;
   terms: readonly string[];
 }) => {
-  const [phrase, setPhrase] = useState("");
   const [open, setOpen] = useState(false);
-  const input = senderDraft?.value ?? phrase;
-  const setInput = senderDraft?.onChange ?? setPhrase;
+  const { value: input, onChange: setInput } = draft;
   const scope = useRecipientSuggestionScope({
     enabled: mailboxId !== null && !disabled,
     mailboxId,
@@ -175,8 +176,8 @@ const TermsField = ({
     }
   };
   const inputProps = {
-    "aria-describedby": senderDraft?.error?.id,
-    "aria-invalid": senderDraft?.error ? true : undefined,
+    "aria-describedby": draft.error?.id,
+    "aria-invalid": draft.error ? true : undefined,
     "aria-label": label,
     autoFocus: focusOnMount,
     disabled: disabled || terms.length >= limit,
@@ -253,21 +254,25 @@ const rowGridClassName =
  */
 export const ActionConditionRows = ({
   disabled,
+  drafts,
   focusCondition,
   mailboxId,
   onChange,
+  onDraftChange,
   onRemove,
-  senderDraft,
+  senderError,
   shown,
   value,
 }: {
   disabled: boolean;
+  drafts: TermDrafts;
   /** The condition the reader just added; its field takes focus. */
   focusCondition: Condition | null;
   mailboxId: string;
   onChange: (value: ActionRestrictions) => void;
+  onDraftChange: (id: keyof TermDrafts, value: string) => void;
   onRemove: (condition: Condition) => void;
-  senderDraft: SenderDraft;
+  senderError?: TermDraft["error"];
   shown: ReturnType<typeof splitConditions>["shown"];
   value: ActionRestrictions;
 }) => (
@@ -298,6 +303,13 @@ export const ActionConditionRows = ({
             ) : (
               <TermsField
                 disabled={disabled}
+                draft={{
+                  error: condition.id === "sender" ? senderError : undefined,
+                  onChange: (input) => {
+                    onDraftChange(condition.id, input);
+                  },
+                  value: drafts[condition.id],
+                }}
                 focusOnMount={focusCondition === condition.id}
                 label={condition.label}
                 limit={termLimits[condition.id]}
@@ -315,9 +327,6 @@ export const ActionConditionRows = ({
                   });
                 }}
                 placeholder={condition.placeholder}
-                senderDraft={
-                  condition.id === "sender" ? senderDraft : undefined
-                }
                 terms={
                   {
                     body: value.bodyIncludes,
@@ -327,14 +336,14 @@ export const ActionConditionRows = ({
                 }
               />
             )}
-            {condition.id === "sender" && senderDraft.error ? (
+            {condition.id === "sender" && senderError ? (
               <Text
-                id={senderDraft.error.id}
+                id={senderError.id}
                 role="alert"
                 size="caption"
                 tone="destructive"
               >
-                {senderDraft.error.message}
+                {senderError.message}
               </Text>
             ) : null}
           </div>

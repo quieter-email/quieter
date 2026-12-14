@@ -627,7 +627,14 @@ export const listManagedMessages = async (input: {
       : undefined
   );
   const limit = Math.min(input.maxResults ?? MANAGED_MESSAGE_PAGE_SIZE, 100);
-  const matchedMessages = selectManagedThreadAnchors(where, category === "all");
+  const matchedMessages =
+    category === "drafts" && scope === undefined
+      ? db
+          .select(managedMessagePresentationSelection)
+          .from(managedMailMessage)
+          .where(where)
+          .as("matched_messages")
+      : selectManagedThreadAnchors(where, category === "all");
   const cursor = parseManagedPageCursor(input.pageToken);
   const cursorCondition = cursor
     ? or(

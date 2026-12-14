@@ -495,7 +495,7 @@
   text-align: right;
 }
 .home-path-link {
-  display: none;
+  align-self: start;
   justify-self: start;
   font-size: var(--text-body);
   line-height: 20px;
@@ -923,9 +923,6 @@
   .home-bento-pair,
   .home-pricing-plans {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .home-path-link {
-    display: inline;
   }
   .home-path {
     display: grid;

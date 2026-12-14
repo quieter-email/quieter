@@ -90,6 +90,7 @@ export type ScheduleProps = {
     minute: number;
   }) => void;
   selectedDate?: string;
+  selectedDayHeaderRef?: (header: HTMLElement | null) => void;
   selectedId?: string;
   timeZoneLabel?: string;
   today: string;
@@ -281,6 +282,7 @@ export const Schedule = ({
   onEventResize,
   onSlotCreate,
   selectedDate,
+  selectedDayHeaderRef,
   selectedId,
   timeZoneLabel,
   today,
@@ -778,6 +780,7 @@ export const Schedule = ({
     >
       {view === "agenda" ? (
         <h3
+          ref={date === selectedDate ? selectedDayHeaderRef : undefined}
           className={cn("text-body-sm font-medium", {
             "text-primary": date === today,
           })}
@@ -1035,7 +1038,7 @@ export const Schedule = ({
         style={columnStyle}
       >
         <div className="grid grid-cols-[var(--schedule-columns)] border-b border-border/60">
-          <div className="flex items-center justify-end truncate pr-2 text-micro text-muted-fg">
+          <div className="sticky left-0 z-20 flex items-center justify-end truncate bg-panel pr-2 text-micro text-muted-fg">
             {sharedAxis?.hasClockChange === true || transitionDays.length > 0
               ? "Time"
               : timeZoneLabel}
@@ -1044,7 +1047,7 @@ export const Schedule = ({
             <div
               aria-current={date === today ? "date" : undefined}
               className={cn(
-                "flex h-10 min-w-0 items-center justify-center gap-1.5 px-2 text-body-sm",
+                "flex h-10 min-w-0 scroll-ml-[var(--schedule-ruler-width)] items-center justify-center gap-1.5 px-2 text-body-sm",
                 {
                   "font-medium text-fg": date === today,
                   "text-muted-fg": date !== today,
@@ -1052,6 +1055,7 @@ export const Schedule = ({
               )}
               data-selected-date={date === selectedDate || undefined}
               key={date}
+              ref={date === selectedDate ? selectedDayHeaderRef : undefined}
             >
               <span className="truncate">
                 {weekdayFormatter.format(new Date(`${date}T12:00:00Z`))}
@@ -1069,7 +1073,7 @@ export const Schedule = ({
               </span>
             </div>
           ))}
-          <div className="flex items-center justify-end border-t border-border/60 pr-2 text-micro whitespace-nowrap text-muted-fg">
+          <div className="sticky left-0 z-20 flex items-center justify-end border-t border-border/60 bg-panel pr-2 text-micro whitespace-nowrap text-muted-fg">
             All day
           </div>
           {dates.map((date) => (
@@ -1104,6 +1108,7 @@ export const Schedule = ({
       >
         <ScheduleTimeRuler
           axis={sharedAxis}
+          className="sticky left-0 z-20 bg-panel"
           currentMinute={
             showCurrentTime &&
             (view === "day" || todayAxis?.hasClockChange !== true)

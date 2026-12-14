@@ -23,6 +23,7 @@ import type {
 import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import {
+  DEMO_FIXTURE_ATTACHMENT_PREFIX,
   DEMO_MAILBOX_ID,
   LANDING_DEMO_MAILBOX_ID,
 } from "@quieter/app/lib/sandbox-mailbox";
@@ -58,7 +59,7 @@ const attachment = (
   size: number,
   id = fileName
 ) => ({
-  attachmentId: `demo-attachment-${id}`,
+  attachmentId: `${DEMO_FIXTURE_ATTACHMENT_PREFIX}${id}`,
   fileName,
   mimeType,
   size,

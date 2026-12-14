@@ -15,8 +15,8 @@ import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
 import { Textarea } from "@quieter/ui/textarea";
 import { TimePicker } from "@quieter/ui/time-picker";
-import { useCallback, useState } from "react";
-import type { SubmitEvent } from "react";
+import { useCallback, useImperativeHandle, useState } from "react";
+import type { Ref, SubmitEvent } from "react";
 
 import { CalendarTimeZonePicker } from "../calendar/components/calendar-time-zone-picker";
 import { ReminderMailContext } from "./reminder-mail-context";
@@ -28,6 +28,7 @@ export type ReminderEditorValues = Pick<
 >;
 
 export const ReminderEditor = ({
+  ref,
   initial,
   initialCondition,
   mailboxId,
@@ -39,6 +40,7 @@ export const ReminderEditor = ({
   focusTitleOnOpen = false,
   submitLabel = "Set reminder",
 }: {
+  ref?: Ref<{ dirty: boolean }>;
   initial: ReminderEditorValues;
   initialCondition?: string;
   mailboxId?: string;
@@ -65,15 +67,25 @@ export const ReminderEditor = ({
     timeZone: initial.timeZone,
   });
   const [local, setLocal] = useState(initialLocal);
-  const [linked, setLinked] = useState(initial.target.kind === "thread");
-  const [conditional, setConditional] = useState(
+  const initialLinked = initial.target.kind === "thread";
+  const initialConditional =
     followUp ||
-      (initial.target.kind === "thread" && initial.target.condition !== null)
-  );
-  const [condition, setCondition] = useState(
+    (initial.target.kind === "thread" && initial.target.condition !== null);
+  const conditionText =
     initialCondition ??
-      (initial.target.kind === "thread" ? (initial.target.condition ?? "") : "")
-  );
+    (initial.target.kind === "thread" ? (initial.target.condition ?? "") : "");
+  const [linked, setLinked] = useState(initialLinked);
+  const [conditional, setConditional] = useState(initialConditional);
+  const [condition, setCondition] = useState(conditionText);
+  const dirty =
+    title !== initial.title ||
+    timeZone !== initial.timeZone ||
+    local.date !== initialLocal.date ||
+    local.time !== initialLocal.time ||
+    linked !== initialLinked ||
+    conditional !== initialConditional ||
+    condition !== conditionText;
+  useImperativeHandle(ref, () => ({ dirty }), [dirty]);
   const [error, setError] = useState<string | null>(null);
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();

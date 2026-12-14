@@ -11,6 +11,7 @@ import { bindMailCache } from "@quieter/app/lib/mail-cache-lifecycle";
 import { disposeMailMutations } from "@quieter/app/lib/mail-mutations";
 import { useMailUpdates } from "@quieter/app/lib/mail-updates";
 import { shouldRetryOrpcError } from "@quieter/app/lib/orpc-errors";
+import { bindPreviewSession } from "@quieter/app/lib/preview-session";
 import {
   clearQueryPersistence,
   expectQueryPersistence,
@@ -62,6 +63,7 @@ const SessionQueryProvider = ({
         },
       },
     });
+    bindPreviewSession(client, sessionId);
     if (userId && !sessionUnresolved) {
       expectQueryPersistence(client);
     }

@@ -25,6 +25,7 @@ import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { Input } from "@quieter/ui/input";
 import { useQueries, useQuery } from "@tanstack/react-query";
+import type { HistoryState } from "@tanstack/react-router";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
@@ -42,7 +43,7 @@ export const SettingsSearch = ({
     results: ReactNode;
     searching: boolean;
   }) => ReactNode;
-  onSelect: () => void;
+  onSelect: (openResult: () => void) => void;
   scope: string;
 }) => {
   const { organizationView } = settingsRouteApi.useSearch();
@@ -148,26 +149,31 @@ export const SettingsSearch = ({
   };
   const select = (entry: SettingsSearchEntry) => {
     clear();
-    onSelect();
-    const destination = TEAM_SETTINGS_NAV.find(
-      (item) => item.view === entry.organizationView
-    );
-    if (destination && "console" in destination) {
+    onSelect(() => {
+      const destination = TEAM_SETTINGS_NAV.find(
+        (item) => item.view === entry.organizationView
+      );
+      if (destination && "console" in destination) {
+        void navigate({
+          search: {
+            organizationId: entry.organizationId,
+            view: destination.view,
+          },
+          to: "/console",
+        });
+        return;
+      }
+      const state: HistoryState & { settingsSearchId: string } = {
+        settingsSearchId: crypto.randomUUID(),
+      };
       void navigate({
-        search: {
-          organizationId: entry.organizationId,
-          view: destination.view,
-        },
-        to: "/console",
+        search: (previous) => ({
+          ...previous,
+          ...settingsDestinationSearch(entry, teamId),
+        }),
+        state,
+        to: ".",
       });
-      return;
-    }
-    void navigate({
-      search: (previous) => ({
-        ...previous,
-        ...settingsDestinationSearch(entry, teamId),
-      }),
-      to: ".",
     });
   };
   const input = (

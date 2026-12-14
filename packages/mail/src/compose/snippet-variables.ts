@@ -10,6 +10,15 @@ export type SnippetContextValues = Partial<
   >
 >;
 
+export const getSnippetFieldLabel = (key: string): string => {
+  const words = key
+    .replaceAll(/(?<lower>[a-z\d])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
+    .replaceAll(/[._-]+/gu, " ")
+    .trim()
+    .toLowerCase();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+};
+
 type SnippetMarker = {
   end: number;
   key: string;

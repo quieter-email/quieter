@@ -530,7 +530,8 @@ const AddMailboxTeamForm = ({
                 <Field>
                   <FieldLabel htmlFor="mailbox-access">Access</FieldLabel>
                   <FieldDescription>
-                    You’re the owner. You can give others access now or later.
+                    You’ll own this mailbox and have manager access. You can
+                    give others access now or later.
                   </FieldDescription>
                   <MailboxAccessPicker
                     choices={getMailboxAccessChoices({

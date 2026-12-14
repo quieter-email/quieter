@@ -18,7 +18,6 @@ import {
 import { ModelLabLogo } from "@quieter/app/features/chat/components/model-lab-logo";
 import { getConnectorIcon } from "@quieter/app/lib/connector-icons";
 import { connectorsQueryOptions } from "@quieter/app/lib/connectors-query";
-import { orpc } from "@quieter/app/lib/orpc";
 import { formatChatConnectorSelections } from "@quieter/orpc/connectors/contracts";
 import { connectorMentionPattern } from "@quieter/orpc/mail-agent/contracts";
 import { Button } from "@quieter/ui/button";
@@ -38,6 +37,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject, SubmitEvent } from "react";
 
+import { snippetOptions } from "../../../lib/mail/snippets";
 import { chatConnectorTokens } from "../domain/chat-connector-tokens";
 import { getSelectedChatModel } from "../domain/chat-model-options";
 import {
@@ -129,7 +129,7 @@ export const ChatComposer = ({
       ? null
       : getChatSlashCommand(input, cursor.start, cursor.end);
   const snippets = useQuery({
-    ...orpc.mailSnippets.list.queryOptions({ input: { mailboxId } }),
+    ...snippetOptions(mailboxId).list,
     enabled:
       command !== null &&
       command.kind !== "model" &&

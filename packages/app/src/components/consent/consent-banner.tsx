@@ -3,8 +3,9 @@
 import { useHeadlessConsentUI, useTranslations } from "@c15t/react/headless";
 import { PublicSiteLink } from "@quieter/app/components/public-site-link";
 import { Button } from "@quieter/ui/button";
+import { cn } from "@quieter/ui/cn";
 
-export const ConsentBanner = () => {
+export const ConsentBanner = ({ sticky = false }: { sticky?: boolean }) => {
   const translations = useTranslations();
   const { banner, openDialog, performBannerAction } = useHeadlessConsentUI();
 
@@ -15,7 +16,10 @@ export const ConsentBanner = () => {
   return (
     <section
       aria-label="Cookie consent"
-      className="fixed inset-x-0 bottom-0 z-50 bg-section shadow-elevation"
+      className={cn("bottom-0 z-50 bg-section shadow-elevation", {
+        "fixed inset-x-0": !sticky,
+        sticky,
+      })}
     >
       <div className="mx-auto flex max-w-4xl flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
         <div className="min-w-0 space-y-1">

@@ -8,6 +8,7 @@ import {
   extractListUnsubscribeTargets,
   getGmailMessageMetadata,
 } from "@quieter/gmail";
+import { normalizeComposeBodyHtml } from "@quieter/mail/compose/mime";
 import {
   findInvalidMailAddresses,
   splitMailAddressList,
@@ -37,7 +38,10 @@ import {
   deleteManagedDraft,
 } from "../managed-mail/messages/drafts";
 import { sendManagedMailboxMessage } from "../managed-mail/messages/send";
-import { saveDraftReminderIntent } from "../reminders/draft-state";
+import {
+  removeDraftMetadata,
+  saveDraftMetadata,
+} from "../reminders/draft-state";
 import { hashRequest } from "../request-hash";
 import {
   assertComposeNotScheduled,
@@ -214,7 +218,7 @@ export const composeMailOperations = {
       });
     }
 
-    return await callGmail(
+    const deleted = await callGmail(
       context,
       input.mailboxId,
       async (accessToken) =>
@@ -225,6 +229,8 @@ export const composeMailOperations = {
           context.signal
         )
     );
+    await removeDraftMetadata({ ...input, userId: context.userId });
+    return deleted;
   },
   getClientComposeSendStatus: async ({
     context,
@@ -373,10 +379,15 @@ export const composeMailOperations = {
         if (selectedMailbox.provider === "managed") {
           const saved = await saveManagedDraft({
             ...input,
+            draft: {
+              ...input.draft,
+              ...input.draft.snippetSource,
+              snippetSource: undefined,
+            },
             privateContext,
             userId: context.userId,
           });
-          await saveDraftReminderIntent({
+          await saveDraftMetadata({
             draftId: saved.draftId,
             intent: input.draft.followUpReminder,
             mailboxId: input.mailboxId,
@@ -400,16 +411,25 @@ export const composeMailOperations = {
           context,
           input.mailboxId,
           async (accessToken) => {
+            const snippetSource = input.draft.snippetSource && {
+              bodyHtml: normalizeComposeBodyHtml({
+                bodyHtml: input.draft.snippetSource.bodyHtml,
+                inlineImages: input.draft.inlineImages,
+              }),
+              bodyText: input.draft.snippetSource.bodyText,
+            };
             const saved = await saveGmailDraft(
               accessToken,
               input.mailboxId,
-              input.draft,
+              { ...input.draft, snippetSource },
               context.signal
             );
-            await saveDraftReminderIntent({
+            await saveDraftMetadata({
               draftId: saved.draftId,
               intent: input.draft.followUpReminder,
               mailboxId: input.mailboxId,
+              messageId: saved.messageId,
+              snippetSource,
               userId: context.userId,
             });
             await captureMailboxDraftMemory({
@@ -420,6 +440,7 @@ export const composeMailOperations = {
             });
             return {
               ...saved,
+              ...snippetSource,
               senderAddress: undefined,
               ...(input.draft.followUpReminder === undefined
                 ? {}
@@ -496,6 +517,13 @@ export const composeMailOperations = {
               selectedMailbox.organizationId,
               context.userId
             );
+            if (sourceDraftId) {
+              await removeDraftMetadata({
+                draftId: sourceDraftId,
+                mailboxId: input.mailboxId,
+                userId: context.userId,
+              });
+            }
             await captureMailboxMessageMemory({
               actorUserId: context.userId,
               mailboxId: input.mailboxId,

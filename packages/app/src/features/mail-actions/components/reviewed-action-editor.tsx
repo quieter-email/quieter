@@ -1,5 +1,6 @@
 "use client";
 
+import { ORPCError } from "@orpc/client";
 import {
   getActionsTriggerLabel,
   MailboxActionsReview,
@@ -27,6 +28,8 @@ import { TokenField } from "@quieter/ui/token-field";
 import type { TokenFieldToken } from "@quieter/ui/token-field";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
+
+import { actionAccessLost, ActionNotice } from "./action-notice";
 
 type ActionsSettings = RouterOutputs["mailAgent"]["get"];
 
@@ -111,14 +114,29 @@ const ClearActionSettingsButton = ({
 };
 
 const MailboxActionsForm = ({
-  data,
+  data: latest,
   mailboxId,
-  onUpdate,
+  onRefresh,
+  onUpdate: updateCache,
 }: {
   data: ActionsSettings;
   mailboxId: string;
+  onRefresh: () => void;
   onUpdate: (data: ActionsSettings) => void;
 }) => {
+  const [base, setBase] = useState(latest);
+  const changed = latest.setting.version !== base.setting.version;
+  const data = changed ? base : latest;
+  const onUpdate = (updated: ActionsSettings) => {
+    setBase(updated);
+    updateCache(updated);
+  };
+  const mutationError = (error: unknown, boundary: string) => {
+    if (error instanceof ORPCError && error.code === "CONFLICT") {
+      onRefresh();
+    }
+    toastError(error, { boundary });
+  };
   const [view, setView] = useState<"overview" | "editing" | "review">(() => {
     if (data.draft) {
       return "review";
@@ -137,7 +155,7 @@ const MailboxActionsForm = ({
   const review = useMutation({
     ...orpc.mailAgent.review.mutationOptions(),
     onError: (error) => {
-      toastError(error, { boundary: "mailbox-actions-review" });
+      mutationError(error, "mailbox-actions-review");
     },
     onSuccess: (updated) => {
       setAcknowledgedRevisionId(null);
@@ -148,7 +166,7 @@ const MailboxActionsForm = ({
   const activate = useMutation({
     ...orpc.mailAgent.activate.mutationOptions(),
     onError: (error) => {
-      toastError(error, { boundary: "mailbox-actions-activate" });
+      mutationError(error, "mailbox-actions-activate");
     },
     onSuccess: (updated) => {
       setView("overview");
@@ -158,11 +176,12 @@ const MailboxActionsForm = ({
   const pause = useMutation({
     ...orpc.mailAgent.pause.mutationOptions(),
     onError: (error) => {
-      toastError(error, { boundary: "mailbox-actions-pause" });
+      mutationError(error, "mailbox-actions-pause");
     },
     onSuccess: onUpdate,
   });
   const pending = review.isPending || activate.isPending || pause.isPending;
+  const blocked = pending || changed;
   const reviewed =
     data.draft?.specification.sourceText.trim() === sourceText.trim()
       ? data.draft
@@ -228,6 +247,13 @@ const MailboxActionsForm = ({
 
   return (
     <div className="space-y-4">
+      <ActionNotice
+        message={
+          changed
+            ? "This action changed in another window. Copy any edits, then close and reopen the action to see the latest version."
+            : null
+        }
+      />
       <p className="text-caption text-muted-fg">
         Reviewing and running actions use this inbox’s AI balance.
       </p>
@@ -292,7 +318,7 @@ const MailboxActionsForm = ({
             <ActionFooter>
               <Button
                 disabled={
-                  pending ||
+                  blocked ||
                   (!data.setting.enabled &&
                     (!data.active.canActivate ||
                       activeNeedsAccount ||
@@ -369,7 +395,7 @@ const MailboxActionsForm = ({
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (view !== "editing") {
+            if (view !== "editing" || blocked) {
               return;
             }
             if (reviewed) {
@@ -502,7 +528,7 @@ const MailboxActionsForm = ({
             {view === "editing" ? (
               <Button
                 disabled={
-                  pending ||
+                  blocked ||
                   (!reviewed && data.budgetBlockedReason !== null) ||
                   sourceText.trim().length === 0 ||
                   sourceText.length > 16_384
@@ -517,7 +543,7 @@ const MailboxActionsForm = ({
             ) : null}
             {reviewed && view === "review" && (
               <Button
-                disabled={pending || data.budgetBlockedReason !== null}
+                disabled={blocked || data.budgetBlockedReason !== null}
                 onClick={() => {
                   review.mutate({
                     mailboxId,
@@ -537,7 +563,7 @@ const MailboxActionsForm = ({
             {reviewed && view === "review" ? (
               <Button
                 disabled={
-                  pending || !canActivate || data.budgetBlockedReason !== null
+                  blocked || !canActivate || data.budgetBlockedReason !== null
                 }
                 onClick={() => {
                   activate.mutate({
@@ -559,7 +585,7 @@ const MailboxActionsForm = ({
           </ActionFooter>
           {data.draft && (
             <ClearActionSettingsButton
-              disabled={pending}
+              disabled={blocked}
               mailboxId={mailboxId}
               onUpdate={discardReview}
               version={data.setting.version}
@@ -578,36 +604,49 @@ export const ReviewedActionEditor = ({ mailboxId }: { mailboxId: string }) => {
     input: { mailboxId },
   });
   const query = useQuery(queryOptions);
+  const retry = () => {
+    void query.refetch();
+  };
 
   if (query.isPending) {
     return <SettingsLoadingState label="Loading action" />;
   }
-  if (query.isError) {
+  if (query.isLoadingError || actionAccessLost(query.error)) {
     return (
       <SettingsErrorState
         message="Could not load this action."
-        onRetry={() => {
-          void query.refetch();
-        }}
+        onRetry={retry}
       />
     );
   }
   return (
-    <MailboxActionsForm
-      data={query.data}
-      key={mailboxId}
-      mailboxId={mailboxId}
-      onUpdate={(data) => {
-        queryClient.setQueryData(queryOptions.queryKey, data);
-        void queryClient.invalidateQueries({
-          queryKey: orpc.mailAgent.list.key({ input: { mailboxId } }),
-        });
-        void queryClient.invalidateQueries({
-          queryKey: orpc.mailAgent.threadResults.key({
-            input: { mailboxId },
-          }),
-        });
-      }}
-    />
+    <>
+      <ActionNotice
+        message={
+          query.isRefetchError
+            ? "Could not refresh this action. Showing the last saved version."
+            : null
+        }
+        onRetry={retry}
+        pending={query.isFetching}
+      />
+      <MailboxActionsForm
+        data={query.data}
+        key={mailboxId}
+        mailboxId={mailboxId}
+        onRefresh={retry}
+        onUpdate={(data) => {
+          queryClient.setQueryData(queryOptions.queryKey, data);
+          void queryClient.invalidateQueries({
+            queryKey: orpc.mailAgent.list.key({ input: { mailboxId } }),
+          });
+          void queryClient.invalidateQueries({
+            queryKey: orpc.mailAgent.threadResults.key({
+              input: { mailboxId },
+            }),
+          });
+        }}
+      />
+    </>
   );
 };
