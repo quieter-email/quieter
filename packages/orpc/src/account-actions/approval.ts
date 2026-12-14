@@ -90,7 +90,9 @@ const requireMcpApproval = (input: {
     action: input.action,
     authorization: { intent: "approved", token },
     expiresAt: new Date(expiresAt).toISOString(),
-    message: messages[input.effect],
+    message: input.action.startsWith("agentInboxes.")
+      ? "Show the user this agent inbox change and its scope. After confirmation repeat the unchanged request with the returned authorization."
+      : messages[input.effect],
     preview: input.preview ?? input.payload,
     status: "approval_required",
   };

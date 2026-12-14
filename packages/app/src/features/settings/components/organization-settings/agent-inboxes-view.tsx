@@ -56,7 +56,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { AgentInboxActions } from "./agent-inbox-actions";
-import { IssueAgentKeyDialog } from "./issue-agent-key-dialog";
+import { CollectAgentKey, IssueAgentKeyDialog } from "./issue-agent-key-dialog";
 import { NewAgentInboxDialog } from "./new-agent-inbox-dialog";
 import { RevokeAgentKeyDialog } from "./revoke-agent-key-dialog";
 import { useExpiryClock } from "./use-expiry-clock";
@@ -543,6 +543,16 @@ const AgentKeyDetailPage = ({
       )}
       <AgentSection title="Access">
         <SettingsRows>
+          <CollectAgentKey
+            available={
+              credential.pendingReveal &&
+              credential.issuedByYou &&
+              isActive &&
+              Boolean(overview.limit)
+            }
+            credentialId={credential.id}
+            organizationId={organizationId}
+          />
           <SettingsRow
             action={
               <Text size="caption" tone="muted">

@@ -6,6 +6,7 @@ import { getAgentInboxesQueryKey } from "@quieter/app/features/settings/componen
 import type { AgentInboxesOverview } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
 import { CreatedApiKeyReveal } from "@quieter/app/features/settings/components/organization-settings/api-keys-view";
 import { MutedActionButton } from "@quieter/app/features/settings/components/organization-settings/settings-row";
+import { SettingsRow } from "@quieter/app/features/settings/components/settings-layout";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
@@ -423,6 +424,85 @@ export const IssueAgentKeyDialog = ({
               )}
             </MailLayoutRegion>
           </AnimatePresence>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+};
+
+export const CollectAgentKey = ({
+  credentialId,
+  organizationId,
+  available,
+}: {
+  credentialId: string;
+  organizationId: string;
+  available: boolean;
+}) => {
+  const queryClient = useQueryClient();
+  const [secret, setSecret] = useState<string | null>(null);
+  const claim = useMutation({
+    mutationFn: async () => {
+      const result = await rpc.agentInboxes.claim({
+        credentialId,
+        organizationId,
+      });
+      setSecret(result.key);
+    },
+    mutationKey: ["agent-inboxes", organizationId, credentialId, "claim"],
+    onError: (error) => {
+      toastError(error, {
+        boundary: "agent-inboxes",
+        fallback: "Could not reveal this key.",
+      });
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: getAgentInboxesQueryKey(organizationId),
+      });
+    },
+  });
+  return (
+    <>
+      <AnimatePresence initial={false}>
+        {available && (
+          <MailLayoutRegion key="collect">
+            <SettingsRow
+              title="Agent key"
+              action={
+                <Button
+                  size="sm"
+                  disabled={claim.isPending}
+                  onClick={() => {
+                    claim.mutate();
+                  }}
+                >
+                  Reveal once
+                </Button>
+              }
+            >
+              Copy the key to connect an external agent. It won’t appear in
+              chat.
+            </SettingsRow>
+          </MailLayoutRegion>
+        )}
+      </AnimatePresence>
+      <Dialog
+        open={secret !== null}
+        onOpenChange={(_, details) => {
+          details.cancel();
+        }}
+      >
+        <DialogContent className="w-[min(92vw,34rem)]">
+          {secret !== null && (
+            <CreatedApiKeyReveal
+              createdKey={secret}
+              title="Agent key"
+              onClose={() => {
+                setSecret(null);
+              }}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </>

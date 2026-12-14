@@ -1,5 +1,11 @@
 # Operate agent inboxes
 
+## Keys created from chat or account MCP
+
+[Account actions](mcp.md#create-agent-inboxes-from-chat-or-account-mcp) can provision a key and create inboxes before the issuer connects an external agent. Provisioning counts toward the team key limit. Only the original issuer can collect the secret in a browser. Until collection the key has no secret hash and cannot authenticate. A conditional update stores the hash exactly once. If collection is interrupted after that update, revoke the key. A replacement key cannot take over an earlier key’s inboxes.
+
+Apply the credential migration before deploying these actions. It relaxes the hash constraint and adds nullable operation and request fields. Existing credentials keep their hashes. The unique index covers operations by team and issuer. If rolling back the app, retain the expanded schema and the uncollected records until all new writers have stopped.
+
 ## Try a hosted address locally
 
 Use the [local development setup](development.md) with a disposable loopback PostgreSQL database named `quieter_mail_api_fixture`. Point both database URLs in the ignored `.env.local` at that database. Keep development secrets and local URLs in place. Set these values before starting the Workers.

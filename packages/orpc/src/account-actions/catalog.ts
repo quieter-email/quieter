@@ -13,7 +13,7 @@ export type ActionPolicy =
   | "bulk_delete"
   | "send"
   | "mail_change";
-type ActionSpec =
+export type ActionSpec =
   | readonly [policy: ActionPolicy, description: string]
   | "internal";
 
@@ -30,13 +30,36 @@ export const orpcActions = {
     update: ["write", "Set account time format or first day of the week."],
   },
   agentInboxes: {
-    create: "internal",
+    claim: "internal",
+    create: [
+      "automation",
+      "Create a temporary or permanent agent inbox under a key you issued. Use its credentialId and a fresh operationId UUID. Omit domain for a generated address or choose an allowed domain for an exact name. Omit expiresIn for permanent.",
+    ],
     issue: "internal",
-    overview: "internal",
-    retire: "internal",
-    revoke: "internal",
-    setSending: "internal",
-    update: "internal",
+    overview: [
+      "read",
+      "List team agent keys, authorized domains, agent inboxes and usage. Owners can oversee other keys without reading their mail. Pages start at zero.",
+    ],
+    provision: [
+      "automation",
+      "Create a receive-only agent key. Use a fresh operationId UUID. Use the returned credentialId immediately to create inboxes. Share webUrl for the issuer to collect the secret once in Settings.",
+    ],
+    retire: [
+      "automation",
+      "Permanently retire an active agent inbox. Stop delivery and agent access while preserving existing mail.",
+    ],
+    revoke: [
+      "automation",
+      "Revoke an agent key permanently. Keep inboxes open unless retireInboxes is explicitly requested.",
+    ],
+    setSending: [
+      "automation",
+      "Enable or disable sending for an agent key. Only the issuer can enable sending.",
+    ],
+    update: [
+      "automation",
+      "Extend an active agent inbox from now or keep it permanently with expiresIn null.",
+    ],
   },
   ai: {
     deleteMemory: ["bulk_delete", "Delete all personal AI memory."],

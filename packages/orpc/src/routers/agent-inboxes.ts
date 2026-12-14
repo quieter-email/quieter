@@ -27,6 +27,7 @@ import {
   agentInboxFields,
   inboxCredential,
 } from "../agent-inboxes/access";
+import type { AgentOwner } from "../agent-inboxes/access";
 import {
   availableDomain,
   changeAgentInbox,
@@ -39,32 +40,192 @@ import {
   DAILY_AGENT_RECIPIENT_LIMIT,
 } from "../organization-mail-policy";
 import { assertOrganizationManager } from "../organization/divisions";
-import { browserSessionProcedure } from "./base";
+import { hashRequest } from "../request-hash";
+import { browserSessionProcedure, protectedProcedure } from "./base";
 
 const pageSize = 50;
 const page = z.number().int().min(0).max(1_000_000).default(0);
 const team = z.object({ organizationId: z.string().min(1) });
 const key = team.extend({ credentialId: z.uuid() });
-const admin = <S extends z.ZodType<{ organizationId: string }>>(schema: S) =>
-  browserSessionProcedure
-    .input(schema)
-    .use(async ({ context, next }, input) => {
-      const owner = {
-        organizationId: input.organizationId,
-        scheduleBackgroundTask: context.scheduleBackgroundTask,
-        userId: context.userId,
-      };
-      const membership = await assertOrganizationManager(owner);
-      return await next({
-        context: {
-          isOwner: membership.role.split(",").includes("owner"),
-          memberId: membership.id,
-          owner,
-        },
+const admin = <S extends z.ZodType<{ organizationId: string }>>(
+  schema: S,
+  permission?: "send" | "delete"
+) =>
+  protectedProcedure.input(schema).use(async ({ context, next }, input) => {
+    if (
+      context.mcpUser &&
+      (context.mcpAccess?.mailboxes.kind !== "all" ||
+        !context.mcpAccess.permissions.manage ||
+        (permission !== undefined &&
+          !context.mcpAccess.permissions[permission]))
+    ) {
+      throw new ORPCError("FORBIDDEN", {
+        message:
+          "Agent inbox management requires account access to all mailboxes.",
       });
+    }
+    const owner = {
+      organizationId: input.organizationId,
+      scheduleBackgroundTask: context.scheduleBackgroundTask,
+      userId: context.userId,
+    };
+    const membership = await assertOrganizationManager(owner);
+    return await next({
+      context: {
+        isOwner: membership.role.split(",").includes("owner"),
+        memberId: membership.id,
+        owner,
+      },
+    });
+  });
+
+const keySettings = team.extend({
+  allowPlatform: z.boolean().default(true),
+  canSend: z.boolean().default(false),
+  domainIds: z
+    .array(z.string().min(1))
+    .max(100)
+    .transform((ids) => [...new Set(ids)].toSorted())
+    .default([]),
+  expiresAt: z.iso.datetime().nullish(),
+  name: z.string().trim().min(1).max(80),
+});
+const registerAgentKey = async (
+  owner: AgentOwner,
+  input: z.output<typeof keySettings>,
+  secret: string | null,
+  operationId?: string
+) =>
+  await db.transaction(async (tx) => {
+    const { organizationId } = owner;
+    await lockOrganizationMailboxAccess(tx, organizationId);
+    const limit = await agentInboxLimit(organizationId, tx);
+    if (!limit) {
+      throw new ORPCError("FORBIDDEN", {
+        message: "Agent inboxes require Managed or Pro.",
+      });
+    }
+    const { memberId } = await lockAgentManager(tx, owner);
+    const requestHash = operationId ? hashRequest(input) : null;
+    if (operationId) {
+      const [prior] = await tx
+        .select({
+          id: agentCredential.id,
+          requestHash: agentCredential.requestHash,
+        })
+        .from(agentCredential)
+        .where(
+          and(
+            eq(agentCredential.organizationId, organizationId),
+            eq(agentCredential.userId, owner.userId),
+            eq(agentCredential.operationId, operationId)
+          )
+        );
+      if (prior !== undefined) {
+        if (prior.requestHash !== requestHash) {
+          throw new ORPCError("CONFLICT", {
+            message: "This operation ID was used for a different agent key.",
+          });
+        }
+        return prior.id;
+      }
+    }
+    if ((await activeAgentKeyCount(organizationId, tx)) >= limit) {
+      throw new ORPCError("FORBIDDEN", {
+        message: "Your team has reached its active agent key limit.",
+      });
+    }
+    const allowPlatform =
+      input.allowPlatform && serverEnv.QUIETER_AGENT_INBOXES_ENABLED === true;
+    if (!allowPlatform && !input.domainIds.length) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Choose at least one available domain.",
+      });
+    }
+    if (input.domainIds.length) {
+      const domains = await tx
+        .select({ id: mailDomain.id })
+        .from(mailDomain)
+        .where(
+          and(
+            eq(mailDomain.organizationId, organizationId),
+            inArray(mailDomain.id, input.domainIds),
+            availableDomain
+          )
+        )
+        .for("share");
+      if (domains.length !== input.domainIds.length) {
+        throw new ORPCError("FORBIDDEN", {
+          message: "Choose verified domains without catch-all inboxes.",
+        });
+      }
+    }
+    const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+    if (expiresAt && expiresAt.getTime() <= Date.now()) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Choose a future expiration.",
+      });
+    }
+
+    const credentialId = randomUUID();
+    await tx.insert(agentCredential).values({
+      allowPlatform,
+      canSend: input.canSend,
+      createdAt: new Date(),
+      domainIds: input.domainIds,
+      expiresAt,
+      id: credentialId,
+      keyHash:
+        secret === null
+          ? null
+          : createHash("sha256").update(secret).digest("hex"),
+      memberId,
+      name: input.name,
+      operationId,
+      organizationId,
+      requestHash,
+      userId: owner.userId,
     });
 
+    return credentialId;
+  });
+
 export const agentInboxesRouter = {
+  claim: browserSessionProcedure.input(key).handler(
+    async ({ context, input }) =>
+      await db.transaction(async (tx) => {
+        const { memberId } = await lockAgentManager(tx, {
+          organizationId: input.organizationId,
+          userId: context.userId,
+        });
+        if (!(await agentInboxLimit(input.organizationId, tx))) {
+          throw new ORPCError("FORBIDDEN", {
+            message: "Agent inboxes require Managed or Pro.",
+          });
+        }
+        const secret = `qai_${randomBytes(32).toString("hex")}`;
+        const [claimed] = await tx
+          .update(agentCredential)
+          .set({ keyHash: createHash("sha256").update(secret).digest("hex") })
+          .where(
+            and(
+              eq(agentCredential.id, input.credentialId),
+              eq(agentCredential.organizationId, input.organizationId),
+              eq(agentCredential.userId, context.userId),
+              eq(agentCredential.memberId, memberId),
+              activeCredential,
+              isNull(agentCredential.keyHash)
+            )
+          )
+          .returning({ id: agentCredential.id });
+        if (claimed === undefined) {
+          throw new ORPCError("NOT_FOUND", {
+            message: "This key is no longer available to reveal.",
+          });
+        }
+        return { key: secret };
+      })
+  ),
   create: admin(key.extend(agentInboxInputs.create.shape)).handler(
     async ({ context: { owner }, input }) =>
       await createAgentInbox(
@@ -72,84 +233,17 @@ export const agentInboxesRouter = {
         input
       )
   ),
-  issue: admin(
-    team.extend({
-      allowPlatform: z.boolean().default(true),
-      canSend: z.boolean().default(false),
-      domainIds: z
-        .array(z.string().min(1))
-        .max(100)
-        .transform((ids) => [...new Set(ids)]),
-      expiresAt: z.iso.datetime().nullish(),
-      name: z.string().trim().min(1).max(80),
-    })
-  ).handler(
-    async ({ context: { owner }, input }) =>
-      await db.transaction(async (tx) => {
-        const { organizationId } = owner;
-        await lockOrganizationMailboxAccess(tx, organizationId);
-        const limit = await agentInboxLimit(organizationId, tx);
-        if (!limit) {
-          throw new ORPCError("FORBIDDEN", {
-            message: "Agent inboxes require Managed or Pro.",
-          });
-        }
-        const { memberId } = await lockAgentManager(tx, owner);
-        if ((await activeAgentKeyCount(organizationId, tx)) >= limit) {
-          throw new ORPCError("FORBIDDEN", {
-            message: "Your team has reached its active agent key limit.",
-          });
-        }
-        const allowPlatform =
-          input.allowPlatform &&
-          serverEnv.QUIETER_AGENT_INBOXES_ENABLED === true;
-        if (!allowPlatform && !input.domainIds.length) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "Choose at least one available domain.",
-          });
-        }
-        if (input.domainIds.length) {
-          const domains = await tx
-            .select({ id: mailDomain.id })
-            .from(mailDomain)
-            .where(
-              and(
-                eq(mailDomain.organizationId, organizationId),
-                inArray(mailDomain.id, input.domainIds),
-                availableDomain
-              )
-            )
-            .for("share");
-          if (domains.length !== input.domainIds.length) {
-            throw new ORPCError("FORBIDDEN", {
-              message: "Choose verified domains without catch-all inboxes.",
-            });
-          }
-        }
-        const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
-        if (expiresAt && expiresAt.getTime() <= Date.now()) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "Choose a future expiration.",
-          });
-        }
-        const secret = `qai_${randomBytes(32).toString("hex")}`;
-        const credentialId = randomUUID();
-        await tx.insert(agentCredential).values({
-          allowPlatform,
-          canSend: input.canSend,
-          createdAt: new Date(),
-          domainIds: input.domainIds,
-          expiresAt,
-          id: credentialId,
-          keyHash: createHash("sha256").update(secret).digest("hex"),
-          memberId,
-          name: input.name,
-          organizationId,
-          userId: owner.userId,
-        });
-        return { credentialId, key: secret };
-      })
-  ),
+  issue: browserSessionProcedure
+    .input(keySettings)
+    .handler(async ({ context, input }) => {
+      const secret = `qai_${randomBytes(32).toString("hex")}`;
+      const credentialId = await registerAgentKey(
+        { organizationId: input.organizationId, userId: context.userId },
+        input,
+        secret
+      );
+      return { credentialId, key: secret };
+    }),
   overview: admin(
     team.extend({
       credentialId: z.string().optional(),
@@ -191,6 +285,7 @@ export const agentInboxesRouter = {
         issuedByYou: sql<boolean>`coalesce(${agentCredential.memberId} = ${memberId}, false)`,
         issuer: user.name,
         name: agentCredential.name,
+        pendingReveal: sql<boolean>`${agentCredential.keyHash} is null`,
         revokedAt: agentCredential.revokedAt,
       })
       .from(agentCredential)
@@ -286,12 +381,25 @@ export const agentInboxesRouter = {
       unavailableDomains: domains.filter((domain) => !domain.available),
     };
   }),
-  retire: admin(team.extend(agentInboxInputs.retire.shape)).handler(
+  provision: admin(
+    keySettings.omit({ canSend: true }).extend({ operationId: z.uuid() })
+  ).handler(async ({ context: { owner }, input }) => {
+    const { operationId, ...settings } = input;
+    const credentialId = await registerAgentKey(
+      owner,
+      { ...settings, canSend: false },
+      null,
+      operationId
+    );
+    return { credentialId };
+  }),
+  retire: admin(team.extend(agentInboxInputs.retire.shape), "delete").handler(
     async ({ context: { owner }, input }) =>
       await changeAgentInbox(owner, input)
   ),
   revoke: admin(
-    key.extend({ retireInboxes: z.boolean().default(false) })
+    key.extend({ retireInboxes: z.boolean().default(false) }),
+    "delete"
   ).handler(async ({ context: { owner }, input }) => {
     const issuer = await db.transaction(async (tx) => {
       if (input.retireInboxes) {
@@ -330,7 +438,7 @@ export const agentInboxesRouter = {
     }
     return { ok: true };
   }),
-  setSending: admin(key.extend({ canSend: z.boolean() })).handler(
+  setSending: admin(key.extend({ canSend: z.boolean() }), "send").handler(
     async ({ context: { owner }, input }) =>
       await db.transaction(async (tx) => {
         const { isOwner, memberId } = await lockAgentManager(tx, owner);

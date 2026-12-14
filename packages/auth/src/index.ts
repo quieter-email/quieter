@@ -273,6 +273,7 @@ export const auth = lazyAuth(
               .safeParse(ctx.context.returned);
             if (membership.success) {
               await detachGmailAfterTeamExit(membership.data);
+              await notifyMailboxAccess({}, [membership.data.userId]);
             }
             return;
           }
@@ -450,8 +451,8 @@ export const auth = lazyAuth(
             }) => {
               const managers = new Set(["admin", "owner"]);
               if (
-                previousRole.split(",").some((role) => managers.has(role)) &&
-                !changed.role.split(",").some((role) => managers.has(role))
+                previousRole.split(",").some((role) => managers.has(role)) !==
+                changed.role.split(",").some((role) => managers.has(role))
               ) {
                 await notifyMailboxAccess({}, [changed.userId]);
               }

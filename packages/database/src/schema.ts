@@ -5365,20 +5365,27 @@ export const agentCredential = pgTable(
     domainIds: jsonb("domainIds").$type<string[]>().notNull(),
     expiresAt: timestamp("expiresAt"),
     id: text("id").primaryKey(),
-    keyHash: text("keyHash").notNull().unique(),
+    keyHash: text("keyHash").unique(),
     memberId: text("memberId").references(() => member.id, {
       onDelete: "set null",
     }),
     name: text("name").notNull(),
+    operationId: text("operationId"),
     organizationId: text("organizationId")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
+    requestHash: text("requestHash"),
     revokedAt: timestamp("revokedAt"),
     userId: text("userId")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
   },
   (table) => [
+    uniqueIndex("agent_credential_operation_unique").on(
+      table.organizationId,
+      table.userId,
+      table.operationId
+    ),
     index("agent_credential_owner_idx").on(table.organizationId, table.userId),
     index("agent_credential_member_idx").on(table.memberId),
   ]

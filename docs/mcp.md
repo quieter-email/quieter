@@ -56,6 +56,21 @@ Small deletions the user requested can proceed directly with `explicit` authoriz
 
 Provider linking, passkeys, payment, and account security actions that require browser interaction return a link for the user to open. Create and rotate team keys from the team settings link so disconnecting an OAuth client ends its delegated access. Regular product actions run through MCP with the account's existing permissions.
 
+## Create agent inboxes from chat or account MCP
+
+An owner or admin on Managed or Pro can ask the Quieter assistant to create an inbox, even without an existing agent key or domain. For example, “Give my research agent a temporary inbox for seven days. Leave sending off.” The assistant previews each change for confirmation.
+
+Signed-in account MCP clients need management permission and access to all mailboxes. Use `quieter_find_actions` with domain `agentInboxes` for the available actions and with an exact action name for its schema. Mail-only and mailbox-restricted clients cannot administer agents.
+
+1. Call `quieter_read` with `agentInboxes.overview` and the team's `organizationId`. Find a matching active key with `issuedByYou`, or choose domains for a new one.
+2. To start without a key, call `agentInboxes.provision` with the team ID, a name and a fresh `operationId` UUID. This creates a receive-only key. For custom domains, specify `domainIds` from the overview. Set `allowPlatform` to false for custom domains only.
+3. Call `agentInboxes.create` with the team ID, the returned `credentialId`, a name and a different `operationId` UUID. Pass `expiresIn` as `24h`, `7d` or `30d`, or omit it for permanent mail. Omit `domain` for a generated address or supply an authorized domain for an exact prefix. Repeat the original input and operation ID on retries.
+4. Use `agentInboxes.update` to extend the lifetime or set `expiresIn` to null to keep the inbox. Use `agentInboxes.setSending` to change sending permission. Use `agentInboxes.retire` to stop one inbox or `agentInboxes.revoke` to revoke a key and optionally retire its inboxes. Sending controls require send permission. Retirement and revocation require delete permission.
+
+For account MCP changes use `quieter_sensitive_change`. Show the returned preview and repeat the unchanged request with the returned authorization after confirmation. Use `mail.listThreads`, `mail.getThread` and the other mail actions with the new `mailboxId`. Oversight alone grants no message access.
+
+The key is ready for inbox creation immediately. For an external agent, share the `webUrl` returned by provisioning. Only the issuer can click **Reveal once** in Settings and save the secret directly to their agent’s secret store. Keep secrets out of chat and tool arguments. A dedicated agent connection can manage its own signed webhook subscriptions.
+
 ## Connect an agent to its own inboxes
 
 Use the team settings to issue a dedicated agent key. Configure the MCP client with `https://quieter.email/api/mcp`, `Authorization: Bearer YOUR_AGENT_KEY` and `Quieter-Version: 2026-10`. Keep the key in the client's secret store. Each key has its own inboxes and cannot access your personal mailbox or issue more keys.

@@ -71,6 +71,7 @@ export const searchAgentInbox = async (
       query,
       scope: inboxOnly ? undefined : "all_mail",
     },
+    managedProjection: "summary",
     receivedAfter:
       receivedAfter === undefined ? undefined : new Date(receivedAfter),
   });

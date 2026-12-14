@@ -955,10 +955,12 @@ export const queriesMailOperations = {
   listThreads: async ({
     context,
     input,
+    managedProjection,
     receivedAfter,
   }: {
     context: MailRequestContext;
     input: MailInputs["listThreads"];
+    managedProjection?: "summary";
     receivedAfter?: Date;
   }) => {
     // Kept out of the zod schema: refined object schemas break .omit() callers
@@ -1022,6 +1024,7 @@ export const queriesMailOperations = {
         const page = await listManagedMessages({
           ...input,
           pageToken,
+          projection: managedProjection,
           receivedAfter,
           userId: context.userId,
         });
