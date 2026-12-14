@@ -46,6 +46,19 @@
   overflow: hidden;
   border-radius: var(--radius-xl);
   pointer-events: none;
+  opacity: 0;
+}
+.home-shader:has(canvas[data-ready]) {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Fade the canvas and its grain together once the first frame is ready. */
+  .home-shader:has(canvas[data-ready]) {
+    transition: opacity 3s ease-in-out;
+  }
+  .home-shader canvas[data-ready] {
+    animation: none;
+  }
 }
 .home-hero canvas {
   filter: contrast(1.05) saturate(0.9);
@@ -60,25 +73,6 @@
 .home-hero .home-shader {
   grid-area: 1 / 1 / 4 / -1;
   margin-bottom: 0;
-  background:
-    radial-gradient(
-      ellipse 48% 28% at 0% 60%,
-      color-mix(in srgb, var(--q-blue) 56%, transparent),
-      transparent
-    ),
-    radial-gradient(
-      ellipse 48% 32% at 100% 48%,
-      color-mix(in srgb, var(--q-blue) 72%, transparent),
-      transparent
-    ),
-    black;
-}
-.home-closing .home-shader {
-  background: radial-gradient(
-    ellipse 84% 18% at 25% 78%,
-    color-mix(in srgb, var(--q-blue) 52%, black),
-    black
-  );
 }
 .home-closing canvas {
   filter: contrast(1.25) brightness(1.35);
