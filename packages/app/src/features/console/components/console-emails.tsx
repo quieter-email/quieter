@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowDown01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
   Cancel01Icon,
@@ -34,6 +33,11 @@ import {
   getMessageListDeliveryOptions,
 } from "@quieter/app/features/message-delivery/domain/message-delivery-query";
 import { MessageBody } from "@quieter/app/features/message-thread/components/message-body";
+import {
+  appEaseOut,
+  appMotionDuration,
+  getAppPresenceMotion,
+} from "@quieter/app/features/motion/app-motion";
 import { SettingsErrorState } from "@quieter/app/features/settings/components/settings-layout";
 import {
   formatMessageDate,
@@ -47,6 +51,11 @@ import {
 } from "@quieter/mail/messages";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@quieter/ui/collapsible";
 import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
@@ -60,9 +69,17 @@ import {
 } from "@quieter/ui/workspace-section";
 import {
   useInfiniteQuery,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import {
+  AnimatePresence,
+  LazyMotion,
+  domMax,
+  m,
+  useReducedMotion,
+} from "motion/react";
 import { useRef, useState } from "react";
 
 const consoleStatusLabel = (
@@ -177,6 +194,17 @@ const DeliveryTimeline = ({
         })}
       </ol>
       {delivery.recipients.map(({ recipient, status }) => {
+        if (status === "queued" && delivery.recipients.length > 1) {
+          return (
+            <div
+              className="flex items-center justify-between gap-3"
+              key={recipient}
+            >
+              <Text className="wrap-anywhere">{recipient}</Text>
+              <DeliveryPill status={status} />
+            </div>
+          );
+        }
         const guidance = getDeliveryActionGuidance(status);
         const diagnostic = events.findLast(
           (event) =>
@@ -318,27 +346,25 @@ const EmailDetail = ({
           {delivery.data ? (
             <DeliveryTimeline delivery={delivery.data} message={message} />
           ) : null}
-          <div>
-            <Button
-              aria-expanded={showBody}
-              onClick={() => {
-                setShowBody(!showBody);
-              }}
-              size="sm"
-              variant="ghost"
-            >
+          <Collapsible open={showBody} onOpenChange={setShowBody}>
+            <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>
               <Icon icon={Mail01Icon} />
               {showBody ? "Hide email" : "View email"}
-              <Icon icon={showBody ? ArrowDown01Icon : ArrowRight01Icon} />
-            </Button>
-          </div>
-          {showBody ? (
-            <MessageBody
-              loadExternalImages={false}
-              mailboxId={mailboxId}
-              message={message}
-            />
-          ) : null}
+              <Icon
+                className={cn({ "rotate-90": showBody })}
+                icon={ArrowRight01Icon}
+              />
+            </CollapsibleTrigger>
+            <CollapsiblePanel keepMounted={false}>
+              <div className="pt-6">
+                <MessageBody
+                  loadExternalImages={false}
+                  mailboxId={mailboxId}
+                  message={message}
+                />
+              </div>
+            </CollapsiblePanel>
+          </Collapsible>
         </div>
       </div>
     </>
@@ -354,38 +380,52 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
   const [issuesOnly, setIssuesOnly] = useState(false);
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const selectedRow = useRef<HTMLButtonElement | null>(null);
+  const reducedMotion = useReducedMotion();
+  const presence = getAppPresenceMotion({ distance: 4, reducedMotion });
 
   const list = useInfiniteQuery({
     ...messagesQueryOptions(mailboxId, "sent", query),
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });
-  const messages = list.data?.pages.flatMap((page) => page.messages) ?? [];
-  const statuses = useQuery(
-    getMessageListDeliveryOptions({
-      enabled: messages.length > 0,
-      mailboxId,
-      messageIds: messages.map((message) => message.id),
+  const pages = list.data?.pages ?? [];
+  const statuses = useQueries({
+    queries: pages.map(({ messages }) =>
+      getMessageListDeliveryOptions({
+        enabled: messages.length > 0,
+        mailboxId,
+        messageIds: messages.map((message) => message.id),
+      })
+    ),
+  });
+  const loadingStatuses = statuses.some((page) => page.isLoading);
+  const statusError = statuses.some((page) => page.isError);
+  const rows = pages.flatMap(({ messages }, index) =>
+    messages.map((message) => {
+      const feedback = statuses[index]?.data?.[message.id];
+      return {
+        message,
+        status: feedback && getAggregateDeliveryStatusFromStatuses(feedback),
+      };
     })
   );
-  const rows = messages.map((message) => ({
-    message,
-    status: getAggregateDeliveryStatusFromStatuses(
-      statuses.data?.[message.id] ?? []
-    ),
-  }));
   const visible = issuesOnly
     ? rows.filter(({ status }) => {
+        if (status === undefined) {
+          return false;
+        }
         const tone = getDeliveryStatusTone(status);
         return tone === "danger" || tone === "warning";
       })
     : rows;
-  const selected = messages.find((message) => message.id === selectedId);
+  const selected = rows.find(
+    ({ message }) => message.id === selectedId
+  )?.message;
 
   let emptyMessage = query
     ? "No matching emails."
     : "Emails sent from your app will appear here.";
-  if (issuesOnly && messages.length > 0) {
+  if (issuesOnly && rows.length > 0) {
     emptyMessage = "No delivery issues in the loaded emails.";
   }
 
@@ -406,76 +446,84 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
         layout="surface"
       >
         <WorkspaceHeader>
-          <div className="flex min-w-0 items-center gap-2">
-            {search === null ? (
-              <>
-                <Text as="h1" className="flex-1" size="lg" weight="medium">
-                  Emails
-                </Text>
-                <Button
-                  ref={searchTrigger}
-                  chrome="toolbar"
-                  onClick={() => {
-                    setSearch("");
-                  }}
-                  size="sm"
-                  variant="ghost"
+          <div className="relative flex min-w-0 items-center gap-2">
+            <AnimatePresence initial={false} mode="popLayout">
+              {search === null ? (
+                <m.div
+                  key="title"
+                  className="flex min-w-0 flex-1 items-center gap-2"
+                  {...presence}
                 >
-                  <Icon icon={Search01Icon} />
-                  Search
-                </Button>
-              </>
-            ) : (
-              <form
-                className="flex min-w-0 flex-1 items-center gap-1"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setQuery(search.trim());
-                  setSelectedId(null);
-                }}
-              >
-                <Input
-                  aria-label="Search emails"
-                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- Focus follows the request to open the search field.
-                  autoFocus
-                  className="min-w-0 flex-1"
-                  onChange={(event) => {
-                    setSearch(event.target.value);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      closeSearch();
-                    }
-                  }}
-                  placeholder="Recipient or subject"
-                  size="sm"
-                  value={search}
-                />
-                <IconButtonTooltip label="Search emails">
+                  <Text as="h1" className="flex-1" size="lg" weight="medium">
+                    Emails
+                  </Text>
                   <Button
-                    aria-label="Search emails"
+                    ref={searchTrigger}
                     chrome="toolbar"
-                    size="icon-sm"
-                    type="submit"
+                    onClick={() => {
+                      setSearch("");
+                    }}
+                    size="sm"
                     variant="ghost"
                   >
                     <Icon icon={Search01Icon} />
+                    Search
                   </Button>
-                </IconButtonTooltip>
-                <IconButtonTooltip label="Close search">
-                  <Button
-                    aria-label="Close search"
-                    chrome="toolbar"
-                    onClick={closeSearch}
-                    size="icon-sm"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <Icon icon={Cancel01Icon} />
-                  </Button>
-                </IconButtonTooltip>
-              </form>
-            )}
+                </m.div>
+              ) : (
+                <m.form
+                  key="search"
+                  {...presence}
+                  className="flex min-w-0 flex-1 items-center gap-1"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    setQuery(search.trim());
+                    setSelectedId(null);
+                  }}
+                >
+                  <Input
+                    aria-label="Search emails"
+                    // oxlint-disable-next-line jsx-a11y/no-autofocus -- Focus follows the request to open the search field.
+                    autoFocus
+                    className="min-w-0 flex-1"
+                    onChange={(event) => {
+                      setSearch(event.target.value);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        closeSearch();
+                      }
+                    }}
+                    placeholder="Recipient, subject or ID"
+                    size="sm"
+                    value={search}
+                  />
+                  <IconButtonTooltip label="Search emails">
+                    <Button
+                      aria-label="Search emails"
+                      chrome="toolbar"
+                      size="icon-sm"
+                      type="submit"
+                      variant="ghost"
+                    >
+                      <Icon icon={Search01Icon} />
+                    </Button>
+                  </IconButtonTooltip>
+                  <IconButtonTooltip label="Close search">
+                    <Button
+                      aria-label="Close search"
+                      chrome="toolbar"
+                      onClick={closeSearch}
+                      size="icon-sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <Icon icon={Cancel01Icon} />
+                    </Button>
+                  </IconButtonTooltip>
+                </m.form>
+              )}
+            </AnimatePresence>
             <IconButtonTooltip label="Show only delivery issues in loaded emails">
               <Button
                 aria-label="Show only delivery issues in loaded emails"
@@ -497,8 +545,10 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
                 chrome="toolbar"
                 onClick={() => {
                   void list.refetch();
-                  if (messages.length > 0) {
-                    void statuses.refetch();
+                  for (const page of statuses) {
+                    if (page.isEnabled) {
+                      void page.refetch();
+                    }
                   }
                   if (selected) {
                     void queryClient.invalidateQueries({
@@ -525,71 +575,99 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
             onRetry={() => void list.refetch()}
           />
         ) : null}
-        {statuses.isError ? (
+        {statusError ? (
           <SettingsErrorState
             message="Could not load delivery statuses."
-            onRetry={() => void statuses.refetch()}
+            onRetry={() => {
+              for (const page of statuses) {
+                if (page.isError) {
+                  void page.refetch();
+                }
+              }
+            }}
           />
         ) : null}
         {list.data ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" key={query}>
-            {issuesOnly && statuses.isLoading ? (
+            {issuesOnly && loadingStatuses ? (
               <LoadingState label="Loading delivery statuses" />
             ) : null}
-            {visible.length === 0 &&
-            !statuses.isLoading &&
-            !statuses.isError ? (
+            {visible.length === 0 && !loadingStatuses && !statusError ? (
               <div className="p-5 text-center">
                 <Text tone="muted">{emptyMessage}</Text>
               </div>
             ) : null}
-            <ul className="space-y-0.5">
-              {visible.map(({ message, status }) => (
-                <li key={message.id}>
-                  <Button
-                    aria-current={
-                      selected?.id === message.id ? "true" : undefined
-                    }
-                    fullWidth
-                    onClick={(event) => {
-                      selectedRow.current = event.currentTarget;
-                      setSelectedId(message.id);
+            <m.ul className="relative space-y-0.5">
+              <AnimatePresence initial={false} mode="popLayout">
+                {visible.map(({ message, status }) => (
+                  <m.li
+                    key={message.id}
+                    layout={reducedMotion === true ? false : "position"}
+                    layoutDependency={issuesOnly}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0, pointerEvents: "none" }}
+                    transition={{
+                      duration:
+                        reducedMotion === true ? 0 : appMotionDuration.feedback,
+                      ease: appEaseOut,
+                      layout: {
+                        duration: appMotionDuration.layout,
+                        ease: appEaseOut,
+                      },
                     }}
-                    size="auto"
-                    variant="ghost"
                   >
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <Text as="span" truncate weight="medium">
-                        {message.to ||
-                          message.cc ||
-                          message.bcc ||
-                          "Undisclosed recipients"}
-                      </Text>
-                      <Text
-                        as="span"
-                        size="caption"
-                        tone="muted"
-                        truncate
-                        weight="normal"
-                      >
-                        {message.subject || "(No subject)"}
-                      </Text>
-                    </span>
-                    {statuses.data ? <DeliveryPill status={status} /> : null}
-                    <span className="min-w-14 shrink-0 text-right whitespace-nowrap tabular-nums">
-                      <Text
-                        as="span"
-                        size="caption"
-                        tone="muted"
-                        weight="normal"
-                      >
-                        {formatMessageListDate(message, undefined, timeFormat)}
-                      </Text>
-                    </span>
-                  </Button>
-                </li>
-              ))}
-            </ul>
+                    <Button
+                      aria-current={
+                        selected?.id === message.id ? "true" : undefined
+                      }
+                      fullWidth
+                      onClick={(event) => {
+                        selectedRow.current = event.currentTarget;
+                        setSelectedId(message.id);
+                      }}
+                      size="auto"
+                      variant="ghost"
+                    >
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <Text as="span" truncate weight="medium">
+                          {message.to ||
+                            message.cc ||
+                            message.bcc ||
+                            "Undisclosed recipients"}
+                        </Text>
+                        <Text
+                          as="span"
+                          size="caption"
+                          tone="muted"
+                          truncate
+                          weight="normal"
+                        >
+                          {message.subject || "(No subject)"}
+                        </Text>
+                      </span>
+                      {status === undefined ? null : (
+                        <DeliveryPill status={status} />
+                      )}
+                      <span className="min-w-14 shrink-0 text-right whitespace-nowrap tabular-nums">
+                        <Text
+                          as="span"
+                          size="caption"
+                          tone="muted"
+                          weight="normal"
+                        >
+                          {formatMessageListDate(
+                            message,
+                            undefined,
+                            timeFormat
+                          )}
+                        </Text>
+                      </span>
+                    </Button>
+                  </m.li>
+                ))}
+              </AnimatePresence>
+            </m.ul>
             {list.hasNextPage ? (
               <Button
                 fullWidth
@@ -611,22 +689,28 @@ const EmailActivity = ({ mailboxId }: { mailboxId: string }) => {
         className={cn("flex-1", { "max-lg:hidden": selected === undefined })}
         layout="surface"
       >
-        {selected ? (
-          <EmailDetail
-            key={selected.id}
-            mailboxId={mailboxId}
-            message={selected}
-            onClose={() => {
-              setSelectedId(null);
-              requestAnimationFrame(() => selectedRow.current?.focus());
-            }}
-          />
-        ) : (
-          <EmptyMessageState
-            title="Delivery details"
-            description="Select an email to see its delivery history."
-          />
-        )}
+        <m.div
+          key={selected?.id}
+          className="flex min-h-0 flex-1 flex-col"
+          {...presence}
+          initial={selected ? presence.initial : false}
+        >
+          {selected ? (
+            <EmailDetail
+              mailboxId={mailboxId}
+              message={selected}
+              onClose={() => {
+                setSelectedId(null);
+                requestAnimationFrame(() => selectedRow.current?.focus());
+              }}
+            />
+          ) : (
+            <EmptyMessageState
+              title="Delivery details"
+              description="Select an email to see its delivery history."
+            />
+          )}
+        </m.div>
       </WorkspaceSection>
     </div>
   );
@@ -638,5 +722,9 @@ export const ConsoleEmails = ({
   organizationId: string;
 }) => {
   const mailboxId = getOrganizationApiMailboxId(organizationId);
-  return <EmailActivity key={mailboxId} mailboxId={mailboxId} />;
+  return (
+    <LazyMotion features={domMax}>
+      <EmailActivity key={mailboxId} mailboxId={mailboxId} />
+    </LazyMotion>
+  );
 };

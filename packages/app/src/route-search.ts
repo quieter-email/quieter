@@ -123,6 +123,7 @@ export const mailboxSearchSchema = z.object({
   mailboxId: optionalMinLengthSearchString(),
   mailto: optionalMinLengthSearchString(),
   messageId: optionalMinLengthSearchString(),
+  open: optionalLiteralSearchValue("mail"),
   query: searchQueryParam(),
   reminderId: optionalMinLengthSearchString(),
   scheduledSendId: optionalMinLengthSearchString(),
@@ -133,11 +134,12 @@ export const mailboxSearchSchema = z.object({
   workspace: optionalLiteralSearchValue("calendar"),
 });
 
-export const isWorkspaceStart = (search: string) => {
+export const isWorkspaceStart = (search: string, includeMailSwitch = false) => {
   const params = new URLSearchParams(search);
   return [...params].every(
     ([key, value]) =>
       (key === "mailbox" && value === "inbox") ||
+      (includeMailSwitch && key === "open" && value === "mail") ||
       (key === "query" && value === "")
   );
 };

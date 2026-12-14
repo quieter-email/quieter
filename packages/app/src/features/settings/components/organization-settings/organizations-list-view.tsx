@@ -33,7 +33,7 @@ import { Text } from "@quieter/ui/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { useInvitationClock } from "./use-invitation-clock";
+import { useExpiryClock } from "./use-expiry-clock";
 
 const PendingInvitationsSection = ({
   areTeamsPending = false,
@@ -113,7 +113,7 @@ const PendingInvitationsSection = ({
     .toSorted((left, right) =>
       left.organizationName.localeCompare(right.organizationName)
     );
-  const now = useInvitationClock(invitations);
+  const now = useExpiryClock(invitations);
 
   const handleInvitationAction = async (
     invitation: UserInvitation,

@@ -9,6 +9,7 @@ import {
   organizationMailDeliveryRecipient,
   organizationMailboxPreferences,
 } from "@quieter/database/schema";
+import type { OrganizationMailDeliveryStatus } from "@quieter/database/schema";
 import { extractMailAddress } from "@quieter/mail/compose/schema";
 import type { MailCorrelationMetadata } from "@quieter/mail/delivery";
 import {
@@ -56,7 +57,8 @@ import {
 } from "./managed-mail/search/normalization";
 import {
   getOrganizationMailDelivery,
-  groupDeliveryStatusesByMessage,
+  transactionalRecipients,
+  unobservedRecipients,
 } from "./organization-mail-delivery";
 
 const API_MESSAGE_PAGE_SIZE = 50;
@@ -636,11 +638,17 @@ export const listOrganizationApiMailDeliveryStatuses = async (input: {
 
   const rows = await db
     .select({
+      bcc: organizationApiMailMessage.bcc,
+      cc: organizationApiMailMessage.cc,
+      feedback: {
+        recipient: organizationMailDeliveryRecipient.recipient,
+        status: organizationMailDeliveryRecipient.status,
+      },
       messageId: organizationApiMailMessage.id,
-      status: organizationMailDeliveryRecipient.status,
+      to: organizationApiMailMessage.to,
     })
     .from(organizationApiMailMessage)
-    .innerJoin(
+    .leftJoin(
       organizationMailDeliveryRecipient,
       and(
         eq(
@@ -657,7 +665,19 @@ export const listOrganizationApiMailDeliveryStatuses = async (input: {
       )
     );
 
-  return groupDeliveryStatusesByMessage(rows);
+  const statuses: Record<string, OrganizationMailDeliveryStatus[]> = {};
+  for (const [id, group] of Map.groupBy(rows, (row) => row.messageId)) {
+    const feedback = group.flatMap((row) => row.feedback ?? []);
+    const queued = unobservedRecipients(
+      transactionalRecipients(group[0]),
+      feedback
+    );
+    statuses[id] = [
+      ...feedback.map(({ status }) => status),
+      ...queued.map(() => "queued" as const),
+    ];
+  }
+  return statuses;
 };
 
 export const backfillApiMessagesForManagedMailbox = async (input: {

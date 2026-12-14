@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from "react";
 
-export const useInvitationClock = (
-  invitations: readonly { expiresAt: Date | string }[]
+export const useExpiryClock = (
+  entries: readonly { expiresAt: Date | string | null }[]
 ) => {
   const [now, setNow] = useState(Date.now);
   let nextExpiry = Infinity;
-  for (const { expiresAt } of invitations) {
+  for (const { expiresAt } of entries) {
+    if (expiresAt === null) {
+      continue;
+    }
     const expires = new Date(expiresAt).getTime();
     if (expires > now) {
       nextExpiry = Math.min(nextExpiry, expires);

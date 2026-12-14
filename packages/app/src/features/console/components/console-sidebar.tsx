@@ -236,12 +236,7 @@ export const ConsoleSidebar = ({
                           Create team
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          render={
-                            <Link
-                              to="/"
-                              search={{ mailbox: "inbox", view: "inbox" }}
-                            />
-                          }
+                          render={<Link to="/" search={{ open: "mail" }} />}
                         >
                           <span className="ml-auto">Open Mail</span>
                           <Icon icon={ArrowRight01Icon} tone="muted" />
@@ -372,12 +367,7 @@ export const ConsoleSidebar = ({
                     <SidebarNavItem
                       entry={{ icon: Mail01Icon, label: "Open Mail" }}
                       nativeButton={false}
-                      render={
-                        <Link
-                          to="/"
-                          search={{ mailbox: "inbox", view: "inbox" }}
-                        />
-                      }
+                      render={<Link to="/" search={{ open: "mail" }} />}
                     >
                       Open Mail
                       <Icon

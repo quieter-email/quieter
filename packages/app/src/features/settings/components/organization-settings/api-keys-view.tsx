@@ -74,6 +74,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
 
+import { useExpiryClock } from "./use-expiry-clock";
+
 type OrganizationApiKey = {
   createdAt: Date;
   enabled: boolean;
@@ -134,13 +136,13 @@ const formatApiKeyPreview = (apiKey: OrganizationApiKey) => {
   return `${prefix}…`;
 };
 
-const formatApiKeyMeta = (apiKey: OrganizationApiKey) => {
+const formatApiKeyMeta = (apiKey: OrganizationApiKey, now: number) => {
   let status = "Active";
   if (!apiKey.enabled) {
     status = "Disabled";
   } else if (
     apiKey.expiresAt !== null &&
-    new Date(apiKey.expiresAt).getTime() <= Date.now()
+    new Date(apiKey.expiresAt).getTime() <= now
   ) {
     status = "Expired";
   }
@@ -796,6 +798,7 @@ const ApiKeysListSection = ({
   isPending: boolean;
   organizationId: string;
 }) => {
+  const now = useExpiryClock(apiKeys);
   if (isPending) {
     return <SettingsLoadingState label="Loading API keys" />;
   }
@@ -848,7 +851,7 @@ const ApiKeysListSection = ({
           title={apiKey.name ?? "API key"}
         >
           <span className="font-mono">{formatApiKeyPreview(apiKey)}</span>
-          {`. ${billingAccess === "paused" ? "Paused, subscription required" : formatApiKeyMeta(apiKey)}`}
+          {`. ${billingAccess === "paused" ? "Paused, subscription required" : formatApiKeyMeta(apiKey, now)}`}
         </SettingsRow>
       ))}
     </SettingsRows>

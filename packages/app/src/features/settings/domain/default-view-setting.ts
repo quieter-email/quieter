@@ -1,5 +1,6 @@
 "use client";
 
+import { isWorkspaceStart } from "@quieter/app/route-search";
 import { useSyncExternalStore } from "react";
 
 export const DEFAULT_VIEW_OPTIONS = [
@@ -89,12 +90,7 @@ export const resolveDefaultViewSearch = ({
   mailbox: Exclude<DefaultView, "calendar">;
   workspace?: "calendar";
 } | null => {
-  const parameters = new URLSearchParams(search);
-  if (
-    [...parameters].some(
-      ([key, value]) => key !== "mailbox" || value !== "inbox"
-    )
-  ) {
+  if (!isWorkspaceStart(search, true)) {
     return null;
   }
   return view === "calendar"

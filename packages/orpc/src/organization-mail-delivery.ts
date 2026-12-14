@@ -674,6 +674,26 @@ export const getTransactionalSendOperation = async (input: {
   }
 };
 
+export const transactionalRecipients = (
+  message: Pick<
+    typeof organizationApiMailMessage.$inferSelect,
+    "to" | "cc" | "bcc"
+  >
+) => {
+  const addresses = [message.to, message.cc, message.bcc].flatMap((value) =>
+    splitMailAddressList(value ?? "")
+  );
+  return getSendEnvelopeAddressList(addresses);
+};
+
+export const unobservedRecipients = (
+  recipients: string[],
+  feedback: readonly { recipient: string }[]
+) => {
+  const observed = new Set(feedback.map(({ recipient }) => recipient));
+  return recipients.filter((recipient) => !observed.has(recipient));
+};
+
 const getTransactionalDeliverySource = async (input: {
   organizationId: string;
   providerMessageId: string;
@@ -700,11 +720,7 @@ const getTransactionalDeliverySource = async (input: {
   if (message !== undefined) {
     return {
       metadata: message.metadata ?? undefined,
-      recipients: getSendEnvelopeAddressList(
-        [message.to, message.cc, message.bcc].flatMap((addresses) =>
-          splitMailAddressList(addresses ?? "")
-        )
-      ),
+      recipients: transactionalRecipients(message),
       sentAt: message.sentAt,
     };
   }
@@ -819,17 +835,13 @@ export const getOrganizationMailDelivery = async (input: {
       .limit(1),
   ]);
 
-  const observedRecipients = new Set(
-    recipients.map(({ recipient }) => recipient)
-  );
-  const queuedRecipients =
-    source?.recipients
-      .filter((recipient) => !observedRecipients.has(recipient))
-      .map((recipient) => ({
+  const queuedRecipients = source
+    ? unobservedRecipients(source.recipients, recipients).map((recipient) => ({
         lastEventAt: source.sentAt,
         recipient,
         status: "queued" as const,
-      })) ?? [];
+      }))
+    : [];
   return {
     deliveryTrackingAvailable: true,
     events,

@@ -69,6 +69,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { useExpiryClock } from "../../settings/components/organization-settings/use-expiry-clock";
+
 type SetupProps = {
   organizationId: string;
   canManage: boolean;
@@ -343,6 +345,7 @@ const SendingChecklist = (props: SetupProps) => {
     ...organizationApiKeysQueryOptions(organizationId),
     enabled: verified !== undefined,
   });
+  const now = useExpiryClock(apiKeys.data?.apiKeys ?? []);
   if (notice) {
     return notice;
   }
@@ -360,8 +363,7 @@ const SendingChecklist = (props: SetupProps) => {
   const hasKey = apiKeys.data.apiKeys.some(
     (key) =>
       key.enabled &&
-      (key.expiresAt === null ||
-        new Date(key.expiresAt).getTime() > apiKeys.dataUpdatedAt)
+      (key.expiresAt === null || new Date(key.expiresAt).getTime() > now)
   );
   const domain = verified.at(0);
   let nextStep = "Verify a domain to send email from your app.";

@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 
 import { consumeRateLimit } from "./abuse-protection";
 import { assertTransactionalTeamAccess } from "./account-actions/transactional-access";
+import { assertUserCanManageOrganizationSettings } from "./mail-domain/service";
 import {
   OrganizationMailSendError,
   sendOrganizationMailMessage,
@@ -72,6 +73,13 @@ export const sendOrganizationTestEmail = async (input: {
 
   try {
     return await sendOrganizationMailMessage({
+      authorizeSender: async (_, transaction) => {
+        await assertUserCanManageOrganizationSettings(
+          input,
+          transaction,
+          "share"
+        );
+      },
       message: sendMessageInputSchema.parse({
         from: `test@${domain.name}`,
         idempotencyKey: `test-email:${input.idempotencyKey}`,
