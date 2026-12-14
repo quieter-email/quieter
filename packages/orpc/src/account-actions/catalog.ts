@@ -312,7 +312,7 @@ export const orpcActions = {
     previewManagedRuleBackfill: "internal",
     previewUnsubscribe: [
       "read",
-      "Read the exact unsubscribe email a mailing list requests.",
+      "Preview the unsubscribe email or the website that will receive the request.",
     ],
     pullMailboxChanges: [
       "read",

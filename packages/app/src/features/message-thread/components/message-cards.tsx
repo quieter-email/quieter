@@ -370,7 +370,7 @@ const MessageHeaderActions = ({
   const unsubscribeRequested =
     message.unsubscribeStatus === "requested" || unsubscribePhase === "success";
   let unsubscribeLabel: string =
-    messageUnsubscribeLabels[onUnsubscribe?.kind ?? "mailto"];
+    messageUnsubscribeLabels[onUnsubscribe?.kind ?? "request"];
   if (unsubscribeRequested) {
     unsubscribeLabel = "Unsubscribe requested";
   }

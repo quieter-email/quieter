@@ -106,6 +106,7 @@ export const controlMailMessageSchema = z.object({
   threadMessageCount: z.number().int().nonnegative().optional(),
   to: z.string().optional(),
   unsubscribeMailto: z.string().optional(),
+  unsubscribeOneClick: z.boolean().optional(),
   unsubscribeStatus: z.enum(["requested", "confirming"]).optional(),
   unsubscribeUrl: z.string().optional(),
 });

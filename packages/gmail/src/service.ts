@@ -34,7 +34,6 @@ import type {
 } from "@quieter/mail/messages";
 import { parseOtpTokenHeaders } from "@quieter/mail/otp-token";
 import { getSenderAvatarUrls } from "@quieter/mail/sender-avatar";
-import { getUnsubscribeKey } from "@quieter/mail/unsubscribe";
 import { decodeHTML } from "entities";
 import { z } from "zod";
 
@@ -43,6 +42,12 @@ import {
   gmailRequestQuotaUnits,
 } from "./background-quota";
 import { translateGmailSearchQuery } from "./search";
+import { getGmailUnsubscribeFields } from "./unsubscribe";
+
+export {
+  getGmailUnsubscribeFields,
+  resolveGmailUnsubscribe,
+} from "./unsubscribe";
 
 export {
   GmailBackgroundQuotaDeferredError,
@@ -954,50 +959,6 @@ const decodeRawMessageText = (raw: string | undefined): string | undefined => {
   return new TextDecoder().decode(decodeBase64UrlToBytes(raw));
 };
 
-export const extractListUnsubscribeTargets = (value: string | undefined) => {
-  const normalized = decodeMimeHeaderValue(value)?.trim();
-  let mailto: string | undefined;
-  let url: string | undefined;
-
-  for (const candidate of normalized
-    ?.match(/<[^>]+>|[^,]+/gu)
-    ?.map((entry) => entry.trim().replaceAll(/^<|>$/gu, "").trim())
-    .filter(Boolean) ?? []) {
-    const normalizedCandidate = candidate.toLowerCase();
-    if (
-      !normalizedCandidate.startsWith("mailto:") &&
-      !normalizedCandidate.startsWith("http://") &&
-      !normalizedCandidate.startsWith("https://")
-    ) {
-      continue;
-    }
-
-    try {
-      const parsedUrl = new URL(candidate);
-
-      if (mailto === undefined && parsedUrl.protocol === "mailto:") {
-        const pathname = decodeURIComponent(parsedUrl.pathname).trim();
-        const queryTo = parsedUrl.searchParams.get("to")?.trim();
-
-        if (pathname !== "" || (queryTo !== undefined && queryTo !== "")) {
-          mailto = candidate;
-        }
-      }
-
-      if (
-        url === undefined &&
-        (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:")
-      ) {
-        url = candidate;
-      }
-    } catch {
-      continue;
-    }
-  }
-
-  return { mailto, url };
-};
-
 export const getMessageAttachment = async (
   accessToken: string,
   messageId: string,
@@ -1086,9 +1047,6 @@ const toMessageListItem = async (
     ? await resolveMessageContent(accessToken, message, signal)
     : { html: undefined, text: undefined };
   const from = getHeader(message, "From");
-  const unsubscribeTargets = extractListUnsubscribeTargets(
-    getHeader(message, "List-Unsubscribe")
-  );
   const snippet = decodeMimeHeaderValue(message.snippet);
 
   return {
@@ -1135,9 +1093,7 @@ const toMessageListItem = async (
     threadLatestMessageId: options.threadSummary?.latestMessageId,
     threadMessageCount: options.threadSummary?.messageCount,
     to: getHeader(message, "To"),
-    unsubscribeKey: getUnsubscribeKey(message.payload?.headers ?? []),
-    unsubscribeMailto: unsubscribeTargets.mailto,
-    unsubscribeUrl: unsubscribeTargets.url,
+    ...getGmailUnsubscribeFields(message.payload?.headers ?? []),
   };
 };
 

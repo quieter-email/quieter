@@ -132,6 +132,7 @@ export type MessageListItem = {
   unsubscribeKey?: string;
   unsubscribeStatus?: "requested" | "confirming";
   unsubscribeMailto?: string;
+  unsubscribeOneClick?: boolean;
   unsubscribeUrl?: string;
   senderAvatarUrls?: { light: string; dark: string };
   labelIds?: string[];

@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { decodeMimeHeaderValue } from "./message-content";
 import type { MessageAttachment, MessageHeader } from "./messages";
+import { ONE_CLICK_UNSUBSCRIBE_PATTERN } from "./unsubscribe";
 
 export const MAIL_MESSAGE_ANALYSIS_VERSION = 2;
 export const MAIL_CAPTURE_BODY_LIMIT = 512_000;
@@ -358,7 +359,7 @@ export const analyzeMailMessage = (input: {
       oneClickAdvertised:
         headerTargets.some((target) => target.kind === "https") &&
         headerValues("list-unsubscribe-post").some((value) =>
-          /^\s*List-Unsubscribe\s*=\s*One-Click\s*$/iu.test(value)
+          ONE_CLICK_UNSUBSCRIBE_PATTERN.test(value)
         ),
     },
     version: MAIL_MESSAGE_ANALYSIS_VERSION,

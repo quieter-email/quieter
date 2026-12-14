@@ -107,11 +107,16 @@ export const mergeMessagePreservingLoadedDetails = (
   unsubscribeKey: syncedMessage.unsubscribeKey ?? currentMessage.unsubscribeKey,
   unsubscribeMailto:
     syncedMessage.unsubscribeMailto ?? currentMessage.unsubscribeMailto,
+  unsubscribeOneClick:
+    syncedMessage.unsubscribeOneClick ?? currentMessage.unsubscribeOneClick,
   unsubscribeStatus:
     currentMessage.unsubscribeStatus === "requested"
       ? "requested"
       : syncedMessage.unsubscribeStatus,
-  unsubscribeUrl: syncedMessage.unsubscribeUrl ?? currentMessage.unsubscribeUrl,
+  unsubscribeUrl:
+    syncedMessage.unsubscribeOneClick === true
+      ? undefined
+      : (syncedMessage.unsubscribeUrl ?? currentMessage.unsubscribeUrl),
 });
 
 export const mergeRefreshedMailboxPagesIntoQueryData = (
