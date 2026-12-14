@@ -17,6 +17,7 @@ import {
   getMailboxCacheRevocations,
   subscribeQuerySessionInvalidation,
 } from "@quieter/app/lib/query-persister";
+import { isOrganizationApiMailboxId } from "@quieter/mail/messages";
 import { CancelledError, partialMatchKey } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -441,17 +442,24 @@ export const bindMailCache = (client: QueryClient) => {
         }
       }
     }
-    const mailboxId = key[0] === "message-thread" ? key[2] : key[1];
+    const index =
+      typeof key[0] === "string" ? mailboxIdIndex.get(key[0]) : undefined;
+    const mailboxId = index === undefined ? undefined : key[index];
     if (
       event.type === "updated" &&
       event.action.type === "error" &&
+      typeof mailboxId === "string" &&
       (key[0] === "message-thread" ||
         key[0] === "mail-retained-conversation" ||
         key[0] === "messages" ||
         key[0] === "verification-codes" ||
         key[0] === "gmail-labels" ||
-        key[0] === "label-organization") &&
-      typeof mailboxId === "string"
+        key[0] === "label-organization" ||
+        (isOrganizationApiMailboxId(mailboxId) &&
+          (key[0] === "message-delivery" ||
+            key[0] === "message-delivery-list" ||
+            key[0] === "message-inline-attachments" ||
+            key[0] === "message-inspector")))
     ) {
       const error: unknown = event.action.error;
       if (

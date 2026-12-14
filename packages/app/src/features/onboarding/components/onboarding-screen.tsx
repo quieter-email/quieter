@@ -34,6 +34,7 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
+import { isWorkspaceStart } from "@quieter/app/route-search";
 import { appRuntime, getApiUrl, openExternalUrl } from "@quieter/app/runtime";
 import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
@@ -208,7 +209,7 @@ const PlaybookBillingAction = ({
   if (organizationId === null) {
     return (
       <p className="text-micro text-muted-fg">
-        Finish setup first, then add a domain from Settings.
+        Finish setup first, then add a domain in Console.
       </p>
     );
   }
@@ -369,7 +370,7 @@ const SendingPlaybook = ({
   domains,
   hasManagedBilling,
   isUpgrading,
-  onContinueInSettings,
+  onContinueInConsole,
   onUpgrade,
   organizationId,
 }: {
@@ -378,7 +379,7 @@ const SendingPlaybook = ({
   domains: OnboardingMailDomain[];
   hasManagedBilling: boolean;
   isUpgrading: boolean;
-  onContinueInSettings: (view: "domains" | "api-keys") => void;
+  onContinueInConsole: (view: "domains" | "api-keys") => void;
   onUpgrade: () => void;
   organizationId: string | null;
 }) => {
@@ -404,7 +405,7 @@ const SendingPlaybook = ({
               <Button
                 disabled={!canFinish}
                 onClick={() => {
-                  onContinueInSettings("api-keys");
+                  onContinueInConsole("api-keys");
                 }}
                 size="sm"
                 variant="secondary"
@@ -433,7 +434,7 @@ const SendingPlaybook = ({
           canFinish={canFinish}
           count={pendingSending.length}
           onContinue={() => {
-            onContinueInSettings("domains");
+            onContinueInConsole("domains");
           }}
         />
       );
@@ -476,7 +477,7 @@ const CustomInboxPlaybook = ({
   isUpgrading,
   managedMailboxes,
   onCreateMailbox,
-  onContinueInSettings,
+  onContinueInConsole,
   onUpgrade,
   organizationId,
   isCreating,
@@ -488,7 +489,7 @@ const CustomInboxPlaybook = ({
   isUpgrading: boolean;
   managedMailboxes: OnboardingState["managedMailboxes"];
   onCreateMailbox: (emailAddress: string) => void;
-  onContinueInSettings: (view: "domains" | "api-keys") => void;
+  onContinueInConsole: (view: "domains" | "api-keys") => void;
   onUpgrade: () => void;
   organizationId: string | null;
   isCreating: boolean;
@@ -566,7 +567,7 @@ const CustomInboxPlaybook = ({
           canFinish={canFinish}
           count={pendingReceiving.length}
           onContinue={() => {
-            onContinueInSettings("domains");
+            onContinueInConsole("domains");
           }}
         />
       );
@@ -736,6 +737,7 @@ export const OnboardingScreen = () => {
   const domainsQuery = useQuery({
     ...organizationMailDomainsQueryOptions(organizationId ?? ""),
     enabled:
+      canManageTeam &&
       organizationId !== null &&
       step === "setup" &&
       (selectedIntents.includes("api") || selectedIntents.includes("custom")),
@@ -997,6 +999,14 @@ export const OnboardingScreen = () => {
       },
     });
   };
+  const prefersConsole =
+    selectedIntents.length === 1 && selectedIntents.includes("api");
+  let setupHint = "You can add more mailboxes later.";
+  if (prefersConsole) {
+    setupHint = canManageTeam
+      ? "You can finish setting up your domain and API key in Console."
+      : "You can view sent emails in Console.";
+  }
   const finishSetup = ({
     destination,
     withStarterActions = false,
@@ -1004,9 +1014,30 @@ export const OnboardingScreen = () => {
     if (!canFinish) {
       return;
     }
-    finishDestination.current = destination;
+    const returnUrl = new URL(
+      originalDestination ?? "/",
+      "https://quieter.local"
+    );
+    const startInConsole =
+      prefersConsole &&
+      returnUrl.pathname === "/" &&
+      isWorkspaceStart(returnUrl.search);
+    finishDestination.current = destination ?? originalDestination;
+    if (destination === undefined && startInConsole) {
+      const params = new URLSearchParams();
+      if (organizationId) {
+        params.set("organizationId", organizationId);
+      }
+      if (canManageTeam) {
+        params.set("view", "setup");
+      }
+      finishDestination.current = params.size
+        ? `/console?${params}`
+        : "/console";
+    }
     completeMutation.mutate({
       acceptedTerms: true,
+      defaultWorkspace: prefersConsole ? "console" : "mail",
       name: name.trim(),
       starterActions:
         withStarterActions &&
@@ -1021,10 +1052,10 @@ export const OnboardingScreen = () => {
       termsVersion: TERMS_VERSION,
     });
   };
-  const continueInTeamSettings = (view: "domains" | "api-keys") => {
+  const continueInConsole = (view: "domains" | "api-keys") => {
     if (organizationId !== null) {
       finishSetup({
-        destination: `/settings?${new URLSearchParams({ organizationId, organizationView: view, tab: "organization" })}`,
+        destination: `/console?${new URLSearchParams({ organizationId, view })}`,
       });
     }
   };
@@ -1095,7 +1126,7 @@ export const OnboardingScreen = () => {
             hasManagedBilling={hasManagedBilling}
             isUpgrading={checkoutMutation.isPending || portalMutation.isPending}
             key={option.id}
-            onContinueInSettings={continueInTeamSettings}
+            onContinueInConsole={continueInConsole}
             onUpgrade={startManagedUpgrade}
             organizationId={organizationId}
           />
@@ -1120,7 +1151,7 @@ export const OnboardingScreen = () => {
               });
             }
           }}
-          onContinueInSettings={continueInTeamSettings}
+          onContinueInConsole={continueInConsole}
           onUpgrade={startManagedUpgrade}
           organizationId={organizationId}
         />
@@ -1429,7 +1460,7 @@ export const OnboardingScreen = () => {
                       invisible: hasAnySetup,
                     })}
                   >
-                    You can set up as many mailboxes as you want later on.
+                    {setupHint}
                   </p>
                 ) : null}
                 {nextStep === undefined ? null : (

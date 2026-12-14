@@ -30,6 +30,11 @@ import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 
+import {
+  consoleAccess,
+  isConsoleSetting,
+} from "../../console/domain/console-access";
+
 export const SettingsSearch = ({
   children,
   onSelect,
@@ -80,16 +85,17 @@ export const SettingsSearch = ({
             : [entry];
         }
         if (entry.scope === "team") {
+          const requiresAdmin = isConsoleSetting(entry.organizationView)
+            ? consoleAccess[entry.organizationView] === "admin"
+            : !canAccessTeamSettingsView(entry.organizationView, false);
           return teams.flatMap((team, index) => {
             const details = teamDetails[index];
             const member = details?.data?.members.find(
               (item) => item.userId === userId
             );
             if (
-              !canAccessTeamSettingsView(
-                entry.organizationView,
-                details?.isSuccess && canUpdateSettingsTeam(member?.role)
-              )
+              requiresAdmin &&
+              !(details?.isSuccess && canUpdateSettingsTeam(member?.role))
             ) {
               return [];
             }
@@ -143,6 +149,16 @@ export const SettingsSearch = ({
   const select = (entry: SettingsSearchEntry) => {
     clear();
     onSelect(() => {
+      if (isConsoleSetting(entry.organizationView)) {
+        void navigate({
+          search: {
+            organizationId: entry.organizationId,
+            view: entry.organizationView,
+          },
+          to: "/console",
+        });
+        return;
+      }
       const state: HistoryState & { settingsSearchId: string } = {
         settingsSearchId: crypto.randomUUID(),
       };

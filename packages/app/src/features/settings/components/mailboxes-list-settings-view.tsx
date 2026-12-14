@@ -1,6 +1,10 @@
 "use client";
 
-import { Add01Icon, MailSetting01Icon } from "@hugeicons/core-free-icons";
+import {
+  Add01Icon,
+  ArrowRight02Icon,
+  MailSetting01Icon,
+} from "@hugeicons/core-free-icons";
 import {
   getMailboxDisplayTitle,
   getProviderLabel,
@@ -17,6 +21,7 @@ import {
   SettingsLoadingState,
   SettingsNavigationRow,
   SettingsPageHeader,
+  SettingsRow,
   settingsSurfaceVariants,
   SettingsRows,
   SettingsSection,
@@ -28,7 +33,7 @@ import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
-import { Button } from "@quieter/ui/button";
+import { Button, LinkButton } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Pill } from "@quieter/ui/pill";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -196,11 +201,15 @@ export const MailboxesListSettingsView = ({
     }),
     enabled: canAdminister,
   });
-  const groups = (mailboxesData?.groups ?? []).filter(
-    (group) =>
-      (group.organizationId === teamId || group.kind === "unassigned") &&
-      group.mailboxes.length > 0
-  );
+  const groups = (mailboxesData?.groups ?? []).flatMap((group) => {
+    if (group.organizationId !== teamId && group.kind !== "unassigned") {
+      return [];
+    }
+    const mailboxes = group.mailboxes.filter(
+      (mailbox) => mailbox.provider !== "api"
+    );
+    return mailboxes.length > 0 ? [{ ...group, mailboxes }] : [];
+  });
   const accessibleIds = new Set(
     groups.flatMap((group) => group.mailboxes.map((record) => record.id))
   );
@@ -264,9 +273,32 @@ export const MailboxesListSettingsView = ({
         }
         title="Mailboxes"
       >
-        Each mailbox is visible only to the people who have access to it.
+        Manage your private mailboxes and the team mailboxes you can access.
       </SettingsPageHeader>
 
+      <SettingsSection title="Your mailboxes">
+        {renderMailboxSection()}
+      </SettingsSection>
+      {team !== undefined && (
+        <SettingsRows>
+          <SettingsRow
+            title="Transactional email"
+            action={
+              <LinkButton
+                search={{ organizationId: teamId }}
+                size="sm"
+                to="/console"
+                variant="secondary"
+              >
+                Open Console
+                <Icon aria-hidden icon={ArrowRight02Icon} />
+              </LinkButton>
+            }
+          >
+            Send email from your app and check delivery in Console.
+          </SettingsRow>
+        </SettingsRows>
+      )}
       <SettingsRows>
         <SettingsNavigationRow
           description="Preferences for team mailboxes that use the team default."
@@ -299,9 +331,6 @@ export const MailboxesListSettingsView = ({
         />
       </SettingsRows>
 
-      <SettingsSection title="Your mailboxes">
-        {renderMailboxSection()}
-      </SettingsSection>
       {canAdminister && (administration.isError || adminOnly.length > 0) && (
         <SettingsSection
           title="Team administration"

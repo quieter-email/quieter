@@ -226,7 +226,11 @@ export const warmInboxDestination = async ({
     await chunkPromise;
     return;
   }
-  const mailboxes = mailboxesData.groups.flatMap((group) => group.mailboxes);
+  const mailboxes = mailboxesData.groups.flatMap((group) =>
+    group.mailboxes.filter(
+      (mailbox) => mailbox.provider !== "api" || mailbox.id === route.mailboxId
+    )
+  );
   const hasGmail = mailboxes.some((mailbox) => mailbox.provider === "gmail");
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === route.mailboxId) ??

@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  ArrowLeftRightIcon,
   Cancel01Icon,
   Calendar03Icon,
+  ComputerTerminal01Icon,
   Edit01Icon,
   SidebarLeftIcon,
   FlashIcon,
@@ -11,6 +13,7 @@ import {
   Sorting05Icon,
 } from "@hugeicons/core-free-icons";
 import { LoadingState } from "@quieter/app/components/loading-page";
+import { useWorkspacePreference } from "@quieter/app/features/console/domain/workspace-preference";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import {
   APP_SHORTCUT_EVENT_OPTIONS,
@@ -37,6 +40,7 @@ import {
 import {
   SidebarMailboxNavItem,
   SidebarMode,
+  SidebarNavItem,
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import {
@@ -65,6 +69,7 @@ import {
 import type { SidebarSize } from "@quieter/ui/workspace-sidebar";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { LayoutGroup, LazyMotion, domMax, m } from "motion/react";
 import { use, useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -666,6 +671,14 @@ const SidebarContent = ({
   const mode = use(SidebarMode);
   const rail = mode === "rail";
   const [customizing, setCustomizing] = useState(false);
+  const { showShortcut } = useWorkspacePreference(userId);
+  const organizationId = allInboxesActive
+    ? undefined
+    : groups.find(
+        (group) =>
+          group.kind === "organization" &&
+          group.mailboxes.some((mailbox) => mailbox.id === selectedMailboxId)
+      )?.id;
   const handleCustomize = useCallback(() => {
     setCustomizing(true);
   }, []);
@@ -745,6 +758,7 @@ const SidebarContent = ({
           >
             <MailboxSwitcherDropdown
               accountLabel={accountLabel}
+              organizationId={organizationId}
               allInboxesActive={allInboxesActive}
               isLoading={isLoadingMailboxes}
               onSelectAllInboxes={
@@ -831,6 +845,27 @@ const SidebarContent = ({
                 "p-1": mode === "standard",
               })}
             >
+              {showShortcut && (
+                <SidebarNavItem
+                  entry={{
+                    icon: ComputerTerminal01Icon,
+                    label: "Open Console",
+                  }}
+                  nativeButton={false}
+                  onClick={onRequestClose}
+                  render={<Link search={{ organizationId }} to="/console" />}
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
+                  role="link"
+                >
+                  Open Console
+                  <Icon
+                    aria-hidden
+                    className="ml-auto"
+                    icon={ArrowLeftRightIcon}
+                    tone="muted"
+                  />
+                </SidebarNavItem>
+              )}
               <SidebarFooterLinks
                 expand={rail ? toggle : undefined}
                 onRequestClose={onRequestClose}
@@ -891,7 +926,7 @@ export const MailSidebar = ({
                   }
             }
             onRequestClose={close}
-            switcherSide={close ? "bottom" : undefined}
+            switcherSide={mode === "rail" ? "right" : "bottom"}
           />
         </SidebarMode>
       )}

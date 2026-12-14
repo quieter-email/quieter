@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  ArrowRight02Icon,
+  Calendar03Icon,
   Loading03Icon,
   Mail01Icon,
   Settings01Icon,
@@ -415,21 +417,33 @@ const NoMailboxWorkspace = ({
           { "px-6 py-8": setupMode !== "managed" }
         )}
       >
-        <LinkButton
-          aria-label="Settings"
-          className={cn("group absolute bottom-5 left-5 justify-start", {
+        <nav
+          aria-label="Workspace"
+          className={cn("absolute bottom-5 left-5 flex items-center gap-1", {
             "max-lg:hidden": setupMode === "managed",
           })}
-          onFocus={warmSettings}
-          onMouseEnter={warmSettings}
-          onPointerDown={warmSettings}
-          search={{ from: returnTo }}
-          to="/settings"
-          variant="ghost"
         >
-          <Icon icon={Settings01Icon} />
-          Settings
-        </LinkButton>
+          <LinkButton
+            aria-label="Settings"
+            onFocus={warmSettings}
+            onMouseEnter={warmSettings}
+            onPointerDown={warmSettings}
+            search={{ from: returnTo }}
+            to="/settings"
+            variant="ghost"
+          >
+            <Icon icon={Settings01Icon} />
+            Settings
+          </LinkButton>
+          <LinkButton
+            search={{ open: "mail", workspace: "calendar" }}
+            to="/"
+            variant="ghost"
+          >
+            <Icon aria-hidden icon={Calendar03Icon} />
+            Calendar
+          </LinkButton>
+        </nav>
         {setupMode === "managed" ? (
           <m.div
             className="h-full w-full lg:h-auto"
@@ -466,8 +480,7 @@ const NoMailboxWorkspace = ({
               Connect a mailbox
             </Text>
             <p className="mx-auto mt-2 max-w-md text-body text-muted-fg">
-              Connect Gmail, or set up managed mail to send and receive from
-              your own domain with managed mailboxes and API keys.
+              Connect an existing inbox or create a new one.
             </p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
               <Button
@@ -497,23 +510,18 @@ const NoMailboxWorkspace = ({
               >
                 <span className="flex items-center gap-2 text-body font-medium text-fg">
                   <Icon aria-hidden icon={Mail01Icon} />
-                  Set up managed mail
+                  Create a mailbox
                 </span>
                 <span className="mt-2 block text-body text-muted-fg">
-                  Use your own domain with managed mailboxes and API keys.
+                  Send and receive email on your own domain.
                 </span>
               </Button>
             </div>
-            <div className="mt-4">
-              <LinkButton
-                onFocus={warmSettings}
-                onMouseEnter={warmSettings}
-                onPointerDown={warmSettings}
-                search={{ from: returnTo }}
-                to="/settings"
-                variant="ghost"
-              >
-                Open settings
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1">
+              <Text tone="muted">Setting up email for a team or app?</Text>
+              <LinkButton to="/console" size="sm" variant="ghost">
+                Open Console
+                <Icon aria-hidden icon={ArrowRight02Icon} />
               </LinkButton>
             </div>
             {connectError ? (

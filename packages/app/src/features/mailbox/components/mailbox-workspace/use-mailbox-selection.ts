@@ -8,6 +8,7 @@ import {
   getMailboxSelectionQueryKey,
   gmailUnreadCountsQueryOptions,
   mailboxesQueryOptions,
+  optimisticallyUpdateMailbox,
 } from "@quieter/app/lib/mailboxes-query";
 import { getManagedDemoMailboxes } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { orpc } from "@quieter/app/lib/orpc";
@@ -193,7 +194,11 @@ export const useMailboxSelection = ({
   const mailboxGroups = (mailboxesData?.groups ?? []).map((group) =>
     toMailboxGroup(group, gmailUnreadCountsByMailboxId)
   );
-  const mailboxes = mailboxGroups.flatMap((group) => group.mailboxes);
+  const mailboxes = mailboxGroups.flatMap((group) =>
+    group.mailboxes.filter(
+      (item) => item.provider !== "api" || item.id === mailboxId
+    )
+  );
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === mailboxId) ??
     mailboxes.find((mailbox) => mailbox.id === defaultMailboxId) ??
@@ -211,20 +216,17 @@ export const useMailboxSelection = ({
     RouterOutputs["mail"]["updateMailboxSwitcherOrder"],
     unknown,
     RouterInputs["mail"]["updateMailboxSwitcherOrder"],
-    { previousData: MailboxesQueryData | undefined }
+    (() => void) | null
   >({
     mutationFn: updateMailboxSwitcherOrderOptions.mutationFn,
     mutationKey: updateMailboxSwitcherOrderOptions.mutationKey,
-    onError: (error, _order, context) => {
+    onError: (error, _order, rollback) => {
       if (
         queryClient.isMutating({
           mutationKey: updateMailboxSwitcherOrderOptions.mutationKey,
-        }) === 1 &&
-        context !== null &&
-        context !== undefined
+        }) === 1
       ) {
-        const queryKey = getMailboxesQueryKey();
-        queryClient.setQueryData(queryKey, context.previousData);
+        rollback?.();
       }
       toastError(error, { boundary: "mailbox-order" });
     },
@@ -232,16 +234,11 @@ export const useMailboxSelection = ({
       const queryKey = getMailboxesQueryKey();
       await queryClient.cancelQueries({ queryKey });
 
-      const previousData =
-        queryClient.getQueryData<MailboxesQueryData>(queryKey);
-      if (previousData) {
-        queryClient.setQueryData<MailboxesQueryData>(
-          queryKey,
-          reorderMailboxQueryData(previousData, order)
-        );
-      }
-
-      return { previousData };
+      return optimisticallyUpdateMailbox<MailboxesQueryData>(
+        queryClient,
+        queryKey,
+        (previous) => reorderMailboxQueryData(previous, order)
+      );
     },
     onSettled: async () => {
       if (

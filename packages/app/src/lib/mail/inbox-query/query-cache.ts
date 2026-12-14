@@ -84,7 +84,7 @@ export const getCachedMessagesQueries = (
           data,
           mailbox,
           queryKey: getMessagesQueryKey(mailboxId, mailbox, rawSearchQuery),
-          searchQuery: normalizeSearchQuery(rawSearchQuery),
+          searchQuery: normalizeSearchQuery(rawSearchQuery, mailboxId),
         },
       ];
     });

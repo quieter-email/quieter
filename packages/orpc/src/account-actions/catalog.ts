@@ -26,8 +26,14 @@ type Actions = {
 
 export const orpcActions = {
   accountPreferences: {
-    get: ["read", "Read account time and date preferences."],
-    update: ["write", "Set account time format or first day of the week."],
+    get: [
+      "read",
+      "Read workspace, undo send, time format and week start preferences.",
+    ],
+    update: [
+      "write",
+      "Change the default workspace, workspace shortcut, undo send, time format or first day of the week.",
+    ],
   },
   agentInboxes: {
     claim: "internal",
@@ -487,6 +493,7 @@ export const orpcActions = {
       "write",
       "Refresh a team's transactional delivery status.",
     ],
+    sendTestEmail: "internal",
     setDivisionMember: [
       "write",
       "Add or remove one member of a team division.",

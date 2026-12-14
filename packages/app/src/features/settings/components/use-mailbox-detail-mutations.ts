@@ -10,6 +10,7 @@ import { invalidateMailboxMessageQueries } from "@quieter/app/lib/mail/inbox-que
 import {
   getGmailUnreadCountsQueryKey,
   getMailboxesQueryKey,
+  optimisticallyUpdateMailbox,
 } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
@@ -39,21 +40,18 @@ type MailboxFlagPatch = {
  * while the mutation is in flight, or the optimistic move is invisible.
  */
 const patchMailboxFlag = (
-  data: MailboxesQueryData | undefined,
+  data: MailboxesQueryData,
   mailboxId: string,
   patch: MailboxFlagPatch
-) =>
-  data === undefined
-    ? data
-    : {
-        ...data,
-        groups: data.groups.map((group) => ({
-          ...group,
-          mailboxes: group.mailboxes.map((mailbox) =>
-            mailbox.id === mailboxId ? { ...mailbox, ...patch } : mailbox
-          ),
-        })),
-      };
+) => ({
+  ...data,
+  groups: data.groups.map((group) => ({
+    ...group,
+    mailboxes: group.mailboxes.map((mailbox) =>
+      mailbox.id === mailboxId ? { ...mailbox, ...patch } : mailbox
+    ),
+  })),
+});
 
 export const useMailboxDetailMutations = (
   selectedMailboxId: string | undefined
@@ -73,21 +71,8 @@ export const useMailboxDetailMutations = (
     toPatch: (input: TInput) => MailboxFlagPatch,
     failureMessage: string
   ) => ({
-    onError: (
-      error: unknown,
-      input: TInput,
-      context:
-        | {
-            previousDetails: ManagedDetailsQueryData | undefined;
-            previousList: MailboxesQueryData | undefined;
-          }
-        | undefined
-    ) => {
-      queryClient.setQueryData(getMailboxesQueryKey(), context?.previousList);
-      queryClient.setQueryData(
-        getManagedDetailsQueryKey(input.mailboxId),
-        context?.previousDetails
-      );
+    onError: (error: unknown, _input: TInput, rollback?: () => void) => {
+      rollback?.();
       toastError(error, {
         boundary: "mailbox-settings",
         fallback: failureMessage,
@@ -99,24 +84,26 @@ export const useMailboxDetailMutations = (
         queryClient.cancelQueries({ queryKey: getMailboxesQueryKey() }),
         queryClient.cancelQueries({ queryKey: detailsKey }),
       ]);
-      const previousList = queryClient.getQueryData<MailboxesQueryData>(
-        getMailboxesQueryKey()
-      );
-      const previousDetails =
-        queryClient.getQueryData<ManagedDetailsQueryData>(detailsKey);
       const patch = toPatch(input);
-
-      queryClient.setQueryData<MailboxesQueryData>(
+      const restoreList = optimisticallyUpdateMailbox<MailboxesQueryData>(
+        queryClient,
         getMailboxesQueryKey(),
         (current) => patchMailboxFlag(current, input.mailboxId, patch)
       );
-      queryClient.setQueryData<ManagedDetailsQueryData>(detailsKey, (current) =>
-        current === undefined
-          ? current
-          : { ...current, mailbox: { ...current.mailbox, ...patch } }
-      );
+      const restoreDetails =
+        optimisticallyUpdateMailbox<ManagedDetailsQueryData>(
+          queryClient,
+          detailsKey,
+          (current) => ({
+            ...current,
+            mailbox: { ...current.mailbox, ...patch },
+          })
+        );
 
-      return { previousDetails, previousList };
+      return () => {
+        restoreList?.();
+        restoreDetails?.();
+      };
     },
   });
 

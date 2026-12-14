@@ -28,6 +28,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { useTeamSettingsOrigin } from "./use-team-settings-origin";
+
 export const OrganizationBillingSettings = ({
   billing,
   billingAccessUnknown,
@@ -37,6 +39,7 @@ export const OrganizationBillingSettings = ({
   billingAccessUnknown: boolean;
   billingPending: boolean;
 }) => {
+  const from = useTeamSettingsOrigin();
   const queryClient = useQueryClient();
   const [confirmTakeover, setConfirmTakeover] = useState(false);
   const takeover = useMutation({
@@ -87,7 +90,9 @@ export const OrganizationBillingSettings = ({
         {billing.billingOwnerIsCurrentUser && (
           <Button
             nativeButton={false}
-            render={<Link to="/settings" search={{ tab: "billing" }} />}
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+            role="link"
+            render={<Link to="/settings" search={{ from, tab: "billing" }} />}
             size="sm"
             variant="secondary"
           >

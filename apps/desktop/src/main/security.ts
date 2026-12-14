@@ -117,6 +117,9 @@ export const getAuthCallbackToken = (input: string): string | null => {
 };
 
 export const sanitizeAuthResponse = (value: unknown): unknown => {
+  if (value instanceof Date) {
+    return value.toJSON();
+  }
   if (Array.isArray(value)) {
     return value.map(sanitizeAuthResponse);
   }

@@ -125,6 +125,7 @@ const isAwsNotFoundError = (error: unknown) =>
 export const assertUserOrganizationMember = async (
   input: {
     organizationId: string;
+    resource?: "mailbox";
     userId: string;
   },
   database: Pick<typeof db, "select"> = db,
@@ -146,6 +147,7 @@ export const assertUserOrganizationMember = async (
 
   if (membership === undefined) {
     throw new ORPCError("NOT_FOUND", {
+      data: input.resource ? { resource: input.resource } : undefined,
       message: "Team not found.",
     });
   }

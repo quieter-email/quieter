@@ -168,16 +168,29 @@ export const SettingsRowText = ({
   children,
   className,
   title,
+  variant = "default",
+  muted,
 }: {
   children?: ReactNode;
   className?: string;
   title: ReactNode;
+  variant?: "default" | "step";
+  muted?: boolean;
 }) => (
   <div className={cn("min-w-0", className)}>
-    <p className={settingsSurfaceVariants({ variant: "title" })}>{title}</p>
+    <p
+      className={cn(settingsSurfaceVariants({ variant: "title" }), {
+        "text-body font-medium": variant === "step",
+        "text-muted-fg": muted,
+      })}
+    >
+      {title}
+    </p>
     {children !== undefined && children !== null ? (
       <div
-        className={cn("mt-0.5", settingsSurfaceVariants({ variant: "value" }))}
+        className={cn("mt-0.5", settingsSurfaceVariants({ variant: "value" }), {
+          "text-body-sm/5": variant === "step",
+        })}
       >
         {children}
       </div>
@@ -204,21 +217,27 @@ export const SettingsRowLayout = ({
   action,
   anchorRef,
   children,
+  muted,
   icon,
   selected,
   title,
+  variant = "default",
 }: {
   action?: ReactNode;
   anchorRef?: Ref<HTMLDivElement>;
   children?: ReactNode;
+  muted?: boolean;
   icon?: ReactNode;
   selected?: boolean;
   title: string;
+  variant?: "default" | "step";
 }) => (
   <div
     ref={anchorRef}
     className={cn(settingsSurfaceVariants({ variant: "insetRow" }), {
       "bg-selection shadow-surface": selected,
+      "relative min-h-20 gap-3 before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-border first:before:hidden @md:px-5 @md:before:inset-x-5":
+        variant === "step",
     })}
   >
     {icon !== undefined && icon !== null ? (
@@ -226,7 +245,12 @@ export const SettingsRowLayout = ({
         {icon}
       </div>
     ) : null}
-    <SettingsRowText className="flex-1" title={title}>
+    <SettingsRowText
+      className="flex-1"
+      title={title}
+      muted={muted}
+      variant={variant}
+    >
       {children}
     </SettingsRowText>
     {action !== undefined && action !== null ? (
@@ -244,6 +268,7 @@ export const SettingsNavigationRow = ({
   onClick,
   onIntent,
   title,
+  variant = "default",
 }: {
   badge?: ReactNode;
   description: string;
@@ -253,12 +278,16 @@ export const SettingsNavigationRow = ({
   onClick: () => void;
   onIntent?: () => void;
   title: string;
+  variant?: "default" | "choice";
 }) => (
   <button
     className={cn(
       settingsSurfaceVariants({ variant: "insetRow" }),
       "group focus-inset text-left transition-colors first:rounded-t-section last:rounded-b-section hover:bg-control-hover focus-visible:outline-hidden",
-      { "pointer-events-none": disabled }
+      {
+        "min-h-21 @md:px-5": variant === "choice",
+        "pointer-events-none": disabled,
+      }
     )}
     disabled={disabled}
     onFocus={onIntent}
@@ -272,13 +301,29 @@ export const SettingsNavigationRow = ({
     type="button"
   >
     {icon !== undefined && icon !== null ? (
-      <div className="flex size-5 shrink-0 items-center justify-center text-muted-fg transition-colors group-hover:text-fg [&_svg]:size-4">
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-center transition-colors",
+          {
+            "size-10 rounded-section bg-secondary-control text-fg [&_svg]:size-4.5":
+              variant === "choice",
+            "size-5 text-muted-fg group-hover:text-fg [&_svg]:size-4":
+              variant === "default",
+          }
+        )}
+      >
         {icon}
       </div>
     ) : null}
     <span className="min-w-0 flex-1">
       <span className="flex items-center gap-2">
-        <span className={settingsSurfaceVariants({ variant: "title" })}>
+        <span
+          className={
+            variant === "choice"
+              ? "text-body font-medium wrap-anywhere text-fg"
+              : settingsSurfaceVariants({ variant: "title" })
+          }
+        >
           {title}
         </span>
         {badge}
@@ -286,7 +331,9 @@ export const SettingsNavigationRow = ({
       <span
         className={cn(
           "mt-0.5 block",
-          settingsSurfaceVariants({ variant: "value" })
+          variant === "choice"
+            ? "text-body-sm/5 wrap-anywhere text-muted-fg"
+            : settingsSurfaceVariants({ variant: "value" })
         )}
       >
         {description}

@@ -1,13 +1,18 @@
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import type { MailListCategory } from "@quieter/mail/data-plane";
+import { isOrganizationApiMailboxId } from "@quieter/mail/messages";
 import {
   parseStructuredSearchQuery,
   serializeStructuredSearchState,
 } from "@quieter/mail/search";
 
 export const normalizeSearchQuery = (
-  searchQuery: string | null | undefined
+  searchQuery: string | null | undefined,
+  mailboxId: string
 ) => {
+  if (isOrganizationApiMailboxId(mailboxId)) {
+    return searchQuery?.trim() || undefined;
+  }
   const normalized = serializeStructuredSearchState(
     parseStructuredSearchQuery(searchQuery?.trim() ?? "")
   );
@@ -23,7 +28,7 @@ export const getMessagesQueryKey = (
     "messages",
     mailboxId,
     mailbox,
-    normalizeSearchQuery(searchQuery) ?? "",
+    normalizeSearchQuery(searchQuery, mailboxId) ?? "",
   ] as const;
 
 export const getSidebarMailCountQueryKey = (

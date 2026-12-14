@@ -146,12 +146,14 @@ const SidebarHelpMenu = ({
 
 export const SidebarFooterLinks = ({
   expand,
+  organizationId,
   onRequestClose,
   onCustomize,
 }: {
   onRequestClose?: () => void;
   onCustomize?: () => void;
   expand?: ReactElement;
+  organizationId?: string;
 }) => {
   const mode = use(SidebarMode);
   const rail = mode === "rail";
@@ -175,7 +177,9 @@ export const SidebarFooterLinks = ({
         onMouseEnter={warmSettings}
         onPointerDown={warmSettings}
         nativeButton={false}
-        render={<Link search={{ from: returnTo }} to="/settings" />}
+        render={
+          <Link search={{ from: returnTo, organizationId }} to="/settings" />
+        }
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders a native anchor through its render slot.
         role="link"
       >

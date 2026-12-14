@@ -514,7 +514,12 @@ export const sendPreparedMail = async (input: {
       } catch (error) {
         if (
           !(error instanceof OrganizationMailSendError) &&
-          !(error instanceof ORPCError && error.code === "BAD_REQUEST")
+          !(
+            error instanceof ORPCError &&
+            (error.code === "BAD_REQUEST" ||
+              error.code === "FORBIDDEN" ||
+              error.code === "NOT_FOUND")
+          )
         ) {
           throw error;
         }

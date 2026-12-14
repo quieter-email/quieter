@@ -33,6 +33,11 @@ const sessionAuth = lazyAuth(() =>
           required: false,
           type: "boolean",
         },
+        defaultWorkspace: {
+          input: false,
+          required: false,
+          type: ["mail", "console"],
+        },
         onboardingCompletedAt: {
           input: false,
           required: false,

@@ -123,6 +123,7 @@ export const mailboxSearchSchema = z.object({
   mailboxId: optionalMinLengthSearchString(),
   mailto: optionalMinLengthSearchString(),
   messageId: optionalMinLengthSearchString(),
+  open: optionalLiteralSearchValue("mail"),
   query: searchQueryParam(),
   reminderId: optionalMinLengthSearchString(),
   scheduledSendId: optionalMinLengthSearchString(),
@@ -132,6 +133,69 @@ export const mailboxSearchSchema = z.object({
   view: mailboxWorkspaceViewSearch(),
   workspace: optionalLiteralSearchValue("calendar"),
 });
+
+export const isWorkspaceStart = (
+  search: string,
+  { includeMailSwitch = false }: { includeMailSwitch?: boolean } = {}
+) => {
+  const params = new URLSearchParams(search);
+  return [...params].every(
+    ([key, value]) =>
+      (key === "mailbox" && value === "inbox") ||
+      (includeMailSwitch && key === "open" && value === "mail") ||
+      (key === "query" && value === "")
+  );
+};
+
+export const resolveWorkspace = ({
+  preference,
+  groups = [],
+  search = "",
+}: {
+  preference: "mail" | "console" | null | undefined;
+  groups?: readonly { mailboxes: readonly { provider: string }[] }[];
+  search?: string;
+}) => {
+  if (!isWorkspaceStart(search)) {
+    return "mail";
+  }
+  if (preference) {
+    return preference;
+  }
+  const mailboxes = groups.flatMap((group) => group.mailboxes);
+  return mailboxes.length > 0 &&
+    mailboxes.every((mailbox) => mailbox.provider === "api")
+    ? "console"
+    : "mail";
+};
+
+const domainConnectResult = z
+  .enum(["canceled", "error", "needs_dns", "verified"])
+  .optional();
+
+export const consoleSearchSchema = z.object({
+  domainConnect: domainConnectResult,
+  domainId: optionalMinLengthSearchString(),
+  organizationId: optionalMinLengthSearchString(),
+  view: z
+    .enum([
+      "start",
+      "setup",
+      "emails",
+      "domains",
+      "api-keys",
+      "delivery",
+      "suppressions",
+      "members",
+    ])
+    .optional()
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- Stale links open the default Console view.
+    .catch(undefined),
+});
+
+export type ConsoleView = NonNullable<
+  z.infer<typeof consoleSearchSchema>["view"]
+>;
 
 const billingReturnFields = {
   billing: z
@@ -150,9 +214,7 @@ export const settingsSearchSchema = z.object({
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid provider links open the connected apps overview.
   connectorProvider: connectorProviderSchema.optional().catch(undefined),
   connectorRetry: connectorOAuthRetry,
-  domainConnect: z
-    .enum(["canceled", "error", "needs_dns", "verified"])
-    .optional(),
+  domainConnect: domainConnectResult,
   domainId: z.string().trim().catch("").default(""),
   from: z
     .string()

@@ -69,6 +69,7 @@ import {
   listManagedConversationRows,
 } from "../managed-mail/messages/service";
 import {
+  getOrganizationApiInlineAttachments,
   getOrganizationApiMailInspector,
   getOrganizationApiMailDelivery,
   getOrganizationApiMailThread,
@@ -563,6 +564,16 @@ export const queriesMailOperations = {
     context: MailRequestContext;
     input: MailInputs["getInlineAttachments"];
   }) => {
+    if (isOrganizationApiMailboxId(input.mailboxId)) {
+      return await getOrganizationApiInlineAttachments({
+        attachmentIds: input.attachments.map(
+          ({ attachmentId }) => attachmentId
+        ),
+        mailboxId: input.mailboxId,
+        messageId: input.messageId,
+        userId: context.userId,
+      });
+    }
     const selectedMailbox = await assertAccessibleMailbox({
       mailboxId: input.mailboxId,
       userId: context.userId,
@@ -831,7 +842,11 @@ export const queriesMailOperations = {
       if (organizationId === null || organizationId.length === 0) {
         throw new ORPCError("NOT_FOUND", { message: "API mailbox not found." });
       }
-      await assertUserOrganizationMember({ organizationId, userId });
+      await assertUserOrganizationMember({
+        organizationId,
+        resource: "mailbox",
+        userId,
+      });
       throw new ORPCError("BAD_REQUEST", {
         message: "Conversation refresh is unavailable for this mailbox.",
       });
@@ -1208,6 +1223,7 @@ export const queriesMailOperations = {
       }
       await assertUserOrganizationMember({
         organizationId,
+        resource: "mailbox",
         userId: context.userId,
       });
       return {

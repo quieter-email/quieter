@@ -25,7 +25,9 @@ export type SettingsSectionId =
   | "theme"
   | "time-format"
   | "undo-send"
-  | "usage";
+  | "usage"
+  | "workspace"
+  | "workspace-shortcut";
 
 export type SettingsDestination = {
   tab: SettingsTab;
@@ -39,15 +41,11 @@ export const TEAM_SETTINGS_NAV = [
   { title: "General", view: "overview" },
   { title: "Members & invitations", view: "members" },
   { title: "Divisions", view: "divisions" },
-  { title: "Domains", view: "domains" },
-  { title: "Delivery", view: "delivery" },
   {
-    requiresOrganizationUpdate: true,
-    title: "Blocked recipients",
-    view: "suppressions",
+    title: "Mailbox activity",
+    view: "delivery",
   },
   { title: "Usage & limits", view: "billing" },
-  { title: "API keys", view: "api-keys" },
   {
     requiresOrganizationUpdate: true,
     title: "Agent inboxes",

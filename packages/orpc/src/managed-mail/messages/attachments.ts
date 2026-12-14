@@ -19,6 +19,52 @@ type AttachmentRequest = {
   userId: string;
 };
 
+export const readStoredAttachments = async (
+  message: Parameters<typeof readRawMailObject>[0],
+  attachments: Pick<
+    typeof managedMailAttachment.$inferSelect,
+    | "partIndex"
+    | "fileName"
+    | "mimeType"
+    | "size"
+    | "contentId"
+    | "inline"
+    | "id"
+  >[],
+  limits?: AttachmentRequest["limits"]
+) => {
+  const parts = await parseRawMailAttachments(
+    await readRawMailObject(
+      message,
+      limits ? { kind: "bounded", maxBytes: limits.maxRawBytes } : undefined
+    )
+  );
+  return attachments.flatMap((attachment) => {
+    const matches = parts.filter(
+      (part, index) =>
+        (attachment.partIndex === null || attachment.partIndex === index) &&
+        part.fileName === attachment.fileName &&
+        part.mimeType === attachment.mimeType &&
+        part.content.byteLength === attachment.size &&
+        (part.contentId ?? null) ===
+          (attachment.contentId?.replaceAll(/^<|>$/gu, "") ?? null) &&
+        part.inline === attachment.inline
+    );
+    const [part] = matches;
+    return matches.length !== 1 || part === undefined
+      ? []
+      : [
+          {
+            attachmentId: attachment.id,
+            file: new File([new Uint8Array(part.content)], part.fileName, {
+              type: part.mimeType,
+            }),
+            size: part.content.byteLength,
+          },
+        ];
+  });
+};
+
 export const getManagedMessageAttachments = async (
   input: AttachmentRequest &
     ({ attachmentId: string } | { attachmentIds: string[] })
@@ -73,36 +119,11 @@ export const getManagedMessageAttachments = async (
         "This attachment or its original message exceeds the download limit.",
     });
   }
-  const parts = await parseRawMailAttachments(
-    await readRawMailObject(
-      first.message,
-      limits ? { kind: "bounded", maxBytes: limits.maxRawBytes } : undefined
-    )
+  return await readStoredAttachments(
+    first.message,
+    records.map(({ attachment }) => attachment),
+    limits
   );
-  return records.flatMap(({ attachment }) => {
-    const matches = parts.filter(
-      (part, index) =>
-        (attachment.partIndex === null || attachment.partIndex === index) &&
-        part.fileName === attachment.fileName &&
-        part.mimeType === attachment.mimeType &&
-        part.content.byteLength === attachment.size &&
-        (part.contentId ?? null) ===
-          (attachment.contentId?.replaceAll(/^<|>$/gu, "") ?? null) &&
-        part.inline === attachment.inline
-    );
-    const [part] = matches;
-    return matches.length !== 1 || part === undefined
-      ? []
-      : [
-          {
-            attachmentId: attachment.id,
-            file: new File([new Uint8Array(part.content)], part.fileName, {
-              type: part.mimeType,
-            }),
-            size: part.content.byteLength,
-          },
-        ];
-  });
 };
 
 export const getManagedMessageAttachment = async (

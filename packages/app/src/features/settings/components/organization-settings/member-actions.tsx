@@ -41,8 +41,10 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+
+import { useTeamSettingsOrigin } from "./use-team-settings-origin";
 
 export const MemberActions = ({
   activeMember,
@@ -63,7 +65,7 @@ export const MemberActions = ({
   const [error, setError] = useState<string | null>(null);
   const [confirmDemotion, setConfirmDemotion] = useState(false);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
-  const navigate = useNavigate({ from: "/settings" });
+  const from = useTeamSettingsOrigin();
   const mailboxes = useQuery({
     ...orpc.mail.listManagedMailboxAdministration.queryOptions({
       input: { organizationId },
@@ -364,16 +366,20 @@ export const MemberActions = ({
                     key={record.id}
                     size="sm"
                     variant="outline"
-                    onClick={() => {
-                      void navigate({
-                        search: (previous) => ({
-                          ...previous,
+                    nativeButton={false}
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+                    role="link"
+                    render={
+                      <Link
+                        search={{
+                          from,
                           mailboxId: record.id,
+                          organizationId,
                           tab: "mailboxes",
-                        }),
-                        to: ".",
-                      });
-                    }}
+                        }}
+                        to="/settings"
+                      />
+                    }
                   >
                     {record.emailAddress}
                   </Button>

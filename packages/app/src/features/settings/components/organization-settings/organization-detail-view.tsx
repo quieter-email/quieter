@@ -34,9 +34,11 @@ import {
   userBillingQueryOptions,
 } from "@quieter/app/features/settings/domain/billing";
 import type { OrganizationSettingsView } from "@quieter/app/features/settings/domain/organization-settings-view";
+import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
 import { useQuery } from "@tanstack/react-query";
 
 export const OrganizationDetailView = ({
+  consoleMode = false,
   domainId,
   onBackToList,
   onBackToOrganization,
@@ -46,6 +48,7 @@ export const OrganizationDetailView = ({
   userId,
   view,
 }: {
+  consoleMode?: boolean;
   domainId: string;
   onBackToList: () => void;
   onBackToOrganization: () => void;
@@ -55,22 +58,15 @@ export const OrganizationDetailView = ({
   userId: string;
   view: OrganizationSettingsView;
 }) => {
-  const {
-    data: fullOrganization,
-    error: fullOrganizationError,
-    isError: isFullOrganizationError,
-    isPending: isFullOrganizationPending,
-    refetch: refetchFullOrganization,
-  } = useQuery({
+  const details = useQuery({
     ...fullOrganizationQueryOptions(organization.id),
     ...(view === "members" ? membershipRefreshOptions : {}),
   });
-  const {
-    data: billing,
-    isError: isBillingError,
-    isPending: isBillingPending,
-    isSuccess: isBillingSuccess,
-  } = useQuery(userBillingQueryOptions());
+  const fullOrganization = details.data;
+  const fullOrganizationError = getBlockingQueryError(details);
+  const billingQuery = useQuery(userBillingQueryOptions());
+  const { data: billing, isPending: isBillingPending } = billingQuery;
+  const { isError: isBillingError, isSuccess: isBillingSuccess } = billingQuery;
   const activeMember =
     fullOrganization?.members.find((member) => member.userId === userId) ??
     null;
@@ -98,16 +94,16 @@ export const OrganizationDetailView = ({
   const canUseTeamFeatures =
     isBillingSuccess && teamBilling?.hasAccess === true;
 
-  if (isFullOrganizationPending) {
+  if (details.isPending) {
     return <SettingsLoadingState className="min-h-64" label="Loading team" />;
   }
 
-  if (isFullOrganizationError) {
+  if (fullOrganizationError) {
     return (
       <SettingsErrorState
         message={fullOrganizationError.message ?? "Could not load team."}
         onRetry={() => {
-          void refetchFullOrganization();
+          void details.refetch();
         }}
       />
     );
@@ -184,6 +180,17 @@ export const OrganizationDetailView = ({
   }
 
   if (view === "api-keys") {
+    const billingError = getBlockingQueryError(billingQuery);
+    if (billingError) {
+      return (
+        <SettingsErrorState
+          message="Could not load billing access."
+          onRetry={() => {
+            void billingQuery.refetch();
+          }}
+        />
+      );
+    }
     return (
       <ApiKeysView
         billingAccessUnknown={billingAccessUnknown}
@@ -226,6 +233,7 @@ export const OrganizationDetailView = ({
         key={fullOrganization.id}
         onBack={onBackToOrganization}
         organization={fullOrganization}
+        transactionalOnly={consoleMode}
       />
     );
   }

@@ -213,8 +213,12 @@ export const PillsShowcase = () => (
     </ShowcaseRow>
     <ShowcaseRow label="Status">
       <Pill tone="neutral">Pending</Pill>
-      <Pill tone="success">Delivered</Pill>
-      <Pill tone="destructive">Bounced</Pill>
+      <Pill chrome="soft-dot" tone="success">
+        Delivered
+      </Pill>
+      <Pill chrome="soft-dot" tone="destructive">
+        Bounced
+      </Pill>
     </ShowcaseRow>
     <ShowcaseRow label="Sizes">
       <Pill tone="blue">Default</Pill>

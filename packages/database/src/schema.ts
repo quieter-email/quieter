@@ -400,6 +400,7 @@ export const user = pgTable("user", {
   defaultOrganizationProvisioned: boolean("defaultOrganizationProvisioned")
     .notNull()
     .default(false),
+  defaultWorkspace: text("defaultWorkspace").$type<"mail" | "console">(),
   email: text("email").notNull().unique(),
   emailVerified: boolean("emailVerified").notNull(),
   id: text("id").primaryKey(),
@@ -409,6 +410,7 @@ export const user = pgTable("user", {
   ).$type<MailboxSwitcherOrder>(),
   name: text("name").notNull(),
   onboardingCompletedAt: timestamp("onboardingCompletedAt"),
+  showWorkspaceShortcut: boolean("showWorkspaceShortcut"),
   termsAcceptedAt: timestamp("termsAcceptedAt"),
   termsAcceptedVersion: text("termsAcceptedVersion"),
   timeFormat: text("timeFormat").$type<"12h" | "24h">(),

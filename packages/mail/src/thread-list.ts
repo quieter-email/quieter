@@ -61,12 +61,19 @@ export const getParsedMessageDate = (
 
 export const formatMessageDate = (
   message: MessageDateSource,
-  format: "compact" | "full",
+  format: "compact" | "full" | "relative",
   timeFormat?: MessageTimeFormat
 ): string => {
   const parsed = getParsedMessageDate(message);
   if (parsed === null) {
     return "";
+  }
+
+  if (
+    format === "relative" &&
+    parsed.toDateString() === new Date().toDateString()
+  ) {
+    return `Today at ${getMessageTimeFormatter(timeFormat).format(parsed)}`;
   }
 
   return getMessageTimeFormatter(

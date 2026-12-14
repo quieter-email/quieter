@@ -21,7 +21,7 @@ export const Route = createFileRoute("/api/domain-connect/callback")({
         if (state === null || state === "") {
           return redirectWithResult(
             request.url,
-            "/settings?tab=organization&organizationView=domains",
+            "/console?view=domains",
             "error"
           );
         }
@@ -47,7 +47,7 @@ export const Route = createFileRoute("/api/domain-connect/callback")({
           reportServerError(error, "domain-connect-callback");
           return redirectWithResult(
             request.url,
-            "/settings?tab=organization&organizationView=domains",
+            "/console?view=domains",
             "error"
           );
         }

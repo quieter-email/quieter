@@ -7,7 +7,10 @@ import {
   mailDeliveryMetricsQueryOptions,
   mailTrackingSettingsQueryOptions,
 } from "@quieter/app/features/settings/components/organization-settings/mail-delivery";
-import type { MailDeliveryMetricsRange } from "@quieter/app/features/settings/components/organization-settings/mail-delivery";
+import type {
+  MailDeliveryMetricsRange,
+  MailDeliverySource,
+} from "@quieter/app/features/settings/components/organization-settings/mail-delivery";
 import {
   GmailMailActivity,
   MailDeliveryMetrics,
@@ -42,10 +45,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
-type DeliverySource =
-  | { kind: "team" }
-  | { kind: "managed"; mailboxId: string }
-  | { kind: "gmail"; mailboxId: string };
+type DeliverySource = MailDeliverySource | { kind: "gmail"; mailboxId: string };
 
 type DeliverySourceOption = {
   label: string;
@@ -57,24 +57,28 @@ type DeliverySourceOption = {
 export const MailDeliveryView = ({
   canManage,
   organization,
+  transactionalOnly = false,
 }: {
   canManage: boolean;
   onBack: () => void;
   organization: FullOrganization;
+  transactionalOnly?: boolean;
 }) => {
   const queryClient = useQueryClient();
   const [range, setRange] = useState<MailDeliveryMetricsRange>("7d");
   const [selectedValue, setSelectedValue] = useState("");
 
-  const { data: mailboxes } = useQuery(mailboxesQueryOptions());
-  const teamMailboxes = (mailboxes?.groups ?? [])
+  const { data: mailboxes } = useQuery(
+    mailboxesQueryOptions(!transactionalOnly)
+  );
+  const teamMailboxes = (transactionalOnly ? [] : (mailboxes?.groups ?? []))
     .flatMap((group) => group.mailboxes)
     .filter((mailbox) => mailbox.organizationId === organization.id);
   const teamOptions: DeliverySourceOption[] = canManage
     ? [
         {
           label: "All team mail",
-          source: { kind: "team" },
+          source: { kind: transactionalOnly ? "transactional" : "team" },
           triggerLabel: "All team mail",
           value: "",
         },
@@ -125,7 +129,9 @@ export const MailDeliveryView = ({
     ...mailDeliveryMetricsQueryOptions(
       organization.id,
       range,
-      source?.kind === "managed" ? source.mailboxId : undefined
+      source === undefined || source.kind === "gmail"
+        ? { kind: "team" }
+        : source
     ),
     enabled: canManage && source !== undefined && source.kind !== "gmail",
   });
@@ -250,12 +256,20 @@ export const MailDeliveryView = ({
     { label: "Last 30 days", value: "30d" },
   ];
 
+  let description = "Delivery and engagement for your team mail.";
+  if (transactionalOnly) {
+    description =
+      "Delivery and engagement for transactional emails sent by this team.";
+  } else if (source?.kind === "gmail") {
+    description = "Activity for your Gmail mailbox.";
+  }
+
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
-      <SettingsPageHeader title="Delivery">
-        {source?.kind === "gmail"
-          ? "Activity for your Gmail mailbox."
-          : "Delivery and engagement for your team mail."}
+      <SettingsPageHeader
+        title={transactionalOnly ? "Analytics" : "Mailbox activity"}
+      >
+        {description}
       </SettingsPageHeader>
 
       {selectedOption === undefined ? null : (
@@ -379,7 +393,11 @@ export const MailDeliveryView = ({
         </section>
       )}
 
-      <SettingsSection title="Tracking">{content}</SettingsSection>
+      <SettingsSection
+        title={transactionalOnly ? "Tracking for all team mail" : "Tracking"}
+      >
+        {content}
+      </SettingsSection>
     </div>
   );
 };

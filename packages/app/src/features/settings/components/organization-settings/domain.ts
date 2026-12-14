@@ -1,4 +1,5 @@
 import { authClient } from "@quieter/app/lib/auth";
+import { rethrowClassified } from "@quieter/app/lib/orpc-errors";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 
@@ -185,7 +186,7 @@ const loadFullOrganization = async (
     },
   });
   if (result.error !== null && result.error !== undefined) {
-    throw new Error(result.error.message ?? "Could not load team.");
+    rethrowClassified(result.error, "Could not load team.");
   }
 
   return result.data !== null && result.data !== undefined
@@ -218,6 +219,7 @@ export const sendOrganizationInvitation = async (input: {
 
 export const fullOrganizationQueryOptions = (organizationId: string) =>
   queryOptions({
+    meta: { clearOnAccessLoss: true },
     queryFn: async () => await loadFullOrganization(organizationId),
     queryKey: getFullOrganizationQueryKey(organizationId),
     staleTime: 30_000,

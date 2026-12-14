@@ -32,7 +32,13 @@ export const pillVariants = cva(
       tone: "gray",
     },
     variants: {
-      chrome: { dot: "", none: "", outline: "", soft: "" },
+      chrome: {
+        dot: "",
+        none: "",
+        outline: "",
+        soft: "",
+        "soft-dot": "before:size-1.5 before:rounded-full before:bg-current",
+      },
       shape: {
         round: "rounded-full",
         square: "rounded-sm",
@@ -70,6 +76,7 @@ const customColorClassName = {
   none: "text-fg",
   outline: "q-custom-color-outline",
   soft: "q-custom-color-surface text-fg",
+  "soft-dot": "q-custom-color-surface text-fg",
 } as const;
 
 export type PillTone = NonNullable<VariantProps<typeof pillVariants>["tone"]>;

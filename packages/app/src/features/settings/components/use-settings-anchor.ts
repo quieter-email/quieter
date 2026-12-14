@@ -4,7 +4,10 @@ import { useLocation } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
 
 export const useSettingsAnchor = (anchor: SettingsSectionId | undefined) => {
-  const { section } = settingsRouteApi.useSearch();
+  const section = settingsRouteApi.useSearch({
+    select: (search) => search.section,
+    shouldThrow: false,
+  });
   const ref = useRef<HTMLDivElement>(null);
   const selected = anchor !== undefined && section === anchor;
   const selection = useLocation({

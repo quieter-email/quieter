@@ -6,7 +6,9 @@ export const useExpiryClock = (
   items: readonly { expiresAt: Date | string | null }[],
   refreshInterval = 2_147_483_647
 ) => {
-  const [now, setNow] = useState(Date.now);
+  const [tick, setTick] = useState(0);
+  // oxlint-disable-next-line react/purity -- Newly loaded entries may have expired since the last timer tick.
+  const now = Date.now();
   let nextExpiry = Infinity;
   for (const { expiresAt } of items) {
     if (expiresAt === null) {
@@ -20,7 +22,7 @@ export const useExpiryClock = (
 
   useEffect(() => {
     const refresh = () => {
-      setNow(Date.now());
+      setTick((current) => current + 1);
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -38,7 +40,7 @@ export const useExpiryClock = (
       window.clearTimeout(timeout);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [nextExpiry, now, refreshInterval]);
+  }, [nextExpiry, refreshInterval, tick]);
 
   return now;
 };

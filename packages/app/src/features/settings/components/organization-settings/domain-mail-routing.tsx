@@ -16,7 +16,6 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -40,7 +39,10 @@ import {
 import { Text } from "@quieter/ui/text";
 import { useQuery } from "@tanstack/react-query";
 import type { UseMutationResult } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+
+import { useTeamSettingsOrigin } from "./use-team-settings-origin";
 
 const getDeliveryRecordMessage = (
   ready: boolean,
@@ -269,7 +271,7 @@ export const DomainCatchAllSection = ({
     RouterInputs["mailDomains"]["setCatchAll"]
   >;
 }) => {
-  const navigate = settingsRouteApi.useNavigate();
+  const from = useTeamSettingsOrigin();
   const [dialog, setDialog] = useState<CatchAllDialog | null>(null);
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(
     null
@@ -495,17 +497,21 @@ export const DomainCatchAllSection = ({
                     can disable whole-domain delivery at any time.
                   </Text>
                   <Button
-                    onClick={() => {
-                      void navigate({
-                        search: (previousSearch) => ({
-                          ...previousSearch,
-                          domainId: "",
+                    nativeButton={false}
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+                    role="link"
+                    render={
+                      <Link
+                        search={{
+                          from,
+                          organizationId,
                           organizationView: "billing",
                           section: "usage",
-                        }),
-                        to: ".",
-                      });
-                    }}
+                          tab: "organization",
+                        }}
+                        to="/settings"
+                      />
+                    }
                     size="sm"
                     variant="outline"
                   >

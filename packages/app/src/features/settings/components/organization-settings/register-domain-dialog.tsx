@@ -229,10 +229,12 @@ export const RegisterDomainForm = ({
 
 export const RegisterDomainDialog = ({
   children,
+  forMailbox = false,
   onCreated,
   organizationId,
 }: {
   children?: ReactNode;
+  forMailbox?: boolean;
   onCreated?: (domainId: string) => void;
   organizationId: string;
 }) => {
@@ -259,13 +261,15 @@ export const RegisterDomainDialog = ({
           <DialogHeader>
             <DialogTitle>Register domain</DialogTitle>
             <DialogDescription>
-              Choose what this domain can do. You can expand its capabilities
-              later.
+              {forMailbox
+                ? "Add the domain you want to use for your mailbox. You’ll verify it before you can receive email."
+                : "Choose what this domain can do. You can expand its capabilities later."}
             </DialogDescription>
           </DialogHeader>
 
           <DialogBody>
             <RegisterDomainForm
+              fixedMode={forMailbox ? "send_and_receive" : undefined}
               onCancel={() => {
                 setOpen(false);
               }}
