@@ -954,7 +954,9 @@ export const ApiKeysView = ({
         }
         title="API keys"
       >
-        {formatCount(apiKeys.length, "Key", "Keys")}
+        {!apiKeysError &&
+          keys.data &&
+          formatCount(apiKeys.length, "Key", "Keys")}
       </SettingsPageHeader>
 
       {!billingPending &&

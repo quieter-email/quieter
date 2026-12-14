@@ -22,6 +22,31 @@ export const subscribeToConfirmedMailboxes = (
   };
 };
 
+export const optimisticallyUpdateMailbox = <T>(
+  client: QueryClient,
+  queryKey: readonly string[],
+  update: (data: T) => T
+) => {
+  const previous = client.getQueryData<T>(queryKey);
+  if (previous === undefined) {
+    return null;
+  }
+  const optimistic = client.setQueryData<T>(queryKey, update(previous));
+  const revision = client.getQueryState(queryKey)?.dataUpdateCount;
+
+  return () => {
+    // A refresh or access revocation supersedes the optimistic write.
+    const current = client.getQueryState(queryKey);
+    if (
+      current &&
+      current.data === optimistic &&
+      current.dataUpdateCount === revision
+    ) {
+      client.setQueryData(queryKey, previous);
+    }
+  };
+};
+
 export const getMailboxesQueryKey = () => ["mailboxes"] as const;
 export const getMailboxSelectionQueryKey = ({
   isDemoMode,

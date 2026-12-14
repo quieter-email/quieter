@@ -120,6 +120,7 @@ export const ConsoleSidebar = ({
   const router = useRouter();
   const from = useLocation({ select: (location) => location.href });
   const collapsed = preferences.collapsed === true;
+  const gettingStarted = view === "start" || view === "setup";
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
     <>
@@ -303,7 +304,8 @@ export const ConsoleSidebar = ({
                             icon: Home01Icon,
                             label: "Get started",
                           }}
-                          active={view === "start" || view === "setup"}
+                          active={gettingStarted}
+                          aria-current={gettingStarted ? "page" : undefined}
                           onClick={() => {
                             close?.();
                             onNavigate("start");

@@ -17,6 +17,7 @@ import {
   mailboxesQueryOptions,
 } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
+import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
 import { resolveWorkspace } from "@quieter/app/route-search";
 import {
   Select,
@@ -34,9 +35,9 @@ export const DefaultMailboxSetting = () => {
   const workspace = useWorkspacePreference(userId);
   const defaultView = useDefaultView(userId);
   const queryClient = useQueryClient();
-  const { data, error, isError, isPending, refetch } = useQuery(
-    mailboxesQueryOptions()
-  );
+  const mailboxes = useQuery(mailboxesQueryOptions());
+  const { data, isPending, refetch } = mailboxes;
+  const mailboxesError = getBlockingQueryError(mailboxes);
   const setDefaultMailboxMutation = useMutation({
     ...orpc.mail.setDefaultMailbox.mutationOptions(),
     onError: (mutationError) => {
@@ -67,12 +68,12 @@ export const DefaultMailboxSetting = () => {
   return (
     <>
       <SettingsSection title="Workspace">
-        {workspace.error || (!workspace.home && isError) ? (
+        {workspace.error || (!workspace.home && mailboxesError) ? (
           <SettingsErrorState
             message="Could not load workspace preferences."
             onRetry={() => {
               void workspace.refetch();
-              if (isError) {
+              if (mailboxesError) {
                 void refetch();
               }
             }}
@@ -140,9 +141,9 @@ export const DefaultMailboxSetting = () => {
         )}
       </SettingsSection>
       <SettingsSection title="Mail">
-        {isError ? (
+        {mailboxesError ? (
           <SettingsErrorState
-            message={error.message}
+            message="Could not load mailboxes."
             onRetry={() => {
               void refetch();
             }}

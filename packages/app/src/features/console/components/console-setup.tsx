@@ -432,7 +432,7 @@ const SendingChecklist = (props: SetupProps) => {
           variant="step"
           action={
             hasKey ? (
-              <Pill size="xs" tone="success">
+              <Pill chrome="soft-dot" size="xs" tone="success">
                 Active
               </Pill>
             ) : (

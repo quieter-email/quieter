@@ -512,7 +512,7 @@ export const listOrganizationApiMailMessages = async (input: {
   if (!normalizedQuery) {
     records = await loadPage();
   } else if (exact.length === 0) {
-    const pattern = `%${normalizedQuery.replaceAll(/[\\%_]/gu, "\\$&")}%`;
+    const pattern = `%${normalizeManagedSearchValue(normalizedQuery).replaceAll(/[\\%_]/gu, "\\$&")}%`;
     records = await loadPage(
       or(
         ilike(organizationApiMailMessage.searchText, pattern),
@@ -567,6 +567,28 @@ export const listOrganizationApiMailMessages = async (input: {
   };
 };
 
+const inferInlineImageType = async (file: File) => {
+  const header = Buffer.from(await file.slice(0, 12).arrayBuffer()).toString(
+    "hex"
+  );
+  if (header.startsWith("89504e470d0a1a0a")) {
+    return "image/png";
+  }
+  if (header.startsWith("ffd8ff")) {
+    return "image/jpeg";
+  }
+  if (header.startsWith("474946383761") || header.startsWith("474946383961")) {
+    return "image/gif";
+  }
+  if (header.startsWith("52494646") && header.slice(16) === "57454250") {
+    return "image/webp";
+  }
+  if (header.slice(8) === "6674797061766966") {
+    return "image/avif";
+  }
+  return null;
+};
+
 export const getOrganizationApiInlineAttachments = async (input: {
   attachmentIds: string[];
   mailboxId: string;
@@ -593,14 +615,34 @@ export const getOrganizationApiInlineAttachments = async (input: {
       )
     );
   const images = attachments.filter(
-    (file) => Boolean(file.contentId) && file.mimeType.startsWith("image/")
+    (file) =>
+      Boolean(file.contentId) &&
+      (file.mimeType.startsWith("image/") ||
+        file.mimeType === "application/octet-stream")
   );
-  return images.length === 0
-    ? []
-    : await readStoredAttachments(
-        { ...record, s3Bucket: null, s3Key: null },
-        images
-      );
+  if (!images.length) {
+    return [];
+  }
+  const files = await readStoredAttachments(
+    { ...record, s3Bucket: null, s3Key: null },
+    images
+  );
+  const result = [];
+  for (const attachment of files) {
+    const { file } = attachment;
+    if (file.type.startsWith("image/")) {
+      result.push(attachment);
+    } else {
+      const type = await inferInlineImageType(file);
+      if (type) {
+        result.push({
+          ...attachment,
+          file: new File([file], file.name, { type }),
+        });
+      }
+    }
+  }
+  return result;
 };
 
 export const getOrganizationApiMailThread = async (input: {

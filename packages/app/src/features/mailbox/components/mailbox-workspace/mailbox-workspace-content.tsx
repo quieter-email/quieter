@@ -2,6 +2,7 @@
 
 import {
   ArrowRight02Icon,
+  Calendar03Icon,
   Loading03Icon,
   Mail01Icon,
   Settings01Icon,
@@ -416,21 +417,33 @@ const NoMailboxWorkspace = ({
           { "px-6 py-8": setupMode !== "managed" }
         )}
       >
-        <LinkButton
-          aria-label="Settings"
-          className={cn("group absolute bottom-5 left-5 justify-start", {
+        <nav
+          aria-label="Workspace"
+          className={cn("absolute bottom-5 left-5 flex items-center gap-1", {
             "max-lg:hidden": setupMode === "managed",
           })}
-          onFocus={warmSettings}
-          onMouseEnter={warmSettings}
-          onPointerDown={warmSettings}
-          search={{ from: returnTo }}
-          to="/settings"
-          variant="ghost"
         >
-          <Icon icon={Settings01Icon} />
-          Settings
-        </LinkButton>
+          <LinkButton
+            aria-label="Settings"
+            onFocus={warmSettings}
+            onMouseEnter={warmSettings}
+            onPointerDown={warmSettings}
+            search={{ from: returnTo }}
+            to="/settings"
+            variant="ghost"
+          >
+            <Icon icon={Settings01Icon} />
+            Settings
+          </LinkButton>
+          <LinkButton
+            search={{ open: "mail", workspace: "calendar" }}
+            to="/"
+            variant="ghost"
+          >
+            <Icon aria-hidden icon={Calendar03Icon} />
+            Calendar
+          </LinkButton>
+        </nav>
         {setupMode === "managed" ? (
           <m.div
             className="h-full w-full lg:h-auto"
