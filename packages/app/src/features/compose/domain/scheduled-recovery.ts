@@ -1,4 +1,5 @@
 import { rpc } from "@quieter/app/lib/orpc";
+import { getUnresolvedSnippetFields } from "@quieter/mail/compose/schema";
 
 import { scheduleComposeMessage } from "./draft";
 import type { ComposeDraftState } from "./draft";
@@ -28,6 +29,7 @@ export const recoverComposeSchedule = async ({
   }
   let mustRecover =
     (draft.recoveryMissingFiles?.length ?? 0) > 0 ||
+    getUnresolvedSnippetFields(draft).length > 0 ||
     new Date(draft.scheduleAttempt.sendAt).getTime() < Date.now() + 60_000;
   if (!mustRecover) {
     try {

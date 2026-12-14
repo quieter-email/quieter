@@ -12,6 +12,7 @@ import type {
 import {
   composeDraftAnchorSchema,
   composeSenderNameSchema,
+  getUnresolvedSnippetFields,
 } from "@quieter/mail/compose/schema";
 import { followUpReminderIntentSchema } from "@quieter/mail/reminders";
 import { scheduledSendTimeSchema } from "@quieter/mail/scheduled-send";
@@ -287,6 +288,7 @@ export const syncUnlinkedBrowserDrafts = async (
       navigator.onLine &&
       !draft.draftAnchor &&
       !draft.replyContext &&
+      getUnresolvedSnippetFields(draft).length === 0 &&
       draft.attachments.length === 0 &&
       draft.inlineImages.length === 0 &&
       !records.some(

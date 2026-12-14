@@ -6,7 +6,7 @@ import { serverEnv } from "@quieter/env/server";
 export const MAIL_AUTOMATION_AI_PAUSED_MESSAGE =
   "AI automation is paused until usage balance is available.";
 
-const mailAutomationAiRuntimeEnabled = () =>
+export const mailAutomationAiRuntimeEnabled = () =>
   serverEnv.QUIETER_GMAIL_AI_AUTOMATION_ENABLED ??
   serverEnv.QUIETER_DEPLOYMENT_ENV === "production";
 

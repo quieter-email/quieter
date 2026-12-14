@@ -63,7 +63,7 @@ export const MembersView = ({
   const ownerCount = organization.members.filter((member) =>
     hasOrganizationRole(member.role, "owner")
   ).length;
-  const showMemberSearch = sortedMembers.length > 1;
+  const showMemberSearch = sortedMembers.length > 1 || memberSearch !== "";
 
   return (
     <section className={settingsSurfaceVariants({ variant: "page" })}>

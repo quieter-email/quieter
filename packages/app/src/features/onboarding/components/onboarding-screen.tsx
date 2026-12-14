@@ -61,9 +61,10 @@ import {
 import { TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useNavigate, useRouter } from "@tanstack/react-router";
+import type { HistoryState } from "@tanstack/react-router";
 import { domAnimation, LazyMotion, m, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   loadOnboardingDraft,
@@ -614,9 +615,10 @@ export const OnboardingScreen = () => {
     step: stepParam,
   } = onboardingRouteApi.useSearch();
   const navigate = useNavigate();
+  const router = useRouter();
   const routeNavigate = onboardingRouteApi.useNavigate();
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<OnboardingDraft>(() => {
+  const [savedDraft, setSavedDraft] = useState<OnboardingDraft>(() => {
     const saved = loadOnboardingDraft(user.id);
     let initialIntents = saved?.intents ?? [];
     if (saved === undefined && intents !== undefined) {
@@ -635,19 +637,27 @@ export const OnboardingScreen = () => {
       ...saved,
       intents: [...new Set(initialIntents)],
       returnTo: returnTo ?? saved?.returnTo,
-      step: stepParam ?? saved?.step ?? 1,
+      step: saved?.step ?? 1,
       teamName: saved?.teamName ?? "",
     };
   });
-  const originalDestination = returnTo ?? draft.returnTo;
+  const draft = useMemo(
+    () => ({
+      ...savedDraft,
+      returnTo: returnTo ?? savedDraft.returnTo,
+      step: stepParam ?? savedDraft.step,
+    }),
+    [returnTo, savedDraft, stepParam]
+  );
+  const originalDestination = draft.returnTo;
   const updateDraft = (patch: Partial<OnboardingDraft>) => {
-    const next = { ...draft, returnTo: originalDestination, ...patch };
-    setDraft(next);
+    const next = { ...draft, ...patch };
+    setSavedDraft(next);
     storeOnboardingDraft(user.id, next);
   };
   useEffect(() => {
-    storeOnboardingDraft(user.id, { ...draft, returnTo: originalDestination });
-  }, [draft, originalDestination, user.id]);
+    storeOnboardingDraft(user.id, draft);
+  }, [draft, user.id]);
 
   const reducedMotion = useReducedMotion();
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears only the captured session's queries.
@@ -697,8 +707,23 @@ export const OnboardingScreen = () => {
         : (steps.findLast((candidate) => candidate !== "actions") ?? "about");
   }
   const stepIndex = steps.indexOf(step);
+  const stepNumber = onboardingStepNumbers[step];
   const nextStep = steps[stepIndex + 1];
   const previousStep = steps[stepIndex - 1];
+  useEffect(() => {
+    if (
+      state &&
+      stepParam !== stepNumber &&
+      gmail === undefined &&
+      gmailLink === undefined
+    ) {
+      void routeNavigate({
+        replace: true,
+        search: (previous) => ({ ...previous, step: stepNumber }),
+        to: ".",
+      });
+    }
+  }, [gmail, gmailLink, routeNavigate, state, stepNumber, stepParam]);
   const setTermsAccepted = (accepted: boolean) => {
     updateDraft({ termsVersion: accepted ? TERMS_VERSION : undefined });
   };
@@ -724,7 +749,6 @@ export const OnboardingScreen = () => {
         ...previous,
         billing: undefined,
         checkoutId: undefined,
-        step: undefined,
       }),
       to: ".",
     });
@@ -870,9 +894,8 @@ export const OnboardingScreen = () => {
 
   const connectGmail = useCallback(async () => {
     setIsConnectingGmail(true);
-    const handoff = { ...draft, returnTo: originalDestination };
-    const saved = storeOnboardingDraft(user.id, handoff);
-    const search = new URLSearchParams({ step: String(handoff.step) });
+    const saved = storeOnboardingDraft(user.id, draft);
+    const search = new URLSearchParams({ step: String(draft.step) });
     if (!saved) {
       search.set("intents", selectedIntents.join(","));
       if (originalDestination !== undefined) {
@@ -1105,11 +1128,21 @@ export const OnboardingScreen = () => {
     });
 
   const goToStep = (target: OnboardingStepId) => {
-    const next = onboardingStepNumbers[target];
-    updateDraft({ step: next });
+    const back = target === previousStep;
+    const entry = router.history.location.state;
+    if (back && "onboardingFrom" in entry && entry.onboardingFrom === target) {
+      router.history.back();
+      return;
+    }
+    const historyState: HistoryState & { onboardingFrom?: OnboardingStepId } =
+      back ? {} : { onboardingFrom: step };
     void routeNavigate({
-      replace: true,
-      search: (previous) => ({ ...previous, step: next }),
+      replace: back,
+      search: (previous) => ({
+        ...previous,
+        step: onboardingStepNumbers[target],
+      }),
+      state: historyState,
       to: ".",
     });
   };

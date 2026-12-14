@@ -15,6 +15,7 @@ import {
   pendingMailMutations,
 } from "@quieter/app/lib/mail-mutation-state";
 import { isMessagesQueryData } from "@quieter/app/lib/mail/inbox-query/data";
+import { clearPreviewSession } from "@quieter/app/lib/preview-session";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
 import { experimental_createQueryPersister } from "@tanstack/query-persist-client-core";
@@ -434,6 +435,9 @@ const updatePersistenceOwner = (
   persistenceInitialized = true;
   clearRegisteredMailHtmlCaches();
   if (persistenceClient) {
+    if (persistenceSession !== sessionId) {
+      clearPreviewSession(persistenceClient);
+    }
     invalidateQuerySession(persistenceClient);
     mailMutationCoordinators.get(persistenceClient)?.dispose();
     deferredMailPersistence.delete(persistenceClient);

@@ -61,6 +61,10 @@ import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { useElementVisible } from "@quieter/app/lib/use-element-visible";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { BulkMailAction } from "@quieter/mail/bulk-jobs";
+import {
+  getSnippetFieldLabel,
+  getSnippetMarkers,
+} from "@quieter/mail/compose/schema";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import {
   getMailConversationFolder,
@@ -69,6 +73,15 @@ import {
 } from "@quieter/mail/messages";
 import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
+import {
+  AlertDialog,
+  AlertDialogCloseButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Text } from "@quieter/ui/text";
@@ -102,26 +115,32 @@ import { useReaderNavigation } from "./use-reader-navigation";
 const buildDraftListEntry = (
   message: MessageListItem,
   useScopedThreadId: boolean
-): ThreadListEntry => ({
-  anchorMessage: message,
-  attachmentCount:
-    message.threadAttachmentCount ?? message.attachments?.length ?? 0,
-  attachmentNames:
-    message.threadAttachmentNames ??
-    message.attachments?.map((attachment) => attachment.fileName) ??
-    [],
-  isImportant: false,
-  messageCount: Math.max(1, message.threadMessageCount ?? 0),
-  messages: [message],
-  participants: [],
-  preview: message.snippet?.trim() ?? "",
-  subject: message.subject?.trim() ?? "(No subject)",
-  threadId: useScopedThreadId
-    ? message.threadId
-    : (message.draftId ?? message.id),
-  threadLabelIds: message.threadLabelIds ?? message.labelIds ?? [],
-  unreadCount: 0,
-});
+): ThreadListEntry => {
+  let preview = message.snippet?.trim() ?? "";
+  for (const { start, end, key } of getSnippetMarkers(preview).toReversed()) {
+    preview = `${preview.slice(0, start)}[${getSnippetFieldLabel(key)}]${preview.slice(end)}`;
+  }
+  return {
+    anchorMessage: message,
+    attachmentCount:
+      message.threadAttachmentCount ?? message.attachments?.length ?? 0,
+    attachmentNames:
+      message.threadAttachmentNames ??
+      message.attachments?.map((attachment) => attachment.fileName) ??
+      [],
+    isImportant: false,
+    messageCount: Math.max(1, message.threadMessageCount ?? 0),
+    messages: [message],
+    participants: [],
+    preview,
+    subject: message.subject?.trim() ?? "(No subject)",
+    threadId: useScopedThreadId
+      ? message.threadId
+      : (message.draftId ?? message.id),
+    threadLabelIds: message.threadLabelIds ?? message.labelIds ?? [],
+    unreadCount: 0,
+  };
+};
 
 const NO_LABELS: MailboxLabel[] = [];
 const listPlacementShortcut = KEYBOARD_SHORTCUTS.find(
@@ -343,6 +362,7 @@ const buildMessageListBulkActions = ({
   canMoveToTrash,
   sharedPlacement,
   canMarkRead,
+  onDeleteDrafts,
   onSnooze,
 }: {
   actionThreads: ThreadListEntry[];
@@ -355,6 +375,7 @@ const buildMessageListBulkActions = ({
   isThreadActionPending: boolean;
   sharedPlacement: boolean;
   canMarkRead: boolean;
+  onDeleteDrafts: (threads: ThreadListEntry[]) => void;
   onSnooze: () => void;
   activeMailbox: MailboxCategory;
   keepOpenOnPlacement: boolean;
@@ -382,11 +403,8 @@ const buildMessageListBulkActions = ({
         icon: Delete02Icon,
         id: "delete-drafts",
         label: "Delete drafts",
-        onSelect: async () => {
-          await runActionThreads(
-            mailboxActions.deleteDrafts,
-            threadActionSuccessMessage.deleteDrafts
-          );
+        onSelect: () => {
+          onDeleteDrafts(actionThreads);
         },
         promoted: true,
       },
@@ -994,12 +1012,9 @@ const useMessageListInteractions = ({
       undo: MailUndoTicket[]
     ) => Promise<BulkConversationOutcome | undefined> | Promise<void>,
     feedback: MailActionKind | ((threads: ThreadListEntry[]) => string),
-    options?: { closeActiveIfIncluded?: boolean }
+    options?: { closeActiveIfIncluded?: boolean; threads?: ThreadListEntry[] }
   ) => {
-    const threads = getActionThreads(
-      selection.selectedThreads,
-      selection.focusedThread
-    );
+    const threads = options?.threads ?? actionThreads;
     if (threads.length === 0) {
       return;
     }
@@ -1147,6 +1162,19 @@ const useMessageListInteractions = ({
       }
     );
   };
+  const [draftDeletion, setDraftDeletion] = useState<{
+    scopeKey: string | null;
+    threads: ThreadListEntry[];
+  } | null>(null);
+  const requestDraftDeletion = (threads: ThreadListEntry[]) => {
+    if (threads.length > 0) {
+      setDraftDeletion({
+        scopeKey: selection.selectionIdentity.scopeKey,
+        threads,
+      });
+    }
+  };
+  const draftCount = draftDeletion?.threads.length ?? 0;
   // Snooze reads the list ref only when the user selects the action.
   // oxlint-disable-next-line react/refs
   const loadedBulkActions = buildMessageListBulkActions({
@@ -1178,6 +1206,7 @@ const useMessageListInteractions = ({
     mailboxActions: props.mailboxActions,
     mailboxContextsByThreadId: props.mailboxContextsByThreadId,
     mailboxProvider: actionMailboxProvider,
+    onDeleteDrafts: requestDraftDeletion,
     onSnooze: () => {
       if (!isBulkThreadActionPending) {
         openSnooze(actionThreads);
@@ -1414,6 +1443,54 @@ const useMessageListInteractions = ({
     allMatching,
     bulkActions,
     bulkLabels,
+    draftDeletionDialog: (
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open && draftDeletion) {
+            setDraftDeletion({ ...draftDeletion, scopeKey: null });
+          }
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) {
+            setDraftDeletion(null);
+          }
+        }}
+        open={draftDeletion?.scopeKey === selection.selectionIdentity.scopeKey}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {draftCount === 1
+                ? "Delete this draft?"
+                : `Delete ${draftCount} drafts?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This also deletes any attachments. You can’t undo this action.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCloseButton>Cancel</AlertDialogCloseButton>
+            <AlertDialogCloseButton
+              onClick={() => {
+                if (
+                  draftDeletion?.scopeKey ===
+                  selection.selectionIdentity.scopeKey
+                ) {
+                  void runActionThreads(
+                    props.mailboxActions.deleteDrafts,
+                    threadActionSuccessMessage.deleteDrafts,
+                    { threads: draftDeletion.threads }
+                  );
+                }
+              }}
+              variant="destructive"
+            >
+              {draftCount === 1 ? "Delete draft" : "Delete drafts"}
+            </AlertDialogCloseButton>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    ),
     handleClearSelection: selection.clearSelection,
     handleScrollListToTop: selection.scrollListToTop,
     handleToggleAllLoadedThreads: selection.toggleAllLoadedThreads,
@@ -1422,6 +1499,7 @@ const useMessageListInteractions = ({
     matchingLabels,
     mixedDraftSelection,
     openThreadSnooze,
+    requestDraftDeletion,
     snoozeDialog: (
       <MailSnoozePopover
         anchor={() =>
@@ -1766,6 +1844,7 @@ export const MessageList = (props: MessageListProps) => {
     allMatching,
     bulkActions,
     bulkLabels,
+    draftDeletionDialog,
     handleClearSelection,
     handleScrollListToTop,
     handleToggleAllLoadedThreads,
@@ -1773,6 +1852,7 @@ export const MessageList = (props: MessageListProps) => {
     matchingLabels,
     mixedDraftSelection,
     openThreadSnooze,
+    requestDraftDeletion,
     snoozeDialog,
   } = useMessageListInteractions({
     actionMailboxProvider,
@@ -1873,6 +1953,7 @@ export const MessageList = (props: MessageListProps) => {
       className="@container relative flex min-h-0 flex-1 flex-col"
       ref={listContainerRef}
     >
+      {draftDeletionDialog}
       {snoozeDialog}
       <MessageListHeader
         onOpenSidebar={props.onOpenSidebar}
@@ -2021,6 +2102,7 @@ export const MessageList = (props: MessageListProps) => {
             }
             list={props}
             onKeyboardOpenMessage={props.onKeyboardOpenMessage}
+            onDeleteDrafts={requestDraftDeletion}
             onThreadSnooze={openThreadSnooze}
             selection={selection}
             showSelectionTray={isSelecting}

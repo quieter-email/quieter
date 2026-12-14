@@ -719,9 +719,26 @@ export const syncInlineImagesWithHtml = (
   };
 };
 
+type ComposeBody = Pick<ComposeDraftState, "bodyHtml" | "bodyText">;
+type ComposeSubmission = ComposeDraftState & { snippetSource?: ComposeBody };
+
+export const prepareComposeSubmission = (
+  draft: ComposeDraftState,
+  rendered?: ComposeBody | null
+): ComposeSubmission => {
+  if (!rendered) {
+    return draft;
+  }
+  return {
+    ...draft,
+    ...rendered,
+    snippetSource: { bodyHtml: draft.bodyHtml, bodyText: draft.bodyText },
+  };
+};
+
 const serializeDraft = async (
   mailboxId: string,
-  draft: ComposeDraftState,
+  draft: ComposeSubmission,
   signal?: AbortSignal
 ) => {
   assertAttachmentBudget([...draft.attachments, ...draft.inlineImages]);
@@ -801,10 +818,18 @@ export const prepareLoadedComposeDraft = async (
 export const saveComposeDraft = async (
   mailboxId: string,
   draft: ComposeDraftState,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  preview?: ComposeBody | null
 ): Promise<ComposeDraftState> => {
   const response = await rpc.mail.saveDraft(
-    { draft: await serializeDraft(mailboxId, draft, signal), mailboxId },
+    {
+      draft: await serializeDraft(
+        mailboxId,
+        prepareComposeSubmission(draft, preview),
+        signal
+      ),
+      mailboxId,
+    },
     { signal }
   );
   return {
@@ -823,7 +848,7 @@ export const saveComposeDraft = async (
 
 export const sendComposeMessage = async (
   mailboxId: string,
-  draft: ComposeDraftState,
+  draft: ComposeSubmission,
   signal?: AbortSignal,
   onSubmit?: () => void
 ) => {
@@ -866,7 +891,7 @@ export const sendComposeMessage = async (
 
 export const scheduleComposeMessage = async (
   mailboxId: string,
-  draft: ComposeDraftState,
+  draft: ComposeSubmission,
   schedule: ScheduledSendTime,
   onSubmit?: () => void
 ) => {

@@ -124,7 +124,7 @@ export const OrganizationSettingsPanel = () => {
   } else if (selectedOrganization) {
     panelContent = (
       <OrganizationDetailView
-        key={selectedOrganization.id}
+        key={`${selectedOrganization.id}:${organizationView}`}
         domainId={domainId}
         onBackToList={navigateToOrganizationsList}
         onBackToOrganization={navigateToOrganizationOverview}

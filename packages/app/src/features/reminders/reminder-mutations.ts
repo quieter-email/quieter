@@ -81,6 +81,7 @@ export const useReminderMutation = ({
   >({
     mutationFn: async (command: ChangeReminder["command"]) =>
       await changeUiReminder(
+        client,
         {
           command,
           expectedVersion: reminder.version,

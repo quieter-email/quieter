@@ -27,6 +27,7 @@ import {
 import type { ComposeSnippetContent } from "@quieter/app/features/compose/domain/compose-commands";
 import { normalizeComposeBodyHtml } from "@quieter/app/features/compose/domain/draft";
 import { SlashCommands } from "@quieter/app/features/compose/domain/slash-commands";
+import { hasOpenBlockingOverlay } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
 import type { SnippetContextValues } from "@quieter/mail/compose/schema";
@@ -75,11 +76,13 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import type { ReactNode, Ref } from "react";
+import { createPortal } from "react-dom";
 
 import { ComposeImage } from "../domain/compose-image";
 import {
@@ -88,6 +91,8 @@ import {
 } from "../domain/compose-quote-extension";
 import {
   isSnippetFieldSelected,
+  resolveSnippetDocument,
+  snippetFieldsKey,
   selectNextSnippetField,
   SnippetFields,
 } from "../domain/inline-snippet-fields";
@@ -110,7 +115,7 @@ type ComposeEditorProps = {
   onCreateSnippet?: (content: ComposeSnippetContent) => void;
   onManageSnippets?: () => void;
   onSlashMenuOpenChange?: (open: boolean) => void;
-  getSnippetContext?: () => SnippetContextValues;
+  snippetContext?: SnippetContextValues;
   onRecordingStart?: () => void;
   onRecordingStop?: () => void;
   onRecordingCancel?: () => void;
@@ -124,9 +129,15 @@ type ComposeEditorProps = {
 
 export type ComposeEditorHandle = {
   focus: () => void;
+  takeReplyInput: (field: HTMLTextAreaElement) => void;
   focusFirstSnippetField: () => boolean;
   normalizeHtml: (html: string) => string;
   getTextFromHtml: (html: string) => string;
+  resolveSnippetBody: (
+    html: string,
+    context: SnippetContextValues,
+    mode: "draft" | "send"
+  ) => { bodyHtml: string; bodyText: string } | null;
   insertHtml: (html: string) => void;
   insertAuthoredHtml: (html: string) => boolean;
 };
@@ -180,7 +191,7 @@ export const ComposeEditor = ({
   onCreateSnippet,
   onManageSnippets,
   onSlashMenuOpenChange,
-  getSnippetContext,
+  snippetContext,
   onRecordingStart,
   onRecordingStop,
   onRecordingCancel,
@@ -192,6 +203,8 @@ export const ComposeEditor = ({
   ref,
 }: ComposeEditorProps) => {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectionMenuHost, setSelectionMenuHost] =
+    useState<HTMLDivElement | null>(null);
   const linkInputId = useId();
   const [link, setLink] = useState<{
     kind: "booking" | "web";
@@ -200,7 +213,6 @@ export const ComposeEditor = ({
   const [linkUrl, setLinkUrl] = useState("");
   const [linkError, setLinkError] = useState("");
   const commandOptions = useRef({
-    getSnippetContext,
     onCreateSnippet,
     onManageSnippets,
     onSlashMenuOpenChange,
@@ -209,7 +221,6 @@ export const ComposeEditor = ({
   });
   useEffect(() => {
     commandOptions.current = {
-      getSnippetContext,
       onCreateSnippet,
       onManageSnippets,
       onSlashMenuOpenChange,
@@ -217,7 +228,6 @@ export const ComposeEditor = ({
       snippets,
     };
   }, [
-    getSnippetContext,
     snippets,
     snippetStatus,
     onCreateSnippet,
@@ -226,12 +236,7 @@ export const ComposeEditor = ({
   ]);
   const insertSnippet = useCallback(
     (target: Editor, range: Range, source: ComposeSnippetContent) => {
-      insertComposeSnippet(
-        target,
-        range,
-        source,
-        commandOptions.current.getSnippetContext?.() ?? {}
-      );
+      insertComposeSnippet(target, range, source);
       selectNextSnippetField(target, range.from, target.state.selection.from);
     },
     []
@@ -248,6 +253,12 @@ export const ComposeEditor = ({
         "aria-multiline": "true",
         class:
           "min-h-full bg-transparent text-body text-fg outline-none [&_.is-editor-empty:first-child::before]:pointer-events-none [&_.is-editor-empty:first-child::before]:float-left [&_.is-editor-empty:first-child::before]:h-0 [&_.is-editor-empty:first-child::before]:text-muted-fg [&_.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_a]:text-fg [&_a]:underline [&_blockquote]:my-3 [&_blockquote]:border-l [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-fg [&_img]:my-3 [&_img]:max-h-48 [&_img]:max-w-full [&_img]:rounded-md [&_img]:object-contain [&_li]:my-0.5 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-0 [&_p+p]:mt-2 [&_s]:text-muted-fg [&_strong]:font-semibold [&_u]:underline [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-5",
+        "data-compose-body": "",
+      },
+      // Tiptap's default plain-text serializer reads the original selection, bypassing transformCopied.
+      clipboardTextSerializer: (slice, view) => {
+        const doc = view.state.schema.topNodeType.create(null, slice.content);
+        return getComposeDocumentText(resolveSnippetDocument(doc, {}, "draft"));
       },
     },
     extensions: [
@@ -323,6 +334,16 @@ export const ComposeEditor = ({
     },
   });
 
+  useLayoutEffect(() => {
+    if (editor && snippetContext) {
+      editor.view.dispatch(
+        editor.state.tr
+          .setMeta(snippetFieldsKey, snippetContext)
+          .setMeta("skipTrailingNode", true)
+      );
+    }
+  }, [editor, snippetContext]);
+
   useImperativeHandle(ref, () => ({
     focus: () => {
       editor?.commands.focus();
@@ -388,6 +409,37 @@ export const ComposeEditor = ({
         "type" in content ? content.content : content,
         editor.schema
       );
+    },
+    resolveSnippetBody: (bodyHtml, context, mode) => {
+      if (!editor) {
+        return null;
+      }
+      const source = createNodeFromContent(bodyHtml, editor.schema, {
+        slice: false,
+      });
+      if (!("type" in source)) {
+        return null;
+      }
+      const resolved = resolveSnippetDocument(source, context, mode);
+      if (resolved === source) {
+        return null;
+      }
+      return {
+        bodyHtml: getHTMLFromFragment(resolved.content, editor.schema),
+        bodyText: getComposeDocumentText(resolved),
+      };
+    },
+    takeReplyInput: (field) => {
+      if (editor?.isEditable !== true) {
+        return;
+      }
+      if (field.value) {
+        editor.view.pasteText(field.value);
+      }
+      // Tiptap's focus command waits for the next frame, leaving shortcuts active.
+      if (document.activeElement === field && !hasOpenBlockingOverlay()) {
+        editor.view.focus();
+      }
     },
   }));
 
@@ -587,10 +639,17 @@ export const ComposeEditor = ({
   return (
     <ComposeEditorContext value={contextValue}>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-      {editor && disabled !== true && !recording && !transcribing ? (
+      {/* Tiptap treats the menu's entire parent as inside the toolbar on blur. */}
+      {editor &&
+        createPortal(<div ref={setSelectionMenuHost} />, document.body)}
+      {editor &&
+      selectionMenuHost &&
+      disabled !== true &&
+      !recording &&
+      !transcribing ? (
         <BubbleMenu
           editor={editor}
-          appendTo={() => window.document.body}
+          appendTo={selectionMenuHost}
           className="z-50"
           options={{ offset: 6, placement: "top", shift: { padding: 8 } }}
           // Matches the default visibility check, except that a selected snippet placeholder keeps nearby text visible.
@@ -1125,6 +1184,23 @@ export const ComposeEditorToolbar = ({
           aria-label="Message actions"
           chrome="plain"
           className="flex-wrap"
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Escape" ||
+              !moreOpen ||
+              event.defaultPrevented ||
+              event.nativeEvent.isComposing ||
+              hasOpenBlockingOverlay()
+            ) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            setMoreOpen(false);
+            event.currentTarget
+              .querySelector<HTMLButtonElement>("[data-compose-more-actions]")
+              ?.focus();
+          }}
         >
           <IconButtonTooltip label="Formatting">
             <ToolbarButton
@@ -1188,6 +1264,7 @@ export const ComposeEditorToolbar = ({
             <ToolbarButton
               aria-label="More actions"
               aria-expanded={moreOpen}
+              data-compose-more-actions=""
               onClick={() => {
                 setMoreOpen(!moreOpen);
               }}

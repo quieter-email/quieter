@@ -2,11 +2,23 @@
 
 import { Add01Icon, ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
-import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import {
+  useMailboxRouteSearch,
+  useMailboxSearchActions,
+} from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
 import { getZonedDateTimeFields } from "@quieter/calendar/time";
 import type { Reminder, ReminderTarget } from "@quieter/mail/reminders";
+import {
+  AlertDialog,
+  AlertDialogCloseButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { Icon } from "@quieter/ui/icon";
@@ -19,7 +31,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ReminderActions } from "./reminder-actions";
 import { ReminderDetails } from "./reminder-details";
@@ -31,7 +43,7 @@ import { ReminderOptions } from "./reminder-options";
 import {
   changeUiReminder,
   createUiReminder,
-  demoReminderSession,
+  readDemoReminders,
   reminderHistoryOptions,
   reminderListOptions,
   useReminderClock,
@@ -154,6 +166,9 @@ export const RemindersPanel = ({
 }) => {
   const client = useQueryClient();
   const navigate = useMailboxSearchActions();
+  const route = useMailboxRouteSearch();
+  const calendarTimeZone =
+    route.workspace === "calendar" ? route.calendarTimeZone : undefined;
   const mode = demo ? "demo" : "remote";
   const [view, setView] = useState<"active" | "history">("active");
   const [screen, setScreen] = useState<ReminderScreen>(() => {
@@ -172,6 +187,7 @@ export const RemindersPanel = ({
     }
     const timeZone =
       request.schedule?.timeZone ??
+      calendarTimeZone ??
       Intl.DateTimeFormat().resolvedOptions().timeZone;
     return {
       initial: {
@@ -186,6 +202,20 @@ export const RemindersPanel = ({
       requestId: request.id,
     };
   });
+  const editor = useRef<{ dirty: boolean }>(null);
+  const [discardTarget, setDiscardTarget] = useState<ReminderScreen | null>(
+    null
+  );
+  const leaveEditor = (target: ReminderScreen) => {
+    if (
+      editor.current?.dirty === true ||
+      (screen.kind === "edit" && screen.initial)
+    ) {
+      setDiscardTarget(target);
+    } else {
+      setScreen(target);
+    }
+  };
   const showList = mailboxId !== "" && screen.kind === "list";
   const upcoming = useQuery({
     ...reminderListOptions(mailboxId, "active", demo),
@@ -210,9 +240,9 @@ export const RemindersPanel = ({
       }
       if (demo) {
         return (
-          demoReminderSession
-            .get(mailboxId)
-            ?.find((item) => item.id === selectedId) ?? null
+          readDemoReminders(client, mailboxId).find(
+            (item) => item.id === selectedId
+          ) ?? null
         );
       }
       return await rpc.reminders.get(
@@ -275,6 +305,7 @@ export const RemindersPanel = ({
           return null;
         }
         return await changeUiReminder(
+          client,
           {
             command: { kind: "edit", ...values },
             expectedVersion: screen.reminder.version,
@@ -285,6 +316,7 @@ export const RemindersPanel = ({
         );
       }
       return await createUiReminder(
+        client,
         {
           ...values,
           ifNoActiveThreadReminder:
@@ -448,7 +480,7 @@ export const RemindersPanel = ({
           <Button
             disabled={save.isPending}
             onClick={() => {
-              setScreen({ kind: "list" });
+              leaveEditor({ kind: "list" });
             }}
             size="sm"
             variant="ghost"
@@ -479,7 +511,9 @@ export const RemindersPanel = ({
                 size="icon"
                 variant="ghost"
                 onClick={() => {
-                  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+                  const timeZone =
+                    calendarTimeZone ??
+                    Intl.DateTimeFormat().resolvedOptions().timeZone;
                   setScreen({
                     initial: {
                       dueAt: getReminderPresetTime({ days: 1, timeZone }),
@@ -510,6 +544,7 @@ export const RemindersPanel = ({
               </output>
             ) : null}
             <ReminderEditor
+              ref={editor}
               focusTitleOnOpen={!save.isPending}
               initial={
                 screen.kind === "edit"
@@ -523,7 +558,7 @@ export const RemindersPanel = ({
               }
               mailboxId={mailboxId}
               onCancel={() => {
-                setScreen(
+                leaveEditor(
                   screen.kind === "edit"
                     ? { kind: "detail", reminderId: screen.reminder.id }
                     : { kind: "list" }
@@ -651,6 +686,36 @@ export const RemindersPanel = ({
           </Text>
         </div>
       ) : null}
+      <AlertDialog
+        open={discardTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setDiscardTarget(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your changes to this reminder will be lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCloseButton>Keep editing</AlertDialogCloseButton>
+            <AlertDialogCloseButton
+              variant="destructive"
+              onClick={() => {
+                if (discardTarget) {
+                  setScreen(discardTarget);
+                }
+              }}
+            >
+              Discard changes
+            </AlertDialogCloseButton>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 };

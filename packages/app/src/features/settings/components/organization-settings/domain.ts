@@ -160,12 +160,18 @@ const loadUserInvitations = async (): Promise<UserInvitation[]> => {
   return normalizeUserInvitations(response);
 };
 
+export const membershipRefreshOptions = {
+  refetchInterval: 30_000,
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+} as const;
+
 export const userInvitationsQueryOptions = (userId: string, enabled = true) =>
   queryOptions({
+    ...membershipRefreshOptions,
     enabled,
     queryFn: loadUserInvitations,
     queryKey: getUserInvitationsQueryKey(userId),
-    refetchInterval: 30_000,
     staleTime: 30_000,
   });
 

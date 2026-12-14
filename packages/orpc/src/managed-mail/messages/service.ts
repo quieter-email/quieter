@@ -690,6 +690,7 @@ export const listManagedMessages = async (input: {
       : undefined
   );
   const limit = Math.min(input.maxResults ?? MANAGED_MESSAGE_PAGE_SIZE, 100);
+  const listDrafts = category === "drafts" && scope === undefined;
   const cursor = parseManagedPageCursor(input.pageToken);
   const anchors = selectManagedThreadAnchors(where, category === "all");
   const afterCursor = ({ sentAt, id }: ReturnType<typeof anchors.summary>) =>
@@ -720,7 +721,11 @@ export const listManagedMessages = async (input: {
           : undefined,
     };
   };
-  if (input.projection === "summary" && correspondentEmail === undefined) {
+  if (
+    !listDrafts &&
+    input.projection === "summary" &&
+    correspondentEmail === undefined
+  ) {
     const summary = anchors.summary();
     return await projectPage(
       await db
@@ -732,7 +737,13 @@ export const listManagedMessages = async (input: {
       projectManagedThreadSummaries
     );
   }
-  const full = anchors.full();
+  const full = listDrafts
+    ? db
+        .select(managedMessagePresentationSelection)
+        .from(managedMailMessage)
+        .where(where)
+        .as("matched_messages")
+    : anchors.full();
   return await projectPage(
     await db
       .select()

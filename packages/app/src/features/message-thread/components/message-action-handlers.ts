@@ -43,9 +43,7 @@ export type ThreadActionHandlers = {
 };
 
 const runPlacementAction = async (
-  action: (
-    undo: MailUndoTicket[]
-  ) => Promise<void> | Promise<(() => Promise<void>) | undefined>,
+  action: (undo: MailUndoTicket[]) => Promise<void>,
   kind: MailActionKind,
   close?: () => void,
   boundary = "message-actions"
@@ -55,12 +53,8 @@ const runPlacementAction = async (
   try {
     const pending = action(undo);
     close?.();
-    const restore = await pending;
-    finish?.({
-      applied: 1,
-      restore: restore ?? undefined,
-      undo,
-    });
+    await pending;
+    finish?.({ applied: 1, undo });
   } catch (error) {
     if (finish === null) {
       toastError(error, { boundary });
@@ -78,7 +72,6 @@ export const createMailboxThreadMessageActionHandlers = ({
   onBackToList,
   onCloseExcluded,
   onOpenDraft,
-  showDoneFeedback = false,
   supportsFolders = true,
   supportsLabels = true,
   restoreTrashLabel,
@@ -92,7 +85,6 @@ export const createMailboxThreadMessageActionHandlers = ({
   onBackToList?: () => void;
   onCloseExcluded?: () => void;
   onOpenDraft?: (message: MessageListItem) => void | Promise<void>;
-  showDoneFeedback?: boolean;
   supportsFolders?: boolean;
   supportsLabels?: boolean;
   restoreTrashLabel?: string;
@@ -125,13 +117,7 @@ export const createMailboxThreadMessageActionHandlers = ({
           onMarkDone: async (threadId: string) => {
             await runPlacementAction(
               async (undo) => {
-                const restore = await mailboxActions.markThreadDone(
-                  threadId,
-                  undo
-                );
-                return showDoneFeedback && undo.length === 0
-                  ? restore
-                  : undefined;
+                await mailboxActions.markThreadDone(threadId, undo);
               },
               "done",
               keepOpenOnPlacement

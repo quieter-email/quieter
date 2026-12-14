@@ -321,6 +321,7 @@ type WorkspaceSidebarProps = {
   rail?: SidebarRail;
   isMobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
+  onMobileOpenChangeComplete?: (open: boolean) => void;
   label: string;
 };
 
@@ -329,6 +330,7 @@ export const WorkspaceSidebar = ({
   collapsed = false,
   isMobileOpen,
   onMobileOpenChange,
+  onMobileOpenChangeComplete,
   label,
   rail,
 }: WorkspaceSidebarProps) => {
@@ -367,6 +369,7 @@ export const WorkspaceSidebar = ({
         modal
         open={isMobileOpen}
         onOpenChange={onMobileOpenChange}
+        onOpenChangeComplete={onMobileOpenChangeComplete}
       >
         <DialogPrimitive.Portal>
           <DialogPrimitive.Backdrop className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />

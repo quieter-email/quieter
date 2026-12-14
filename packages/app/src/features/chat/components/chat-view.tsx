@@ -38,6 +38,7 @@ import { authClient } from "@quieter/app/lib/auth";
 import { applyCalendarMutationReceipt } from "@quieter/app/lib/calendar-cache-lifecycle";
 import {
   chatQueryOptions,
+  getChatQueryKey,
   getChatsQueryKey,
   olderChatQueryOptions,
 } from "@quieter/app/lib/chat-query";
@@ -945,7 +946,12 @@ const ChatSession = ({
     isSuccess,
   } = history;
   useLayoutEffect(() => {
-    if (!historyInitialized && isSuccess && historyFetchStatus === "idle") {
+    if (
+      !historyInitialized &&
+      !canceling &&
+      isSuccess &&
+      historyFetchStatus === "idle"
+    ) {
       setMessages(
         cancelForegroundMessages(
           toCanonicalTranscript(savedHistory.messages, {
@@ -957,6 +963,7 @@ const ChatSession = ({
       setHistoryInitialized(true);
     }
   }, [
+    canceling,
     historyFetchStatus,
     historyInitialized,
     isSuccess,
@@ -1156,6 +1163,15 @@ const ChatSession = ({
             isDraft || editRef.current !== null
           ),
         ]);
+        void queryClient.invalidateQueries({
+          queryKey: getChatsQueryKey(workspace.mailboxId),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: getChatQueryKey(workspace.mailboxId, activeChatId),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: USER_BILLING_QUERY_KEY,
+        });
         const stoppedMessage = chatRef.current.messages.find(
           ({ id }) => id === foreground.exchangeId
         );
@@ -1191,7 +1207,15 @@ const ChatSession = ({
       }
       subscription.unsubscribe();
     };
-  }, [isDraft, queueKey, queues, synchronizeHistory, threadId, workspace]);
+  }, [
+    isDraft,
+    queryClient,
+    queueKey,
+    queues,
+    synchronizeHistory,
+    threadId,
+    workspace,
+  ]);
 
   const streaming = chat.status === "streaming" || chat.status === "submitted";
   const requestPending =

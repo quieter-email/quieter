@@ -1,14 +1,152 @@
 import type {
   CalendarAccount,
   CalendarEvent,
+  CalendarEventTime,
   CalendarSummary,
 } from "@quieter/calendar";
+import { getCalendarRecurrencePreview } from "@quieter/calendar/recurrence";
 import {
   calendarWallTimeToInstant,
   getCalendarDates,
+  getZonedDateTimeFields,
 } from "@quieter/calendar/time";
 
-import { addCalendarDays } from "./calendar-event-form";
+import {
+  addCalendarDays,
+  calendarTimesEqual,
+  getCalendarEventKey,
+} from "./calendar-event-form";
+
+export const expandCalendarPreviewEvents = (
+  events: CalendarEvent[],
+  dates: string[],
+  timeZone: string
+): CalendarEvent[] => {
+  const exceptions = new Set(
+    events.filter((event) => event.recurringEventId).map(getCalendarEventKey)
+  );
+  return events.flatMap((event): CalendarEvent[] => {
+    if (event.status === "cancelled") {
+      return [];
+    }
+    if (!event.recurrence.length || event.recurringEventId) {
+      return [event];
+    }
+    const { issue, times } = getCalendarRecurrencePreview({
+      dates,
+      recurrence: event.recurrence,
+      time: event.time,
+      timeZone,
+    });
+    if (issue) {
+      return [event];
+    }
+    return times.flatMap((time) => {
+      const start = time.kind === "all-day" ? time.startDate : time.start;
+      const occurrence = {
+        ...event,
+        eventId: `${event.eventId}:${start}`,
+        recurrence: [],
+        recurringEventId: event.eventId,
+        time,
+      };
+      return exceptions.has(getCalendarEventKey(occurrence))
+        ? []
+        : [occurrence];
+    });
+  });
+};
+
+const occurrenceDate = (time: CalendarEventTime) =>
+  time.kind === "all-day"
+    ? time.startDate
+    : getZonedDateTimeFields({ instant: time.start, timeZone: time.timeZone })
+        .date;
+
+export const updatePreviewExceptions = (
+  exceptions: CalendarEvent[],
+  previous: CalendarEvent,
+  series: CalendarEvent
+) => {
+  const updated: CalendarEvent[] = [];
+  let detached = false;
+  const previousDate = occurrenceDate(previous.time);
+  const shift =
+    (Date.parse(occurrenceDate(series.time)) - Date.parse(previousDate)) /
+    86_400_000;
+  // An exception's own time may have moved. Its id still identifies the original slot.
+  const dates = exceptions.map(({ eventId }) => {
+    const start = eventId.slice(previous.eventId.length + 1);
+    return previous.time.kind === "all-day"
+      ? start
+      : getZonedDateTimeFields({
+          instant: start,
+          timeZone: previous.time.timeZone,
+        }).date;
+  });
+  const originals = new Map(
+    expandCalendarPreviewEvents(
+      [previous],
+      dates,
+      previous.time.timeZone ?? "UTC"
+    ).map((event) => [event.eventId, event])
+  );
+  const slots = new Map(
+    expandCalendarPreviewEvents(
+      [series],
+      dates.map((date) => addCalendarDays(date, shift)),
+      series.time.timeZone ?? "UTC"
+    )
+      .filter((event) => event.recurringEventId === series.eventId)
+      .map((event) => [occurrenceDate(event.time), event])
+  );
+  for (const exception of exceptions) {
+    const original = originals.get(exception.eventId);
+    const slot =
+      original &&
+      slots.get(addCalendarDays(occurrenceDate(original.time), shift));
+    if (!original || !slot) {
+      if (exception.status !== "cancelled") {
+        detached = true;
+        updated.push({
+          ...exception,
+          eventId: `preview-${crypto.randomUUID()}`,
+          recurringEventId: undefined,
+        });
+      }
+      continue;
+    }
+    const overrides = Object.fromEntries(
+      (
+        [
+          "attendees",
+          "availability",
+          "color",
+          "colorOverride",
+          "description",
+          "location",
+          "reminders",
+          "title",
+          "visibility",
+        ] as const
+      )
+        .filter(
+          (key) =>
+            JSON.stringify(exception[key]) !== JSON.stringify(original[key])
+        )
+        .map((key) => [key, exception[key]])
+    );
+    updated.push({
+      ...slot,
+      ...overrides,
+      status: exception.status,
+      time: calendarTimesEqual(exception.time, original.time)
+        ? slot.time
+        : exception.time,
+    });
+  }
+  return { detached, updated };
+};
 
 export const calendarPreviewEventColors = [
   "#7986cb",

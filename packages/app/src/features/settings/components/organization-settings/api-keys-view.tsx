@@ -29,6 +29,7 @@ import { rethrowClassified } from "@quieter/app/lib/orpc-errors";
 import {
   ORGANIZATION_API_KEY_CONFIG_ID,
   ORGANIZATION_API_KEY_MAX_EXPIRATION_DAYS,
+  ORGANIZATION_API_KEY_MIN_EXPIRATION_DAYS,
 } from "@quieter/auth/organization-api-key";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import {
@@ -117,6 +118,28 @@ const formatApiKeyDate = (value: Date | string | null) => {
 
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? "Unknown" : dateFormatter.format(date);
+};
+
+const getKeyResetOptions = (apiKey: OrganizationApiKey) => {
+  if (!apiKey.enabled) {
+    return { reason: "This key is disabled. Create a new key instead." };
+  }
+  if (apiKey.expiresAt === null) {
+    return { expiresIn: null, reason: null };
+  }
+  const expiresIn = Math.floor(
+    (new Date(apiKey.expiresAt).getTime() - Date.now()) / 1000
+  );
+  if (
+    !Number.isFinite(expiresIn) ||
+    expiresIn < ORGANIZATION_API_KEY_MIN_EXPIRATION_DAYS * SECONDS_PER_DAY
+  ) {
+    return {
+      reason:
+        "Reset requires at least one day remaining. Create a new key instead.",
+    };
+  }
+  return { expiresIn, reason: null };
 };
 
 const formatApiKeyPreview = (apiKey: OrganizationApiKey) => {
@@ -208,6 +231,7 @@ export const CreatedApiKeyReveal = ({
 
     <DialogBody spacing="3">
       <Button
+        aria-label="Copy API key"
         fullWidth
         onClick={() => {
           runDetached(async () => {
@@ -483,11 +507,12 @@ const ResetApiKeyDialog = ({
     revoked: boolean;
   } | null>(null);
   const queryClient = useQueryClient();
+  const { reason } = getKeyResetOptions(apiKey);
   const resetMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (expiresIn: number | null) => {
       const createResponse = await authClient.apiKey.create({
         configId: ORGANIZATION_API_KEY_CONFIG_ID,
-        expiresIn: apiKey.expiresAt === null ? null : 30 * SECONDS_PER_DAY,
+        expiresIn,
         name: (() => {
           const trimmed = apiKey.name?.trim() ?? "";
           return trimmed === "" ? "API key" : trimmed;
@@ -569,10 +594,12 @@ const ResetApiKeyDialog = ({
       }}
       open={open}
     >
-      <IconButtonTooltip label="Reset key">
+      <IconButtonTooltip label={reason ?? "Reset key"}>
         <Button
-          aria-label="Reset key"
-          disabled={resetMutation.isPending}
+          aria-label={
+            reason === null ? "Reset key" : `Reset unavailable: ${reason}`
+          }
+          disabled={resetMutation.isPending || reason !== null}
           onClick={() => {
             setOpen(true);
           }}
@@ -603,11 +630,12 @@ const ResetApiKeyDialog = ({
               <p className="text-body text-muted-fg">
                 Update any integrations that still use the old key.
               </p>
-              {apiKey.expiresAt !== null && (
-                <p className="text-body text-muted-fg">
-                  The replacement expires in 30 days.
-                </p>
-              )}
+              <p className="text-body text-muted-fg">
+                {reason ??
+                  (apiKey.expiresAt === null
+                    ? "The replacement will have no expiration date."
+                    : `The replacement will also expire on ${formatApiKeyDate(apiKey.expiresAt)}.`)}
+              </p>
             </AlertDialogBody>
 
             <AlertDialogFooter>
@@ -615,9 +643,17 @@ const ResetApiKeyDialog = ({
                 Cancel
               </AlertDialogCloseButton>
               <Button
-                disabled={resetMutation.isPending}
+                disabled={resetMutation.isPending || reason !== null}
                 onClick={() => {
-                  resetMutation.mutate();
+                  const reset = getKeyResetOptions(apiKey);
+                  if (reset.reason !== null) {
+                    toastError(new Error(reset.reason), {
+                      fallback: reset.reason,
+                      report: false,
+                    });
+                    return;
+                  }
+                  resetMutation.mutate(reset.expiresIn);
                 }}
                 variant="destructive"
               >
@@ -647,6 +683,7 @@ const ResetApiKeyDialog = ({
 
             <AlertDialogBody spacing="3">
               <Button
+                aria-label="Copy replacement API key"
                 fullWidth
                 onClick={() => {
                   runDetached(async () => {

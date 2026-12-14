@@ -26,6 +26,7 @@ import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import type {
   CalendarEvent,
+  CalendarEventRef,
   CalendarEventTime,
   CalendarMutationResult,
   CalendarRef,
@@ -232,6 +233,24 @@ const CalendarWorkspaceContent = ({
     breakpointRem = 24 + 37;
   }
   const workspaceRef = useRef<HTMLDivElement>(null);
+  const selectedDayHeader = useRef<HTMLElement>(null);
+  const showSelectedDay = useCallback(
+    (header: HTMLElement | null) => {
+      selectedDayHeader.current = header;
+      header?.scrollIntoView({
+        behavior: reducedMotion === true ? "instant" : "smooth",
+        block: view === "agenda" ? "start" : "nearest",
+        inline: "nearest",
+      });
+    },
+    [reducedMotion, view]
+  );
+  const navigateToDate = (nextDate: string) => {
+    if (date === nextDate) {
+      showSelectedDay(selectedDayHeader.current);
+    }
+    void setMailboxSearch({ calendarDate: nextDate });
+  };
   const [wide, setWide] = useState(false);
   useLayoutEffect((): (() => void) | undefined => {
     const element = workspaceRef.current;
@@ -244,16 +263,24 @@ const CalendarWorkspaceContent = ({
         getComputedStyle(document.documentElement).fontSize.replace("px", "")
       );
     // Measure before paint so the inspector and grid start at their final widths.
+    let { width } = element.getBoundingClientRect();
     // oxlint-disable-next-line react/set-state-in-effect -- The available width comes from the mounted workspace.
-    setWide(element.getBoundingClientRect().width >= breakpoint);
+    setWide(width >= breakpoint);
     const observer = new ResizeObserver(([entry]) => {
-      setWide((entry?.contentRect.width ?? 0) >= breakpoint);
+      const { width: nextWidth } = entry.contentRect;
+      if (nextWidth !== width) {
+        width = nextWidth;
+        setWide(width >= breakpoint);
+        if (view === "week") {
+          showSelectedDay(selectedDayHeader.current);
+        }
+      }
     });
     observer.observe(element);
     return () => {
       observer.disconnect();
     };
-  }, [breakpointRem]);
+  }, [breakpointRem, showSelectedDay, view]);
   const nowAxis = timeAxes.get(now.date);
   const currentMinute = nowAxis
     ? Math.floor(nowAxis.minuteAt(currentInstant))
@@ -393,6 +420,7 @@ const CalendarWorkspaceContent = ({
   ]);
   const data = useCalendarData({
     date,
+    dates: range.dates,
     hiddenCalendarKeys: ui.hiddenCalendarKeys,
     preview,
     range: { end: range.end, start: range.start, timeZone },
@@ -469,13 +497,20 @@ const CalendarWorkspaceContent = ({
       ? ["calendar-preview", userId, preview, "editing-event", editingEvent]
       : editingOptions.queryKey,
   });
+  const findPreviewEvent = (ref: CalendarEventRef) => {
+    const key = getCalendarEventKey(ref);
+    return (
+      data.events.find((event) => getCalendarEventKey(event) === key) ??
+      data.confirmedEvents.find(
+        (event) =>
+          event.recurrence.length > 0 && getCalendarEventKey(event) === key
+      )
+    );
+  };
   let selectedEvent: CalendarEvent | undefined;
   if (selectedRef) {
     selectedEvent = preview
-      ? data.confirmedEvents.find(
-          (event) =>
-            getCalendarEventKey(event) === getCalendarEventKey(selectedRef)
-        )
+      ? findPreviewEvent(selectedRef)
       : selectedQuery.data;
   }
   if (selectedEvent) {
@@ -692,11 +727,24 @@ const CalendarWorkspaceContent = ({
       return false;
     }
   };
+  const createDefaultEvent = () => {
+    if (date === now.date && nowAxis) {
+      const current = nowAxis.minuteAt(new Date().toISOString());
+      const nextQuarter = (Math.floor(current / 15) + 1) * 15;
+      return createEvent({
+        allDay: false,
+        axis: nowAxis,
+        date,
+        minute: Math.min(nextQuarter, nowAxis.length),
+      });
+    }
+    return createEvent({ allDay: false, date, minute: 540 });
+  };
   const openEventEditor = useEffectEvent(() => {
     if (store.get().editor) {
       throw new Error("An event is already open in the editor.");
     }
-    if (!createEvent({ allDay: false, date, minute: 540 })) {
+    if (!createDefaultEvent()) {
       throw new Error("Choose a calendar you can add events to.");
     }
   });
@@ -748,12 +796,7 @@ const CalendarWorkspaceContent = ({
   };
   const reloadEvent = async (event: CalendarEvent) => {
     if (preview) {
-      return (
-        data.events.find(
-          (candidate) =>
-            getCalendarEventKey(candidate) === getCalendarEventKey(event)
-        ) ?? event
-      );
+      return findPreviewEvent(event) ?? event;
     }
     return await queryClient.query({
       ...calendarEventQueryOptions(userId, {
@@ -864,12 +907,13 @@ const CalendarWorkspaceContent = ({
   const eventsByKey = new Map(
     data.events.map((event) => [getCalendarEventKey(event), event])
   );
+  const query = ui.search.trim();
   const filteredEvents = useMemo(
     () =>
-      ui.search === ""
+      query === ""
         ? data.events
-        : data.events.filter((event) => matchesCalendarEvent(event, ui.search)),
-    [data.events, ui.search]
+        : data.events.filter((event) => matchesCalendarEvent(event, query)),
+    [data.events, query]
   );
   const selectedAccount = data.accounts.find(
     (account) => account.id === (selectedRef ?? requestedEventRef)?.connectionId
@@ -877,6 +921,7 @@ const CalendarWorkspaceContent = ({
   const selectedNeedsAccess =
     selectedAccount !== undefined && selectedAccount.status !== "connected";
   const selectedLoading =
+    preview === null &&
     online &&
     !selectedNeedsAccess &&
     (selectedRef ? selectedQuery.isPending : data.isLoading);
@@ -1052,7 +1097,18 @@ const CalendarWorkspaceContent = ({
               kind: "update",
             });
           }
-          if (result.event && editor.kind === "create") {
+          const currentQuery = store.get().search.trim();
+          if (
+            result.event &&
+            currentQuery &&
+            !matchesCalendarEvent(result.event, currentQuery)
+          ) {
+            store.setState((current) => ({ ...current, search: "" }));
+          }
+          if (
+            result.event &&
+            (editor.kind === "create" || (preview && editor.scope === "series"))
+          ) {
             selectEvent(result.event);
           }
           return result.event;
@@ -1164,14 +1220,14 @@ const CalendarWorkspaceContent = ({
             <Button
               onClick={closeEvent}
               variant={
-                selectedLoading || selectedNeedsAccess || !online
+                preview || selectedLoading || selectedNeedsAccess || !online
                   ? "default"
                   : "secondary"
               }
             >
               Close
             </Button>
-            {!selectedLoading && !selectedNeedsAccess && online ? (
+            {!preview && !selectedLoading && !selectedNeedsAccess && online ? (
               <Button
                 onClick={() => {
                   if (selectedRef) {
@@ -1285,12 +1341,10 @@ const CalendarWorkspaceContent = ({
         }}
         onCreate={() => {
           void replaceEditor(() => {
-            createEvent({ allDay: false, date, minute: 540 });
+            createDefaultEvent();
           });
         }}
-        onDateChange={(nextDate) => {
-          void setMailboxSearch({ calendarDate: nextDate });
-        }}
+        onDateChange={navigateToDate}
         onMobileOpenChange={onMobileSidebarOpenChange}
         onToggleCalendar={(calendar: CalendarSummary) => {
           const hiddenCalendarKeys = toggleCalendarGroupVisibility({
@@ -1408,7 +1462,7 @@ const CalendarWorkspaceContent = ({
                   className="lg:hidden"
                   onClick={() => {
                     void replaceEditor(() => {
-                      createEvent({ allDay: false, date, minute: 540 });
+                      createDefaultEvent();
                     });
                   }}
                   size="sm"
@@ -1505,7 +1559,7 @@ const CalendarWorkspaceContent = ({
                 chrome="toolbar"
                 className="shrink-0"
                 onClick={() => {
-                  void setMailboxSearch({ calendarDate: now.date });
+                  navigateToDate(now.date);
                 }}
                 size="sm"
                 variant="secondary"
@@ -1523,11 +1577,15 @@ const CalendarWorkspaceContent = ({
                 value={timeZone}
                 variant="ghost"
               />
-              <Popover>
-                <IconButtonTooltip
-                  label={
-                    ui.search ? `Find events: ${ui.search}` : "Find events"
+              <Popover
+                onOpenChange={(open, change) => {
+                  if (!open && change.reason === "escape-key") {
+                    store.setState((current) => ({ ...current, search: "" }));
                   }
+                }}
+              >
+                <IconButtonTooltip
+                  label={query ? `Find events: ${query}` : "Find events"}
                 >
                   <PopoverTrigger
                     render={
@@ -1535,7 +1593,7 @@ const CalendarWorkspaceContent = ({
                         chrome="toolbar"
                         aria-label="Find events"
                         size="icon-sm"
-                        variant={ui.search ? "secondary" : "ghost"}
+                        variant={query ? "secondary" : "ghost"}
                       />
                     }
                   >
@@ -1588,6 +1646,30 @@ const CalendarWorkspaceContent = ({
             </p>
           </div>
         </WorkspaceHeader>
+        {query ? (
+          <div className="flex items-center gap-3 px-4 py-2">
+            <Text
+              as="p"
+              className="min-w-0 flex-1"
+              size="sm"
+              tone="muted"
+              truncate
+            >
+              {filteredEvents.length === 0 && !data.isLoading
+                ? `No events match “${query}”`
+                : `Showing events matching “${query}”`}
+            </Text>
+            <Button
+              onClick={() => {
+                store.setState((current) => ({ ...current, search: "" }));
+              }}
+              size="sm"
+              variant="secondary"
+            >
+              Clear search
+            </Button>
+          </div>
+        ) : null}
         {data.failures.length > 0 ? (
           <output className="flex items-center gap-3 border-b border-border px-4 py-2">
             <p className="flex-1 text-caption text-muted-fg">
@@ -1812,6 +1894,11 @@ const CalendarWorkspaceContent = ({
                 });
               }}
               selectedDate={date}
+              selectedDayHeaderRef={
+                view === "week" || view === "agenda"
+                  ? showSelectedDay
+                  : undefined
+              }
               timeZoneLabel={timeZoneLabel}
               selectedId={
                 draftId ??
@@ -1842,7 +1929,11 @@ const CalendarWorkspaceContent = ({
                     <LazyMotion features={domAnimation}>
                       <EmptyMessageState
                         title="No event selected"
-                        description="Select an event to view its details. Click an empty time or drag across the calendar to create one."
+                        description={
+                          view === "agenda" || view === "month"
+                            ? "Select an event to view its details or choose New event to create one."
+                            : "Select an event to view its details. Click an empty time or drag across the calendar to create one."
+                        }
                       />
                     </LazyMotion>
                   </div>

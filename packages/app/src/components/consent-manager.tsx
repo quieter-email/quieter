@@ -67,7 +67,10 @@ if (posthogScript) {
   };
 }
 
-export const ConsentManager = ({ children }: PropsWithChildren) => (
+export const ConsentManager = ({
+  children,
+  reserveBannerSpace,
+}: PropsWithChildren<{ reserveBannerSpace: boolean }>) => (
   <ConsentProvider
     options={{
       consentCategories: ["necessary", "measurement"],
@@ -77,8 +80,9 @@ export const ConsentManager = ({ children }: PropsWithChildren) => (
       scripts: posthogScript ? [posthogScript] : [],
     }}
   >
-    <ConsentBanner />
+    {!reserveBannerSpace && <ConsentBanner />}
     <ConsentPreferencesDialog />
     {children}
+    {reserveBannerSpace && <ConsentBanner sticky />}
   </ConsentProvider>
 );

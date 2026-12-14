@@ -73,7 +73,7 @@ const getUserOrganizationIds = async (
   return organizationRows.map((row) => row.organizationId);
 };
 
-export const createDefaultOrganizationName = (currentUser: UserIdentity) => {
+const createDefaultOrganizationSlug = (currentUser: UserIdentity) => {
   const slug = currentUser.name
     .normalize("NFKD")
     .replaceAll(/[\u0300-\u036F]/gu, "")
@@ -129,13 +129,13 @@ export const ensureUserOrganizationState = async (
     if (!persistedUser.defaultOrganizationProvisioned) {
       if (organizationIds.length === 0) {
         const now = new Date();
-        const name = createDefaultOrganizationName(persistedUser);
+        const slug = createDefaultOrganizationSlug(persistedUser);
         const organizationId = crypto.randomUUID();
         const values = {
           createdAt: now,
           id: organizationId,
-          name,
-          slug: name,
+          name: "Personal",
+          slug,
           updatedAt: now,
         };
         const [createdOrganization] = await transaction
@@ -146,7 +146,7 @@ export const ensureUserOrganizationState = async (
         if (createdOrganization === undefined) {
           await transaction.insert(organization).values({
             ...values,
-            slug: `${name}-${crypto.randomUUID()}`,
+            slug: `${slug}-${crypto.randomUUID()}`,
           });
         }
         await transaction.insert(member).values({

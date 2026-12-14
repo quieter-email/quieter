@@ -75,7 +75,7 @@ import {
   listOrganizationApiMailDeliveryStatuses,
   listOrganizationApiMailMessages,
 } from "../organization-api-mail";
-import { loadDraftReminderIntent } from "../reminders/draft-state";
+import { loadDraftMetadata } from "../reminders/draft-state";
 import { attachScheduledSendMetadata } from "../scheduled-send/sent-metadata";
 import {
   attachMailSnoozeStates,
@@ -452,12 +452,13 @@ export const queriesMailOperations = {
       mailboxId: input.mailboxId,
       userId: context.userId,
     });
-    const followUpReminder = await loadDraftReminderIntent({
+    const scope = {
       draftId: input.draftId,
       mailboxId: input.mailboxId,
       userId: context.userId,
-    });
+    };
     if (selectedMailbox.provider === "managed") {
+      const { followUpReminder } = await loadDraftMetadata(scope);
       const draft = await getManagedDraft({ ...input, userId: context.userId });
       await captureMailboxDraftMemory({
         draft,
@@ -491,6 +492,10 @@ export const queriesMailOperations = {
             message: "This draft is no longer available.",
           });
         }
+        const { followUpReminder, snippetSource } = await loadDraftMetadata({
+          ...scope,
+          messageId: draft.message.id,
+        });
         let recipientsUnavailable = false;
         const parsed = parseDraftMessage(draft, {
           bodyHtml,
@@ -526,8 +531,8 @@ export const queriesMailOperations = {
             sourceMessageId: draft.message?.id,
           })),
           baseRevision: draft.message.id,
-          bodyHtml: bodyHtml ?? parsed.bodyHtml,
-          bodyText: bodyText ?? parsed.bodyText,
+          bodyHtml: snippetSource?.bodyHtml ?? bodyHtml ?? parsed.bodyHtml,
+          bodyText: snippetSource?.bodyText ?? bodyText ?? parsed.bodyText,
           draftId: draft.id,
           senderAddress: undefined,
           ...(followUpReminder === undefined ? {} : { followUpReminder }),

@@ -428,7 +428,7 @@ export const createManagedMailbox = async (
     )
   ) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "The mailbox creator already has owner access.",
+      message: "The mailbox creator already has manager access.",
     });
   }
   const emailAddress = normalizeEmailAddress(
@@ -1116,7 +1116,7 @@ export const changeManagedMailboxAccess = async (input: {
       .for("key share", { of: member });
     if (owner === undefined) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "Give someone owner access before removing the last owner.",
+        message: "Give at least one team member direct manager access.",
       });
     }
     await tx

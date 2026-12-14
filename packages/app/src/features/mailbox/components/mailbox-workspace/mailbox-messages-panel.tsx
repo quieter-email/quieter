@@ -332,6 +332,7 @@ export const MailboxMessagesPanel = ({
 
   const renderDetail = (navigation: ReaderNavigation) => (
     <WorkspaceSection
+      data-mail-reader
       className={cn({
         flex: isMessageRouteOpen,
         hidden: !isMessageRouteOpen,
