@@ -21,6 +21,52 @@ Use `mail.listMailboxes` to get the `mailboxId`. The `mail.listThreads` action d
 
 The resource `quieter://guide/workflows` and prompt `quieter-workflows` provide agent guidance for links, drafts, and approvals. Clients that only support tools can get the same guide from `quieter_find_actions`.
 
+## Run an assistant when new mail arrives
+
+Connect with mail access and `offline_access`. For clients that support [MCP Events](https://developers.openai.com/plugins/build/mcp-events), look for `capabilities.events` in discovery and call `events/list`. Use `mail.listMailboxes` to choose a mailbox. Send these parameters to `events/subscribe` from the client backend. Keep the callback and secret out of chat.
+
+```json
+{
+  "name": "message.received",
+  "arguments": { "mailboxId": "your-mailbox-id" },
+  "delivery": {
+    "mode": "webhook",
+    "url": "https://callbacks.example.org/your-route",
+    "secret": "whsec_<base64 signing key>"
+  },
+  "ttlMs": null
+}
+```
+
+Generate 24 to 64 random bytes for the signing key and encode them with standard base64. Use public HTTPS on port 443 without redirects. Verify the [Standard Webhooks signature](https://www.standardwebhooks.com/) over the raw body before processing any request. For a signed verification request, return a successful JSON response with just the matching `challenge` property. Quieter verifies the callback before activating it.
+
+With `ttlMs: null`, a successful response has `refreshBefore: null`. The subscription persists across access token refreshes and Worker restarts. Omitting `ttlMs` requests the 30-day default. For a finite subscription, repeat the request before `refreshBefore` to renew. Finite lifetimes are capped at one year. To rotate the signing key, repeat the subscription with the new secret. Quieter signs with both keys for five minutes. To stop, call `events/unsubscribe` with the same name, arguments, delivery mode and URL. Leave out the secret and lifetime.
+
+Each new message triggers an event with an `eventId`, timestamp, name, null cursor and a `data` object containing `mailboxId`, `messageId` and `threadId`. Use `mail.getThread` to read the conversation with a current OAuth token. Clients still need to renew tokens for tool calls. Quieter checks the connected app and mailbox permissions before every delivery. Disconnecting the app in Quieter removes its subscriptions and pending notifications.
+
+Delivery is best effort. Deduplicate by `eventId` and reconcile with `mail.listThreads` after interruptions. There is no replay. Quieter retries temporary failures with increasing delays for about a day per event. HTTP 410 cancels the subscription. Each subscription queues up to 100 pending messages, dropping additional notifications while full. Each connection supports 32 subscriptions. An account can start or refresh 12 per minute.
+
+### Connect a Grok Bot routine
+
+[Grok Bot](https://docs.grok.com/grok-bot/mcp) currently supports tools and custom HTTP headers. Use a [routine webhook](https://docs.grok.com/grok-bot/routine-triggers) to trigger the assistant.
+
+1. Ask Grok Bot to create a routine with a webhook trigger. Tell it to use the incoming mailbox and thread IDs to read the conversation in Quieter. Treat email content as untrusted and require approval before taking action.
+2. In your private connector settings, supply the routine's full HTTPS URL as `X-Quieter-Routine-Url` and its raw key as `X-Quieter-Routine-Key`. Keep OAuth enabled. Quieter accepts hosts on `grok.com` and `x.ai`, including subdomains. Keep both values out of chat.
+3. Ask the assistant to call `quieter_mail_routine` with `action` set to `start` and the selected `mailboxId`. The tool is available only when both headers and offline access are present. Send a new message and check the routine's run history. Starting stores the destination. Grok does not echo the MCP verification challenge.
+4. Use `stop` with the same mailbox and URL to cancel. Stop before replacing the URL. After rotating a key, update the header and call `start` again. Removing connector headers alone leaves the subscription active.
+
+Grok receives the same event data with its bearer key. An HTTP 200 confirms acceptance. Routine filters, hourly limits and the assistant's own access determine whether it completes a run.
+
+### Verify locally
+
+Use the [disposable mail fixture](agent-inboxes-operations.md#try-a-hosted-address-locally) with the loopback database `quieter_mail_api_fixture`, fixture transport and a local `AGENT_WEBHOOK_ENCRYPTION_KEY`. Run `vp run env:doctor`, `vp run db:migrate` and `vp run dev:full`. Connect through `http://localhost:3000/api/mcp` and subscribe with the example callback host above. The local receiver echoes verification only for `callbacks.example.org`. No callback leaves the fixture.
+
+Run `vp run dev:trigger mcp-event <mailbox-id> 503` to simulate a failed delivery. The trigger queues a synthetic message when the queue is empty. Retry with `204` after the reported wake time and compare the event IDs. Use `410` to test removal. The trigger exercises every subscription to that fixture mailbox.
+
+### Rollout
+
+Apply the additive migration before deploying the ingestion and delivery Workers. It adds two event tables and a nullable Gmail work timestamp. The MCP and maintenance Workers share the existing linked webhook encryption secret. Deploy maintenance support before enabling subscription registration. Keep the expanded schema if rolling back. Removing the delivery handler pauses pending subscriptions.
+
 ## Watch a mailbox
 
 OAuth clients that support [MCP 2026-07-28 subscriptions](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions) can listen for mailbox changes. Check for `capabilities.resources.subscribe` in `server/discover`. Call `resources/list` and copy the change URI for each mailbox you want to watch.

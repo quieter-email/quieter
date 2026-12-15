@@ -19,6 +19,7 @@ import { RequestError } from "../request-error";
 import { registerAccountTools } from "./account.server";
 import { handleAgentInboxMcpRequest } from "./agent-inboxes.server";
 import { mcpInstructions } from "./guide";
+import { registerMailEvents } from "./mail-events.server";
 import {
   MailboxSubscription,
   registerMailboxChanges,
@@ -71,6 +72,7 @@ const createAccountMcpHandler = (
         scheduleBackgroundTask,
         webOrigin: new URL(mcpResourceUrl()).origin,
       });
+      registerMailEvents(server, account, requestInfo);
       if (era === "modern") {
         registerMailboxChanges(server, account);
       }

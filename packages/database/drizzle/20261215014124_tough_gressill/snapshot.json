@@ -1,0 +1,646 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "bf7c3c1a-e7f8-4c76-b153-1e7ee2475277",
+  "prevIds": ["0611176c-0bad-4081-a5bd-96c24b26ac4b"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mcpEventDelivery"],
+      "writes": [
+        "s|tbl|public.mcpEventDelivery",
+        "n|tbl|public.mcpEventDelivery",
+        "e|tbl|public.mcpEventDelivery",
+        "n|rel|public.mcpEventDelivery",
+        "n|type|public.mcpEventDelivery",
+        "n|rel|public.mcpEventDelivery_pkey",
+        "n|rel|public.mcp_event_message_unique"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mcpEventSubscription"],
+      "writes": [
+        "s|tbl|public.mcpEventSubscription",
+        "n|tbl|public.mcpEventSubscription",
+        "e|tbl|public.mcpEventSubscription",
+        "n|rel|public.mcpEventSubscription",
+        "n|type|public.mcpEventSubscription",
+        "n|rel|public.mcpEventSubscription_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "gmailMessageWork",
+        "newMailProcessedAt"
+      ],
+      "writes": [
+        "s|col|public.gmailMessageWork.newMailProcessedAt",
+        "n|col|public.gmailMessageWork.newMailProcessedAt",
+        "e|col|public.gmailMessageWork.newMailProcessedAt"
+      ],
+      "reads": ["n|tbl|public.gmailMessageWork", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcpEventDelivery",
+        "mcp_event_head_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_event_head_idx",
+        "n|idx|public.mcp_event_head_idx",
+        "e|idx|public.mcp_event_head_idx",
+        "n|rel|public.mcp_event_head_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcpEventDelivery",
+        "n|sch|public",
+        "n|col|public.mcpEventDelivery.subscriptionId",
+        "n|col|public.mcpEventDelivery.attempts",
+        "n|col|public.mcpEventDelivery.dueAt",
+        "n|col|public.mcpEventDelivery.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcpEventSubscription",
+        "mcp_event_consent_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_event_consent_idx",
+        "n|idx|public.mcp_event_consent_idx",
+        "e|idx|public.mcp_event_consent_idx",
+        "n|rel|public.mcp_event_consent_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcpEventSubscription",
+        "n|sch|public",
+        "n|col|public.mcpEventSubscription.consentId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcpEventSubscription",
+        "mcp_event_mailbox_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_event_mailbox_idx",
+        "n|idx|public.mcp_event_mailbox_idx",
+        "e|idx|public.mcp_event_mailbox_idx",
+        "n|rel|public.mcp_event_mailbox_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcpEventSubscription",
+        "n|sch|public",
+        "n|col|public.mcpEventSubscription.mailboxId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcpEventSubscription",
+        "mcp_event_expiry_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_event_expiry_idx",
+        "n|idx|public.mcp_event_expiry_idx",
+        "e|idx|public.mcp_event_expiry_idx",
+        "n|rel|public.mcp_event_expiry_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcpEventSubscription",
+        "n|sch|public",
+        "n|col|public.mcpEventSubscription.expiresAt"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcpEventDelivery"],
+      "writes": [
+        "s|fk|public.mcpEventDelivery.mcpEventDelivery_subscriptionId_mcpEventSubscription_id_fkey",
+        "n|fk|public.mcpEventDelivery.mcpEventDelivery_subscriptionId_mcpEventSubscription_id_fkey",
+        "e|fk|public.mcpEventDelivery.mcpEventDelivery_subscriptionId_mcpEventSubscription_id_fkey",
+        "n|con|public.mcpEventDelivery.mcpEventDelivery_subscriptionId_mcpEventSubscription_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcpEventDelivery",
+        "n|sch|public",
+        "n|tbl|public.mcpEventSubscription",
+        "n|sch|public",
+        "n|col|public.mcpEventDelivery.subscriptionId",
+        "n|col|public.mcpEventSubscription.id",
+        "e|uniqueness|public.mcpEventSubscription.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcpEventSubscription"],
+      "writes": [
+        "s|fk|public.mcpEventSubscription.mcpEventSubscription_consentId_oauthConsent_id_fkey",
+        "n|fk|public.mcpEventSubscription.mcpEventSubscription_consentId_oauthConsent_id_fkey",
+        "e|fk|public.mcpEventSubscription.mcpEventSubscription_consentId_oauthConsent_id_fkey",
+        "n|con|public.mcpEventSubscription.mcpEventSubscription_consentId_oauthConsent_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcpEventSubscription",
+        "n|sch|public",
+        "n|tbl|public.oauthConsent",
+        "n|sch|public",
+        "n|col|public.mcpEventSubscription.consentId",
+        "n|col|public.oauthConsent.id",
+        "e|uniqueness|public.oauthConsent.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcpEventSubscription"],
+      "writes": [
+        "s|fk|public.mcpEventSubscription.mcpEventSubscription_mailboxId_mailbox_id_fkey",
+        "n|fk|public.mcpEventSubscription.mcpEventSubscription_mailboxId_mailbox_id_fkey",
+        "e|fk|public.mcpEventSubscription.mcpEventSubscription_mailboxId_mailbox_id_fkey",
+        "n|con|public.mcpEventSubscription.mcpEventSubscription_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcpEventSubscription",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.mcpEventSubscription.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mcpEventDelivery",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mcpEventSubscription",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailMessageWork",
+        "name": "newMailProcessedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "attempts",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "dueAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "messageId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "receivedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "subscriptionId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "threadId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "consentId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "createdAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "encryptedEndpoint",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "expiresAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "verifiedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "mcp_event_head_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "subscriptionId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "attempts",
+            "isExpression": false,
+            "asc": false,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "dueAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "mcp_event_consent_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "consentId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "mcp_event_mailbox_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "mailboxId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "mcp_event_expiry_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expiresAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "mcpEventDelivery_subscriptionId_mcpEventSubscription_id_fkey",
+        "nameExplicit": false,
+        "columns": ["subscriptionId"],
+        "schemaTo": "public",
+        "tableTo": "mcpEventSubscription",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "mcpEventSubscription_consentId_oauthConsent_id_fkey",
+        "nameExplicit": false,
+        "columns": ["consentId"],
+        "schemaTo": "public",
+        "tableTo": "oauthConsent",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "mcpEventSubscription_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "mcpEventDelivery_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "mcpEventSubscription_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "mcp_event_message_unique",
+        "nameExplicit": true,
+        "columns": ["subscriptionId", "messageId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}

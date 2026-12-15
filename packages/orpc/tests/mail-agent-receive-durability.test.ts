@@ -78,6 +78,7 @@ vi.mock("@quieter/database/client", async () => {
           {
             agentInbox: [],
             mailDomain: fixtures.catchAllTargets,
+            mcpEventSubscription: [],
           }[tableName] ?? fixtures.messages;
         const rows =
           tableName === "mailbox"
@@ -88,6 +89,7 @@ vi.mock("@quieter/database/client", async () => {
           innerJoin: () => query,
           leftJoin: () => query,
           limit: () => rows,
+          orderBy: () => query,
           // oxlint-disable-next-line unicorn/no-thenable -- Drizzle queries can be awaited before limit is applied.
           then: async (onFulfilled?: (values: typeof rows) => unknown) =>
             await onFulfilled?.(rows),
