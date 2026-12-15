@@ -29,6 +29,7 @@ const sidebarPreferencesSchema = z.object({
   collapsed: z.boolean().optional(),
   collapsedLabelGroups: z.record(z.string(), z.array(z.string())).optional(),
   countEntries: z.array(z.string()),
+  mailListWidth: z.number().optional(),
   more: z.record(z.string(), z.array(z.string())).default(defaultMore),
   order: z.record(z.string(), z.array(z.string())).transform((order) => {
     const sections = order[SIDEBAR_SECTIONS];

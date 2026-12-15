@@ -31,20 +31,12 @@ import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { toast } from "@quieter/ui/toast";
-import {
-  workspaceGutterClassName,
-  WorkspaceSection,
-} from "@quieter/ui/workspace-section";
+import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import type { MailReader } from "./use-mail-reading";
-
-export const messagePanelsClassName = cn(
-  workspaceGutterClassName,
-  "absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden lg:grid lg:grid-cols-[min(23rem,44%)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
-);
 
 type MailboxMessagesPanelProps = {
   reader?: MailReader;

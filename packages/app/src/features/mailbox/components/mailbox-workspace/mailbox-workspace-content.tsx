@@ -23,10 +23,7 @@ import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/k
 import { hasOpenBlockingOverlay } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { FirstRunManagedMailSetup } from "@quieter/app/features/mailbox/components/mailbox-workspace/first-run-managed-mail-setup";
-import {
-  MailboxMessagesPanel,
-  messagePanelsClassName,
-} from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
+import { MailboxMessagesPanel } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
 import {
   useMailboxSearchActions,
   useMailSearchFolder,
@@ -104,6 +101,7 @@ import {
   AttachmentProofContext,
   AttachmentSearchContext,
 } from "../../../message-thread/components/attachment-proof";
+import { ResizableMailPanels } from "./resizable-mail-panels";
 import { useMailReading } from "./use-mail-reading";
 
 const createWorkspaceComponent = <Props extends object>(
@@ -316,17 +314,15 @@ const MailPanelsLoading = ({
   onOpenSidebar,
   onePanelDesktop,
   sidebarLoading = false,
+  userId,
 }: {
   label: string;
   onOpenSidebar: () => void;
   onePanelDesktop: boolean;
   sidebarLoading?: boolean;
+  userId: string;
 }) => (
-  <div
-    className={cn(messagePanelsClassName, {
-      "lg:grid-cols-1": onePanelDesktop,
-    })}
-  >
+  <ResizableMailPanels onePanelDesktop={onePanelDesktop} userId={userId}>
     <WorkspaceSection className="flex" layout="cell">
       <MessageListHeader
         onOpenSidebar={onOpenSidebar}
@@ -341,7 +337,7 @@ const MailPanelsLoading = ({
       className={cn("hidden", { "lg:hidden": onePanelDesktop })}
       layout="cell"
     />
-  </div>
+  </ResizableMailPanels>
 );
 
 const ComposeWorkspace = (
@@ -941,6 +937,7 @@ const MailboxWorkspaceContentInner = ({
         onOpenSidebar={onOpenSidebar}
         onePanelDesktop={onePanelDesktop}
         sidebarLoading={!allInboxesActive}
+        userId={userId}
       />
     );
   } else if (!selectedMailboxId && isMailboxesError) {
@@ -1034,6 +1031,7 @@ const MailboxWorkspaceContentInner = ({
             label="Loading inboxes"
             onOpenSidebar={onOpenSidebar}
             onePanelDesktop={onePanelDesktop}
+            userId={userId}
           />
         }
       >
@@ -1197,11 +1195,7 @@ const MailboxWorkspaceContentInner = ({
     );
   } else {
     mailboxContent = (
-      <div
-        className={cn(messagePanelsClassName, {
-          "lg:grid-cols-1": onePanelDesktop,
-        })}
-      >
+      <ResizableMailPanels onePanelDesktop={onePanelDesktop} userId={userId}>
         <MailboxMessagesPanel
           reader={reader}
           searchHandle={reading.focusSearch}
@@ -1248,7 +1242,7 @@ const MailboxWorkspaceContentInner = ({
           persistComposeDrafts={persistComposeDrafts}
           searchQuery={searchQuery}
         />
-      </div>
+      </ResizableMailPanels>
     );
   }
 
