@@ -1,12 +1,11 @@
 "use client";
 
 import { ConsentPreferencesLink } from "@quieter/app/components/consent-preferences-link";
+import { Reveal } from "@quieter/landing/components/reveal";
 import { Brand } from "@quieter/ui/brand";
 import { cn } from "@quieter/ui/cn";
 import { Link, useLocation } from "@tanstack/react-router";
 import { domAnimation, LazyMotion } from "motion/react";
-
-import { Reveal } from "#/features/home/components/reveal";
 
 const publicFooterRoutes = new Set([
   "/about",

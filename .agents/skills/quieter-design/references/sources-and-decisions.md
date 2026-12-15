@@ -43,7 +43,7 @@ Paths below are relative to the Quieter repository, not this skill directory. Lo
 | Thread navigation | Shared `thread-rail.tsx` and product integration on current main |
 | Growth views in PR #389 | `packages/app/src/features/broadcasts/components/`; audience, template, campaign, and unsubscribe policy files share this directory |
 | Public unsubscribe in PR #389 | `apps/web/src/components/unsubscribe-document.tsx`, `apps/web/src/routes/unsubscribe.$token.ts`, `apps/web/src/lib/unsubscribe-request.server.ts` |
-| Landing and shaders | `apps/site/src/features/home/`, its `home.css`, and imported shader/artwork sources |
+| Landing and shaders | `packages/landing/src/`, its `home.css`, and imported shader/artwork sources |
 | Public footer | `apps/site/src/components/site-footer.tsx` and `apps/site/src/routes/` |
 | Auth and onboarding | `packages/app/src/components/auth-layout.tsx`, `apps/web/src/components/auth-screen.tsx`, `packages/app/src/features/onboarding/` |
 | Motion orchestration | `packages/app/src/features/motion/`, shared `motion.ts` |

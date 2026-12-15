@@ -10,7 +10,6 @@ struct Params {
   fadeBottom: f32,
   danger: f32,
   closing: f32,
-  hero: f32,
   mood: f32,
   hardness: f32,
   thick: f32,
@@ -112,14 +111,7 @@ fn edgeDissolve(
 @fragment fn fs_main(@location(0) inputUv: vec2f) -> @location(0) vec4f {
   let uv = vec2f(inputUv.x, 1.0 - inputUv.y);
   let aspect = params.resolution.x / max(params.resolution.y, 1.0);
-  // Frame the hero ridge between the navigation and the inbox at any aspect ratio.
-  let hero = params.hero > 0.5;
-  var p = (uv - 0.5) * vec2f(aspect, 1.0);
-  if (hero) {
-    let wide = smoothstep(0.6, 1.3, aspect);
-    let center = vec2f(0.5, mix(0.35, 0.53, wide));
-    p = (uv - center) * vec2f(mix(1.15, 1.7, wide), 2.1);
-  }
+  let p = (uv - 0.5) * vec2f(aspect, 1.0);
   let t = params.time * params.animate * 0.095 + params.seed.x * 40.0;
 
   let mood = params.mood;
@@ -210,11 +202,7 @@ fn edgeDissolve(
   highlight *= mix(0.42, 1.0, edgeFade);
 
   let safeY = select(0.02, 0.14, params.fadeBottom > 0.5 && params.fadeTop < 0.5);
-  let textSafe = softGlow(
-    p,
-    vec2f(0.0, select(safeY, 0.22, hero)),
-    select(vec2f(0.7, 0.36), vec2f(0.8, 0.55), hero)
-  );
+  let textSafe = softGlow(p, vec2f(0.0, safeY), vec2f(0.7, 0.36));
   highlight *= mix(1.0, 0.3, textSafe * 0.9);
   ambient *= mix(1.0, 0.6, textSafe * 0.65);
   highlight *= max(0.0, 1.0 + materialGrain * params.grain * 0.022);

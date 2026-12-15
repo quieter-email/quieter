@@ -43,7 +43,7 @@ const sources = new Map<string, string>(
 );
 
 const separateWorkerModules = [
-  "src/features/home/components/home-page.tsx",
+  "packages/landing/src/",
   "packages/cloudflare/src/mail-api/",
   "packages/cloudflare/src/mcp/",
 ];

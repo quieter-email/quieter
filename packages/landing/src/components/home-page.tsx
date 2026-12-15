@@ -1,15 +1,15 @@
 "use client";
 
+import { PublicSiteLink } from "@quieter/app/components/public-site-link";
 import type { WaitlistOutcome } from "@quieter/app/lib/waitlist-outcome";
 import { Brand } from "@quieter/ui/brand";
 import { Button } from "@quieter/ui/button";
-import { Link } from "@tanstack/react-router";
 import { ReactLenis } from "lenis/react";
 import { domAnimation, LazyMotion } from "motion/react";
 import { useSyncExternalStore } from "react";
 
 import { HomeSections } from "./home-sections";
-import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
+import { HomeLightField } from "./lazy-light-field";
 import { ProductPreview } from "./product-preview/product-preview";
 import { WaitlistForm } from "./waitlist-form";
 
@@ -43,12 +43,12 @@ const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-hero">
     <div className="home-hero-card">
       <div aria-hidden className="home-shader">
-        <HomeAtmosphericBackground variant="hero" />
+        <HomeLightField section="hero" />
       </div>
       <header className="home-navigation">
-        <Link aria-label="quieter home" to="/home">
+        <PublicSiteLink aria-label="quieter home" href="/home">
           <Brand className="h-7 w-28 md:h-6 md:w-24" variant="combination" />
-        </Link>
+        </PublicSiteLink>
         <nav aria-label="Sections" className="home-navigation-links">
           {navigationLinks.map((link) => (
             <a
