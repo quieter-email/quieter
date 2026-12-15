@@ -1,8 +1,7 @@
 import geistLatin from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import type { WaitlistOutcome } from "@quieter/app/lib/waitlist-outcome";
+import { HomePage } from "@quieter/landing/components/home-page";
 import { createFileRoute } from "@tanstack/react-router";
-
-import { HomePage } from "#/features/home/components/home-page";
 
 type HomeSearch = {
   retryAfter?: number;

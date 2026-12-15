@@ -1,30 +1,16 @@
-import { landingLightField } from "#/features/home/light-field/settings";
+import { landingColors } from "@quieter/landing/light-field/settings";
 import type {
   LightFieldColors,
   LightFieldSettings,
-} from "#/features/home/light-field/settings";
-
-type SliderKey = Exclude<keyof LightFieldSettings, "colors">;
+} from "@quieter/landing/light-field/settings";
 
 export type SliderOption = {
-  key: SliderKey;
+  key: keyof LightFieldSettings;
   label: string;
   max: number;
   min: number;
   step: number;
 };
-
-export const colorOptions: readonly {
-  key: keyof LightFieldColors;
-  label: string;
-}[] = [
-  { key: "base", label: "Dark" },
-  { key: "deep", label: "Shadow" },
-  { key: "mid", label: "Body" },
-  { key: "bright", label: "Light" },
-  { key: "peak", label: "Peak" },
-  { key: "accent", label: "Accent" },
-];
 
 export const sliderGroups: readonly {
   options: readonly SliderOption[];
@@ -62,7 +48,6 @@ export const sliderGroups: readonly {
         min: 0,
         step: 0.01,
       },
-      { key: "accentAmount", label: "Accent", max: 1, min: 0, step: 0.01 },
     ],
     title: "Light",
   },
@@ -99,59 +84,61 @@ export const sliderGroups: readonly {
 ];
 
 export const palettes: readonly { colors: LightFieldColors; name: string }[] = [
-  { colors: landingLightField.colors, name: "Slate" },
+  { colors: landingColors.hero, name: "Blue" },
+  { colors: landingColors.closing, name: "Purple" },
   {
     colors: {
-      accent: "#2f5fa8",
-      base: "#04060c",
-      bright: "#7fabc6",
-      deep: "#0b1a2a",
-      mid: "#29495f",
-      peak: "#c9e6f6",
+      stops: [
+        { at: 0, color: "#020308" },
+        { at: 0.24, color: "#0e1420" },
+        { at: 0.46, color: "#3a455a" },
+        { at: 0.74, color: "#97a3b8" },
+        { at: 1, color: "#e2eafa" },
+      ],
+      tintAmount: 0.1,
+      tints: ["#4a4f8f"],
     },
-    name: "Ice",
+    name: "Slate",
   },
   {
     colors: {
-      accent: "#5a2c7a",
-      base: "#070304",
-      bright: "#d9593a",
-      deep: "#240a0c",
-      mid: "#7a1f1c",
-      peak: "#ffc9a8",
+      stops: [
+        { at: 0, color: "#070304" },
+        { at: 0.24, color: "#240a0c" },
+        { at: 0.46, color: "#7a1f1c" },
+        { at: 0.74, color: "#d9593a" },
+        { at: 1, color: "#ffc9a8" },
+      ],
+      tintAmount: 0.35,
+      tints: ["#d93a2a", "#8a3a7a"],
     },
     name: "Ember",
   },
   {
     colors: {
-      accent: "#b0477f",
-      base: "#05030b",
-      bright: "#9d86e6",
-      deep: "#150f30",
-      mid: "#453389",
-      peak: "#e5dcff",
+      stops: [
+        { at: 0, color: "#020607" },
+        { at: 0.24, color: "#08201f" },
+        { at: 0.46, color: "#1f5a55" },
+        { at: 0.74, color: "#7cc4ae" },
+        { at: 1, color: "#e0f7ea" },
+      ],
+      tintAmount: 0.75,
+      tints: ["#2fa58a", "#3f6fd0", "#8a5cc8"],
     },
-    name: "Violet",
+    name: "Aurora",
   },
   {
     colors: {
-      accent: "#2f6f8c",
-      base: "#020605",
-      bright: "#7fb99a",
-      deep: "#0a1c17",
-      mid: "#295443",
-      peak: "#dcf5e4",
-    },
-    name: "Moss",
-  },
-  {
-    colors: {
-      accent: "#4a4a4a",
-      base: "#040404",
-      bright: "#a3a3a3",
-      deep: "#151515",
-      mid: "#454545",
-      peak: "#f2f2f2",
+      stops: [
+        { at: 0, color: "#040404" },
+        { at: 0.24, color: "#151515" },
+        { at: 0.46, color: "#454545" },
+        { at: 0.74, color: "#a3a3a3" },
+        { at: 1, color: "#f2f2f2" },
+      ],
+      tintAmount: 0,
+      tints: [],
     },
     name: "Mono",
   },

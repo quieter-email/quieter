@@ -1,0 +1,4 @@
+@import "@quieter/app/styles.css";
+@import "@quieter/ui/fonts-swap.css";
+@source "./**/*.{ts,tsx}";
+@source "../../../packages/landing/src/**/*.{ts,tsx}";

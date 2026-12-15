@@ -15,7 +15,6 @@ import { Route as CookiesRouteImport } from './routes/cookies'
 import { Route as HomeRouteImport } from './routes/home'
 import { Route as ImprintRouteImport } from './routes/imprint'
 import { Route as PrivacyRouteImport } from './routes/privacy'
-import { Route as ShaderStudioRouteImport } from './routes/shader-studio'
 import { Route as TermsRouteImport } from './routes/terms'
 
 const AboutRoute = AboutRouteImport.update({
@@ -48,11 +47,6 @@ const PrivacyRoute = PrivacyRouteImport.update({
   path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ShaderStudioRoute = ShaderStudioRouteImport.update({
-  id: '/shader-studio',
-  path: '/shader-studio',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
@@ -66,7 +60,6 @@ export interface FileRoutesByFullPath {
   '/home': typeof HomeRoute
   '/imprint': typeof ImprintRoute
   '/privacy': typeof PrivacyRoute
-  '/shader-studio': typeof ShaderStudioRoute
   '/terms': typeof TermsRoute
 }
 export interface FileRoutesByTo {
@@ -76,7 +69,6 @@ export interface FileRoutesByTo {
   '/home': typeof HomeRoute
   '/imprint': typeof ImprintRoute
   '/privacy': typeof PrivacyRoute
-  '/shader-studio': typeof ShaderStudioRoute
   '/terms': typeof TermsRoute
 }
 export interface FileRoutesById {
@@ -87,7 +79,6 @@ export interface FileRoutesById {
   '/home': typeof HomeRoute
   '/imprint': typeof ImprintRoute
   '/privacy': typeof PrivacyRoute
-  '/shader-studio': typeof ShaderStudioRoute
   '/terms': typeof TermsRoute
 }
 export interface FileRouteTypes {
@@ -99,7 +90,6 @@ export interface FileRouteTypes {
     | '/home'
     | '/imprint'
     | '/privacy'
-    | '/shader-studio'
     | '/terms'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -109,7 +99,6 @@ export interface FileRouteTypes {
     | '/home'
     | '/imprint'
     | '/privacy'
-    | '/shader-studio'
     | '/terms'
   id:
     | '__root__'
@@ -119,7 +108,6 @@ export interface FileRouteTypes {
     | '/home'
     | '/imprint'
     | '/privacy'
-    | '/shader-studio'
     | '/terms'
   fileRoutesById: FileRoutesById
 }
@@ -130,7 +118,6 @@ export interface RootRouteChildren {
   HomeRoute: typeof HomeRoute
   ImprintRoute: typeof ImprintRoute
   PrivacyRoute: typeof PrivacyRoute
-  ShaderStudioRoute: typeof ShaderStudioRoute
   TermsRoute: typeof TermsRoute
 }
 
@@ -178,13 +165,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/shader-studio': {
-      id: '/shader-studio'
-      path: '/shader-studio'
-      fullPath: '/shader-studio'
-      preLoaderRoute: typeof ShaderStudioRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/terms': {
       id: '/terms'
       path: '/terms'
@@ -202,7 +182,6 @@ const rootRouteChildren: RootRouteChildren = {
   HomeRoute: HomeRoute,
   ImprintRoute: ImprintRoute,
   PrivacyRoute: PrivacyRoute,
-  ShaderStudioRoute: ShaderStudioRoute,
   TermsRoute: TermsRoute,
 }
 export const routeTree = rootRouteImport

@@ -5,13 +5,15 @@ import type { RefObject } from "react";
 
 import { createLightFieldRenderer } from "./renderer";
 import type { LightFieldRenderer, LightFieldScene } from "./renderer";
-import { landingLightField } from "./settings";
+import { landingColors, landingLightField } from "./settings";
+import type { LightFieldColors, LightFieldSection } from "./settings";
 
 const FRAME_INTERVAL_MS = 1000 / 30;
 
 type LightFieldContextValue = Pick<LightFieldScene, "settings"> & {
   /** Elapsed animation time, shared so an export can match the preview. */
   clock?: RefObject<number>;
+  colors: Record<LightFieldSection, LightFieldColors>;
   paused?: boolean;
   /** Fixed composition. Visitors get a new one on every load. */
   seed?: number;
@@ -19,14 +21,15 @@ type LightFieldContextValue = Pick<LightFieldScene, "settings"> & {
 
 /** Lets the shader studio drive the real landing page. */
 export const LightFieldContext = createContext<LightFieldContextValue>({
+  colors: landingColors,
   settings: landingLightField,
 });
 
 export const LightField = ({
-  anchor = "center",
+  section,
   seed: fixedSeed,
 }: {
-  anchor?: LightFieldScene["anchor"];
+  section: LightFieldSection;
   seed?: number;
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -35,14 +38,23 @@ export const LightField = ({
   const [randomSeed] = useState(() => Math.floor(Math.random() * 1_000_000));
   const context = use(LightFieldContext);
   const { clock = ownClock, paused = false, settings } = context;
+  const colors = context.colors[section];
   const seed = fixedSeed ?? context.seed ?? randomSeed;
-  const latest = useRef({ clock, paused, scene: { anchor, seed, settings } });
+  const latest = useRef({
+    clock,
+    paused,
+    scene: { colors, section, seed, settings },
+  });
   const refreshRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    latest.current = { clock, paused, scene: { anchor, seed, settings } };
+    latest.current = {
+      clock,
+      paused,
+      scene: { colors, section, seed, settings },
+    };
     refreshRef.current?.();
-  }, [anchor, clock, paused, seed, settings]);
+  }, [clock, colors, paused, section, seed, settings]);
 
   useEffect((): (() => void) | undefined => {
     const canvas = canvasRef.current;

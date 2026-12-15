@@ -733,7 +733,7 @@ const Pricing = () => (
 const Closing = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-closing">
     <div aria-hidden className="home-shader">
-      <HomeLightField />
+      <HomeLightField section="closing" />
     </div>
     <div className="home-closing-content">
       <Reveal as="h2" className="home-closing-heading" stagger={0.2}>

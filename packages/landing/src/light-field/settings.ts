@@ -1,19 +1,19 @@
+/** The landing page has one light field at the top and one before the footer. */
+export type LightFieldSection = "closing" | "hero";
+
 export type LightFieldColors = {
-  accent: string;
-  base: string;
-  bright: string;
-  deep: string;
-  mid: string;
-  peak: string;
+  /** Colors from darkness to the brightest light, placed between 0 and 1. */
+  stops: readonly { at: number; color: string }[];
+  tintAmount: number;
+  /** Ribbons take these hues in turn and blend where they meet. */
+  tints: readonly string[];
 };
 
 export type LightFieldSettings = {
-  accentAmount: number;
   angle: number;
   angleVariation: number;
   bend: number;
   brightness: number;
-  colors: LightFieldColors;
   contrast: number;
   glow: number;
   grain: number;
@@ -33,21 +33,39 @@ export type LightFieldSettings = {
 };
 
 export const MAX_RIBBONS = 6;
+export const MAX_STOPS = 8;
+export const MAX_TINTS = 6;
+
+export const landingColors: Record<LightFieldSection, LightFieldColors> = {
+  closing: {
+    stops: [
+      { at: 0, color: "#040309" },
+      { at: 0.24, color: "#141026" },
+      { at: 0.46, color: "#443c66" },
+      { at: 0.74, color: "#a397c6" },
+      { at: 1, color: "#ece6fb" },
+    ],
+    tintAmount: 0.35,
+    tints: ["#7b5cc4", "#5a63b8"],
+  },
+  hero: {
+    stops: [
+      { at: 0, color: "#02040a" },
+      { at: 0.24, color: "#0a1728" },
+      { at: 0.46, color: "#2c4a6b" },
+      { at: 0.74, color: "#86a9ca" },
+      { at: 1, color: "#dcecfb" },
+    ],
+    tintAmount: 0.3,
+    tints: ["#3f7fc4", "#4b6fd0"],
+  },
+};
 
 export const landingLightField: LightFieldSettings = {
-  accentAmount: 0.15,
   angle: 20,
   angleVariation: 14,
   bend: 0.22,
   brightness: 0.92,
-  colors: {
-    accent: "#4a4f8f",
-    base: "#020308",
-    bright: "#97a3b8",
-    deep: "#0e1420",
-    mid: "#3a455a",
-    peak: "#e2eafa",
-  },
   contrast: 1.6,
   glow: 0.05,
   grain: 0.24,

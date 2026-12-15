@@ -14,19 +14,18 @@ struct Params {
   bend: f32,
   warp: f32,
   swell: f32,
-  accentAmount: f32,
+  tintAmount: f32,
   phase: vec4f,
-  base: vec3f,
-  deep: vec3f,
-  mid: vec3f,
-  bright: vec3f,
-  peak: vec3f,
-  accent: vec3f,
   count: f32,
+  stopCount: f32,
+  tintCount: f32,
   // offset, width, gain, where along the ribbon it is brightest
   ribbons: array<vec4f, 6>,
-  // ripple phase, swell phase
+  // ripple phase, swell phase, tint order from the first ribbon
   ribbonPhases: array<vec4f, 6>,
+  // color, position along the light
+  stops: array<vec4f, 8>,
+  tints: array<vec4f, 6>,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -35,6 +34,20 @@ fn hash12(p: vec2f) -> f32 {
   var p3 = fract(vec3f(p.x, p.y, p.x) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+fn luminance(color: vec3f) -> f32 {
+  return dot(color, vec3f(0.2126, 0.7152, 0.0722));
+}
+
+fn gradient(light: f32) -> vec3f {
+  var color = params.stops[0].rgb;
+  for (var i = 1; i < i32(params.stopCount); i++) {
+    let start = params.stops[i - 1].a;
+    let end = max(params.stops[i].a, start + 0.001);
+    color = mix(color, params.stops[i].rgb, clamp((light - start) / (end - start), 0.0, 1.0));
+  }
+  return color;
 }
 
 fn softGlow(p: vec2f, center: vec2f, radius: vec2f) -> f32 {
@@ -61,7 +74,11 @@ fn softGlow(p: vec2f, center: vec2f, radius: vec2f) -> f32 {
   let spine = params.bend * sin(u * 1.7 + params.phase.x);
 
   var dark = 1.0;
-  var tint = 0.0;
+  let tintCount = max(i32(params.tintCount), 1);
+  let firstTint = i32(params.ribbonPhases[0].z * f32(tintCount));
+  // The small head start gives areas no ribbon reaches a defined hue.
+  var tint = params.tints[firstTint % tintCount].rgb * 0.001;
+  var tintWeight = 0.001;
   for (var i = 0; i < i32(params.count); i++) {
     let ribbon = params.ribbons[i];
     let phase = params.ribbonPhases[i];
@@ -72,7 +89,8 @@ fn softGlow(p: vec2f, center: vec2f, radius: vec2f) -> f32 {
     let across = d / max(width, 0.08);
     let light = lit * exp(-across * across);
     dark *= 1.0 - clamp(light, 0.0, 0.98);
-    tint += light * phase.z;
+    tint += params.tints[(firstTint + i) % tintCount].rgb * light;
+    tintWeight += light;
   }
   var light = 1.0 - dark;
   light += params.glow * (
@@ -86,17 +104,16 @@ fn softGlow(p: vec2f, center: vec2f, radius: vec2f) -> f32 {
   light = pow(clamp(light * params.brightness, 0.0, 1.0), params.contrast);
 
   // Every pixel carries a real color: no alpha, so browsers cannot disagree on blending.
-  var color = mix(params.base, params.deep, smoothstep(0.0, 0.28, light));
-  color = mix(color, params.mid, smoothstep(0.1, 0.5, light));
-  color = mix(color, params.bright, smoothstep(0.35, 0.8, light));
-  color = mix(color, params.peak, smoothstep(0.65, 1.0, light));
-  let body = smoothstep(0.05, 0.3, light) * (1.0 - smoothstep(0.45, 0.85, light));
-  color = mix(color, params.accent * (0.35 + light), params.accentAmount * body * clamp(tint * 1.6, 0.0, 1.0));
+  var color = gradient(light);
+  // Tints change the hue and keep the gradient's brightness. The brightest light stays clean.
+  let hue = tint / tintWeight;
+  let tinted = hue * luminance(color) / max(luminance(hue), 0.02);
+  color = mix(color, tinted, params.tintAmount * (1.0 - 0.7 * smoothstep(0.6, 1.0, light)));
 
   let cell = floor(inputUv * params.resolution / max(params.grainSize, 1.0));
   let speck = hash12(cell + 17.0) + hash12(cell + 251.0) - 1.0;
   // Film grain weakens more slowly than the light, so it carries into the shadows.
-  let luma = max(dot(color, vec3f(0.2126, 0.7152, 0.0722)), 0.002);
+  let luma = max(luminance(color), 0.002);
   color *= max(0.0, 1.0 + speck * params.grain * pow(luma, -params.grainShadows) * (1.0 - 0.3 * shade));
 
   return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);

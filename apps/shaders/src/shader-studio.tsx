@@ -1,7 +1,20 @@
-"use client";
-
+import { HomePage } from "@quieter/landing/components/home-page";
+import {
+  LightField,
+  LightFieldContext,
+} from "@quieter/landing/light-field/light-field";
+import { createLightFieldRenderer } from "@quieter/landing/light-field/renderer";
+import type { LightFieldScene } from "@quieter/landing/light-field/renderer";
+import {
+  landingColors,
+  landingLightField,
+} from "@quieter/landing/light-field/settings";
+import type {
+  LightFieldColors,
+  LightFieldSection,
+  LightFieldSettings,
+} from "@quieter/landing/light-field/settings";
 import { Button } from "@quieter/ui/button";
-import { ColorPicker } from "@quieter/ui/color-picker";
 import {
   Select,
   SelectContent,
@@ -9,44 +22,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@quieter/ui/select";
-import {
-  Slider,
-  SliderControl,
-  SliderIndicator,
-  SliderThumb,
-  SliderTrack,
-} from "@quieter/ui/slider";
 import { Tabs, TabsList, TabsTab } from "@quieter/ui/tabs";
 import { toast } from "@quieter/ui/toast";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
 
-import { HomePage } from "#/features/home/components/home-page";
-import {
-  LightField,
-  LightFieldContext,
-} from "#/features/home/light-field/light-field";
-import { createLightFieldRenderer } from "#/features/home/light-field/renderer";
-import type { LightFieldScene } from "#/features/home/light-field/renderer";
-import { landingLightField } from "#/features/home/light-field/settings";
-import type { LightFieldSettings } from "#/features/home/light-field/settings";
-
-import {
-  colorOptions,
-  palettes,
-  sliderGroups,
-  wallpaperSizes,
-} from "./studio-options";
-import type { SliderOption } from "./studio-options";
+import { ColorControls } from "./color-controls";
+import { SettingSlider } from "./setting-slider";
+import { sliderGroups, wallpaperSizes } from "./studio-options";
 
 const STORAGE_KEY = "quieter-shader-studio";
 const VARIATION_COUNT = 12;
 
 type StudioView = "landing" | "variations" | "wallpaper";
 
-type StudioState = { seed: number; settings: LightFieldSettings };
+type StudioState = {
+  colors: Record<LightFieldSection, LightFieldColors>;
+  seed: number;
+  settings: LightFieldSettings;
+};
 
-const initialState: StudioState = { seed: 1, settings: landingLightField };
+const initialState: StudioState = {
+  colors: landingColors,
+  seed: 1,
+  settings: landingLightField,
+};
 
 const loadState = (): StudioState => {
   try {
@@ -55,12 +55,9 @@ const loadState = (): StudioState => {
       localStorage.getItem(STORAGE_KEY) ?? "null"
     ) as Partial<StudioState> | null;
     return {
+      colors: { ...initialState.colors, ...saved?.colors },
       seed: saved?.seed ?? initialState.seed,
-      settings: {
-        ...landingLightField,
-        ...saved?.settings,
-        colors: { ...landingLightField.colors, ...saved?.settings?.colors },
-      },
+      settings: { ...initialState.settings, ...saved?.settings },
     };
   } catch {
     return initialState;
@@ -101,47 +98,14 @@ const exportWallpaper = async (
   }
 };
 
-const SettingSlider = ({
-  onValueChange,
-  option,
-  value,
-}: {
-  onValueChange: (value: number) => void;
-  option: SliderOption;
-  value: number;
-}) => (
-  <div className="flex flex-col gap-1">
-    <div className="flex justify-between text-body-sm">
-      <span className="text-muted-fg">{option.label}</span>
-      <span className="tabular-nums">
-        {option.step < 1 ? value.toFixed(2) : value}
-      </span>
-    </div>
-    <Slider
-      max={option.max}
-      min={option.min}
-      onValueChange={(next) => {
-        onValueChange(typeof next === "number" ? next : value);
-      }}
-      step={option.step}
-      value={value}
-    >
-      <SliderControl>
-        <SliderTrack>
-          <SliderIndicator />
-        </SliderTrack>
-        <SliderThumb aria-label={option.label} />
-      </SliderControl>
-    </Slider>
-  </div>
-);
-
 const StudioControls = ({
   clock,
   onChange,
   onPausedChange,
+  onSectionChange,
   onViewChange,
   paused,
+  section,
   state,
   view,
   wallpaper,
@@ -150,17 +114,19 @@ const StudioControls = ({
   clock: RefObject<number>;
   onChange: (state: StudioState) => void;
   onPausedChange: (paused: boolean) => void;
+  onSectionChange: (section: LightFieldSection) => void;
   onViewChange: (view: StudioView) => void;
   paused: boolean;
+  section: LightFieldSection;
   setWallpaper: (index: number) => void;
   state: StudioState;
   view: StudioView;
   wallpaper: number;
 }) => {
   const [exporting, setExporting] = useState(false);
-  const { seed, settings } = state;
+  const { colors, seed, settings } = state;
   const setSettings = (next: Partial<LightFieldSettings>) => {
-    onChange({ seed, settings: { ...settings, ...next } });
+    onChange({ ...state, settings: { ...settings, ...next } });
   };
   const size = wallpaperSizes[wallpaper] ?? wallpaperSizes[0];
 
@@ -168,7 +134,12 @@ const StudioControls = ({
     setExporting(true);
     try {
       await exportWallpaper(
-        { anchor: "center", seed, settings: { ...settings, textShade: 0 } },
+        {
+          colors: colors[section],
+          section: "closing",
+          seed,
+          settings: { ...settings, textShade: 0 },
+        },
         clock.current,
         size
       );
@@ -180,9 +151,7 @@ const StudioControls = ({
   };
   const copySettings = async () => {
     try {
-      await navigator.clipboard.writeText(
-        JSON.stringify({ seed, settings }, null, 2)
-      );
+      await navigator.clipboard.writeText(JSON.stringify(state, null, 2));
       toast.success("Settings copied.");
     } catch {
       toast.error("Could not copy the settings.");
@@ -190,7 +159,7 @@ const StudioControls = ({
   };
 
   return (
-    <aside className="fixed inset-y-4 right-4 z-50 flex w-72 flex-col overflow-hidden rounded-xl border border-border bg-panel font-sans text-fg shadow-lg">
+    <aside className="fixed inset-x-2 bottom-2 z-50 flex h-1/2 flex-col overflow-hidden rounded-xl border border-border bg-panel font-sans text-fg shadow-lg md:inset-x-auto md:inset-y-4 md:right-4 md:h-auto md:w-72">
       <div className="flex flex-col gap-3 border-b border-border p-4">
         <Tabs
           onValueChange={(next: StudioView) => {
@@ -214,8 +183,8 @@ const StudioControls = ({
           <Button
             onClick={() => {
               onChange({
+                ...state,
                 seed: Math.floor(Math.random() * 1_000_000),
-                settings,
               });
             }}
           >
@@ -240,43 +209,27 @@ const StudioControls = ({
       >
         <section className="flex flex-col gap-3">
           <h2 className="text-body-sm font-medium">Colors</h2>
-          <div className="grid grid-cols-3 gap-2">
-            {palettes.map((palette) => (
-              <Button
-                key={palette.name}
-                onClick={() => {
-                  setSettings({ colors: palette.colors });
-                }}
-                size="sm"
-                variant="secondary"
-              >
-                {palette.name}
-              </Button>
-            ))}
-          </div>
-          {colorOptions.map(({ key, label }) => (
-            <div
-              className="flex items-center justify-between text-body-sm"
-              key={key}
-            >
-              <span className="text-muted-fg">{label}</span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-caption">
-                  {settings.colors[key]}
-                </span>
-                <ColorPicker
-                  label={`${label} color`}
-                  onValueChange={(color) => {
-                    setSettings({
-                      colors: { ...settings.colors, [key]: color },
-                    });
-                  }}
-                  trigger="swatch"
-                  value={settings.colors[key]}
-                />
-              </div>
-            </div>
-          ))}
+          <Tabs
+            onValueChange={(next: LightFieldSection) => {
+              onSectionChange(next);
+            }}
+            value={section}
+          >
+            <TabsList>
+              <TabsTab value="hero" variant="compact">
+                Top
+              </TabsTab>
+              <TabsTab value="closing" variant="compact">
+                Bottom
+              </TabsTab>
+            </TabsList>
+          </Tabs>
+          <ColorControls
+            colors={colors[section]}
+            onChange={(next) => {
+              onChange({ ...state, colors: { ...colors, [section]: next } });
+            }}
+          />
         </section>
         {sliderGroups.map((group) => (
           <section className="flex flex-col gap-3" key={group.title}>
@@ -331,7 +284,7 @@ const StudioControls = ({
         <div className="grid grid-cols-2 gap-2">
           <Button
             onClick={() => {
-              onChange({ seed, settings: landingLightField });
+              onChange({ ...initialState, seed });
             }}
             variant="destructive"
           >
@@ -354,10 +307,11 @@ const StudioControls = ({
 export const ShaderStudio = () => {
   const [state, setState] = useState(loadState);
   const [view, setView] = useState<StudioView>("landing");
+  const [section, setSection] = useState<LightFieldSection>("hero");
   const [paused, setPaused] = useState(false);
   const [wallpaper, setWallpaper] = useState(0);
   const clock = useRef(0);
-  const { seed, settings } = state;
+  const { colors, seed, settings } = state;
   const size = wallpaperSizes[wallpaper] ?? wallpaperSizes[0];
 
   useEffect(() => {
@@ -369,60 +323,76 @@ export const ShaderStudio = () => {
   }, [state]);
 
   const landing = useMemo(
-    () => ({ paused, seed, settings }),
-    [paused, seed, settings]
+    () => ({ colors, paused, seed, settings }),
+    [colors, paused, seed, settings]
   );
   // Wallpapers carry no copy, so nothing needs dimming behind it.
   const artwork = useMemo(
     () => ({
       clock,
+      colors: { closing: colors[section], hero: colors[section] },
       paused: paused || view === "variations",
       seed: view === "variations" ? undefined : seed,
       settings: { ...settings, textShade: 0 },
     }),
-    [paused, seed, settings, view]
+    [colors, paused, section, seed, settings, view]
   );
+
+  if (!("gpu" in navigator)) {
+    return (
+      <main className="grid min-h-svh place-items-center bg-black p-6 text-center text-body text-fg">
+        This browser can’t draw the shaders. Try the latest Chrome, Edge, Safari
+        or Firefox.
+      </main>
+    );
+  }
 
   return (
     <div className="dark min-h-svh bg-black text-fg">
       {view === "landing" && (
         <LightFieldContext value={landing}>
-          <HomePage />
+          {/* The page is a preview here, so its form and links stay out of reach. */}
+          <div inert>
+            <HomePage />
+          </div>
         </LightFieldContext>
       )}
       {view === "wallpaper" && (
-        <div className="grid h-svh place-items-center p-4 pr-80">
+        <div className="fixed inset-x-0 top-0 bottom-1/2 p-4 md:bottom-0 md:pr-80">
           <LightFieldContext value={artwork}>
-            <div
-              // oxlint-disable-next-line shadcn/no-arbitrary-values -- Fits any aspect ratio beside the controls.
-              className="relative aspect-(--ratio) w-[min(100%,calc((100svh-2rem)*var(--ratio)))] overflow-hidden"
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- React types omit custom properties.
-              style={{ "--ratio": size.width / size.height } as CSSProperties}
-            >
-              <LightField />
+            <div className="@container-size grid size-full place-items-center">
+              <div
+                // oxlint-disable-next-line shadcn/no-arbitrary-values -- Fits any aspect ratio beside the controls.
+                className="relative aspect-(--ratio) w-[min(100cqw,calc(100cqh*var(--ratio)))] overflow-hidden"
+                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- React types omit custom properties.
+                style={{ "--ratio": size.width / size.height } as CSSProperties}
+              >
+                <LightField section="closing" />
+              </div>
             </div>
           </LightFieldContext>
         </div>
       )}
       {view === "variations" && (
-        <div className="grid grid-cols-3 gap-2 p-4 pr-80">
+        <div className="fixed inset-x-0 top-0 bottom-1/2 grid grid-cols-3 content-start gap-2 overflow-y-auto p-4 md:bottom-0 md:pr-80">
           <LightFieldContext value={artwork}>
             {Array.from({ length: VARIATION_COUNT }, (_, index) => {
               const variation = seed + index;
               return (
-                <Button
-                  aria-label={`Use seed ${variation}`}
-                  className="relative aspect-video w-full overflow-hidden"
-                  key={variation}
-                  onClick={() => {
-                    setState({ seed: variation, settings });
-                    setView("wallpaper");
-                  }}
-                  size="auto"
-                  variant="ghost"
-                >
-                  <LightField seed={variation} />
-                </Button>
+                <div className="relative aspect-video" key={variation}>
+                  <Button
+                    aria-label={`Use seed ${variation}`}
+                    className="absolute inset-0 overflow-hidden"
+                    onClick={() => {
+                      setState({ ...state, seed: variation });
+                      setView("wallpaper");
+                    }}
+                    size="auto"
+                    variant="ghost"
+                  >
+                    <LightField section="closing" seed={variation} />
+                  </Button>
+                </div>
               );
             })}
           </LightFieldContext>
@@ -432,8 +402,15 @@ export const ShaderStudio = () => {
         clock={clock}
         onChange={setState}
         onPausedChange={setPaused}
+        onSectionChange={(next) => {
+          setSection(next);
+          document
+            .querySelector(next === "hero" ? ".home-hero" : ".home-closing")
+            ?.scrollIntoView({ block: next === "hero" ? "start" : "center" });
+        }}
         onViewChange={setView}
         paused={paused}
+        section={section}
         setWallpaper={setWallpaper}
         state={state}
         view={view}

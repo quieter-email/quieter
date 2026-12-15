@@ -4,11 +4,16 @@ import { effect, frame, init, surface } from "vgpu";
 import type { Effect } from "vgpu";
 
 import shaderSource from "./light-field.wgsl";
-import { composeLightField } from "./settings";
-import type { LightFieldSettings } from "./settings";
+import { composeLightField, MAX_STOPS, MAX_TINTS } from "./settings";
+import type {
+  LightFieldColors,
+  LightFieldSection,
+  LightFieldSettings,
+} from "./settings";
 
 export type LightFieldScene = {
-  anchor: "center" | "hero";
+  colors: LightFieldColors;
+  section: LightFieldSection;
   seed: number;
   settings: LightFieldSettings;
 };
@@ -19,33 +24,29 @@ const toRgb = (hex: string) =>
   );
 
 const createParams = (
-  { anchor, seed, settings }: LightFieldScene,
+  { colors, section, seed, settings }: LightFieldScene,
   time: number,
   resolution: readonly [number, number]
 ) => {
   const composition = composeLightField(seed, settings);
-  const { colors } = settings;
+  const stops = colors.stops
+    .toSorted((first, second) => first.at - second.at)
+    .map(({ at, color }) => [...toRgb(color), at]);
+  const tints = colors.tints.map((tint) => [...toRgb(tint), 0]);
   const [bendPhase, crossPhase, risePhase, rollPhase] = composition.phase;
   return {
-    accent: toRgb(colors.accent),
-    accentAmount: settings.accentAmount,
     axis: composition.axis,
-    base: toRgb(colors.base),
     bend: settings.bend,
-    bright: toRgb(colors.bright),
     brightness: settings.brightness,
     contrast: settings.contrast,
     count: settings.ribbons,
-    deep: toRgb(colors.deep),
     // Keeps the hero light between the navigation and the inbox at any aspect ratio.
-    focusY: anchor === "hero" ? [0.35, 0.53] : [0.5, 0.5],
+    focusY: section === "hero" ? [0.35, 0.53] : [0.5, 0.5],
     glow: settings.glow,
     grain: settings.grain,
     grainShadows: settings.grainShadows,
     grainSize: settings.grainSize,
-    mid: toRgb(colors.mid),
     mirror: composition.mirror,
-    peak: toRgb(colors.peak),
     phase: [
       bendPhase + time * 0.05,
       crossPhase - time * 0.07,
@@ -66,8 +67,19 @@ const createParams = (
       }
     ),
     ribbons: composition.ribbons,
+    stopCount: stops.length,
+    stops: Array.from(
+      { length: MAX_STOPS },
+      (_, index) => stops[index] ?? [0, 0, 0, 1]
+    ),
     swell: settings.swell,
     textShade: settings.textShade,
+    tintAmount: tints.length === 0 ? 0 : colors.tintAmount,
+    tintCount: tints.length,
+    tints: Array.from(
+      { length: MAX_TINTS },
+      (_, index) => tints[index] ?? [0, 0, 0, 0]
+    ),
     warp: settings.warp,
   };
 };

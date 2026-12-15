@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [ui-catalog, docs]
+        app: [ui-catalog, shaders, docs]
     concurrency:
       group: quieter-publish-${{ matrix.app }}
       queue: max
@@ -92,6 +92,37 @@ jobs:
             fi
           done
           echo "::error::The public catalog did not serve the built entry $entry."
+          exit 1
+
+      - name: Deploy shader studio
+        if: steps.head.outputs.sha == github.sha && matrix.app == 'shaders'
+        working-directory: apps/shaders
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
+        run: vp exec cf deploy dist
+
+      - name: Verify the public shader studio
+        if: steps.head.outputs.sha == github.sha && matrix.app == 'shaders'
+        timeout-minutes: 3
+        run: |
+          studio_url=https://shaders.quieter.email
+          studio_html="$RUNNER_TEMP/shaders.html"
+          curl_args=(--fail --silent --show-error --connect-timeout 5 --max-time 10)
+          module_src='s/.*<script type="module"[^>]*src="\([^"]*\)".*/\1/p'
+          entry=$(sed -n "$module_src" apps/shaders/dist/index.html)
+          test -n "$entry"
+          for delay in 0 5 5 10 10 10; do
+            sleep "$delay"
+            if curl "${curl_args[@]}" --output "$studio_html" "$studio_url/" &&
+              grep -Fq '<title>Quieter shaders</title>' "$studio_html" &&
+              [[ "$(sed -n "$module_src" "$studio_html")" == "$entry" ]] &&
+              curl "${curl_args[@]}" --output "$RUNNER_TEMP/shaders.js" "$studio_url$entry" &&
+              cmp -s "apps/shaders/dist$entry" "$RUNNER_TEMP/shaders.js"; then
+              exit 0
+            fi
+          done
+          echo "::error::The public shader studio did not serve the built entry $entry."
           exit 1
 
       - name: Deploy developer documentation

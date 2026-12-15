@@ -132,6 +132,9 @@ jobs:
       - name: Build UI catalog
         run: vp run @quieter/ui-catalog#build
 
+      - name: Build shader studio
+        run: vp run @quieter/shaders#build
+
       - name: Build developer documentation
         run: vp run @quieter/docs#build
 
