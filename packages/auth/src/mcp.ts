@@ -9,7 +9,7 @@ import {
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { MCP_API_PATH } from "@quieter/mail/public-api";
-import { and, desc, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 export const MCP_ACCOUNT_SCOPE = "quieter:account";
@@ -55,6 +55,7 @@ export const mcpAccountSchema = z.object({
   clientId: z.string(),
   consentId: z.string(),
   email: z.string(),
+  expiresAt: z.date(),
   id: z.string(),
   name: z.string(),
   scope: z.enum([MCP_ACCOUNT_SCOPE, MCP_MAIL_SCOPE]),
@@ -126,6 +127,10 @@ export const getMcpAccount = async (
       consentId: oauthConsent.id,
       consentScopes: oauthConsent.scopes,
       email: user.email,
+      expiresAt:
+        sql`least(${oauthAccessToken.expiresAt}, ${session.expiresAt})`.mapWith(
+          oauthAccessToken.expiresAt
+        ),
       id: user.id,
       name: user.name,
       resources: oauthAccessToken.resources,
@@ -188,6 +193,7 @@ export const getMcpAccount = async (
     clientId: grant.clientId,
     consentId: grant.consentId,
     email: grant.email,
+    expiresAt: grant.expiresAt,
     id: grant.id,
     name: grant.name,
     scope,

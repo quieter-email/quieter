@@ -200,20 +200,30 @@ export class MailboxSubscription extends InMemoryServerEventBus {
     account: McpAccount
   ) {
     if (this.listenerCount === 0) {
-      return;
+      return null;
     }
     try {
-      const connection = await createMailUpdateConnection(account.id);
+      const connection = await createMailUpdateConnection(
+        account.id,
+        account.expiresAt
+      );
       if (connection.url === null) {
         throw new Error("Mail updates are unavailable.");
       }
       const url = new URL(connection.url);
       url.protocol = url.protocol === "wss:" ? "https:" : "http:";
-      const { webSocket } = await fetch(url, {
+      const { webSocket, status } = await fetch(url, {
         headers: { Upgrade: "websocket" },
         redirect: "manual",
         signal: request.signal,
       });
+      if (status === 429) {
+        await handler.close();
+        return Response.json(
+          { error: "Too many active subscriptions." },
+          { headers: { "cache-control": "no-store" }, status }
+        );
+      }
       if (!webSocket) {
         throw new Error("Could not connect to mail updates.");
       }
@@ -242,5 +252,6 @@ export class MailboxSubscription extends InMemoryServerEventBus {
         throw error;
       }
     }
+    return null;
   }
 }

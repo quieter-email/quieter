@@ -25,7 +25,7 @@ The resource `quieter://guide/workflows` and prompt `quieter-workflows` provide 
 
 OAuth clients that support [MCP 2026-07-28 subscriptions](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions) can listen for mailbox changes. Check for `capabilities.resources.subscribe` in `server/discover`. Call `resources/list` and copy the change URI for each mailbox you want to watch.
 
-Send a `subscriptions/listen` request with these notification settings in `params`, alongside your client's usual `_meta`. Replace the example URI with the URIs you want to watch. Group mailboxes in one request. Quieter accepts up to 12 listen requests per account per minute and limits each request body to 64 KiB.
+Send a `subscriptions/listen` request with these notification settings in `params`, alongside your client's usual `_meta`. Replace the example URI with the URIs you want to watch. Group mailboxes in one request. Each account can start 12 streams per minute and keep 60 streams open across all clients. The request body limit is 64 KiB.
 
 ```json
 {
@@ -39,7 +39,9 @@ Check which URIs appear in `notifications/subscriptions/acknowledged`. Quieter o
 
 Read the resource with `resources/read` after acknowledgement and after each update. It returns the mailbox ID and revision counters. Use `mail.listThreads` to refresh the inbox. Your client decides whether to notify you or start a task.
 
-Close the response stream to stop listening. If the acknowledgement is empty, check access and list resources again before retrying. Each stream lasts about five minutes and can end sooner if the connection drops or access changes. Subscribe again and refresh the mailbox to catch up. Quieter does not replay missed events.
+The stream can stay open until the access token or its linked session expires, whichever comes first. Quieter checks access before each push. If access has been revoked, Quieter closes the stream without sending the update.
+
+Close the response stream to stop listening. If the acknowledgement is empty, check access and list resources again before retrying. After a disconnect or token refresh, open a new stream with a valid token and refresh the mailbox. Quieter does not replay missed events.
 
 ## Preview and send mail
 

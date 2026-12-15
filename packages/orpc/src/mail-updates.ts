@@ -100,7 +100,10 @@ export const listMailUpdateRecipients = async (
   ];
 };
 
-export const createMailUpdateConnection = async (userId: string) => {
+export const createMailUpdateConnection = async (
+  userId: string,
+  mcpSessionExpiresAt?: Date
+) => {
   const base = serverEnv.MAIL_UPDATES_URL ?? serverEnv.GMAIL_LIVE_SYNC_URL;
   const secret = serverEnv.GMAIL_LIVE_SYNC_TOKEN_SECRET;
   if (!base || !secret) {
@@ -111,6 +114,7 @@ export const createMailUpdateConnection = async (userId: string) => {
   const payload = JSON.stringify(
     mailConnectionSchema.parse({
       expiresAt: Date.now() + 90_000,
+      mcpSessionExpiresAt: mcpSessionExpiresAt?.getTime(),
       purpose: "mail-connection",
       userId,
     })

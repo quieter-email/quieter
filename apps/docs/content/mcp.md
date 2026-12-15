@@ -33,7 +33,7 @@ With OAuth and a client that supports [MCP subscriptions](https://modelcontextpr
 
 Check the acknowledgement for the URIs Quieter accepted. If none were accepted, check access before retrying. Each `notifications/resources/updated` event identifies a mailbox without including message content. Refresh the inbox with `mail.listThreads` after acknowledgement and after each update.
 
-Streams last about five minutes. When a stream ends, subscribe again and refresh to catch up on missed changes.
+The stream can stay open until the access token or its linked session expires. After you renew access or reconnect, subscribe again and refresh to catch up on missed changes.
 
 ## Connect with a key
 

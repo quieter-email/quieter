@@ -20,6 +20,7 @@ fixtures.query.mockImplementation(
           "consent-a",
           fixtures.consentScopes,
           "person@example.com",
+          "2030-01-01 00:00:00",
           "user-a",
           "Person",
           ["http://localhost:3000/api/mcp"],

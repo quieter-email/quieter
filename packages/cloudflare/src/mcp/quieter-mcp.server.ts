@@ -162,7 +162,10 @@ export const handleQuieterMcpRequest = async (
       },
       parsedBody: await subscription?.read(request, account),
     });
-    await subscription?.connect(handler, request, account);
+    const failure = await subscription?.connect(handler, request, account);
+    if (failure) {
+      return withCors(failure);
+    }
     response.headers.set("cache-control", "private, no-store");
     return withCors(response);
   } catch (error) {
