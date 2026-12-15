@@ -94,7 +94,7 @@ export const OrganizationBillingSettings = ({
             role="link"
             render={<Link to="/settings" search={{ from, tab: "billing" }} />}
             size="sm"
-            variant="secondary"
+            variant="subtle-link"
           >
             Personal billing
           </Button>

@@ -100,7 +100,7 @@ const CalendarLinkActions = ({ links }: { links: CalendarLink[] }) => {
             <a
               aria-label={link.label}
               className={cn(
-                buttonVariants({ size: "sm", variant: "secondary" })
+                buttonVariants({ size: "sm", variant: "subtle-link" })
               )}
               href={link.href}
               key={link.href}

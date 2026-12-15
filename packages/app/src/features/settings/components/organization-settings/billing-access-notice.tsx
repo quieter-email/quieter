@@ -40,7 +40,7 @@ export const BillingAccessNotice = ({
             />
           }
           size="sm"
-          variant="outline"
+          variant="subtle-link"
         >
           View usage & limits
         </Button>

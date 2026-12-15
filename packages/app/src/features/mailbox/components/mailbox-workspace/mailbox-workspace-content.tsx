@@ -1570,7 +1570,7 @@ const MailboxWorkspaceContentInner = ({
                                 search={{ from: returnTo, tab: "mailboxes" }}
                                 size="sm"
                                 to="/settings"
-                                variant="secondary"
+                                variant="subtle-link"
                               >
                                 Mailbox settings
                               </LinkButton>

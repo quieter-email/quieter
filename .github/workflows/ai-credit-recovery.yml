@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: quieter-deploy-production
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   recover:

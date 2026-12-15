@@ -206,7 +206,7 @@ export const MailboxDetailSettingsContent = ({
                 }}
                 to="/console"
                 size="sm"
-                variant="outline"
+                variant="subtle-link"
               >
                 Open API keys
                 <Icon aria-hidden icon={ArrowRight01Icon} />
