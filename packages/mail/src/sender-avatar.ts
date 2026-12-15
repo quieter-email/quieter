@@ -4,7 +4,7 @@ import type { createBimiResolver } from "./bimi";
 import { extractMailAddress } from "./compose/schema";
 
 export const PROFILE_PICTURE_SIZE = 96;
-export const PROFILE_PICTURE_MAX_BYTES = 32 * 1024;
+export const PROFILE_PICTURE_MAX_BYTES = 128 * 1024 - 1;
 
 const EMAIL_ADDRESS_PATTERN =
   /(?<email>[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)/iu;

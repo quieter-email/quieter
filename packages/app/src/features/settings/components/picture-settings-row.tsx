@@ -96,12 +96,12 @@ const compressPicture = async (file: File) => {
     const prefix = "data:image/jpeg;base64,";
     for (const quality of [0.92, 0.8]) {
       const url = canvas.toDataURL("image/jpeg", quality);
-      if (
-        url.startsWith(prefix) &&
-        url.length - prefix.length <=
-          Math.ceil(PROFILE_PICTURE_MAX_BYTES / 3) * 4
-      ) {
-        return url.slice(prefix.length);
+      if (!url.startsWith(prefix)) {
+        continue;
+      }
+      const jpeg = url.slice(prefix.length);
+      if (atob(jpeg).length <= PROFILE_PICTURE_MAX_BYTES) {
+        return jpeg;
       }
     }
     throw new ORPCError("BAD_REQUEST", {
