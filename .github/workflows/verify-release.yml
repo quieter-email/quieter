@@ -4,7 +4,8 @@ on:
   workflow_call:
     outputs:
       verified:
-        value: ${{ jobs.prior-checks.outputs.reuse == 'true' || jobs.verify.result == 'success' }}
+        value: >-
+          ${{ jobs.verify.result == 'success' || (jobs.prior-checks.result == 'success' && jobs.prior-checks.outputs.reuse == 'true' && jobs.verify.result == 'skipped') }}
 
 permissions:
   contents: read
@@ -18,10 +19,11 @@ jobs:
     permissions:
       actions: read
     outputs:
-      reuse: ${{ steps.evidence.outputs.reuse }}
+      reuse: ${{ steps.evidence.outcome == 'success' && steps.evidence.outputs.reuse == 'true' }}
     steps:
       - name: Find successful merge queue verification
         id: evidence
+        continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
@@ -93,7 +95,7 @@ jobs:
   verify:
     name: Verify release
     needs: prior-checks
-    if: ${{ !cancelled() && needs.prior-checks.outputs.reuse != 'true' }}
+    if: ${{ !cancelled() && (needs.prior-checks.result != 'success' || needs.prior-checks.outputs.reuse != 'true') }}
     uses: ./.github/workflows/ci-main.yml
     permissions:
       contents: read

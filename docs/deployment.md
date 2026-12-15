@@ -16,9 +16,11 @@ The shared setup action reads Vite+ and Node.js versions from the repository and
 
 ### Production builds and retries
 
-After verification, separate jobs build the public site and prepare the native web candidate in parallel. Only the deploy job takes the shared production lock. If the commit no longer matches `main`, the job fails before it changes production. Operations that require a successful deployment must never count a superseded run as a release. To release a newer commit, use its own run. Use **Recover Web Release** for rollback.
+After verification, the native web build starts alongside the deploy job. The deploy job takes the production lock, checks the current commit, builds the public site, and runs the SST preview. Native preview excludes both legacy release slots and can run before the web candidate is available. Production operations and recovery use the same queue so a manual request cannot replace a waiting release.
 
-The deploy job downloads the Worker outputs by artifact ID from its own run. It reads the live web release again under the lock. If the live release changed while the job waited, the new plan can omit the candidate or build one that the first plan skipped. Runtime secrets and routing plans stay out of the artifacts. After three days, use **Re-run all jobs** to rebuild expired artifacts on current `main`.
+On the first attempt, the deploy job waits for the web job to succeed before cutover or migrations. It checks the run, attempt, and commit, then downloads the candidate from that run if the locked plan needs it. The job checks the candidate's build ID and checks `main` again. A superseded release fails so operations cannot mistake it for a deployment. Use the newer commit's run to deploy it. Use **Recover Web Release** for rollback.
+
+If the live release changed while the job waited, the locked plan can omit the candidate or build one that the first plan skipped. On retries, the deploy job builds any required candidate itself. Use **Re-run failed jobs** on current `main` even if the original artifact has expired. Runtime secrets and routing plans stay out of artifacts.
 
 With `refresh_state=auto`, the job checks earlier attempts for infrastructure changes. It refreshes after a partial apply, a possible public site rollback, or a web recovery since the last verified apply. It also refreshes if it cannot establish that baseline. A failed build or a later unrelated smoke check alone does not require a refresh. Native app version promotion uses the live traffic split, which SST does not manage. Use `refresh_state=always` to force a refresh.
 
