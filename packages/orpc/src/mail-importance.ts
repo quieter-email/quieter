@@ -22,6 +22,7 @@ import {
   organization,
 } from "@quieter/database/schema";
 import { getGmailUnsubscribeFields } from "@quieter/gmail";
+import { hasAuthenticatedFrom } from "@quieter/mail/authentication-results";
 import { readCapturedLabelIds } from "@quieter/mail/capture";
 import type { CapturedMailSnapshot } from "@quieter/mail/capture";
 import { mailCategorySchema } from "@quieter/mail/data-plane";
@@ -1355,6 +1356,11 @@ export const listCapturedImportantMessages = async (input: {
         senderAvatarUrls: await getSenderAvatarUrls(message.from ?? undefined, {
           headers: message.headers ?? [],
         }),
+        senderDomainAuthenticated: hasAuthenticatedFrom(
+          message.from ?? undefined,
+          message.headers ?? [],
+          "mx.google.com"
+        ),
         snippet: message.snippet ?? undefined,
         subject: message.subject ?? undefined,
         threadAttachmentCount: members.reduce(

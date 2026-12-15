@@ -16,6 +16,7 @@ import type {
   ManagedMailHeader,
   ManagedMailMailboxState,
 } from "@quieter/database/schema";
+import { hasAuthenticatedFrom } from "@quieter/mail/authentication-results";
 import { parseDraftAnchorFromHeaderReader } from "@quieter/mail/compose/draft-anchor";
 import { matchesHistoryCorrespondent } from "@quieter/mail/correspondent-history";
 import type {
@@ -218,6 +219,9 @@ const toMessageListItem = async (
         ? record.headers.filter(({ source }) => source !== "envelope")
         : [],
   }),
+  senderDomainAuthenticated:
+    record.direction === "inbound" &&
+    hasAuthenticatedFrom(record.from, record.headers, "amazonses.com"),
   sourceRevision:
     options.sourceLabelIds === undefined
       ? undefined

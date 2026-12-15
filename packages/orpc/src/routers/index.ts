@@ -97,6 +97,12 @@ export const appRouter = {
         })
       )
   ),
+  profilePictures: lazy(
+    async () =>
+      await import("./profile-pictures").then(({ profilePicturesRouter }) => ({
+        default: profilePicturesRouter,
+      }))
+  ),
   reminders: lazy(
     async () =>
       await import("./reminders").then(({ remindersRouter }) => ({

@@ -97,7 +97,8 @@
     "@quieter/observability": "workspace:*",
     "ai": "catalog:",
     "html-to-text": "10.0.1",
-    "ical.js": "^2.2.1"
+    "ical.js": "^2.2.1",
+    "jpeg-js": "0.4.4"
   },
   "devDependencies": {
     "@orpc/client": "catalog:",

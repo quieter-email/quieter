@@ -1,4 +1,5 @@
 import { serverEnv } from "@quieter/env/server";
+import { readAuthenticationResults } from "@quieter/mail/authentication-results";
 import { decodeMimeHeaderValue } from "@quieter/mail/message-content";
 import type { MessageHeader } from "@quieter/mail/messages";
 import { parsePublicHttpsEndpoint } from "@quieter/mail/public-endpoint";
@@ -25,55 +26,14 @@ const parseTags = (parts: string[]): Map<string, string> | undefined => {
   return tags;
 };
 
-const gmailResults = (value: string): string[] => {
-  // Keep semicolons inside comments and quoted values out of the result list.
-  let cleaned = "";
-  let depth = 0;
-  let quoted = false;
-  let escaped = false;
-  for (const char of value.replaceAll(/\r?\n[ \t]+/gu, " ")) {
-    if (escaped) {
-      escaped = false;
-    } else if (char === "\\" && (quoted || depth > 0)) {
-      escaped = true;
-    } else if (depth === 0 && char === '"') {
-      quoted = !quoted;
-    } else if (quoted) {
-      cleaned += /[a-zA-Z0-9+/@._=-]/u.test(char) ? char : "?";
-    } else if (char === "(") {
-      depth += 1;
-      cleaned += " ";
-    } else if (char === ")") {
-      if (depth === 0) {
-        return [];
-      }
-      depth -= 1;
-    } else if (depth === 0) {
-      cleaned += char;
-    }
-  }
-  if (depth !== 0 || quoted || escaped) {
-    return [];
-  }
-  const [server, ...results] = cleaned.split(";");
-  return server.trim().toLowerCase() === "mx.google.com" ? results : [];
-};
-
 const hasAuthenticatedUnsubscribe = (
   headers: readonly MessageHeader[]
 ): boolean => {
-  // Gmail prepends its own result to incoming mail. Never trust a later pass.
-  const authentication = headers.find(
-    ({ name }) => name.toLowerCase() === "authentication-results"
-  );
-  if (!authentication) {
-    return false;
-  }
   const signatures = headers
     .filter(({ name }) => name.toLowerCase() === "dkim-signature")
     .map(({ value }) => parseTags(value.split(";")));
 
-  return gmailResults(authentication.value).some((result) => {
+  return readAuthenticationResults(headers, "mx.google.com").some((result) => {
     const [method, ...properties] = result.trim().split(/\s+/u);
     if (method.toLowerCase() !== "dkim=pass") {
       return false;

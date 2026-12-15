@@ -514,6 +514,12 @@ export const orpcActions = {
     overview: ["read", "Read a team's mail usage and limits."],
     updateSettings: "internal",
   },
+  profilePictures: {
+    list: "internal",
+    mailbox: "internal",
+    read: "internal",
+    set: "internal",
+  },
   reminders: {
     acceptSuggestion: [
       "write",
