@@ -45,6 +45,11 @@ import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-bac
 import { backfillManagedSearchProjection } from "@quieter/orpc/managed-mail/search-backfill";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
 import {
+  deliverMcpEvents,
+  listMcpEventWakes,
+  removeExpiredMcpEvents,
+} from "@quieter/orpc/mcp-events/delivery";
+import {
   processReminderJobs,
   reportPendingReminderUsage,
   reportPendingReminderSuggestionUsage,
@@ -75,6 +80,7 @@ const globalTasks = [
   "managed-rules",
   "managed-codes",
   "agent-webhooks",
+  "mcp-events",
   "agent-runs",
   "agent-usage",
   "importance",
@@ -111,6 +117,7 @@ export const mailMaintenanceDispatchSchema = z
       ? scopeKey !== "global"
       : task === "scheduled-send" ||
         task === "agent-webhooks" ||
+        task === "mcp-events" ||
         task === "reminder-clock" ||
         task === "memory-enroll" ||
         task === "semantic-index-enroll" ||
@@ -310,28 +317,40 @@ export const runMailMaintenance = async (
       await retryPendingManagedVerificationCodes();
       break;
     }
-    case "agent-webhooks": {
-      if (scopeKey !== "global") {
-        return await deliverAgentWebhooks(scopeKey);
+    case "agent-webhooks":
+    case "mcp-events": {
+      const mcp = task === "mcp-events";
+      if (mcp && !serverEnv.AGENT_WEBHOOK_ENCRYPTION_KEY) {
+        return { nextWakeAt: null };
       }
-      if (cursor === null && (await removeExpiredAgentWebhooks())) {
+      if (scopeKey !== "global") {
+        return mcp
+          ? await deliverMcpEvents(scopeKey)
+          : await deliverAgentWebhooks(scopeKey);
+      }
+      const removeExpired = mcp
+        ? removeExpiredMcpEvents
+        : removeExpiredAgentWebhooks;
+      if (cursor === null && (await removeExpired())) {
         return { nextWakeAt: Date.now() };
       }
       // Bootstrap and cron recover missed wakeups. Each subscription drains independently.
-      const rows = await db
-        .select({
-          dueAt: min(agentWebhookDelivery.dueAt),
-          webhookId: agentWebhookDelivery.webhookId,
-        })
-        .from(agentWebhookDelivery)
-        .where(
-          cursor === null
-            ? undefined
-            : gt(agentWebhookDelivery.webhookId, cursor)
-        )
-        .groupBy(agentWebhookDelivery.webhookId)
-        .orderBy(agentWebhookDelivery.webhookId)
-        .limit(wakePageSize);
+      const rows = mcp
+        ? await listMcpEventWakes(cursor, wakePageSize)
+        : await db
+            .select({
+              dueAt: min(agentWebhookDelivery.dueAt),
+              webhookId: agentWebhookDelivery.webhookId,
+            })
+            .from(agentWebhookDelivery)
+            .where(
+              cursor === null
+                ? undefined
+                : gt(agentWebhookDelivery.webhookId, cursor)
+            )
+            .groupBy(agentWebhookDelivery.webhookId)
+            .orderBy(agentWebhookDelivery.webhookId)
+            .limit(wakePageSize);
       await Promise.all(
         rows.map(async ({ dueAt, webhookId }) => {
           await wakeMaintenance(env, {

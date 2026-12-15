@@ -61,7 +61,10 @@ export default {
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
-    if (url.pathname === "/__dev/agent-webhook") {
+    if (
+      url.pathname === "/__dev/agent-webhook" ||
+      url.pathname === "/__dev/mcp-event"
+    ) {
       try {
         const input = z
           .strictObject({
@@ -75,19 +78,21 @@ export default {
         ) {
           return new Response(null, { status: 400 });
         }
-        const { runLocalAgentWebhook } =
-          await import("@quieter/orpc/agent-inboxes/local-webhook");
+        const fixture =
+          url.pathname === "/__dev/mcp-event"
+            ? await import("@quieter/orpc/mcp-events/local")
+            : await import("@quieter/orpc/agent-inboxes/local-webhook");
+        const run =
+          "runLocalMcpEvent" in fixture
+            ? fixture.runLocalMcpEvent
+            : fixture.runLocalAgentWebhook;
         return Response.json(
           await withRequestDatabaseClient(
-            async () =>
-              await runLocalAgentWebhook(
-                input.data.mailboxId,
-                input.data.status
-              )
+            async () => await run(input.data.mailboxId, input.data.status)
           )
         );
       } catch (error) {
-        return requestErrorResponse(error, "local-agent-webhook");
+        return requestErrorResponse(error, "local-webhook");
       }
     }
     if (url.pathname === "/__dev/mail-dispatch") {

@@ -8,7 +8,7 @@ import {
 } from "./runtime";
 import type { DeploymentContext } from "./runtime";
 import { requireSecretBinding } from "./secrets";
-import { production } from "./stage";
+import { appOrigin, production } from "./stage";
 import type { SecretBindings } from "./types";
 
 export const createMailMaintenanceResources = (
@@ -46,6 +46,7 @@ export const createMailMaintenanceResources = (
     environment: {
       ...context.billingEnvironment,
       ...context.releaseEnvironment,
+      BETTER_AUTH_URL: appOrigin,
       GMAIL_BODY_STORAGE_ENABLED: String(
         context.env.GMAIL_BODY_STORAGE_ENABLED ?? false
       ),

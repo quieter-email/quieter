@@ -9,7 +9,18 @@ import {
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { MCP_API_PATH } from "@quieter/mail/public-api";
-import { and, desc, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  gt,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 export const MCP_ACCOUNT_SCOPE = "quieter:account";
@@ -55,9 +66,12 @@ export const mcpAccountSchema = z.object({
   clientId: z.string(),
   consentId: z.string(),
   email: z.string(),
+  expiresAt: z.date(),
   id: z.string(),
   name: z.string(),
+  offlineAccess: z.boolean(),
   scope: z.enum([MCP_ACCOUNT_SCOPE, MCP_MAIL_SCOPE]),
+  tokenId: z.string(),
 });
 
 export type McpAccount = z.infer<typeof mcpAccountSchema>;
@@ -126,10 +140,15 @@ export const getMcpAccount = async (
       consentId: oauthConsent.id,
       consentScopes: oauthConsent.scopes,
       email: user.email,
+      expiresAt:
+        sql`least(${oauthAccessToken.expiresAt}, ${session.expiresAt})`.mapWith(
+          oauthAccessToken.expiresAt
+        ),
       id: user.id,
       name: user.name,
       resources: oauthAccessToken.resources,
       scopes: oauthAccessToken.scopes,
+      tokenId: oauthAccessToken.id,
     })
     .from(oauthAccessToken)
     .innerJoin(oauthClient, eq(oauthClient.clientId, oauthAccessToken.clientId))
@@ -188,9 +207,78 @@ export const getMcpAccount = async (
     clientId: grant.clientId,
     consentId: grant.consentId,
     email: grant.email,
+    expiresAt: grant.expiresAt,
     id: grant.id,
     name: grant.name,
+    offlineAccess:
+      grant.scopes.includes(MCP_OFFLINE_SCOPE) &&
+      grant.consentScopes.includes(MCP_OFFLINE_SCOPE),
     scope,
+    tokenId: grant.tokenId,
+  };
+};
+
+export const getMcpEventGrant = async (consentId: string) => {
+  const latest = alias(oauthConsent, "latest");
+  const [grant] = await db
+    .select({
+      access: oauthConsent.mcpAccess,
+      id: user.id,
+      scopes: oauthConsent.scopes,
+    })
+    .from(oauthConsent)
+    .innerJoin(oauthClient, eq(oauthConsent.clientId, oauthClient.clientId))
+    .innerJoin(user, eq(oauthConsent.userId, user.id))
+    .where(
+      and(
+        eq(oauthConsent.id, consentId),
+        exists(
+          db
+            .select({ id: oauthRefreshToken.id })
+            .from(oauthRefreshToken)
+            .where(
+              and(
+                eq(oauthRefreshToken.clientId, oauthConsent.clientId),
+                eq(oauthRefreshToken.userId, oauthConsent.userId),
+                isNull(oauthRefreshToken.referenceId),
+                isNull(oauthRefreshToken.revoked),
+                gt(oauthRefreshToken.expiresAt, new Date()),
+                sql`${oauthRefreshToken.scopes} ? ${MCP_OFFLINE_SCOPE}`,
+                sql`${oauthRefreshToken.scopes} ?| array[${MCP_MAIL_SCOPE},${MCP_ACCOUNT_SCOPE}]`,
+                sql`${oauthRefreshToken.resources} ? ${mcpResourceUrl()}`
+              )
+            )
+        ),
+        isNull(oauthConsent.referenceId),
+        eq(
+          oauthConsent.id,
+          db
+            .select({ id: latest.id })
+            .from(latest)
+            .where(
+              and(
+                eq(latest.clientId, oauthConsent.clientId),
+                eq(latest.userId, oauthConsent.userId),
+                isNull(latest.referenceId)
+              )
+            )
+            .orderBy(desc(latest.updatedAt))
+            .limit(1)
+        ),
+        or(isNull(oauthClient.disabled), eq(oauthClient.disabled, false)),
+        isNotNull(user.termsAcceptedAt),
+        isNotNull(user.onboardingCompletedAt)
+      )
+    );
+  if (
+    !grant?.scopes.includes(MCP_OFFLINE_SCOPE) ||
+    !resolveMcpScope(grant.scopes)
+  ) {
+    return null;
+  }
+  return {
+    access: mcpAccessSchema.nullable().parse(grant.access) ?? fullMcpAccess,
+    id: grant.id,
   };
 };
 
