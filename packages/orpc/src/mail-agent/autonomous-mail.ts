@@ -18,6 +18,7 @@ import { createReminder, listReminders } from "../reminders/service";
 import { hashRequest } from "../request-hash";
 import { applyMailSnooze } from "../snooze/service";
 import type { AutonomousContext, AutonomousTool } from "./autonomous-tools";
+import { agentOperationId } from "./catalog";
 
 export const autonomousMailCapabilities = {
   create_label: {
@@ -86,19 +87,25 @@ export const autonomousMailCapabilities = {
 const labelNames = z.array(mailInputSchemas.createLabel.shape.name).max(20);
 const systemLabels = new Set<string>(Object.values(MAILBOX_LABELS));
 
+type Dispatch = () => Promise<unknown>;
+
 const tool = <Schema extends z.ZodObject>(
   id: keyof typeof autonomousMailCapabilities,
   schema: Schema,
-  execute: (value: z.output<Schema>) => Promise<unknown>
+  operation:
+    | ((value: z.output<Schema>) => Promise<unknown>)
+    | {
+        preflight: (value: z.output<Schema>) => Dispatch | Promise<Dispatch>;
+      }
 ): AutonomousTool => ({
   ...autonomousMailCapabilities[id],
   id,
   prepare: (args) => {
     const value = schema.parse(args);
-    return {
-      execute: async () => await execute(value),
-      review: { action: id, arguments: value },
-    };
+    const review = { action: id, arguments: value };
+    return typeof operation === "function"
+      ? { execute: async () => await operation(value), review }
+      : { preflight: async () => await operation.preflight(value), review };
   },
   schema,
 });
@@ -121,37 +128,38 @@ export const createAutonomousMailTools = ({
       (label) => label.type === "user" && !systemLabels.has(label.id)
     );
   };
-  const apply = async (
+  const prepareChange = (
     command: Exclude<MailCommand, { kind: "delete-permanently" }>
   ) => {
-    await assertActive();
-    const digest = hashRequest({ command, mailboxId, runId });
-    const requestId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
-    const result = await withMailUpdate(
-      mutationsMailOperations.applyChanges,
-      "mailbox.changed",
-      {
-        trackedByGmail: (input) => input.command.kind !== "set-placement",
-        trackedByManaged: true,
-      }
-    )({
-      context,
-      input: mailInputSchemas.applyChanges.parse({
-        command,
-        mailboxId,
-        requestId,
-        targets: [target],
-      }),
+    const change = mailInputSchemas.applyChanges.parse({
+      command,
+      mailboxId,
+      requestId: agentOperationId(hashRequest({ command, mailboxId, runId })),
+      targets: [target],
     });
-    if (
-      result.targets[0]?.status !== "applied" ||
-      (result.receipt && result.receipt.status !== "completed")
-    ) {
-      throw new ORPCError("CONFLICT", {
-        message: "The mailbox did not confirm the requested change.",
+    return async () => {
+      await assertActive();
+      const result = await withMailUpdate(
+        mutationsMailOperations.applyChanges,
+        "mailbox.changed",
+        {
+          trackedByGmail: (input) => input.command.kind !== "set-placement",
+          trackedByManaged: true,
+        }
+      )({
+        context,
+        input: change,
       });
-    }
-    return { status: "applied" };
+      if (
+        result.targets[0]?.status !== "applied" ||
+        (result.receipt && result.receipt.status !== "completed")
+      ) {
+        throw new ORPCError("CONFLICT", {
+          message: "The mailbox did not confirm the requested change.",
+        });
+      }
+      return { status: "applied" };
+    };
   };
   return [
     tool(
@@ -185,20 +193,25 @@ export const createAutonomousMailTools = ({
       z.strictObject({
         name: mailInputSchemas.createLabel.shape.name,
       }),
-      async ({ name }) => {
-        const available = await labels();
-        if (available.some((label) => label.name === name)) {
-          return { name, status: "already_exists" };
-        }
-        await assertActive();
-        const created = await withMailUpdate(
-          labelsMailOperations.createLabel,
-          "labels.changed"
-        )({
-          context,
-          input: { mailboxId, name },
-        });
-        return { name: created.name, status: "created" };
+      {
+        preflight: async ({ name }) => {
+          const available = await labels();
+          const exists = available.some((label) => label.name === name);
+          return async () => {
+            await assertActive();
+            if (exists) {
+              return { name, status: "already_exists" };
+            }
+            const created = await withMailUpdate(
+              labelsMailOperations.createLabel,
+              "labels.changed"
+            )({
+              context,
+              input: { mailboxId, name },
+            });
+            return { name: created.name, status: "created" };
+          };
+        },
       }
     ),
     tool(
@@ -211,76 +224,78 @@ export const createAutonomousMailTools = ({
             new Set([...add, ...remove]).size === add.length + remove.length,
           "Choose distinct labels to add or remove."
         ),
-      async ({ add, remove }) => {
-        const available = await labels();
-        const resolve = (name: string) => {
-          const matching = available.filter((label) => label.name === name);
-          if (matching.length !== 1 || matching[0] === undefined) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: "Choose an existing custom label by its exact name.",
-            });
-          }
-          return matching[0].id;
-        };
-        return await apply({
-          addIds: add.map(resolve),
-          kind: "set-labels",
-          removeIds: remove.map(resolve),
-        });
+      {
+        preflight: async ({ add, remove }) => {
+          const available = await labels();
+          const resolve = (name: string) => {
+            const matching = available.filter((label) => label.name === name);
+            if (matching.length !== 1 || matching[0] === undefined) {
+              throw new ORPCError("BAD_REQUEST", {
+                message: "Choose an existing custom label by its exact name.",
+              });
+            }
+            return matching[0].id;
+          };
+          return prepareChange({
+            addIds: add.map(resolve),
+            kind: "set-labels",
+            removeIds: remove.map(resolve),
+          });
+        },
       }
     ),
-    tool(
-      "set_read",
-      z.strictObject({ read: z.boolean() }),
-      async ({ read }) => await apply({ kind: "set-read", read })
-    ),
-    tool(
-      "set_importance",
-      z.strictObject({ important: z.boolean() }),
-      async ({ important }) =>
-        await apply({ important, kind: "set-importance" })
-    ),
+    tool("set_read", z.strictObject({ read: z.boolean() }), {
+      preflight: ({ read }) => prepareChange({ kind: "set-read", read }),
+    }),
+    tool("set_importance", z.strictObject({ important: z.boolean() }), {
+      preflight: ({ important }) =>
+        prepareChange({ important, kind: "set-importance" }),
+    }),
     tool(
       "set_placement",
       z.strictObject({ placement: z.enum(["done", "inbox"]) }),
-      async ({ placement }) => await apply({ kind: "set-placement", placement })
+      {
+        preflight: ({ placement }) =>
+          prepareChange({ kind: "set-placement", placement }),
+      }
     ),
-    tool(
-      "move_to_spam",
-      z.strictObject({}),
-      async () => await apply({ destination: "spam", kind: "move" })
-    ),
-    tool(
-      "move_to_trash",
-      z.strictObject({}),
-      async () => await apply({ destination: "trash", kind: "move" })
-    ),
+    tool("move_to_spam", z.strictObject({}), {
+      preflight: () => prepareChange({ destination: "spam", kind: "move" }),
+    }),
+    tool("move_to_trash", z.strictObject({}), {
+      preflight: () => prepareChange({ destination: "trash", kind: "move" }),
+    }),
     tool(
       "snooze",
       z.strictObject({
         returnAt: reminderDueAtSchema,
         timeZone: reminderTimeZoneSchema,
       }),
-      async (schedule) => {
-        const result = await withMailUpdate(
-          applyMailSnooze,
-          "mailbox.changed",
-          { trackedByManaged: true }
-        )({
-          context,
-          input: mailSnoozeApplySchema.parse({
+      {
+        preflight: (schedule) => {
+          const input = mailSnoozeApplySchema.parse({
             command: { kind: "snooze", ...schedule },
             mailboxId,
             requestId: runId,
             targets: [{ ...target, expectedVersion: null }],
-          }),
-        });
-        if (result.targets[0]?.status !== "applied") {
-          throw new ORPCError("CONFLICT", {
-            message: "The mailbox did not confirm the snooze.",
           });
-        }
-        return { ...schedule, status: "applied" };
+          return async () => {
+            const result = await withMailUpdate(
+              applyMailSnooze,
+              "mailbox.changed",
+              { trackedByManaged: true }
+            )({
+              context,
+              input,
+            });
+            if (result.targets[0]?.status !== "applied") {
+              throw new ORPCError("CONFLICT", {
+                message: "The mailbox did not confirm the snooze.",
+              });
+            }
+            return { ...schedule, status: "applied" };
+          };
+        },
       }
     ),
     tool(

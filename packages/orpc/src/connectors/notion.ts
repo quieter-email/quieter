@@ -202,10 +202,7 @@ const titleFromProperties = (
       })
       .safeParse(property);
     if (parsed.success) {
-      return parsed.data.title
-        .map((item) => item.plain_text ?? "")
-        .join("")
-        .slice(0, MAX_TITLE_LENGTH);
+      return parsed.data.title.map((item) => item.plain_text ?? "").join("");
     }
   }
   return "";
@@ -346,6 +343,7 @@ const listBlocks = async (
 export const callNotionTool = async (input: {
   userId: string;
   connectionId: string;
+  preserveStructuredLists?: boolean;
   toolName: string;
   arguments: Record<string, unknown>;
   signal?: AbortSignal;
@@ -403,7 +401,12 @@ export const callNotionTool = async (input: {
                         ?.map((text) => text.plain_text ?? "")
                         .join("")
                     : titleFromProperties(result.properties)
-                  )?.slice(0, MAX_TITLE_LENGTH) ?? "",
+                  )?.slice(
+                    0,
+                    input.preserveStructuredLists === true
+                      ? undefined
+                      : MAX_TITLE_LENGTH
+                  ) ?? "",
                 url: result.url,
               };
             }),
@@ -434,7 +437,10 @@ export const callNotionTool = async (input: {
           return {
             id: page.id,
             lastEditedTime: page.last_edited_time,
-            title: titleFromProperties(page.properties),
+            title: titleFromProperties(page.properties).slice(
+              0,
+              MAX_TITLE_LENGTH
+            ),
             url: page.url,
             ...(await listBlocks(accessToken, args.pageId, undefined, signal)),
           };

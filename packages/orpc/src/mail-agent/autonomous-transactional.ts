@@ -144,7 +144,7 @@ const prepareTransactionalRequest = (
   return { payload: request, request };
 };
 
-const executeTransactionalRequest = async (
+const getTransactionalOperation = (
   input: TransactionalContext,
   id: TransactionalToolId,
   { payload, request }: ReturnType<typeof prepareTransactionalRequest>
@@ -174,15 +174,12 @@ const executeTransactionalRequest = async (
         config.annotations.destructiveHint !== true &&
         config.annotations.readOnlyHint === (capability.effect === "read")
       ) {
-        operations.set(
-          registered,
-          async () => await handler(config.inputSchema.parse(request))
-        );
+        const parsed = config.inputSchema.parse(request);
+        operations.set(registered, async () => await handler(parsed));
       }
     },
   };
   if (capability.effect === "send") {
-    await checkSource(input, "send");
     registerTransactionalMailSendTool(registrar, access);
   } else {
     registerTransactionalMailDeliveryTools(registrar, access);
@@ -193,14 +190,15 @@ const executeTransactionalRequest = async (
       message: "This action is unavailable.",
     });
   }
-  await input.assertActive();
-  const result = await operation();
-  if (result.isError === true || !result.structuredContent) {
-    throw new ORPCError("BAD_REQUEST", {
-      message: result.content[0]?.text ?? "This action did not complete.",
-    });
-  }
-  return result.structuredContent;
+  return async () => {
+    const result = await operation();
+    if (result.isError === true || !result.structuredContent) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: result.content[0]?.text ?? "This action did not complete.",
+      });
+    }
+    return result.structuredContent;
+  };
 };
 
 export const createAutonomousTransactionalTools = (
@@ -228,14 +226,20 @@ export const createAutonomousTransactionalTools = (
           name,
           args
         );
-        return {
-          execute: async () =>
-            await executeTransactionalRequest(input, name, {
-              payload,
-              request,
-            }),
-          review: payload,
-        };
+        const execute = getTransactionalOperation(input, name, {
+          payload,
+          request,
+        });
+        if (capability.effect === "send") {
+          return {
+            preflight: async () => {
+              await checkSource(input, "send");
+              return execute;
+            },
+            review: payload,
+          };
+        }
+        return { execute, review: payload };
       },
       schema,
     };

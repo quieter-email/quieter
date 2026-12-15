@@ -94,6 +94,11 @@ const canonicalJson = (value: unknown): string => {
 export const agentDigest = (value: unknown) =>
   createHash("sha256").update(canonicalJson(value)).digest("hex");
 
+export const agentOperationId = (digest: string, version: 4 | 8 = 8) => {
+  const prefix = digest.slice(0, 8);
+  return `${prefix}-${digest.slice(8, 12)}-${version}${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+};
+
 export const resolveMentionedConnectionIds = (sourceText: string) =>
   [
     ...new Set(

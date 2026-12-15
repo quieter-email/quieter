@@ -13,6 +13,7 @@ import { callRegisteredConnectorTool } from "../connectors/tool-registry";
 import type { AutonomousContext, AutonomousTool } from "./autonomous-tools";
 import {
   agentDigest,
+  agentOperationId,
   calendarEventSchema,
   calendarLookupSchema,
   getAgentAccounts,
@@ -338,10 +339,24 @@ const linearTargets = new Set([
   "urlOrId",
 ]);
 
+const linearNameFields = new Set([
+  "team",
+  "leadTeam",
+  "teams",
+  "addTeams",
+  "setTeams",
+  "project",
+  "labels",
+  "addLabels",
+]);
+
 const destinationLists = new Map([
   [
     "linear.list_teams",
-    { fields: ["team", "teamId", "leadTeam"], key: "teams" },
+    {
+      fields: ["team", "teamId", "leadTeam", "teams", "addTeams", "setTeams"],
+      key: "teams",
+    },
   ],
   [
     "linear.list_projects",
@@ -358,7 +373,15 @@ const destinationLists = new Map([
   [
     "linear.list_issues",
     {
-      fields: ["issue", "issueId", "linear.save_issue", "linear.update_issue"],
+      fields: [
+        "issue",
+        "issueId",
+        "blocks",
+        "blockedBy",
+        "relatedTo",
+        "linear.save_issue",
+        "linear.update_issue",
+      ],
       key: "issues",
     },
   ],
@@ -378,8 +401,27 @@ const destinationLists = new Map([
   [
     "linear.list_initiatives",
     {
-      fields: ["initiative", "initiativeId", "linear.save_initiative"],
+      fields: [
+        "initiative",
+        "initiativeId",
+        "parentInitiatives",
+        "addInitiatives",
+        "linear.save_initiative",
+      ],
       key: "initiatives",
+    },
+  ],
+  ["linear.list_issue_labels", { fields: ["issueLabels"], key: "labels" }],
+  ["linear.list_project_labels", { fields: ["projectLabels"], key: "labels" }],
+  [
+    "linear.list_initiative_labels",
+    { fields: ["initiativeLabels"], key: "labels" },
+  ],
+  [
+    "linear.list_releases",
+    {
+      fields: ["releases", "addReleases", "rangeFromRelease", "rangeToRelease"],
+      key: "releases",
     },
   ],
   [
@@ -408,23 +450,28 @@ const destinationLists = new Map([
   ["calendar.list_calendars", { fields: ["calendarId"], key: "calendars" }],
 ]);
 
-const namesTarget = (instruction: string, value: string) => {
-  const name = value.trim();
+const matchTarget = (instruction: string, value: string, exact = false) => {
+  const name = exact ? value : value.trim().toLowerCase();
   if (!name) {
-    return false;
+    return null;
   }
+  const text = exact ? instruction : instruction.toLowerCase();
   for (
-    let index = instruction.indexOf(name);
+    let index = text.indexOf(name);
     index >= 0;
-    index = instruction.indexOf(name, index + 1)
+    index = text.indexOf(name, index + 1)
   ) {
     const adjacent =
       (instruction[index - 1] ?? "") + (instruction[index + name.length] ?? "");
-    if (!/[\p{L}\p{N}_-]/u.test(adjacent)) {
-      return true;
+    const literal = instruction.slice(index, index + name.length);
+    if (
+      !/[\p{L}\p{N}_-]/u.test(adjacent) &&
+      (exact || literal.toLowerCase() === name)
+    ) {
+      return literal;
     }
   }
-  return false;
+  return null;
 };
 
 type Destination = { name: string; primary: boolean };
@@ -461,6 +508,68 @@ const getDestinationRows = (result: unknown, key: string) => {
   return z.array(destinationSchema).safeParse(rows).data ?? [];
 };
 
+const resolveDestination = (
+  target: unknown,
+  field: string,
+  instruction: string,
+  candidates: Map<string, Destination> | undefined,
+  acceptsName: boolean
+) => {
+  if (typeof target !== "string" || !target.trim()) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "This change needs an exact destination.",
+    });
+  }
+  const primaryAlias = field === "calendarId" && target === "primary";
+  const rows = [...(candidates?.entries() ?? [])];
+  const folded = target.toLowerCase();
+  const named = rows.find(([, item]) => item.name.toLowerCase() === folded);
+  const knownId = candidates?.has(target) === true;
+  if (
+    !primaryAlias &&
+    (knownId || !named) &&
+    matchTarget(instruction, target, true) !== null
+  ) {
+    return { id: target, name: target };
+  }
+  if (
+    acceptsName &&
+    !named &&
+    !rows.some(([key]) => key.toLowerCase() === folded) &&
+    /^[\p{L}][\p{L} &/'-]*$/u.test(target)
+  ) {
+    const literal = matchTarget(instruction, target);
+    if (literal !== null) {
+      return { id: literal, name: literal };
+    }
+  }
+  const primary = rows.filter(([, item]) => item.primary);
+  let selectedId = target;
+  if (primaryAlias && primary.length === 1) {
+    [[selectedId]] = primary;
+  } else if (named && !knownId) {
+    [selectedId] = named;
+  }
+  const selected = candidates?.get(selectedId);
+  if (
+    !selected ||
+    rows.some(
+      ([, item]) =>
+        item !== selected &&
+        item.name.toLowerCase() === selected.name.toLowerCase()
+    ) ||
+    (primaryAlias && primary.length !== 1) ||
+    (matchTarget(instruction, selected.name) === null &&
+      !(selected.primary && primary.length === 1))
+  ) {
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        "Name a unique destination in the action or specify its exact ID.",
+    });
+  }
+  return { id: selectedId, name: selected.name };
+};
+
 export const createAutonomousConnectorTools = async (
   input: AutonomousContext & {
     connectionIds: string[];
@@ -481,7 +590,6 @@ export const createAutonomousConnectorTools = async (
   });
   const readConnectorPage = createConnectorPageReader();
   const destinations = new Map<string, Map<string, Destination>>();
-  const instruction = input.instruction.toLowerCase();
   return bindings.map(
     ({ connectionId, description, id, provider, schema, tool }) => ({
       description,
@@ -490,13 +598,18 @@ export const createAutonomousConnectorTools = async (
       prepare(proposed) {
         const args = { ...proposed };
         const account = { connectionId, signal, userId };
-        const targetNames: Record<string, string> = {};
+        const targetNames: Record<string, string | string[]> = {};
         if (tool.operation === "write") {
           const required = requiredDestinations.get(tool.toolId);
           if (
             !required ||
             (required.length > 0 &&
-              !required.some((key) => args[key] !== undefined))
+              !required.some((key) => {
+                const target = args[key];
+                return Array.isArray(target)
+                  ? target.length > 0
+                  : target !== undefined;
+              }))
           ) {
             throw new ORPCError("FORBIDDEN", {
               message:
@@ -515,13 +628,14 @@ export const createAutonomousConnectorTools = async (
               if (
                 field === "workspace" &&
                 value === true &&
-                namesTarget(instruction, "workspace")
+                matchTarget(input.instruction, "workspace") !== null
               ) {
                 continue;
               }
               const creating =
-                args.id === undefined &&
-                !tool.toolId.startsWith("linear.update_");
+                tool.toolId.startsWith("linear.create_") ||
+                (tool.toolId.startsWith("linear.save_") &&
+                  args.id === undefined);
               if (
                 (!linearTargets.has(field) &&
                   !(field === "setTeams" && creating)) ||
@@ -531,69 +645,43 @@ export const createAutonomousConnectorTools = async (
                   message: "This change is unavailable in automatic actions.",
                 });
               }
-              if (
-                Array.isArray(value) &&
-                value.length > 0 &&
-                value.every(
-                  (target) =>
-                    typeof target === "string" &&
-                    namesTarget(input.instruction, target)
-                )
-              ) {
-                continue;
+              if (Array.isArray(value) && value.length === 0) {
+                if (creating || field.startsWith("add")) {
+                  continue;
+                }
+                throw new ORPCError("FORBIDDEN", {
+                  message: "This action cannot clear a destination.",
+                });
               }
             } else if (field === "connectionId" || !field.endsWith("Id")) {
               continue;
             }
-            if (typeof value !== "string" || !value.trim()) {
-              throw new ORPCError("FORBIDDEN", {
-                message: "This change needs an exact destination.",
-              });
+            let key = field === "id" ? tool.toolId : field;
+            if (field === "labels" || field === "addLabels") {
+              const entity = tool.toolId.split("_").at(-1);
+              key = `${entity}Labels`;
             }
-            const primaryAlias = field === "calendarId" && value === "primary";
             const candidates = destinations.get(
-              JSON.stringify([
-                connectionId,
-                field === "id" ? tool.toolId : field,
-              ])
+              JSON.stringify([connectionId, key])
             );
-            const rows = [...(candidates?.entries() ?? [])];
-            const named = rows.find(
-              ([, item]) => item.name.toLowerCase() === value.toLowerCase()
+            const values: unknown[] = Array.isArray(value) ? value : [value];
+            const selected = values.map((target) =>
+              resolveDestination(
+                target,
+                field,
+                input.instruction,
+                candidates,
+                provider === "linear" && linearNameFields.has(field)
+              )
             );
-            if (
-              !primaryAlias &&
-              namesTarget(input.instruction, value) &&
-              (candidates?.has(value) === true || named === undefined)
-            ) {
-              continue;
+            args[field] = Array.isArray(value)
+              ? selected.map((item) => item.id)
+              : selected[0].id;
+            if (selected.some((item) => item.name !== item.id)) {
+              targetNames[field] = Array.isArray(value)
+                ? selected.map((item) => item.name)
+                : selected[0].name;
             }
-            const primary = rows.filter(([, item]) => item.primary);
-            let selectedId = value;
-            if (primaryAlias && primary.length === 1) {
-              [[selectedId]] = primary;
-            } else if (named && candidates?.has(value) !== true) {
-              [selectedId] = named;
-            }
-            const selected = candidates?.get(selectedId);
-            if (
-              !selected ||
-              rows.some(
-                ([, item]) =>
-                  item !== selected &&
-                  item.name.toLowerCase() === selected.name.toLowerCase()
-              ) ||
-              (primaryAlias && primary.length !== 1) ||
-              (!namesTarget(instruction, selected.name.toLowerCase()) &&
-                !(selected.primary && primary.length === 1))
-            ) {
-              throw new ORPCError("FORBIDDEN", {
-                message:
-                  "Name a unique destination in the action or specify its exact ID.",
-              });
-            }
-            args[field] = selectedId;
-            targetNames[field] = selected.name;
           }
         }
         const calendar =
@@ -609,11 +697,104 @@ export const createAutonomousConnectorTools = async (
             message: "Actions cannot create public or recurring events.",
           });
         }
-        const operation = agentDigest({ id, runId: input.runId });
-        const operationId = `${operation.slice(0, 8)}-${operation.slice(8, 12)}-8${operation.slice(13, 16)}-a${operation.slice(17, 20)}-${operation.slice(20, 32)}`;
+        const operationId = agentOperationId(
+          agentDigest({ id, runId: input.runId })
+        );
+        const review = {
+          account: tool.accountLabel,
+          arguments: args,
+          connectionId,
+          provider,
+          targetNames,
+        };
+        const execute = async () => {
+          if (tool.operation === "read") {
+            await input.assertActive();
+          }
+          let rawLookup: unknown;
+          let result: unknown;
+          if (tool.toolId === "calendar.list_calendars") {
+            result = await listCalendarsForUser(account);
+          } else if (tool.toolId === "calendar.list_events") {
+            result = await listCalendarEventsForUser({
+              ...calendarLookupSchema.parse({ ...args, connectionId }),
+              ...account,
+            });
+          } else if (calendar) {
+            result = await createCalendarEventForUser({
+              ...calendar,
+              ...account,
+              event: { ...calendar.event, addMeeting: false, attendees: [] },
+              operationId,
+              retryUnauthorized: false,
+            });
+          } else if (provider === "linear" && tool.providerToolName) {
+            const [call] = await runLinearMcpToolCallsForUser({
+              ...account,
+              calls: [{ arguments: args, toolName: tool.providerToolName }],
+              maxOutputBytes: Number.POSITIVE_INFINITY,
+              scope: linearScope,
+              writeCatalogAlreadyReviewed: true,
+            });
+            if (call?.status !== "success") {
+              throw new Error(
+                "The connected service could not confirm the action."
+              );
+            }
+            result = call.output;
+          } else if (provider !== "google_calendar" && tool.providerToolName) {
+            const { providerToolName } = tool;
+            const call = async (values: Record<string, unknown>) => {
+              const response = await callRegisteredConnectorTool({
+                ...account,
+                arguments: values,
+                effect: tool.operation,
+                operationId,
+                preserveStructuredLists: tool.operation === "read",
+                provider,
+                toolName: providerToolName,
+              });
+              rawLookup = response;
+              return response;
+            };
+            result =
+              tool.operation === "read"
+                ? await readConnectorPage(tool, args, call)
+                : await call(args);
+          } else {
+            throw new Error("The connected tool is unavailable.");
+          }
+          const list = destinationLists.get(tool.toolId);
+          if (list) {
+            for (const row of getDestinationRows(
+              rawLookup ?? result,
+              list.key
+            )) {
+              const entityId = row.calendarId ?? row.id;
+              const name = row.name ?? row.title ?? row.content;
+              if (!entityId || !name?.trim()) {
+                continue;
+              }
+              for (const field of list.fields) {
+                const key = JSON.stringify([connectionId, field]);
+                const candidates =
+                  destinations.get(key) ?? new Map<string, Destination>();
+                candidates.set(entityId, {
+                  name: name.trim(),
+                  primary: field === "calendarId" && row.primary === true,
+                });
+                destinations.set(key, candidates);
+              }
+            }
+          }
+          return result;
+        };
+        if (tool.operation === "read") {
+          return { execute, review };
+        }
         return {
-          execute: async () => {
-            if (provider === "linear" && tool.operation === "write") {
+          preflight: async () => {
+            if (provider === "linear") {
               const live = await loadConnectorBindings({
                 connectionIds: [connectionId],
                 linearScope,
@@ -628,86 +809,9 @@ export const createAutonomousConnectorTools = async (
               }
             }
             await input.assertActive();
-            let result: unknown;
-            if (tool.toolId === "calendar.list_calendars") {
-              result = await listCalendarsForUser(account);
-            } else if (tool.toolId === "calendar.list_events") {
-              result = await listCalendarEventsForUser({
-                ...calendarLookupSchema.parse({ ...args, connectionId }),
-                ...account,
-              });
-            } else if (calendar) {
-              result = await createCalendarEventForUser({
-                ...calendar,
-                ...account,
-                event: { ...calendar.event, addMeeting: false, attendees: [] },
-                operationId,
-                retryUnauthorized: false,
-              });
-            } else if (provider === "linear" && tool.providerToolName) {
-              const [call] = await runLinearMcpToolCallsForUser({
-                ...account,
-                calls: [{ arguments: args, toolName: tool.providerToolName }],
-                maxOutputBytes: Number.POSITIVE_INFINITY,
-                scope: linearScope,
-                writeCatalogAlreadyReviewed: true,
-              });
-              if (call?.status !== "success") {
-                throw new Error(
-                  "The connected service could not confirm the action."
-                );
-              }
-              result = call.output;
-            } else if (
-              provider !== "google_calendar" &&
-              tool.providerToolName
-            ) {
-              const { providerToolName } = tool;
-              const call = async (values: Record<string, unknown>) =>
-                await callRegisteredConnectorTool({
-                  ...account,
-                  arguments: values,
-                  effect: tool.operation,
-                  operationId,
-                  provider,
-                  toolName: providerToolName,
-                });
-              result =
-                tool.operation === "read"
-                  ? await readConnectorPage(tool, args, call)
-                  : await call(args);
-            } else {
-              throw new Error("The connected tool is unavailable.");
-            }
-            const list = destinationLists.get(tool.toolId);
-            if (list) {
-              for (const row of getDestinationRows(result, list.key)) {
-                const entityId = row.calendarId ?? row.id;
-                const name = row.name ?? row.title ?? row.content;
-                if (!entityId || !name?.trim()) {
-                  continue;
-                }
-                for (const field of list.fields) {
-                  const key = JSON.stringify([connectionId, field]);
-                  const candidates =
-                    destinations.get(key) ?? new Map<string, Destination>();
-                  candidates.set(entityId, {
-                    name: name.trim(),
-                    primary: field === "calendarId" && row.primary === true,
-                  });
-                  destinations.set(key, candidates);
-                }
-              }
-            }
-            return result;
+            return execute;
           },
-          review: {
-            account: tool.accountLabel,
-            arguments: args,
-            connectionId,
-            provider,
-            targetNames,
-          },
+          review,
         };
       },
       schema,

@@ -137,6 +137,7 @@ export const callTodoistTool = async (input: {
   arguments: Record<string, unknown>;
   connectionId: string;
   operationId?: string;
+  preserveStructuredLists?: boolean;
   signal?: AbortSignal;
   toolName: string;
   userId: string;
@@ -262,8 +263,13 @@ export const callTodoistTool = async (input: {
           return {
             nextCursor: page.next_cursor,
             tasks: page.results.map((task) => ({
-              content: task.content.slice(0, 200),
-              contentTruncated: task.content.length > 200,
+              content:
+                input.preserveStructuredLists === true
+                  ? task.content
+                  : task.content.slice(0, 200),
+              contentTruncated:
+                input.preserveStructuredLists !== true &&
+                task.content.length > 200,
               due: task.due ? { date: task.due.date } : undefined,
               id: task.id,
               priority: task.priority ?? undefined,

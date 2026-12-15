@@ -11,8 +11,9 @@ import {
   getAccountActionCatalog,
   getAccountActionInput,
   permitsAccountActionInput,
-  registerAccountActionTools,
+  createAccountActionRunner,
 } from "../account-actions/account";
+import type { orpcActions } from "../account-actions/catalog";
 import type { AccountChange, ActionResult } from "../account-actions/contracts";
 import {
   getCalendarEventForUser,
@@ -22,52 +23,80 @@ import { getReminder } from "../reminders/service";
 import { getScheduledSendSummary } from "../scheduled-send/service";
 import { getInstructionRecipients } from "./autonomous-send";
 import type { AutonomousContext, AutonomousTool } from "./autonomous-tools";
-import { agentDigest } from "./catalog";
+import { agentDigest, agentOperationId } from "./catalog";
 
 type Automation = NonNullable<ActionSpecification["automation"]>;
 
-const interactiveOnly = new Set([
-  "ai.exportMemory",
-  "ai.interactMemory",
-  "ai.memories",
-  "ai.updateLearningGuidance",
-  "billing.createCheckout",
-  "billing.createPortal",
-  "chat.reply",
-  "connectors.startConnection",
-  "mail.changeManagedMailboxAccess",
-  "mail.createUpdateConnection",
-  "mail.listVerificationCodes",
-  "mail.moveGmailMailbox",
-  "mail.startGmailConnection",
-  "mail.updateMailboxSwitcherOrder",
-  "mailDomains.setCatchAll",
-  "mailDomains.startDomainConnect",
-  "mailDomains.updateMode",
-  "mail.createManagedMailbox",
-  "mail.createManagedMailboxForApiMessage",
-  "mail.updateManagedMailbox",
-  "operations.overview",
-  "scheduledSends.recoverAttempt",
-  "organization.updateDivision",
-  "onboarding.complete",
-  "operations.setWaitlistOpen",
-  "organization.setDivisionMember",
-  "team.accept_invitation",
-  "team.invite_member",
-  "team.update_member_role",
-]);
+type AccountActions = typeof orpcActions;
+type AccountActionName = {
+  [D in keyof AccountActions]: `${D}.${keyof AccountActions[D] & string}`;
+}[keyof AccountActions];
 
-const dedicatedTools = new Set([
-  "calendar.calendars",
-  "calendar.events",
-  "mail.createLabel",
-  "mail.getThread",
-  "mail.listLabels",
-  "mail.listThreads",
-  "mail.saveDraft",
-  "organization.suppressMailRecipient",
-]);
+const unattendedActions = new Set<string>([
+  "ai.interpretSearchQuery",
+  "ai.suggestReply",
+  "calendar.colors",
+  "calendar.create",
+  "calendar.event",
+  "calendar.respond",
+  "calendar.update",
+  "calendar.updateColor",
+  "correspondentHistory.list",
+  "correspondentHistory.openSource",
+  "mail.getAttachment",
+  "mail.getComposeSendStatus",
+  "mail.getDraft",
+  "mail.getHeldSend",
+  "mail.getMailCaptureStatus",
+  "mail.getManagedRuleBackfill",
+  "mail.getMessageDelivery",
+  "mail.getMessageInspector",
+  "mail.listGmailThreadUsefulDetails",
+  "mail.listGmailUnreadCounts",
+  "mail.listGmailUsefulDetails",
+  "mail.listMailboxes",
+  "mail.listManagedLabelCounts",
+  "mail.listManagedRules",
+  "mail.listMessageDeliveryStatuses",
+  "mail.previewManagedRule",
+  "mail.previewUnsubscribe",
+  "mail.dismissGmailUsefulDetail",
+  "mail.markMessageAsRead",
+  "mail.markMessageAsUnread",
+  "mail.markThreadAsRead",
+  "mail.markThreadAsUnread",
+  "mail.reorderManagedLabels",
+  "mail.setGmailUsefulDetailFeedback",
+  "mail.unsubscribeFromMessage",
+  "mail.untrashMessage",
+  "mail.untrashThread",
+  "mail.updateLabel",
+  "mailAgent.get",
+  "mailAgent.list",
+  "mailAgent.threadResults",
+  "mailSnippets.create",
+  "mailSnippets.list",
+  "mailSnippets.update",
+  "organization.getMailDeliveryMetrics",
+  "organization.getMailTrackingSettings",
+  "organization.listMailRecipientSuppressions",
+  "organization.listMailSuppressionAudit",
+  "organizationMailUsage.overview",
+  "reminders.acceptSuggestion",
+  "reminders.change",
+  "reminders.create",
+  "reminders.dismissSuggestion",
+  "reminders.get",
+  "reminders.list",
+  "reminders.preferences",
+  "reminders.suggestion",
+  "scheduledSends.cancel",
+  "scheduledSends.getByOperation",
+  "scheduledSends.list",
+  "scheduledSends.reschedule",
+  "search.history",
+  "search.status",
+] satisfies AccountActionName[]);
 
 export const getAutonomousAccountActions = (
   calendarIds: string[],
@@ -86,20 +115,12 @@ export const getAutonomousAccountActions = (
   for (const [action, entry] of getAccountActionCatalog(access)) {
     const { policy, domain, description } = entry;
     if (
-      interactiveOnly.has(action) ||
-      (!organizationId &&
-        [
-          "organization",
-          "organizationMailUsage",
-          "mailDomains",
-          "agentInboxes",
-          "team",
-        ].includes(domain) &&
-        !["team.list", "team.list_my_invitations", "team.create"].includes(
-          action
-        )) ||
-      dedicatedTools.has(action) ||
-      (domain === "mailAgent" && policy !== "read") ||
+      !unattendedActions.has(action) ||
+      ((domain === "organization" || domain === "organizationMailUsage") &&
+        (!organizationId || (access && access.mailboxes.kind !== "all"))) ||
+      (action === "ai.suggestReply" &&
+        access &&
+        access.mailboxes.kind !== "all") ||
       (policy !== "read" &&
         policy !== "write" &&
         action !== "mail.unsubscribeFromMessage")
@@ -110,7 +131,7 @@ export const getAutonomousAccountActions = (
     const name = `quieter_${action
       .replace(".", "_")
       .replaceAll(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`)}`;
-    if (domain === "calendar" && action !== "calendar.accounts") {
+    if (domain === "calendar") {
       for (const connectionId of calendarIds) {
         const id = `${name}_${agentDigest(connectionId).slice(0, 16)}`;
         const details =
@@ -276,6 +297,15 @@ export const assertAutomationScope = async (
   }
 };
 
+const unwrapAccountResult = (result: ActionResult) => {
+  if (!result.structuredContent || result.isError === true) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: result.content[0]?.text ?? "This action is unavailable.",
+    });
+  }
+  return result.structuredContent.result;
+};
+
 export const createAutonomousAccountTools = async (
   input: AutonomousContext & { automation: Automation },
   calendarIds: string[]
@@ -337,9 +367,10 @@ export const createAutonomousAccountTools = async (
     }
     for (const field of ["requestId", "operationId"]) {
       if (field in fields) {
-        const hash = agentDigest({ action, runId: input.runId });
-        scope[field] =
-          `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+        scope[field] = agentOperationId(
+          agentDigest({ action, runId: input.runId }),
+          4
+        );
       }
     }
     const scheduledChange =
@@ -381,10 +412,15 @@ export const createAutonomousAccountTools = async (
             });
           }
           if (scheduledChange) {
-            return await getScheduledSendSummary({
-              ...owner,
-              id: z.uuid().parse(request.id),
-            });
+            return await getScheduledSendSummary(
+              {
+                ...owner,
+                id: z.uuid().parse(request.id),
+              },
+              action === "scheduledSends.reschedule"
+                ? z.string().parse(request.sendAt)
+                : undefined
+            );
           }
           return null;
         };
@@ -393,98 +429,77 @@ export const createAutonomousAccountTools = async (
           request.expectedUpdatedAt = target.updatedAt;
         }
         let preview: AccountChange | undefined;
-        const invoke = async (approved?: AccountChange) => {
-          const handlers = new Map<string, () => Promise<ActionResult>>();
-          registerAccountActionTools(
-            {
-              registerTool: (name, config, handler) => {
-                if (
-                  name ===
-                  (effect === "read" ? "quieter_read" : "quieter_change")
-                ) {
-                  handlers.set(
-                    name,
-                    async () =>
-                      await handler(
-                        config.inputSchema.parse({ action, input: request })
-                      )
-                  );
-                }
-              },
-            },
-            {
-              account: { id: actor.id },
-              confirmChange: async (change) => {
-                if (change.action !== action || change.effect !== effect) {
-                  throw new ORPCError("FORBIDDEN", {
-                    message: "The action changed while it was running.",
-                  });
-                }
-                if (!approved) {
-                  preview = change;
-                  return { content: [], structuredContent: {} };
-                }
-                if (
-                  agentDigest(change) !== agentDigest(approved) ||
-                  (target !== null &&
-                    agentDigest(target) !== agentDigest(await loadTarget()))
-                ) {
-                  throw new ORPCError("CONFLICT", {
-                    message: "The action changed after the safety check.",
-                  });
-                }
-                await input.assertActive();
-                return null;
-              },
-              context: {
-                actionUser: actor,
-                db,
-                headers: new Headers(),
-                mcpAccess:
-                  action === "mail.listMailboxes" ||
-                  action === "mail.listGmailUnreadCounts"
-                    ? {
-                        mailboxes: { ids: [input.mailboxId], kind: "selected" },
-                        permissions: {
-                          billing: false,
-                          delete: false,
-                          manage: false,
-                          send: false,
-                        },
-                      }
-                    : undefined,
-                signal: input.signal,
-              },
-              webOrigin: mcpAuthBaseUrl(),
+        let dispatch: (() => Promise<ActionResult>) | undefined;
+        const run = createAccountActionRunner({
+          account: { id: actor.id },
+          confirmChange: (change) => {
+            if (change.action !== action || change.effect !== effect) {
+              throw new ORPCError("FORBIDDEN", {
+                message: "The action changed while it was running.",
+              });
             }
-          );
-          await input.assertActive();
-          const call = handlers.get(
-            effect === "read" ? "quieter_read" : "quieter_change"
-          );
-          const result = await call?.();
-          if (!result?.structuredContent || result.isError === true) {
-            throw new ORPCError("BAD_REQUEST", {
-              message:
-                result?.content[0]?.text ?? "This action is unavailable.",
-            });
-          }
-          return result.structuredContent.result;
-        };
+            preview = change;
+            return null;
+          },
+          context: {
+            actionUser: actor,
+            db,
+            headers: new Headers(),
+            mcpAccess:
+              action === "mail.listMailboxes" ||
+              action === "mail.listGmailUnreadCounts"
+                ? {
+                    mailboxes: { ids: [input.mailboxId], kind: "selected" },
+                    permissions: {
+                      billing: false,
+                      delete: false,
+                      manage: false,
+                      send: false,
+                    },
+                  }
+                : undefined,
+            signal: input.signal,
+          },
+          deferChange: (execute) => {
+            dispatch = execute;
+            return { content: [], structuredContent: {} };
+          },
+          webOrigin: mcpAuthBaseUrl(),
+        });
+        const argsForAction = { action, input: request };
         if (effect === "read") {
           return {
-            execute: async () => await invoke(),
+            execute: async () => {
+              await input.assertActive();
+              return unwrapAccountResult(
+                await run("quieter_read", argsForAction)
+              );
+            },
             review: { action, input: request },
           };
         }
-        await invoke();
-        const change = preview;
-        if (!change) {
+        await input.assertActive();
+        unwrapAccountResult(await run("quieter_change", argsForAction));
+        const execute = dispatch;
+        if (!preview || !execute) {
           throw new Error("Missing action preview.");
         }
+        const review = { action, calendar, change: preview, target };
+        const digestBeforeReview = agentDigest(review);
         return {
-          execute: async () => await invoke(change),
-          review: { action, calendar, change, target },
+          preflight: async () => {
+            if (
+              agentDigest(review) !== digestBeforeReview ||
+              (target !== null &&
+                agentDigest(target) !== agentDigest(await loadTarget()))
+            ) {
+              throw new ORPCError("CONFLICT", {
+                message: "The action changed after the safety check.",
+              });
+            }
+            return async () => unwrapAccountResult(await execute());
+          },
+          review,
         };
       },
       schema: modelSchema,

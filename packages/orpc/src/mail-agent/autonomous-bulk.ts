@@ -11,6 +11,7 @@ import { mailInputSchemas } from "../mail/inputs";
 import { labelsMailOperations } from "../mail/labels";
 import { hashRequest } from "../request-hash";
 import type { AutonomousContext, AutonomousTool } from "./autonomous-tools";
+import { agentOperationId } from "./catalog";
 
 export const autonomousBulkCapabilities = {
   get_bulk_mail_status: {
@@ -171,13 +172,14 @@ export const createAutonomousBulkTools = ({
           mailboxId,
           scope: { ...filters, labelId: label ? resolve(label) : undefined },
         });
-        const digest = hashRequest({
-          input,
-          runId,
-          tool: "prepare_bulk_mail",
-          userId: context.userId,
-        });
-        const requestId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+        const requestId = agentOperationId(
+          hashRequest({
+            input,
+            runId,
+            tool: "prepare_bulk_mail",
+            userId: context.userId,
+          })
+        );
         return {
           execute: async () => {
             await assertActive();

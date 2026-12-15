@@ -26,8 +26,12 @@ import { assertAccessibleMailbox } from "../mailbox/service";
 import { getManagedMessageAttachments } from "../managed-mail/messages/attachments";
 import { getManagedMessageInspector } from "../managed-mail/messages/service";
 import { hashRequest } from "../request-hash";
-import { createScheduledSend } from "../scheduled-send/service";
+import {
+  createScheduledSend,
+  validateScheduledSendTime,
+} from "../scheduled-send/service";
 import type { AutonomousContext, AutonomousTool } from "./autonomous-tools";
+import { agentOperationId } from "./catalog";
 
 export const autonomousSendCapabilities = {
   draft_mail: {
@@ -157,14 +161,25 @@ const loadQuotedFiles = async (
     return content;
   }
   if (
+    provider === "managed" &&
     assets.reduce((total, asset) => total + asset.size, 0) >
-    MAX_SEND_PAYLOAD_BYTES
+      MAX_SEND_PAYLOAD_BYTES
   ) {
     throw new ORPCError("PAYLOAD_TOO_LARGE", {
       message: "These files are too large to send automatically.",
     });
   }
   const files = new Map<string, File>();
+  let total = 0;
+  const store = (id: string, file: File) => {
+    total += file.size;
+    if (total > MAX_SEND_PAYLOAD_BYTES) {
+      throw new ORPCError("PAYLOAD_TOO_LARGE", {
+        message: "These files are too large to send automatically.",
+      });
+    }
+    files.set(id, file);
+  };
   if (provider === "managed") {
     const stored = await getManagedMessageAttachments({
       attachmentIds: assets.map((asset) => asset.gmailAttachmentId),
@@ -173,32 +188,36 @@ const loadQuotedFiles = async (
       userId: context.userId,
     });
     for (const { attachmentId, file } of stored) {
-      files.set(attachmentId, file);
+      store(attachmentId, file);
     }
   } else {
-    for (const asset of assets) {
-      const { file } = await queriesMailOperations.getAttachment({
-        context,
-        input: {
-          attachmentId: asset.gmailAttachmentId,
-          fileName: asset.name,
-          mailboxId,
-          messageId: message.id,
-          mimeType: asset.mimeType,
-        },
-      });
-      files.set(asset.gmailAttachmentId, file);
+    for (let index = 0; index < assets.length; index += 2) {
+      await Promise.all(
+        assets.slice(index, index + 2).map(async (asset) => {
+          const { file } = await queriesMailOperations.getAttachment({
+            context,
+            input: {
+              attachmentId: asset.gmailAttachmentId,
+              fileName: asset.name,
+              mailboxId,
+              messageId: message.id,
+              mimeType: asset.mimeType,
+            },
+          });
+          store(asset.gmailAttachmentId, file);
+        })
+      );
     }
   }
   const attach = <T extends (typeof assets)[number]>(asset: T) => {
     const file = files.get(asset.gmailAttachmentId);
-    if (!file || file.size !== asset.size) {
+    if (!file || (file.size === 0 && asset.size > 0)) {
       throw new ORPCError("CONFLICT", {
         message:
           "An original attachment is unavailable. The message was not sent.",
       });
     }
-    return { ...asset, file };
+    return { ...asset, file, size: file.size };
   };
   return {
     attachments: content.attachments.map(attach),
@@ -305,14 +324,18 @@ const prepareSend = (input: AutonomousContext, outgoing: Outgoing) => {
               ? { ...message, attachments: [] }
               : message,
         });
-  const digest = hashRequest({
-    mailboxId,
-    operation: outgoing.kind,
-    runId: input.runId,
-  });
-  const sendOperationId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+  const sendOperationId = agentOperationId(
+    hashRequest({
+      mailboxId,
+      operation: outgoing.kind,
+      runId: input.runId,
+    })
+  );
   return {
-    execute: async () => {
+    preflight: async () => {
+      if (outgoing.kind === "schedule_mail") {
+        validateScheduledSendTime(outgoing.sendAt);
+      }
       const provider = await checkSource(input, outgoing.kind);
       const files = await loadQuotedFiles(input, content, provider);
       const composed = {
@@ -329,37 +352,43 @@ const prepareSend = (input: AutonomousContext, outgoing: Outgoing) => {
         subject: content.subject,
         updatedAt: Date.now(),
       };
-      if (authored) {
-        await recordAiGeneratedMailBody({
-          bodyText: authored,
-          mailboxId,
-          userId: context.userId,
-        });
-      }
-      await input.assertActive();
-      input.signal.throwIfAborted();
-      if (draft) {
-        const saved = await withMailUpdate(
-          async (
-            request: Parameters<typeof composeMailOperations.saveDraft>[0]
-          ) =>
-            await composeMailOperations.saveDraft({
-              ...request,
-              privateContext: true,
-            }),
-          "mailbox.changed",
-          { trackedByManaged: true }
-        )({
-          context,
-          input: {
-            draft: composeSaveDraftInputSchema.parse(composed),
+      const recordAuthorship = async () => {
+        if (authored) {
+          await recordAiGeneratedMailBody({
+            bodyText: authored,
             mailboxId,
-          },
-        });
-        if (!saved.draftId) {
-          throw new Error("The mailbox did not confirm the draft.");
+            userId: context.userId,
+          });
         }
-        return { draftId: saved.draftId, status: "draft_saved" };
+        await input.assertActive();
+        input.signal.throwIfAborted();
+      };
+      if (draft) {
+        const draftInput = composeSaveDraftInputSchema.parse(composed);
+        return async () => {
+          await recordAuthorship();
+          const saved = await withMailUpdate(
+            async (
+              request: Parameters<typeof composeMailOperations.saveDraft>[0]
+            ) =>
+              await composeMailOperations.saveDraft({
+                ...request,
+                privateContext: true,
+              }),
+            "mailbox.changed",
+            { trackedByManaged: true }
+          )({
+            context,
+            input: {
+              draft: draftInput,
+              mailboxId,
+            },
+          });
+          if (!saved.draftId) {
+            throw new Error("The mailbox did not confirm the draft.");
+          }
+          return { draftId: saved.draftId, status: "draft_saved" };
+        };
       }
       const envelope = composeMessageInputSchema.parse({
         ...composed,
@@ -372,37 +401,40 @@ const prepareSend = (input: AutonomousContext, outgoing: Outgoing) => {
         ],
         sendOperationId,
       });
-      if (outgoing.kind === "schedule_mail") {
-        const scheduled = await createScheduledSend({
+      return async () => {
+        await recordAuthorship();
+        if (outgoing.kind === "schedule_mail") {
+          const scheduled = await createScheduledSend({
+            mailboxId,
+            message: envelope,
+            sendAt: outgoing.sendAt,
+            timeZone: outgoing.timeZone,
+            userId: context.userId,
+          });
+          if (
+            scheduled.status !== "scheduled" ||
+            !scheduled.id ||
+            Date.parse(scheduled.sendAt) !== Date.parse(outgoing.sendAt)
+          ) {
+            throw new Error("The mailbox did not confirm the schedule.");
+          }
+          return {
+            id: scheduled.id,
+            sendAt: scheduled.sendAt,
+            status: "scheduled",
+          };
+        }
+        const sent = await dispatchOrdinaryMail({
+          allowUndoHold: false,
+          context: { ...context, db },
           mailboxId,
           message: envelope,
-          sendAt: outgoing.sendAt,
-          timeZone: outgoing.timeZone,
-          userId: context.userId,
         });
-        if (
-          scheduled.status !== "scheduled" ||
-          !scheduled.id ||
-          Date.parse(scheduled.sendAt) !== Date.parse(outgoing.sendAt)
-        ) {
-          throw new Error("The mailbox did not confirm the schedule.");
+        if (sent.status !== "accepted" || !sent.id) {
+          throw new Error("The mailbox did not confirm the send.");
         }
-        return {
-          id: scheduled.id,
-          sendAt: scheduled.sendAt,
-          status: "scheduled",
-        };
-      }
-      const sent = await dispatchOrdinaryMail({
-        allowUndoHold: false,
-        context: { ...context, db },
-        mailboxId,
-        message: envelope,
-      });
-      if (sent.status !== "accepted" || !sent.id) {
-        throw new Error("The mailbox did not confirm the send.");
-      }
-      return { id: sent.id, status: "sent" };
+        return { id: sent.id, status: "sent" };
+      };
     },
     review: {
       ...(outgoing.kind === "schedule_mail" && {

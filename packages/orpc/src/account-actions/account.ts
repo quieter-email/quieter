@@ -437,232 +437,34 @@ export const getAccountActionInput = async (action: string) => {
   );
 };
 
-export const registerAccountActionTools = (
-  registrar: AccountActionRegistrar,
-  options: AccountActionApproval & {
-    account: { access?: McpAccess; id: string };
-    context: OrpcContext | (() => OrpcContext);
-    mailOnly?: boolean;
-    webOrigin: string;
-  }
+type AccountRunnerOptions = AccountActionApproval & {
+  account: { access?: McpAccess; id: string };
+  context: OrpcContext | (() => OrpcContext);
+  mailOnly?: boolean;
+  webOrigin: string;
+};
+
+export const createAccountActionRunner = (
+  options: AccountRunnerOptions & {
+    deferChange?: (dispatch: () => Promise<ActionResult>) => ActionResult;
+  },
+  directActions?: ReadonlyMap<string, unknown>
 ) => {
   const { account, mailOnly, webOrigin } = options;
   const { access } = account;
-  const canUseTransactionalTools =
-    mailOnly !== true &&
-    (access === undefined || access.mailboxes.kind === "all");
   const availableActions = getAccountActionCatalog(access, mailOnly);
   const usesAppConfirmation = options.confirmChange !== undefined;
-  const directActions = new Map<
-    string,
-    {
-      action: string;
-      description: string;
-      domain: string;
-      inputSchema: z.ZodObject;
-      tool: string;
-    }
-  >(
-    Object.entries(bulkMailTools).map(([tool, config]) => [
-      tool,
-      {
-        action: tool,
-        description: config.description,
-        domain: "mail",
-        inputSchema:
-          usesAppConfirmation && tool === "prepare_bulk_mail"
-            ? chatBulkMailPrepareSchema
-            : config.inputSchema,
-        tool,
-      },
-    ])
-  );
-  if (canUseTransactionalTools) {
-    const transactionalRegistrar: AccountActionRegistrar = {
-      registerTool(action, config, handler) {
-        registrar.registerTool(action, config, handler);
-        const chatTool =
-          config.annotations.readOnlyHint === true
-            ? "quieter_read"
-            : "quieter_preview_change";
-        directActions.set(action, {
-          action,
-          description: config.description,
-          domain: "transactional",
-          inputSchema: config.inputSchema,
-          tool: usesAppConfirmation ? chatTool : action,
-        });
-      },
-    };
-    const transactionalAccess = {
-      ...(options.confirmChange === undefined
-        ? { principal: options.principal }
-        : { confirmChange: options.confirmChange }),
-      mcpPermissions: access?.permissions,
-      userId: account.id,
-    };
-    if (access?.permissions.send !== false) {
-      registerTransactionalMailSendTool(
-        transactionalRegistrar,
-        transactionalAccess
-      );
-    }
-    registerTransactionalMailDeliveryTools(
-      transactionalRegistrar,
-      transactionalAccess
-    );
-  }
-  const guide =
-    mailOnly === true
-      ? { text: mcpMailWorkflowGuide, uri: workflowGuideUri }
-      : { text: mcpWorkflowGuide, uri: workflowGuideUri };
   const toolForPolicy = (policy: ActionPolicy) =>
     usesAppConfirmation && policy !== "read"
       ? "quieter_change"
       : toolsByPolicy[policy];
-
-  const describeAction = async (action: string) => {
-    const direct = directActions.get(action);
-    if (direct !== undefined) {
-      return {
-        ...direct,
-        inputSchema: describeInput(action, direct.inputSchema),
-      };
-    }
-    const entry = availableActions.get(action);
-    if (entry === undefined) {
-      return null;
-    }
-    return {
-      ...entry,
-      inputSchema: await getAccountActionInput(action),
-      ...(!usesAppConfirmation && entry.policy === "send"
-        ? { approval: mcpSendApproval }
-        : {}),
-      tool:
-        usesAppConfirmation && entry.policy !== "read"
-          ? "quieter_preview_change"
-          : toolsByPolicy[entry.policy],
-      ...(!usesAppConfirmation && entry.policy === "mail_change"
-        ? { sensitiveTool: "quieter_sensitive_change" }
-        : {}),
-    };
-  };
-
-  registrar.registerTool(
-    "quieter_find_actions",
-    {
-      annotations: { openWorldHint: false, readOnlyHint: true },
-      description:
-        "Find Quieter actions. Use domain or query to search. Pass action for one input schema or actions for up to 10. Omit all arguments for domains and the workflow guide.",
-      inputSchema: searchActionsSchema,
-      title: "Find Quieter actions",
-    },
-    async ({ action, actions: requestedActions, domain, query }) => {
-      if (action !== undefined) {
-        const description = await describeAction(action);
-        return description === null
-          ? errorResult(
-              "Unknown action. Search the action catalog for its exact name."
-            )
-          : toResult(description);
-      }
-      if (requestedActions !== undefined) {
-        const names = [...new Set(requestedActions)];
-        const descriptions = await Promise.all(names.map(describeAction));
-        return toResult({
-          actions: descriptions.filter((description) => description !== null),
-          unavailable: names.filter((_, index) => descriptions[index] === null),
-        });
-      }
-      if (domain === undefined && !query) {
-        return toResult({
-          domains: [
-            ...new Set(
-              [...availableActions.values()].map((entry) => entry.domain)
-            ),
-            ...(canUseTransactionalTools ? ["transactional"] : []),
-          ],
-          guide: usesAppConfirmation ? { text: chatWorkflowGuide } : guide,
-          startWith: [
-            "mail.listMailboxes",
-            "mail.listThreads",
-            "mail.getThread",
-            ...(mailOnly === true ? [] : ["team.list"]),
-          ],
-          ...(canUseTransactionalTools
-            ? {
-                transactionalTools: usesAppConfirmation
-                  ? "Discover transactional actions by name and use the read or preview tool."
-                  : "Use the transactional_* tools for API sends, delivery, and suppressions.",
-              }
-            : {}),
-        });
-      }
-      const words = actionWords(query ?? "").filter(
-        (word) => !searchStopWords.has(word)
-      );
-      const candidates = [
-        ...[...availableActions.values()].map((entry) => ({
-          ...entry,
-          tool:
-            usesAppConfirmation && entry.policy !== "read"
-              ? "quieter_preview_change"
-              : toolsByPolicy[entry.policy],
-        })),
-        ...[...directActions.values()].map(
-          ({ inputSchema: _schema, ...entry }) => entry
-        ),
-      ].filter(
-        (entry) =>
-          domain === undefined ||
-          entry.domain.toLowerCase() === domain.toLowerCase()
-      );
-      const exact = candidates.find(
-        (entry) => entry.action.toLowerCase() === query?.toLowerCase()
-      );
-      if (exact) {
-        return toResult({ actions: [await describeAction(exact.action)] });
-      }
-      const matches = candidates
-        .map((entry) => {
-          const tokens = new Set(
-            actionWords(`${entry.action} ${entry.description}`)
-          );
-          let score = 0;
-          for (const word of words) {
-            const alias = searchAliases.get(word);
-            if (
-              tokens.has(word) ||
-              (alias !== undefined && tokens.has(alias))
-            ) {
-              score += 1;
-            }
-          }
-          return { entry, score };
-        })
-        .filter(({ score }) => words.length === 0 || score > 0)
-        .toSorted((left, right) => right.score - left.score);
-      const actions = (words.length === 0 ? matches : matches.slice(0, 20)).map(
-        ({ entry }) => entry
-      );
-      return toResult({
-        actions,
-        hint:
-          actions.length === 0
-            ? "Try another term or call without filters to see all domains."
-            : `For the full input schema, call quieter_find_actions(${JSON.stringify({ action: actions[0]?.action })}).`,
-      });
-    }
-  );
-
-  const run = async (
+  return async (
     tool: (typeof toolsByPolicy)[ActionPolicy],
     args: z.infer<typeof changeInputSchema>
   ): Promise<ActionResult> => {
     const entry = availableActions.get(args.action);
     if (entry === undefined) {
-      if (directActions.has(args.action)) {
+      if (directActions?.has(args.action) === true) {
         return errorResult(`Call ${args.action} directly for this action.`);
       }
       return errorResult("Unknown action. Use quieter_find_actions first.");
@@ -808,62 +610,68 @@ export const registerAccountActionTools = (
         }
       }
 
-      if ("handler" in operation) {
-        return toResult(await operation.handler(account, input));
-      }
-      if (args.action === "connectors.startConnection") {
-        const { provider } = z.object({ provider: z.string() }).parse(parsed);
-        const url = new URL("/settings", webOrigin);
-        url.search = new URLSearchParams({
-          connectorProvider: provider,
-          tab: "connectors",
-        }).toString();
-        return toResult({
-          authorizationUrl: url.href,
-          completeInBrowser: true,
-        });
-      }
-      const result = await operation.run(
-        args.action === "mail.listThreads" ? parsed : input,
-        context
-      );
-      if (
-        args.action === "mail.getComposeSendStatus" &&
-        uncertainSendSchema.safeParse(result).success
-      ) {
-        return toResult({
-          message:
-            "The send may still complete. Check Sent and call mail.getComposeSendStatus again. If the result stays unknown and the message is absent, retry only the original request with the same mailboxId and sendOperationId.",
-          status: "unknown",
-        });
-      }
-      if (args.action === "agentInboxes.provision") {
-        const { credentialId } = z
-          .object({ credentialId: z.uuid() })
-          .parse(result);
-        const { organizationId } = z
-          .object({ organizationId: z.string() })
-          .parse(parsed);
-        const url = new URL("/settings", webOrigin);
-        url.search = new URLSearchParams({
-          agentKeyId: credentialId,
-          organizationId,
-          organizationView: "agent-inboxes",
-          tab: "organization",
-        }).toString();
-        return toResult({ credentialId, webUrl: url.href });
-      }
-      if (args.action === "mail.getAttachment") {
-        return toResult(
-          await serializeMailAttachment(
-            result,
-            input,
-            webOrigin,
-            usesAppConfirmation ? CHAT_INLINE_ATTACHMENT_BYTES : undefined
-          )
+      const dispatch = async () => {
+        if ("handler" in operation) {
+          return toResult(await operation.handler(account, input));
+        }
+        if (args.action === "connectors.startConnection") {
+          const { provider } = z.object({ provider: z.string() }).parse(parsed);
+          const url = new URL("/settings", webOrigin);
+          url.search = new URLSearchParams({
+            connectorProvider: provider,
+            tab: "connectors",
+          }).toString();
+          return toResult({
+            authorizationUrl: url.href,
+            completeInBrowser: true,
+          });
+        }
+        const result = await operation.run(
+          args.action === "mail.listThreads" ? parsed : input,
+          context
         );
+        if (
+          args.action === "mail.getComposeSendStatus" &&
+          uncertainSendSchema.safeParse(result).success
+        ) {
+          return toResult({
+            message:
+              "The send may still complete. Check Sent and call mail.getComposeSendStatus again. If the result stays unknown and the message is absent, retry only the original request with the same mailboxId and sendOperationId.",
+            status: "unknown",
+          });
+        }
+        if (args.action === "agentInboxes.provision") {
+          const { credentialId } = z
+            .object({ credentialId: z.uuid() })
+            .parse(result);
+          const { organizationId } = z
+            .object({ organizationId: z.string() })
+            .parse(parsed);
+          const url = new URL("/settings", webOrigin);
+          url.search = new URLSearchParams({
+            agentKeyId: credentialId,
+            organizationId,
+            organizationView: "agent-inboxes",
+            tab: "organization",
+          }).toString();
+          return toResult({ credentialId, webUrl: url.href });
+        }
+        if (args.action === "mail.getAttachment") {
+          return toResult(
+            await serializeMailAttachment(
+              result,
+              input,
+              webOrigin,
+              usesAppConfirmation ? CHAT_INLINE_ATTACHMENT_BYTES : undefined
+            )
+          );
+        }
+        return toResult(withMailLinks(args.action, input, result, webOrigin));
+      };
+      if (policy !== "read" && options.deferChange) {
+        return options.deferChange(dispatch);
       }
-      return toResult(withMailLinks(args.action, input, result, webOrigin));
+      return await dispatch();
     } catch (error) {
       if (error instanceof ORPCError && error.status < 500) {
         return errorResult(error.message);
@@ -896,7 +704,218 @@ export const registerAccountActionTools = (
       return errorResult("Quieter could not complete this action. Try again.");
     }
   };
+};
 
+export const registerAccountActionTools = (
+  registrar: AccountActionRegistrar,
+  options: AccountRunnerOptions
+) => {
+  const { account, mailOnly } = options;
+  const { access } = account;
+  const canUseTransactionalTools =
+    mailOnly !== true &&
+    (access === undefined || access.mailboxes.kind === "all");
+  const availableActions = getAccountActionCatalog(access, mailOnly);
+  const usesAppConfirmation = options.confirmChange !== undefined;
+  const directActions = new Map<
+    string,
+    {
+      action: string;
+      description: string;
+      domain: string;
+      inputSchema: z.ZodObject;
+      tool: string;
+    }
+  >(
+    Object.entries(bulkMailTools).map(([tool, config]) => [
+      tool,
+      {
+        action: tool,
+        description: config.description,
+        domain: "mail",
+        inputSchema:
+          usesAppConfirmation && tool === "prepare_bulk_mail"
+            ? chatBulkMailPrepareSchema
+            : config.inputSchema,
+        tool,
+      },
+    ])
+  );
+  if (canUseTransactionalTools) {
+    const transactionalRegistrar: AccountActionRegistrar = {
+      registerTool(action, config, handler) {
+        registrar.registerTool(action, config, handler);
+        const chatTool =
+          config.annotations.readOnlyHint === true
+            ? "quieter_read"
+            : "quieter_preview_change";
+        directActions.set(action, {
+          action,
+          description: config.description,
+          domain: "transactional",
+          inputSchema: config.inputSchema,
+          tool: usesAppConfirmation ? chatTool : action,
+        });
+      },
+    };
+    const transactionalAccess = {
+      ...(options.confirmChange === undefined
+        ? { principal: options.principal }
+        : { confirmChange: options.confirmChange }),
+      mcpPermissions: access?.permissions,
+      userId: account.id,
+    };
+    if (access?.permissions.send !== false) {
+      registerTransactionalMailSendTool(
+        transactionalRegistrar,
+        transactionalAccess
+      );
+    }
+    registerTransactionalMailDeliveryTools(
+      transactionalRegistrar,
+      transactionalAccess
+    );
+  }
+  const guide =
+    mailOnly === true
+      ? { text: mcpMailWorkflowGuide, uri: workflowGuideUri }
+      : { text: mcpWorkflowGuide, uri: workflowGuideUri };
+  const describeAction = async (action: string) => {
+    const direct = directActions.get(action);
+    if (direct !== undefined) {
+      return {
+        ...direct,
+        inputSchema: describeInput(action, direct.inputSchema),
+      };
+    }
+    const entry = availableActions.get(action);
+    if (entry === undefined) {
+      return null;
+    }
+    return {
+      ...entry,
+      inputSchema: await getAccountActionInput(action),
+      ...(!usesAppConfirmation && entry.policy === "send"
+        ? { approval: mcpSendApproval }
+        : {}),
+      tool:
+        usesAppConfirmation && entry.policy !== "read"
+          ? "quieter_preview_change"
+          : toolsByPolicy[entry.policy],
+      ...(!usesAppConfirmation && entry.policy === "mail_change"
+        ? { sensitiveTool: "quieter_sensitive_change" }
+        : {}),
+    };
+  };
+
+  registrar.registerTool(
+    "quieter_find_actions",
+    {
+      annotations: { openWorldHint: false, readOnlyHint: true },
+      description:
+        "Find Quieter actions. Use domain or query to search. Pass action for one input schema or actions for up to 10. Omit all arguments for domains and the workflow guide.",
+      inputSchema: searchActionsSchema,
+      title: "Find Quieter actions",
+    },
+    async ({ action, actions: requestedActions, domain, query }) => {
+      if (action !== undefined) {
+        const description = await describeAction(action);
+        return description === null
+          ? errorResult(
+              "Unknown action. Search the action catalog for its exact name."
+            )
+          : toResult(description);
+      }
+      if (requestedActions !== undefined) {
+        const names = [...new Set(requestedActions)];
+        const descriptions = await Promise.all(names.map(describeAction));
+        return toResult({
+          actions: descriptions.filter((description) => description !== null),
+          unavailable: names.filter((_, index) => descriptions[index] === null),
+        });
+      }
+      if (domain === undefined && !query) {
+        return toResult({
+          domains: [
+            ...new Set(
+              [...availableActions.values()].map((entry) => entry.domain)
+            ),
+            ...(canUseTransactionalTools ? ["transactional"] : []),
+          ],
+          guide: usesAppConfirmation ? { text: chatWorkflowGuide } : guide,
+          startWith: [
+            "mail.listMailboxes",
+            "mail.listThreads",
+            "mail.getThread",
+            ...(mailOnly === true ? [] : ["team.list"]),
+          ],
+          ...(canUseTransactionalTools
+            ? {
+                transactionalTools: usesAppConfirmation
+                  ? "Discover transactional actions by name and use the read or preview tool."
+                  : "Use the transactional_* tools for API sends, delivery, and suppressions.",
+              }
+            : {}),
+        });
+      }
+      const words = actionWords(query ?? "").filter(
+        (word) => !searchStopWords.has(word)
+      );
+      const candidates = [
+        ...[...availableActions.values()].map((entry) => ({
+          ...entry,
+          tool:
+            usesAppConfirmation && entry.policy !== "read"
+              ? "quieter_preview_change"
+              : toolsByPolicy[entry.policy],
+        })),
+        ...[...directActions.values()].map(
+          ({ inputSchema: _schema, ...entry }) => entry
+        ),
+      ].filter(
+        (entry) =>
+          domain === undefined ||
+          entry.domain.toLowerCase() === domain.toLowerCase()
+      );
+      const exact = candidates.find(
+        (entry) => entry.action.toLowerCase() === query?.toLowerCase()
+      );
+      if (exact) {
+        return toResult({ actions: [await describeAction(exact.action)] });
+      }
+      const matches = candidates
+        .map((entry) => {
+          const tokens = new Set(
+            actionWords(`${entry.action} ${entry.description}`)
+          );
+          let score = 0;
+          for (const word of words) {
+            const alias = searchAliases.get(word);
+            if (
+              tokens.has(word) ||
+              (alias !== undefined && tokens.has(alias))
+            ) {
+              score += 1;
+            }
+          }
+          return { entry, score };
+        })
+        .filter(({ score }) => words.length === 0 || score > 0)
+        .toSorted((left, right) => right.score - left.score);
+      const actions = (words.length === 0 ? matches : matches.slice(0, 20)).map(
+        ({ entry }) => entry
+      );
+      return toResult({
+        actions,
+        hint:
+          actions.length === 0
+            ? "Try another term or call without filters to see all domains."
+            : `For the full input schema, call quieter_find_actions(${JSON.stringify({ action: actions[0]?.action })}).`,
+      });
+    }
+  );
+
+  const run = createAccountActionRunner(options, directActions);
   registrar.registerTool(
     "quieter_read",
     {

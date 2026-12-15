@@ -54,10 +54,11 @@ export type AutonomousContext = {
 };
 
 type Automation = NonNullable<ActionSpecification["automation"]>;
-type PreparedOperation = {
-  review: unknown;
-  execute: () => Promise<unknown>;
-};
+type Dispatch = () => Promise<unknown>;
+type PreparedOperation = { review: unknown } & (
+  | { execute: Dispatch }
+  | { preflight: () => Promise<Dispatch> }
+);
 
 export type AutonomousTool = Automation["tools"][number] & {
   description: string;

@@ -732,7 +732,10 @@ export const countScheduledSends = async (scope: {
   return rows.length;
 };
 
-export const getScheduledSendSummary = async (scope: ScheduledSendScope) => {
+export const getScheduledSendSummary = async (
+  scope: ScheduledSendScope,
+  rescheduleAt?: string
+) => {
   await assertAccessibleMailbox(scope);
   const row = await getScopedSend(scope);
   if (row === null || row.deliveryKind !== "scheduled") {
@@ -740,7 +743,10 @@ export const getScheduledSendSummary = async (scope: ScheduledSendScope) => {
       message: "This scheduled message is no longer available.",
     });
   }
-  const { recipients } = await readPayload(row);
+  const { recipients, followUpReminder } = await readPayload(row);
+  if (rescheduleAt !== undefined) {
+    validateScheduledSendTime(rescheduleAt, followUpReminder?.dueAt);
+  }
   return {
     id: row.id,
     recipients,

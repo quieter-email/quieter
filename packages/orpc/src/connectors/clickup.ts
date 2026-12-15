@@ -191,6 +191,7 @@ export const listClickUpWorkspacesForUser = async (input: {
 export const callClickUpTool = async (input: {
   arguments: Record<string, unknown>;
   connectionId: string;
+  preserveStructuredLists?: boolean;
   signal?: AbortSignal;
   toolName: string;
   userId: string;
@@ -211,6 +212,7 @@ export const callClickUpTool = async (input: {
       userId: input.userId,
     },
     async (accessToken, signal) => {
+      const preserveStructuredLists = input.preserveStructuredLists === true;
       const authorization = { accessToken, baseUrl: CLICKUP_API_URL, signal };
       switch (input.toolName) {
         case "list_workspaces": {
@@ -264,13 +266,14 @@ export const callClickUpTool = async (input: {
               path: `${path}?archived=false`,
             })
           );
-          return boundTaskToolOutput({
-            lists: value.lists.map((item) => ({
-              id: String(item.id),
-              name: item.name,
-              statuses: item.statuses?.map((status) => status.status),
-            })),
-          });
+          const lists = value.lists.map((item) => ({
+            id: String(item.id),
+            name: item.name,
+            statuses: item.statuses?.map((status) => status.status),
+          }));
+          return preserveStructuredLists
+            ? { lists }
+            : boundTaskToolOutput({ lists });
         }
         case "list_tasks": {
           const args = listTasksInput.parse(input.arguments);
@@ -301,8 +304,10 @@ export const callClickUpTool = async (input: {
             tasks: value.tasks.map((task) => ({
               dueDate: task.due_date ?? undefined,
               id: task.id,
-              name: task.name.slice(0, 200),
-              nameTruncated: task.name.length > 200,
+              name: preserveStructuredLists
+                ? task.name
+                : task.name.slice(0, 200),
+              nameTruncated: !preserveStructuredLists && task.name.length > 200,
               status: task.status?.status.slice(0, 100),
             })),
           };
