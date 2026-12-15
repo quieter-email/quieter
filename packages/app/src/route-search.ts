@@ -102,7 +102,7 @@ const connectorOAuthRetry = connectorOAuthRetryTicketSchema
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid callback values are omitted from the parsed URL.
   .catch(undefined);
 
-export const mailboxSearchSchema = z.object({
+const mailboxSearchFields = z.object({
   bulkJobId: optionalMinLengthSearchString(),
   calendarConnectionId: optionalMinLengthSearchString(),
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Zod requires an explicit fallback for invalid optional URL fields.
@@ -119,7 +119,7 @@ export const mailboxSearchSchema = z.object({
   connectorRetry: connectorOAuthRetry,
   gmail: z.enum(["already_connected", "connected", "error"]).optional(),
   gmailLink: optionalLiteralSearchValue("complete"),
-  mailbox: mailboxSearchCategory(),
+  mailbox: mailboxSearchCategory().optional(),
   mailboxId: optionalMinLengthSearchString(),
   mailto: optionalMinLengthSearchString(),
   messageId: optionalMinLengthSearchString(),
@@ -132,6 +132,24 @@ export const mailboxSearchSchema = z.object({
   threadId: optionalMinLengthSearchString(),
   view: mailboxWorkspaceViewSearch(),
   workspace: optionalLiteralSearchValue("calendar"),
+});
+
+export const mailboxSearchSchema = mailboxSearchFields.transform((search) => {
+  if (
+    search.mailboxId &&
+    search.messageId &&
+    search.threadId &&
+    !search.query &&
+    !search.view &&
+    !search.workspace &&
+    !search.compose &&
+    !search.chatId &&
+    !search.reminderId &&
+    !search.bulkJobId
+  ) {
+    return search;
+  }
+  return { ...search, mailbox: search.mailbox ?? "inbox" };
 });
 
 export const isWorkspaceStart = (

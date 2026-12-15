@@ -449,7 +449,12 @@ export const isMessageExcludedFromMailbox = (
 
 export const getMessageWebUrl = (
   webOrigin: string,
-  reference: { mailboxId: string; messageId: string; threadId: string }
+  reference: {
+    mailbox?: MailCategory;
+    mailboxId: string;
+    messageId: string;
+    threadId: string;
+  }
 ): string => {
   const url = new URL("/", webOrigin);
   url.search = new URLSearchParams(reference).toString();

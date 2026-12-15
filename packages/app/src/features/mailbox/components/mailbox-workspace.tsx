@@ -46,6 +46,7 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import { isWorkspaceStart, resolveWorkspace } from "@quieter/app/route-search";
 import { appRuntime } from "@quieter/app/runtime";
 import { toast } from "@quieter/ui/toast";
@@ -67,6 +68,7 @@ import {
 
 import { AuthorizedSessionContext } from "../../../components/authorized-session-context";
 import { useMailActionUndo } from "./mail-action-undo";
+import { MessageLinkRedirect } from "./mailbox-workspace/message-link-redirect";
 import {
   isMailboxSupportedByProvider,
   useMailboxCommands,
@@ -972,7 +974,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   const { excludedIds } = useUnifiedInboxPreferences(user.id ?? "");
   const session = useContext(AuthorizedSessionContext);
   const {
-    activeMailbox: requestedMailbox,
+    activeMailbox: routeMailbox,
     chatId,
     compose,
     gmailLink,
@@ -1015,6 +1017,15 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     mailboxId,
     queryClient,
   });
+  const linkedMessage = inboxRouteApi.useSearch({
+    select: (search) =>
+      search.mailbox === undefined && search.messageId && search.threadId
+        ? { messageId: search.messageId, threadId: search.threadId }
+        : null,
+    structuralSharing: true,
+  });
+  const requestedMailbox =
+    linkedMessage && selectedMailboxProvider === "api" ? "sent" : routeMailbox;
   const openConsole =
     !isSandboxMode &&
     opensDefaultMailbox &&
@@ -1276,6 +1287,16 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     composeWorkspace;
   if (!hasAuthorizedSession) {
     return null;
+  }
+
+  if (linkedMessage && mailboxId && selectedMailboxId === mailboxId) {
+    return (
+      <MessageLinkRedirect
+        mailboxId={mailboxId}
+        {...linkedMessage}
+        sentOnly={selectedMailboxProvider === "api"}
+      />
+    );
   }
 
   if (openConsole) {
