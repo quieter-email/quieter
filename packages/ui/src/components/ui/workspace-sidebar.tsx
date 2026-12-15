@@ -3,7 +3,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cn } from "@quieter/ui/cn";
 import { domMax, LazyMotion } from "motion/react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from "react";
 
 import { Button } from "./button";
@@ -181,15 +181,25 @@ const ResizableSidebar = ({
   children: (close?: () => void, mode?: DesktopSidebarMode) => ReactNode;
   label: string;
 }) => {
-  const [drag, setDrag] = useState<SidebarDrag | null>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const dragRef = useRef<SidebarDrag | null>(null);
+  const [dragMode, setDragMode] = useState<DesktopSidebarMode | null>(null);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const expandedWidth = Math.max(minWidth, Math.min(maxWidth, width));
-  const inRail = drag?.size?.collapsed ?? collapsed;
-  const mode = inRail ? "rail" : "expanded";
-  const displayWidth =
-    drag?.size?.width ?? (inRail ? railWidth : expandedWidth);
+  const displayWidth = collapsed ? railWidth : expandedWidth;
+  const mode = dragMode ?? (collapsed ? "rail" : "expanded");
   const sidebarStyle: CSSProperties & Record<"--sidebar-width", string> = {
     "--sidebar-width": `${displayWidth}px`,
+  };
+  const stopDrag = (handle: HTMLDivElement) => {
+    if (!dragRef.current) {
+      return;
+    }
+    dragRef.current = null;
+    sidebarRef.current?.style.removeProperty("width");
+    handle.ariaValueNow = String(Math.round(displayWidth));
+    setDragMode(null);
+    setTooltipOpen(false);
   };
 
   return (
@@ -197,17 +207,23 @@ const ResizableSidebar = ({
       aria-label={label}
       className={cn(
         "@container relative hidden h-full w-(--sidebar-width) shrink-0 overflow-hidden text-fg transition-[width] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none lg:flex",
-        { "transition-none": drag !== null }
+        { "transition-none": dragMode !== null }
       )}
       data-workspace-rail={mode}
+      ref={sidebarRef}
       style={sidebarStyle}
     >
-      <div className="flex h-full w-(--sidebar-width) shrink-0 flex-col">
+      <div
+        className={cn("flex h-full shrink-0 flex-col", {
+          "w-(--sidebar-width)": dragMode === null,
+          "w-full": dragMode !== null,
+        })}
+      >
         {children(undefined, mode)}
       </div>
       <Tooltip
         disableHoverablePopup
-        open={tooltipOpen || drag !== null}
+        open={tooltipOpen && dragMode === null}
         onOpenChange={setTooltipOpen}
         trackCursorAxis="both"
       >
@@ -221,7 +237,7 @@ const ResizableSidebar = ({
               aria-valuemax={maxWidth}
               aria-valuemin={railWidth}
               aria-valuenow={Math.round(displayWidth)}
-              aria-valuetext={inRail ? "Collapsed" : undefined}
+              aria-valuetext={mode === "rail" ? "Collapsed" : undefined}
               className="group/resize focus-inset absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize touch-none justify-end outline-none select-none"
               onMouseDown={(event) => {
                 // A moving edge can put a draggable navigation link under the initial press.
@@ -229,12 +245,12 @@ const ResizableSidebar = ({
                 event.currentTarget.focus({ preventScroll: true });
               }}
               onKeyDown={(event) => {
+                const drag = dragRef.current;
                 if (drag) {
                   if (event.key === "Escape") {
                     event.preventDefault();
                     event.currentTarget.releasePointerCapture(drag.pointerId);
-                    setDrag(null);
-                    setTooltipOpen(false);
+                    stopDrag(event.currentTarget);
                   }
                   return;
                 }
@@ -250,34 +266,48 @@ const ResizableSidebar = ({
                 }
               }}
               onPointerDown={(event) => {
-                if (event.button !== 0 || !event.isPrimary || drag) {
+                if (event.button !== 0 || !event.isPrimary || dragRef.current) {
                   return;
                 }
                 event.currentTarget.setPointerCapture(event.pointerId);
-                setDrag({
+                setDragMode(mode);
+                dragRef.current = {
                   pointerId: event.pointerId,
                   size: null,
-                  startWidth: mode === "rail" ? railWidth : expandedWidth,
+                  startWidth: displayWidth,
                   startX: event.clientX,
                   startY: event.clientY,
-                });
+                };
               }}
               onPointerMove={(event) => {
+                const drag = dragRef.current;
                 if (drag?.pointerId !== event.pointerId) {
                   return;
                 }
                 const size = dragSize(drag, event.clientX, event.clientY);
-                if (size) {
-                  setDrag({ ...drag, size });
+                if (
+                  !size ||
+                  size.width === drag.size?.width ||
+                  !sidebarRef.current
+                ) {
+                  return;
                 }
+                if (size.collapsed !== (drag.size?.collapsed ?? collapsed)) {
+                  setDragMode(size.collapsed ? "rail" : "expanded");
+                }
+                drag.size = size;
+                sidebarRef.current.style.width = `${size.width}px`;
+                event.currentTarget.ariaValueNow = String(
+                  Math.round(size.width)
+                );
               }}
               onPointerUp={(event) => {
+                const drag = dragRef.current;
                 if (drag?.pointerId !== event.pointerId) {
                   return;
                 }
                 const size = dragSize(drag, event.clientX, event.clientY);
-                setDrag(null);
-                setTooltipOpen(false);
+                stopDrag(event.currentTarget);
                 if (!size) {
                   onResize({ collapsed: !collapsed });
                 } else if (size.collapsed) {
@@ -289,15 +319,19 @@ const ResizableSidebar = ({
                   });
                 }
               }}
-              onLostPointerCapture={() => {
-                setDrag(null);
-                setTooltipOpen(false);
+              onLostPointerCapture={(event) => {
+                stopDrag(event.currentTarget);
               }}
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An interactive splitter needs a focusable range and pointer capture.
               role="separator"
               tabIndex={0}
             >
-              <span aria-hidden className={resizeHandleLineClassName} />
+              <span
+                aria-hidden
+                className={cn(resizeHandleLineClassName, {
+                  "opacity-100": dragMode !== null,
+                })}
+              />
             </div>
           }
         />
@@ -305,7 +339,7 @@ const ResizableSidebar = ({
           <div className="flex flex-col gap-1">
             <span>Drag to resize</span>
             <span className="flex items-center gap-2">
-              {inRail ? "Click to expand" : "Click to collapse"}
+              {mode === "rail" ? "Click to expand" : "Click to collapse"}
               {shortcut}
             </span>
           </div>
