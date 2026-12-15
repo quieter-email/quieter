@@ -220,7 +220,7 @@ export const MailListRowDetails = ({
       className={cn(
         "flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-x-clip",
         {
-          "@3xl:grid @3xl:grid-cols-[clamp(calc(var(--spacing)*32),17%,calc(var(--spacing)*46))_minmax(0,1fr)_minmax(0,14%)_minmax(0,11%)_calc(var(--spacing)*14)] @3xl:items-center @3xl:gap-3":
+          "@3xl:grid @3xl:grid-cols-[clamp(calc(var(--spacing)*32),17%,calc(var(--spacing)*46))_minmax(0,1fr)_minmax(0,14%)_fit-content(30%)_calc(var(--spacing)*14)] @3xl:items-center @3xl:gap-3":
             layout === "adaptive",
           "lg:gap-1": inset === "list",
         }

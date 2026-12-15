@@ -34,7 +34,7 @@ import { Input } from "@quieter/ui/input";
 import { Pill, PillButton } from "@quieter/ui/pill";
 import { Popover, PopoverContent, PopoverTitle } from "@quieter/ui/popover";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { createLabelGroupTree } from "../domain/label-group-tree";
@@ -96,6 +96,8 @@ const closedPicker: PickerState = {
   suggestionIds: [],
   suggestionsHydrated: false,
 };
+
+const rowLabelLimit = 3;
 
 const ConversationLabelsInner = ({
   appliedLabelIds,
@@ -242,10 +244,51 @@ const ConversationLabelsInner = ({
   const appliedLabels = resolvedLabels.filter(
     (label) => label.type === "user" && applied.has(label.id)
   );
+  const [rowCapacity, setRowCapacity] = useState(rowLabelLimit);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const labelCount = appliedLabels.length;
+  useLayoutEffect((): (() => void) | undefined => {
+    const strip = measureRef.current;
+    const counter = strip?.lastElementChild;
+    if (!strip || !counter) {
+      return undefined;
+    }
+
+    // Keep the full set in flow so hiding a label cannot shrink the measured slot.
+    const pills = [...strip.children].slice(0, -1);
+    const measure = () => {
+      const gap = Number(getComputedStyle(strip).columnGap.replace("px", ""));
+      const available = strip.getBoundingClientRect().width;
+      const countWidth = counter.getBoundingClientRect().width + gap;
+      let width = 0;
+      let capacity = 1;
+      for (const [index, pill] of pills.entries()) {
+        width += pill.getBoundingClientRect().width + (index === 0 ? 0 : gap);
+        const required = width + (index + 1 < labelCount ? countWidth : 0);
+        if (required <= available) {
+          capacity = index + 1;
+        }
+      }
+      setRowCapacity(capacity);
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    for (const child of strip.children) {
+      observer.observe(child);
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, [appliedLabelIds, isRow, labelCount, resolvedLabels]);
+
   if (appliedLabels.length === 0 && (!canEdit || (isRow && !open))) {
     return null;
   }
-  const visibleLabels = isRow ? appliedLabels.slice(0, 1) : appliedLabels;
+  const visibleLabels = isRow
+    ? appliedLabels.slice(0, rowCapacity)
+    : appliedLabels;
   const hiddenLabels = appliedLabels.slice(visibleLabels.length);
   const hiddenCount = hiddenLabels.length;
   const anchor = picker.anchorElement ?? addButtonElement ?? rowElement;
@@ -468,18 +511,22 @@ const ConversationLabelsInner = ({
         : "No matching labels.";
   }
 
+  const pillAppearance = {
+    chrome: labelStyle,
+    className: cn("min-w-0", {
+      "@3xl:max-w-36": layout === "adaptive",
+      "max-w-24": isRow,
+      "max-w-44": !isRow,
+    }),
+    shape: "round",
+    size: pillSize,
+  } as const;
   const renderPill = (label: MailboxLabel): ReactNode => {
     const appearance = {
-      chrome: labelStyle,
-      className: cn("min-w-0", {
-        "@3xl:max-w-36": layout === "adaptive",
-        "max-w-24 shrink": isRow,
-        "max-w-44": !isRow,
-      }),
+      ...pillAppearance,
+      className: cn(pillAppearance.className, { shrink: isRow }),
       customColor:
         label.color?.startsWith("#") === true ? label.color : undefined,
-      shape: "round",
-      size: pillSize,
       title: label.name,
       tone: mailboxLabelPillToneByColor[label.color ?? "gray"],
     } as const;
@@ -619,15 +666,43 @@ const ConversationLabelsInner = ({
       aria-label="Conversation labels"
       className={cn("min-w-0 items-center gap-1", {
         "flex flex-wrap": !isRow,
-        "hidden lg:flex @sm:flex": isRow,
+        "hidden grid-cols-1 lg:grid @sm:grid": isRow,
       })}
       ref={setRowElement}
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- A fieldset would imply form controls; this groups label chips.
       role="group"
     >
-      {visibleLabels.map(renderPill)}
-      {overflow}
-      {addButton}
+      {isRow && labelCount > 1 && (
+        <div
+          aria-hidden
+          className="invisible relative col-start-1 row-start-1 flex min-w-0 gap-1 overflow-hidden"
+          ref={measureRef}
+        >
+          {appliedLabels.slice(0, rowLabelLimit).map((label) => (
+            <Pill {...pillAppearance} key={label.id}>
+              <span className="truncate">{label.name}</span>
+            </Pill>
+          ))}
+          <Pill
+            chrome="none"
+            className={cn({ absolute: labelCount <= rowLabelLimit })}
+            size={pillSize}
+          >
+            +{Math.max(1, labelCount - rowLabelLimit)}
+          </Pill>
+        </div>
+      )}
+      <div
+        className={cn({
+          "col-start-1 row-start-1 flex min-w-0 items-center justify-end gap-1":
+            isRow,
+          contents: !isRow,
+        })}
+      >
+        {visibleLabels.map(renderPill)}
+        {overflow}
+        {addButton}
+      </div>
       {canEdit ? (
         <Popover
           onOpenChange={(nextOpen, details) => {
