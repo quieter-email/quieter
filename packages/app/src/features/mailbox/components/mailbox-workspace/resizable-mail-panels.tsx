@@ -53,6 +53,7 @@ const MailListResizeHandle = ({
   panelsWidth: number;
   width: number | undefined;
 }) => {
+  const [released, setReleased] = useState(false);
   const { initial, max, min } = getListWidths(panelsWidth);
   const clampWidth = (next: number) => Math.min(max, Math.max(min, next));
   const listWidth = clampWidth(width ?? initial);
@@ -97,13 +98,23 @@ const MailListResizeHandle = ({
       aria-valuemax={Math.round(max)}
       aria-valuemin={Math.round(min)}
       aria-valuenow={Math.round(drag?.width ?? listWidth)}
-      className="group/resize focus-inset absolute inset-y-0 right-0 z-20 col-start-1 col-end-2 hidden w-(--workspace-gutter) cursor-col-resize touch-none justify-center outline-none select-none lg:flex"
+      className={cn(
+        "focus-inset absolute inset-y-0 right-0 z-20 col-start-1 col-end-2 hidden w-(--workspace-gutter) cursor-col-resize touch-none justify-center outline-none select-none lg:flex",
+        { "group/resize": !released }
+      )}
       data-mail-list-resize
       onDoubleClick={() => {
         onResize();
       }}
+      onFocus={() => {
+        setReleased(false);
+      }}
       onKeyDown={handleKeyDown}
-      onLostPointerCapture={stopDrag}
+      onLostPointerCapture={(event) => {
+        event.currentTarget.blur();
+        setReleased(event.currentTarget.matches(":hover"));
+        stopDrag();
+      }}
       onMouseDown={(event) => {
         event.preventDefault();
         event.currentTarget.focus({ preventScroll: true });
@@ -119,6 +130,9 @@ const MailListResizeHandle = ({
           startX: event.clientX,
           width: null,
         });
+      }}
+      onPointerLeave={() => {
+        setReleased(false);
       }}
       onPointerMove={(event) => {
         if (drag?.pointerId !== event.pointerId) {
