@@ -1,4 +1,5 @@
 import {
+  composeHtmlHasVisibleContent,
   resolveComposeSnippetHtml,
   splitComposeQuote,
   textToComposeBodyHtml,
@@ -204,16 +205,18 @@ export const createComposeModel = (
 export const restoreComposeModel = (
   saved: RouterOutputs["mail"]["getDraft"]
 ): ComposeModel => {
-  const bodyText = saved.bodyText || readBodyText(saved);
+  const savedText = saved.bodyText || readBodyText(saved);
   const split =
     saved.draftAnchor && saved.bodyHtml
-      ? splitComposeQuote(saved.bodyHtml, bodyText)
+      ? splitComposeQuote(saved.bodyHtml, savedText)
       : undefined;
+  const bodyHtml = split?.bodyHtml ?? saved.bodyHtml;
+  const bodyText = split?.bodyText ?? savedText;
   return {
     draft: {
       ...saved,
-      bodyHtml: split?.bodyHtml ?? saved.bodyHtml,
-      bodyText: split?.bodyText ?? bodyText,
+      bodyHtml,
+      bodyText,
       localId: randomUUID(),
       saveStatus: "saved",
       updatedAt: Date.now(),
@@ -221,11 +224,10 @@ export const restoreComposeModel = (
     quote: split?.quote,
     recipientsUnavailable:
       "recipientsUnavailable" in saved && saved.recipientsUnavailable,
-    richText: Boolean(
-      (split?.bodyHtml ?? saved.bodyHtml) &&
-      (split?.bodyHtml ?? saved.bodyHtml) !==
-        textToComposeBodyHtml(split?.bodyText ?? bodyText)
-    ),
+    richText:
+      !!bodyHtml &&
+      bodyHtml !== textToComposeBodyHtml(bodyText) &&
+      composeHtmlHasVisibleContent(bodyHtml),
   };
 };
 

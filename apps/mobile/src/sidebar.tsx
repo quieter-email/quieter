@@ -211,14 +211,18 @@ export const Sidebar = ({
                 <Action label="Compose" icon="SquarePen" onPress={compose} />
               </View>
             )}
-            <Row
-              icon="Mails"
-              label="All inboxes"
-              selected={location.view === "unified"}
-              onPress={() => {
-                navigate({ view: "unified" });
-              }}
-            />
+            {mailboxes.some((item) =>
+              item.capabilities.categories.includes("inbox")
+            ) && (
+              <Row
+                icon="Mails"
+                label="All inboxes"
+                selected={location.view === "unified"}
+                onPress={() => {
+                  navigate({ view: "unified" });
+                }}
+              />
+            )}
             {folders.map(({ id, title, icon }, index) => {
               if (
                 (index >= 5 && !expanded && id !== current?.folder) ||

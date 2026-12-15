@@ -79,15 +79,18 @@ export const Workspace = ({
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(
     () => new Set(["Mail"])
   );
+  const defaultFolder = mailbox.capabilities.categories.includes("inbox")
+    ? "inbox"
+    : (mailbox.capabilities.categories[0] ?? "all");
   const [location, setLocation] = useState<Location>(
-    initialAllInboxes
+    initialAllInboxes &&
+      mailboxes.some(
+        (item) =>
+          item.connectionStatus === "connected" &&
+          item.capabilities.categories.includes("inbox")
+      )
       ? { view: "unified" }
-      : {
-          folder: mailbox.capabilities.categories.includes("inbox")
-            ? "inbox"
-            : (mailbox.capabilities.categories[0] ?? "all"),
-          view: "mail",
-        }
+      : { folder: defaultFolder, view: "mail" }
   );
   const [page, setPage] = useState<
     "settings" | "billing" | "reminders" | "tools"
@@ -356,7 +359,7 @@ export const Workspace = ({
             navigate={navigate}
             selectMailbox={(id) => {
               if (id === mailboxId && location.view === "unified") {
-                navigate({ folder: "inbox", view: "mail" });
+                navigate({ folder: defaultFolder, view: "mail" });
               } else {
                 closeDrawer();
               }

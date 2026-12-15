@@ -41,6 +41,7 @@ import {
   usePanGesture,
 } from "react-native-gesture-handler";
 import Animated, {
+  ReduceMotion,
   SlideInDown,
   useAnimatedStyle,
   useSharedValue,
@@ -134,7 +135,7 @@ export const Composer = (props: Props) => {
     return (
       <Animated.View
         accessibilityViewIsModal
-        entering={SlideInDown.duration(250)}
+        entering={SlideInDown.duration(250).reduceMotion(ReduceMotion.System)}
         style={StyleSheet.absoluteFill}
       >
         {content}
@@ -1184,16 +1185,18 @@ const Editor = ({
           ))}
         </ScrollView>
         {reconnect && (
-          <Action
-            label="Reconnect to keep editing"
-            onPress={() => {
-              openWeb({
-                mailboxId,
-                organizationId: mailbox.organizationId ?? undefined,
-                tab: "mailboxes",
-              });
-            }}
-          />
+          <View style={styles.content}>
+            <Action
+              label="Reconnect to keep editing"
+              onPress={() => {
+                openWeb({
+                  mailboxId,
+                  organizationId: mailbox.organizationId ?? undefined,
+                  tab: "mailboxes",
+                });
+              }}
+            />
+          </View>
         )}
         {conflict || error ? (
           <Text
