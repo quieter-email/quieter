@@ -1,6 +1,9 @@
 import {
   composeMessageInputSchema,
-  getUnresolvedSnippetFields,
+  composeSendFormValuesSchema,
+  getSnippetFieldLabel,
+  getSnippetMarkers,
+  resolveSnippetVariables,
 } from "@quieter/mail/compose/schema";
 import { composeSenderAddressSchema } from "@quieter/mail/compose/sender";
 import type { ScheduledSendTime } from "@quieter/mail/scheduled-send";
@@ -18,9 +21,11 @@ import { randomUUID } from "expo-crypto";
 import { getDocumentAsync } from "expo-document-picker";
 import { File as CacheFile, Paths } from "expo-file-system";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { ComponentRef } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -56,7 +61,9 @@ import type {
   ComposeTarget,
 } from "./compose-model";
 import {
+  copyComposeDraft,
   createComposeModel,
+  getSnippetContext,
   restoreComposeModel,
   composePayload,
 } from "./compose-model";
@@ -65,18 +72,12 @@ import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
 import type { Mailbox } from "./sidebar";
 
-export type ReplyAnchor = Pick<
-  NonNullable<ComposeDraft["draftAnchor"]>,
-  "sourceMessageId" | "sourceThreadId"
->;
-
 type Props = {
   client: MobileClient;
   mailbox: Mailbox;
   target: ComposeTarget;
   onClose: () => void;
-  onSent: (delivery: ComposeDelivery, reply?: ReplyAnchor) => void;
-  onConfirmed?: (reply?: ReplyAnchor) => void;
+  onSent: (delivery: ComposeDelivery) => void;
 };
 
 const titles = {
@@ -150,7 +151,6 @@ const Editor = ({
   target,
   onClose,
   onSent,
-  onConfirmed,
   close,
   initial,
 }: Props & {
@@ -180,13 +180,10 @@ const Editor = ({
   const [quoted, setQuoted] = useState(false);
   const [expanded, setExpanded] = useState(target.kind === "new");
   const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(false);
   const [uncertain, setUncertain] = useState<"send" | "schedule">();
   const selection = useRef<{ start: number; end: number } | null>(null);
-  const anchor = draft.draftAnchor;
-  const replyAnchor =
-    anchor?.seededBy === "reply" || anchor?.seededBy === "reply-all"
-      ? anchor
-      : undefined;
+  const messageInput = useRef<ComponentRef<typeof TextInput>>(null);
   const { canSend } = mailbox.capabilities;
   const [picking, setPicking] = useState(false);
   const locked = useRef(false);
@@ -213,7 +210,7 @@ const Editor = ({
       const uploaded = await loadComposeAssets(
         client,
         mailboxId,
-        composePayload(snapshot, original)
+        composePayload(snapshot, original, mailbox, "draft")
       );
       const result = await client.rpc.mail.saveDraft({
         draft: uploaded,
@@ -223,6 +220,16 @@ const Editor = ({
     },
     networkMode: "always",
     onError: (cause) => {
+      if (
+        "data" in cause &&
+        typeof cause.data === "object" &&
+        cause.data !== null &&
+        "draftConflict" in cause.data &&
+        cause.data.draftConflict === true
+      ) {
+        setConflict(true);
+        return;
+      }
       setError(
         cause instanceof ComposeAssetError
           ? cause.message
@@ -266,6 +273,10 @@ const Editor = ({
   const resumeEditing = (message: string, restored?: typeof original) => {
     if (restored) {
       setOriginal(restored);
+      setCopy(
+        Boolean(restored.draft.recipients.cc || restored.draft.recipients.bcc)
+      );
+      selection.current = null;
       setQuoted(false);
       void refresh();
     }
@@ -335,7 +346,7 @@ const Editor = ({
       return;
     }
     void refresh();
-    onSent(result, replyAnchor);
+    onSent(result);
     onClose();
   };
   const receiveSchedule = (
@@ -347,13 +358,6 @@ const Editor = ({
         input: { mailboxId },
       }).queryKey,
     });
-    if (
-      result.status === "scheduled" ||
-      result.status === "sending" ||
-      result.status === "sent"
-    ) {
-      onConfirmed?.(replyAnchor);
-    }
     const time = new Date(result.sendAt).toLocaleString(undefined, {
       dateStyle: "medium",
       timeStyle: "short",
@@ -433,8 +437,8 @@ const Editor = ({
           : undefined;
       const rejected =
         (data !== undefined &&
-          "sendNotStarted" in data &&
-          data.sendNotStarted === true) ||
+          (("sendNotStarted" in data && data.sendNotStarted === true) ||
+            ("sendRejected" in data && data.sendRejected === true))) ||
         ("status" in cause &&
           typeof cause.status === "number" &&
           cause.status >= 400 &&
@@ -446,6 +450,10 @@ const Editor = ({
             data.deliveryUncertain === true
           ));
       if (rejected) {
+        if (data && "draftConflict" in data && data.draftConflict === true) {
+          setConflict(true);
+          return;
+        }
         setError(
           mailErrorMessage(
             cause,
@@ -505,7 +513,6 @@ const Editor = ({
       receiveDelivery(data.held);
     } else if (data.status === "sent") {
       void refresh();
-      onConfirmed?.(replyAnchor);
       onClose();
       Alert.alert("Message sent");
     } else if (data.status === "rejected") {
@@ -569,7 +576,7 @@ const Editor = ({
     }));
   };
   const submit = (schedule?: ScheduledSendTime) => {
-    if (locked.current || busy || uncertain || !canSend) {
+    if (locked.current || busy || conflict || uncertain || !canSend) {
       return;
     }
     if (!onlineManager.isOnline()) {
@@ -587,14 +594,45 @@ const Editor = ({
       setError("Choose a future follow-up time or remove the reminder.");
       return;
     }
-    if (
-      (!draft.draftAnchor || original.quote) &&
-      getUnresolvedSnippetFields({ bodyText: draft.bodyText }).length
-    ) {
-      setError("Fill in the marked snippet fields before sending.");
+    const form = composeSendFormValuesSchema.safeParse({
+      ...draft.recipients,
+      bodyHtml: draft.bodyHtml,
+      bodyText: draft.bodyText,
+      senderAddress: draft.senderAddress ?? "",
+      senderName: draft.senderName ?? "",
+      subject: draft.subject,
+    });
+    if (!form.success) {
+      const [issue] = form.error.issues;
+      if (issue?.path[0] === "cc" || issue?.path[0] === "bcc") {
+        setCopy(true);
+      }
+      setError(issue?.message ?? "Check your recipients and try again.");
       return;
     }
-    const message = composePayload(draft, original);
+    if (
+      (!draft.draftAnchor || original.quote) &&
+      draft.bodyText.includes("{{")
+    ) {
+      const context = getSnippetContext(mailbox, draft);
+      const { fields } = resolveSnippetVariables(draft.bodyText, context);
+      if (fields.length) {
+        const first = getSnippetMarkers(draft.bodyText).find(
+          ({ start, end }) =>
+            resolveSnippetVariables(draft.bodyText.slice(start, end), context)
+              .fields.length > 0
+        );
+        if (first) {
+          messageInput.current?.focus();
+          messageInput.current?.setSelection(first.start, first.end);
+        }
+        setError(
+          `Fill in ${fields.map(getSnippetFieldLabel).join(", ")} before sending.`
+        );
+        return;
+      }
+    }
+    const message = composePayload(draft, original, mailbox, "send");
     const parsed = composeMessageInputSchema.safeParse(message);
     if (!parsed.success) {
       setError(
@@ -608,25 +646,58 @@ const Editor = ({
     send.mutate({ schedule, snapshot: parsed.data });
   };
   const persist = save.mutate;
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      if (
-        !dirty ||
-        busy ||
-        error ||
-        invalidSender ||
-        uncertain ||
-        locked.current
-      ) {
+  const failedSave = save.isError && save.variables.snapshot === draft;
+  useEffect((): (() => void) | undefined => {
+    if (
+      !canSend ||
+      !dirty ||
+      busy ||
+      conflict ||
+      failedSave ||
+      invalidSender ||
+      uncertain
+    ) {
+      return undefined;
+    }
+    const saveDraft = () => {
+      if (locked.current) {
         return;
       }
       locked.current = true;
       persist({ leave: false, snapshot: draft });
-    }, 1800);
+    };
+    const timeout = setTimeout(saveDraft, 1800);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") {
+        saveDraft();
+      }
+    });
     return () => {
+      subscription.remove();
       clearTimeout(timeout);
     };
-  }, [busy, dirty, draft, error, invalidSender, persist, uncertain]);
+  }, [
+    busy,
+    canSend,
+    conflict,
+    dirty,
+    draft,
+    failedSave,
+    invalidSender,
+    persist,
+    uncertain,
+  ]);
+  const saveCopy = () => {
+    if (busy || locked.current || !canSend || !conflict || invalidSender) {
+      return;
+    }
+    locked.current = true;
+    const snapshot = copyComposeDraft(draft);
+    setConflict(false);
+    setError("");
+    setDraft(snapshot);
+    persist({ leave: false, snapshot });
+  };
   const dismiss = () => {
     if (locked.current || busy) {
       return;
@@ -661,7 +732,7 @@ const Editor = ({
       setError("");
       persist({ leave: true, snapshot: draft });
     };
-    if (save.isError || !onlineManager.isOnline()) {
+    if (save.isError || conflict || !canSend || !onlineManager.isOnline()) {
       locked.current = true;
       Alert.alert(
         "Close without saving?",
@@ -681,7 +752,7 @@ const Editor = ({
             style: "destructive",
             text: "Close without saving",
           },
-          ...(onlineManager.isOnline()
+          ...(onlineManager.isOnline() && canSend && !conflict
             ? [{ onPress: saveAndClose, text: "Retry save" }]
             : []),
         ]
@@ -874,7 +945,7 @@ const Editor = ({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uncertain ? "Check delivery" : "Send"}
-            disabled={busy || (!canSend && !uncertain)}
+            disabled={busy || conflict || (!canSend && !uncertain)}
             style={styles.sendTarget}
             onPress={
               uncertain
@@ -888,7 +959,7 @@ const Editor = ({
               style={[
                 styles.send,
                 { backgroundColor: colors.primary },
-                (busy || (!canSend && !uncertain)) && styles.dim,
+                (busy || conflict || (!canSend && !uncertain)) && styles.dim,
               ]}
             >
               <Icon
@@ -1013,6 +1084,7 @@ const Editor = ({
           />
           <TextInput
             accessibilityLabel="Message"
+            ref={messageInput}
             multiline
             editable={editable}
             placeholder="Write a message"
@@ -1073,12 +1145,14 @@ const Editor = ({
             </View>
           ))}
         </ScrollView>
-        {error ? (
+        {conflict || error ? (
           <Text
             accessibilityRole="alert"
             style={[styles.error, { color: colors.danger }]}
           >
-            {error}
+            {conflict
+              ? "This draft changed elsewhere. Save a copy to keep your edits."
+              : error}
           </Text>
         ) : null}
         <View style={[styles.bottom, { paddingBottom: insets.bottom }]}>
@@ -1103,7 +1177,16 @@ const Editor = ({
               </Text>
             </View>
           )}
-          {!uncertain && (
+          {conflict && (
+            <View style={styles.fill}>
+              <Action
+                label="Save a copy"
+                disabled={busy || !canSend || invalidSender}
+                onPress={saveCopy}
+              />
+            </View>
+          )}
+          {!uncertain && !conflict && (
             <>
               <IconButton
                 label="Attach a file"

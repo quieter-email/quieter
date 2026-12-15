@@ -1,10 +1,16 @@
+import {
+  getConversationPlacementCategory,
+  getMailConversationFolder,
+  isIncomingConversationMessage,
+  MAILBOX_LABELS,
+} from "@quieter/mail/messages";
 import { formatMessageListDate, parseSender } from "@quieter/mail/thread-list";
 import type { ThreadListEntry } from "@quieter/mail/thread-list";
-import { Avatar, Text, Icon, useColors } from "@quieter/ui-native";
+import { Text, Icon, useColors } from "@quieter/ui-native";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
@@ -13,8 +19,10 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
+import type { MobileClient } from "./data";
 import type { MailAction, MailFolder } from "./mail-data";
 import { MailLabel } from "./mail-label";
+import { ProfileAvatar } from "./profile-avatar";
 import type { VerificationCode } from "./verification-codes";
 
 const acknowledge = async () => {
@@ -49,7 +57,10 @@ export const MailRow = ({
   action,
   active,
   category,
+  client,
   label,
+  mailboxId,
+  mailboxName,
   match,
   onAct,
   onCopyError,
@@ -62,7 +73,10 @@ export const MailRow = ({
   action?: MailAction;
   active: boolean;
   category: MailFolder;
+  client: MobileClient;
   label?: { name: string; color?: string | null };
+  mailboxId: string;
+  mailboxName?: string;
   match?: string;
   onAct: () => void;
   onCopyError: () => void;
@@ -73,7 +87,6 @@ export const MailRow = ({
   verification?: VerificationCode;
 }) => {
   const colors = useColors();
-  const scheme = useColorScheme() ?? "light";
   const offset = useSharedValue(0);
   const armed = useSharedValue(false);
   const start = useSharedValue(0);
@@ -81,9 +94,14 @@ export const MailRow = ({
   const message = thread.anchorMessage;
   const recipient = parseSender(message.to);
   const [sender] = thread.participants;
-  const avatarUri =
-    scheme === "dark" ? sender?.avatarUrlDark : sender?.avatarUrlLight;
   const outgoing = category === "sent" || category === "drafts";
+  const fromMailbox =
+    outgoing ||
+    message.direction === "outbound" ||
+    message.labelIds?.includes(MAILBOX_LABELS.sent) === true;
+  const mailboxSuffix = mailboxName
+    ? `${fromMailbox ? "from" : "to"} ${mailboxName}`
+    : undefined;
   const person = outgoing
     ? recipient.name || recipient.email || recipient.display || "No recipients"
     : (sender?.label ?? "Unknown sender");
@@ -102,9 +120,12 @@ export const MailRow = ({
   );
   const placement =
     searchResult &&
-    !message.draftId &&
-    (message.threadLabelIds ?? message.labelIds)?.includes("INBOX") === false &&
-    (message.threadHasIncoming ?? message.direction !== "outbound")
+    getMailConversationFolder(message) === "active" &&
+    getConversationPlacementCategory(
+      message.threadHasIncoming ??
+        thread.messages.some(isIncomingConversationMessage),
+      thread.threadLabelIds
+    ) === "done"
       ? "Done"
       : undefined;
   const mutedAvatar = category === "spam" || category === "trash";
@@ -227,6 +248,7 @@ export const MailRow = ({
               accessibilityHint={unread ? "Unread conversation" : undefined}
               accessibilityLabel={[
                 person,
+                mailboxSuffix,
                 important ? "Important" : undefined,
                 subject,
                 date,
@@ -266,10 +288,14 @@ export const MailRow = ({
                 pressed && styles.pressed,
               ]}
             >
-              <Avatar
+              <ProfileAvatar
+                client={client}
                 label={person}
+                mailboxId={mailboxId}
                 muted={mutedAvatar}
-                uri={outgoing ? undefined : avatarUri}
+                pictureId={
+                  outgoing ? undefined : message.senderAvatarUrls?.pictureId
+                }
               />
               <View style={styles.rowText}>
                 <View style={styles.line}>
@@ -284,6 +310,18 @@ export const MailRow = ({
                     >
                       {category === "sent" ? `To ${person}` : person}
                     </Text>
+                    {mailboxSuffix && (
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.meta,
+                          styles.mailboxSuffix,
+                          { color: colors.muted },
+                        ]}
+                      >
+                        {mailboxSuffix}
+                      </Text>
+                    )}
                     {thread.messageCount > 1 && (
                       <Text style={[styles.meta, { color: colors.muted }]}>
                         {thread.messageCount}
@@ -400,6 +438,7 @@ const styles = StyleSheet.create({
   highlight: { fontWeight: "600" },
   inline: { alignItems: "center", flexDirection: "row", gap: 6 },
   line: { alignItems: "center", flexDirection: "row", gap: 7 },
+  mailboxSuffix: { maxWidth: "40%" },
   meta: { fontSize: 12, lineHeight: 17 },
   pressed: { opacity: 0.6 },
   preview: { fontSize: 13, lineHeight: 18 },

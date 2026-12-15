@@ -652,6 +652,9 @@ importers:
       '@mjackson/multipart-parser':
         specifier: ^0.10.1
         version: 0.10.1
+      '@quieter/calendar':
+        specifier: workspace:*
+        version: link:../../packages/calendar
       '@quieter/env':
         specifier: workspace:*
         version: link:../../packages/env

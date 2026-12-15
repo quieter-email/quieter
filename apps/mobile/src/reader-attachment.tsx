@@ -1,4 +1,4 @@
-import { formatAttachmentSize } from "@quieter/mail/messages";
+import { formatAttachmentSize, isPdfAttachment } from "@quieter/mail/messages";
 import type {
   MessageAttachment,
   MessageListItem,
@@ -23,9 +23,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
+import { ReaderInvitation } from "./reader-invitation";
+import { PdfPreview, pdfRenderer } from "./reader-pdf";
 import { readBlobBytes } from "./reader-response";
 
-// On Android the chooser can finish before the receiving app opens the URI.
+// Shared files and Quick Look previews can outlive the presenting screen.
 export const clearExpiredAttachments = () => {
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   try {
@@ -46,17 +48,28 @@ export const clearExpiredAttachments = () => {
 export const AttachmentRow = ({
   attachment,
   client,
+  invitationTitle,
   mailboxId,
   message,
   openThread,
 }: {
   attachment: MessageAttachment;
   client: MobileClient;
+  invitationTitle?: string;
   mailboxId: string;
   message: Pick<MessageListItem, "id" | "threadId" | "from">;
   openThread?: () => void;
 }) => {
   const colors = useColors();
+  const [invitationOpen, setInvitationOpen] = useState(false);
+  const [thumbnail, setThumbnail] = useState<string>();
+  const mime = attachment.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  const pdf = isPdfAttachment(mime, attachment.fileName);
+  const canPreview =
+    !invitationTitle &&
+    (pdf
+      ? Platform.OS === "ios" || Boolean(pdfRenderer)
+      : /^image\/(?:png|jpeg|gif|webp)$/u.test(mime));
   const controller = useRef<AbortController | null>(null);
   const [preview, setPreview] = useState<{
     directory: Directory;
@@ -127,15 +140,21 @@ export const AttachmentRow = ({
       directory.create();
       let keep = false;
       try {
-        const file = new File(
-          directory,
+        const name =
           !safeName || safeName === "." || safeName === ".."
             ? "attachment"
-            : safeName
+            : safeName;
+        const file = new File(
+          directory,
+          show && pdf && !/\.pdf$/iu.test(name) ? `${name}.pdf` : name
         );
         await file.write(data);
         signal.throwIfAborted();
-        if (show) {
+        if (show && pdf && Platform.OS === "ios") {
+          await file.preview({ title: attachment.fileName });
+          // Quick Look resolves on presentation and may read pages until dismissal.
+          keep = true;
+        } else if (show) {
           setUnreadable(false);
           setPreview({ directory, uri: file.uri });
           keep = true;
@@ -166,8 +185,6 @@ export const AttachmentRow = ({
     controller.current = next;
     download.mutate({ show, signal: next.signal });
   };
-  const mime = attachment.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
-  const canPreview = /^image\/(?:png|jpeg|gif|webp)$/u.test(mime);
   const extension =
     mime === "application/pdf"
       ? "PDF"
@@ -175,20 +192,30 @@ export const AttachmentRow = ({
           .exec(attachment.fileName.trim())
           ?.groups?.ext?.toUpperCase();
   const sender = parseSender(message.from);
+  const fileKind = invitationTitle ? "Add to calendar" : extension;
   const source = openThread
     ? sender.name || sender.email || sender.display
-    : extension;
+    : fileKind;
   const size = formatAttachmentSize(attachment.size);
   const detail = source ? `${source}, ${size}` : size;
   let action = "Download";
   if (openThread) {
     action = "Open conversation for";
+  } else if (invitationTitle) {
+    action = "Open";
   } else if (canPreview) {
     action = "Preview";
   }
-  const glyph = (
+  const fileIcon = canPreview && !pdf ? "ImageIcon" : "FileText";
+  const glyph = thumbnail ? (
+    <Image
+      source={{ uri: thumbnail }}
+      style={styles.thumbnail}
+      resizeMode="contain"
+    />
+  ) : (
     <Icon
-      name={canPreview ? "ImageIcon" : "FileText"}
+      name={invitationTitle ? "CalendarDays" : fileIcon}
       size={21}
       color={extension === "PDF" ? colors.star : colors.accent}
     />
@@ -210,13 +237,17 @@ export const AttachmentRow = ({
           </Pressable>
         )}
         <Pressable
-          accessibilityLabel={`${action} ${attachment.fileName}, ${detail}`}
+          accessibilityLabel={`${action} ${invitationTitle ?? attachment.fileName}, ${detail}`}
           accessibilityRole="button"
           disabled={!openThread && download.isPending}
           onPress={
             openThread ??
             (() => {
-              load(canPreview);
+              if (invitationTitle) {
+                setInvitationOpen(true);
+              } else {
+                load(canPreview);
+              }
             })
           }
           style={({ pressed }) => [
@@ -237,7 +268,7 @@ export const AttachmentRow = ({
               ellipsizeMode="middle"
               style={[styles.name, { color: colors.text }]}
             >
-              {attachment.fileName}
+              {invitationTitle ?? attachment.fileName}
             </Text>
             <Text
               numberOfLines={1}
@@ -268,6 +299,17 @@ export const AttachmentRow = ({
           )}
         </Text>
       ) : null}
+      {invitationOpen && (
+        <ReaderInvitation
+          client={client}
+          mailboxId={mailboxId}
+          messageId={message.id}
+          attachment={attachment}
+          close={() => {
+            setInvitationOpen(false);
+          }}
+        />
+      )}
       {preview && (
         <Modal
           animationType="fade"
@@ -301,11 +343,13 @@ export const AttachmentRow = ({
                 }}
               />
             </View>
-            {unreadable ? (
+            {pdf && <PdfPreview uri={preview.uri} onThumbnail={setThumbnail} />}
+            {!pdf && unreadable && (
               <Text style={{ color: colors.muted }}>
                 Couldn’t preview this image. Save it to open it in another app.
               </Text>
-            ) : (
+            )}
+            {!pdf && !unreadable && (
               <Image
                 accessibilityLabel={attachment.fileName}
                 resizeMode="contain"
@@ -318,7 +362,7 @@ export const AttachmentRow = ({
             )}
             {download.isError && (
               <Text accessibilityRole="alert" style={{ color: colors.danger }}>
-                Couldn’t share this image. Please try again.
+                Couldn’t share this file. Please try again.
               </Text>
             )}
           </SafeAreaView>
@@ -352,6 +396,7 @@ const styles = StyleSheet.create({
   preview: { flex: 1 },
   progress: { width: 48 },
   row: { alignItems: "center", flexDirection: "row", marginRight: -14 },
+  thumbnail: { height: 36, width: 28 },
   tile: {
     alignItems: "center",
     borderRadius: 8,

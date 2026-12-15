@@ -1,6 +1,6 @@
 import type { MailListCategory } from "@quieter/mail/data-plane";
 import type { RouterOutputs } from "@quieter/orpc-client";
-import { Avatar, Text, Action, Icon, useColors } from "@quieter/ui-native";
+import { Text, Action, Icon, useColors } from "@quieter/ui-native";
 import type { IconName } from "@quieter/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -9,17 +9,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { MobileClient } from "./data";
 import { labelColor } from "./label-color";
+import { ProfileAvatar } from "./profile-avatar";
+import { openWeb } from "./settings-links";
 
 export type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
-export const destinations = {
-  files: { icon: "FileText", title: "Files" },
-  replies: { icon: "Reply", title: "Reply First" },
-  today: { icon: "CalendarCheck", title: "Today" },
-  unified: { icon: "Mails", title: "All inboxes" },
-} as const;
 export type Location =
-  | { view: keyof typeof destinations }
+  | { view: "unified" }
   | {
       view: "mail";
       folder: MailListCategory;
@@ -41,6 +37,7 @@ const folders: { id: MailListCategory; title: string; icon: IconName }[] = [
 
 const Row = ({
   icon,
+  avatar,
   dot,
   label,
   onPress,
@@ -48,6 +45,7 @@ const Row = ({
   detail,
 }: {
   icon?: IconName;
+  avatar?: React.ReactNode;
   dot?: string;
   label: string;
   onPress: () => void;
@@ -65,13 +63,14 @@ const Row = ({
         (pressed || selected) && { backgroundColor: colors.active },
       ]}
     >
-      {icon ? (
-        <Icon name={icon} color={selected ? colors.primary : colors.muted} />
-      ) : (
-        <View style={styles.marker}>
-          <View style={[styles.dot, { backgroundColor: dot }]} />
-        </View>
-      )}
+      {avatar ??
+        (icon ? (
+          <Icon name={icon} color={selected ? colors.primary : colors.muted} />
+        ) : (
+          <View style={styles.marker}>
+            <View style={[styles.dot, { backgroundColor: dot }]} />
+          </View>
+        ))}
       <Text
         numberOfLines={1}
         style={[
@@ -119,7 +118,7 @@ export const Sidebar = ({
   const input = { mailboxId: mailbox.id };
   const labels = useQuery(
     client.orpc.mail.listLabels.queryOptions({
-      enabled: visible && mailbox.provider !== "api",
+      enabled: visible,
       input,
     })
   );
@@ -130,20 +129,9 @@ export const Sidebar = ({
     (label) => label.visible && label.type === "user"
   );
   const current = location.view === "mail" ? location : undefined;
-  const supportsMail = mailbox.provider !== "api";
-  const combined =
-    mailboxes.filter(
-      (item) => item.provider !== "api" && item.connectionStatus === "connected"
-    ).length > 1;
-  const destination = (view: keyof typeof destinations) => (
-    <Row
-      icon={destinations[view].icon}
-      label={destinations[view].title}
-      selected={location.view === view}
-      onPress={() => {
-        navigate({ view });
-      }}
-    />
+  const combined = mailboxes.length > 1;
+  const preferences = useQuery(
+    client.orpc.accountPreferences.get.queryOptions({ enabled: visible })
   );
   const name = mailbox.displayName || mailbox.emailAddress;
   const section = (heading: string) => (
@@ -164,7 +152,13 @@ export const Sidebar = ({
           accessibilityState={{ expanded: accounts }}
           style={styles.account}
         >
-          <Avatar label={name} muted={false} />
+          <ProfileAvatar
+            client={client}
+            mailboxId={mailbox.id}
+            pictureId={mailbox.pictureId}
+            label={name}
+            muted={false}
+          />
           <View className="flex-1">
             <Text
               style={[styles.selected, { color: colors.text }]}
@@ -188,9 +182,23 @@ export const Sidebar = ({
           mailboxes.map((item) => (
             <Row
               key={item.id}
-              icon="Mail"
+              avatar={
+                <ProfileAvatar
+                  client={client}
+                  mailboxId={item.id}
+                  pictureId={item.pictureId}
+                  size={24}
+                  label={item.displayName || item.emailAddress}
+                  muted={false}
+                />
+              }
               selected={item.id === mailbox.id}
               label={item.emailAddress}
+              detail={
+                item.connectionStatus === "needs_reconnect"
+                  ? "Reconnect"
+                  : undefined
+              }
               onPress={() => {
                 setAccounts(false);
                 selectMailbox(item.id);
@@ -204,11 +212,16 @@ export const Sidebar = ({
                 <Action label="Compose" icon="SquarePen" onPress={compose} />
               </View>
             )}
-            {supportsMail && destination("today")}
-            {supportsMail &&
-              mailbox.capabilities.canSend &&
-              destination("replies")}
-            {combined && destination("unified")}
+            {combined && (
+              <Row
+                icon="Mails"
+                label="All inboxes"
+                selected={location.view === "unified"}
+                onPress={() => {
+                  navigate({ view: "unified" });
+                }}
+              />
+            )}
             {folders.map(({ id, title, icon }, index) => {
               if (
                 (index >= 5 && !expanded && id !== current?.folder) ||
@@ -217,17 +230,15 @@ export const Sidebar = ({
                 return null;
               }
               return (
-                <View key={id}>
-                  <Row
-                    icon={icon}
-                    label={title}
-                    selected={current?.folder === id && !current.label}
-                    onPress={() => {
-                      navigate({ folder: id, view: "mail" });
-                    }}
-                  />
-                  {id === "inbox" && supportsMail && destination("files")}
-                </View>
+                <Row
+                  key={id}
+                  icon={icon}
+                  label={title}
+                  selected={current?.folder === id && !current.label}
+                  onPress={() => {
+                    navigate({ folder: id, view: "mail" });
+                  }}
+                />
               );
             })}
             <Row
@@ -237,9 +248,7 @@ export const Sidebar = ({
                 setExpanded(!expanded);
               }}
             />
-            {supportsMail && (
-              <Row icon="Tags" label="Mail tools" onPress={openTools} />
-            )}
+            <Row icon="Tags" label="Mail tools" onPress={openTools} />
             {(customLabels?.length ?? 0) > 0 ? section("Labels") : null}
             {customLabels?.map((label) => (
               <Row
@@ -269,6 +278,18 @@ export const Sidebar = ({
           }
           onPress={openReminders}
         />
+        {preferences.data?.showWorkspaceShortcut === true && (
+          <Row
+            icon="ExternalLink"
+            label="Open Console"
+            onPress={() => {
+              openWeb({
+                organizationId: mailbox.organizationId ?? undefined,
+                view: "emails",
+              });
+            }}
+          />
+        )}
         <Row icon="Settings" label="Settings" onPress={openSettings} />
       </ScrollView>
     </SafeAreaView>

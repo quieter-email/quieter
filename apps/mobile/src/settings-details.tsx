@@ -1,3 +1,4 @@
+import { resolveWorkspace } from "@quieter/mail/workspace";
 import { Avatar, Switch, Text, useColors } from "@quieter/ui-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
@@ -11,6 +12,7 @@ import {
   SettingsSheet,
   SettingsStatus,
 } from "./settings-components";
+import { openWeb } from "./settings-links";
 import { formatCents, formatPlan } from "./settings-model";
 import type {
   BillingAccount,
@@ -19,23 +21,7 @@ import type {
   SettingsTeam,
   SettingsUser,
 } from "./settings-model";
-
-type WebSection = {
-  tab:
-    | "organization"
-    | "account"
-    | "mailboxes"
-    | "billing"
-    | "appearance"
-    | "ai"
-    | "connectors";
-  domainId?: string;
-  organizationId?: string;
-  organizationView?: string;
-  mailboxId?: string;
-};
-
-export type OpenWebSettings = (section: WebSection) => void;
+import { PictureSettings } from "./settings-picture";
 
 const displayError = (error: unknown) => {
   if (
@@ -66,16 +52,20 @@ const timeFormats = [
   { id: "12h", label: "12-hour" },
   { id: "24h", label: "24-hour" },
 ] as const;
+const workspaces = { console: "Console", mail: "Mail" };
 const preferenceTitles = {
   "default-mailbox": "Default mailbox",
   "start-of-week": "Start of week",
   "time-format": "Time format",
+  workspace: "Open on startup",
 };
 
 export const PreferredSettings = ({ client }: { client: MobileClient }) => {
   const [sheet, setSheet] = useState<PreferenceSheet>();
   const options = client.orpc.accountPreferences.get.queryOptions();
-  const mailboxOptions = client.orpc.mail.listMailboxes.queryOptions();
+  const mailboxOptions = client.orpc.mail.listMailboxes.queryOptions({
+    meta: { clearOnAccessLoss: true },
+  });
   const preferences = useQuery(options);
   const mailboxes = useQuery(mailboxOptions);
   const update = useMutation(
@@ -107,6 +97,11 @@ export const PreferredSettings = ({ client }: { client: MobileClient }) => {
     (mailbox) => mailbox.id === defaultMailboxId
   );
   const { data } = preferences;
+  const workspace =
+    data?.defaultWorkspace ||
+    (mailboxes.isSuccess
+      ? resolveWorkspace({ groups: mailboxes.data.groups, preference: null })
+      : undefined);
   return (
     <>
       <SettingsGroup title="Mail">
@@ -135,6 +130,31 @@ export const PreferredSettings = ({ client }: { client: MobileClient }) => {
       </SettingsGroup>
       {data ? (
         <>
+          <SettingsGroup title="Workspace">
+            <SettingsRow
+              label="Open on startup"
+              subtitle="On web and desktop. This app opens Mail."
+              disabled={!workspace || update.isPending}
+              value={workspace ? workspaces[workspace] : undefined}
+              onPress={() => {
+                setSheet("workspace");
+              }}
+            />
+            <SettingsRow
+              label="Workspace shortcut"
+              subtitle="Show Open Console above Settings in the Mail sidebar."
+              end={
+                <Switch
+                  accessibilityLabel="Workspace shortcut"
+                  disabled={update.isPending}
+                  value={data.showWorkspaceShortcut}
+                  onValueChange={(showWorkspaceShortcut) => {
+                    update.mutate({ showWorkspaceShortcut });
+                  }}
+                />
+              }
+            />
+          </SettingsGroup>
           <SettingsGroup title="Date and time">
             <SettingsRow
               label="Time format"
@@ -198,6 +218,18 @@ export const PreferredSettings = ({ client }: { client: MobileClient }) => {
           title={preferenceTitles[sheet]}
         >
           <SettingsGroup>
+            {sheet === "workspace" &&
+              (["mail", "console"] as const).map((value) => (
+                <SettingsRow
+                  checked={workspace === value}
+                  disabled={update.isPending}
+                  key={value}
+                  label={workspaces[value]}
+                  onPress={() => {
+                    update.mutate({ defaultWorkspace: value });
+                  }}
+                />
+              ))}
             {sheet === "time-format" &&
               timeFormats.map((format) => (
                 <SettingsRow
@@ -259,18 +291,25 @@ export const PreferredSettings = ({ client }: { client: MobileClient }) => {
 };
 
 export const AccountSettings = ({
+  client,
   user,
   signOut,
-  openWeb,
 }: {
+  client: MobileClient;
   user?: SettingsUser | null;
   signOut: () => Promise<void>;
-  openWeb: OpenWebSettings;
 }) => {
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Signing out disposes of the entire session query client.
   const logout = useMutation({ mutationFn: signOut, onError: displayError });
   return (
     <>
+      {user && (
+        <PictureSettings
+          client={client}
+          name={user.name || user.email}
+          target={{ kind: "account" }}
+        />
+      )}
       {user && (
         <SettingsGroup>
           {user.name && <SettingsRow label="Name" subtitle={user.name} />}
@@ -308,12 +347,10 @@ export const BillingSettings = ({
   account,
   busy,
   retry,
-  openWeb,
 }: {
   account?: BillingAccount;
   busy: boolean;
   retry?: () => void;
-  openWeb: OpenWebSettings;
 }) =>
   account?.isAvailable === true ? (
     <>
@@ -359,11 +396,7 @@ export const BillingSettings = ({
     </SettingsGroup>
   );
 
-export const AppearanceSettings = ({
-  openWeb,
-}: {
-  openWeb: OpenWebSettings;
-}) => {
+export const AppearanceSettings = () => {
   const scheme = useColorScheme();
   const colors = useColors();
   const preference = useContext(MailLabelPreference);
@@ -430,13 +463,7 @@ const previewStyles = StyleSheet.create({
   time: { fontSize: 12, lineHeight: 17 },
 });
 
-export const MemorySettings = ({
-  client,
-  openWeb,
-}: {
-  client: MobileClient;
-  openWeb: OpenWebSettings;
-}) => {
+export const MemorySettings = ({ client }: { client: MobileClient }) => {
   const memories = useQuery(
     client.orpc.ai.memories.queryOptions({ input: { limit: 20 } })
   );
@@ -489,13 +516,7 @@ export const MemorySettings = ({
   );
 };
 
-export const ConnectedAppSettings = ({
-  client,
-  openWeb,
-}: {
-  client: MobileClient;
-  openWeb: OpenWebSettings;
-}) => {
+export const ConnectedAppSettings = ({ client }: { client: MobileClient }) => {
   const connectors = useQuery(client.orpc.connectors.list.queryOptions());
   return (
     <SettingsGroup>
@@ -549,73 +570,132 @@ const accessLabels = {
 };
 
 export const MailboxSettings = ({
+  client,
   mailbox,
-  openWeb,
 }: {
+  client: MobileClient;
   mailbox: SettingsMailbox;
-  openWeb: OpenWebSettings;
-}) => (
-  <>
-    <SettingsGroup>
-      <SettingsRow label="Email address" subtitle={mailbox.emailAddress} />
-      {mailbox.grantRole && (
-        <SettingsRow
-          label="Mail access"
-          value={accessLabels[mailbox.grantRole]}
+}) => {
+  const canEdit =
+    mailbox.provider === "gmail" ||
+    (mailbox.provider === "managed" && mailbox.grantRole === "manager");
+  const destination = {
+    mailboxId: mailbox.id,
+    organizationId: mailbox.organizationId,
+    tab: "mailboxes",
+  } as const;
+  const webhooks = useQuery(
+    client.orpc.mail.listMailWebhooks.queryOptions({
+      enabled: canEdit,
+      input: { mailboxId: mailbox.id },
+    })
+  );
+  return (
+    <>
+      {canEdit && (
+        <PictureSettings
+          client={client}
+          name={mailbox.displayName || mailbox.emailAddress}
+          target={{ kind: "mailbox", mailboxId: mailbox.id }}
         />
       )}
-      {(!mailbox.grantRole ||
-        mailbox.connectionStatus === "needs_reconnect") && (
-        <SettingsRow
-          label="Connection"
-          value={
-            mailbox.connectionStatus === "needs_reconnect"
-              ? "Needs to reconnect"
-              : "Connected"
-          }
-        />
+      <SettingsGroup>
+        <SettingsRow label="Email address" subtitle={mailbox.emailAddress} />
+        {mailbox.grantRole && (
+          <SettingsRow
+            label="Mail access"
+            value={accessLabels[mailbox.grantRole]}
+          />
+        )}
+        {(!mailbox.grantRole ||
+          mailbox.connectionStatus === "needs_reconnect") && (
+          <SettingsRow
+            label="Connection"
+            value={
+              mailbox.connectionStatus === "needs_reconnect"
+                ? "Needs to reconnect"
+                : "Connected"
+            }
+          />
+        )}
+        {mailbox.divisionName && (
+          <SettingsRow label="Division" value={mailbox.divisionName} />
+        )}
+      </SettingsGroup>
+      {canEdit && webhooks.isSuccess && webhooks.data && (
+        <SettingsGroup title="New mail notifications">
+          {webhooks.data.map((hook) => (
+            <SettingsRow
+              key={hook.provider}
+              label={hook.provider === "slack" ? "Slack" : "Discord"}
+              value={hook.failed ? "Delivery failed" : "Connected"}
+            />
+          ))}
+          <SettingsRow
+            external
+            label={
+              webhooks.data.length
+                ? "Manage notifications"
+                : "Connect Slack or Discord"
+            }
+            subtitle="Choose which details to share with a channel."
+            onPress={() => {
+              openWeb({ ...destination, section: "new-mail-notifications" });
+            }}
+          />
+        </SettingsGroup>
       )}
-      {mailbox.divisionName && (
-        <SettingsRow label="Division" value={mailbox.divisionName} />
-      )}
-    </SettingsGroup>
-    {mailbox.provider === "gmail" || mailbox.grantRole === "manager" ? (
-      <SettingsGroup navigation>
-        <SettingsRow
-          external
-          label="Manage mailbox on the web"
-          onPress={() => {
-            openWeb({
-              mailboxId: mailbox.id,
-              organizationId: mailbox.organizationId,
-              tab: "mailboxes",
-            });
+      {canEdit && webhooks.isError && (
+        <SettingsStatus
+          title="Could not load notifications"
+          retry={() => {
+            void webhooks.refetch();
           }}
         />
-      </SettingsGroup>
-    ) : (
-      <SettingsGroup>
+      )}
+      {mailbox.provider === "managed" && (
         <SettingsRow
-          label="Mailbox settings"
-          subtitle="Ask a mailbox manager to make changes."
+          label="Email apps"
+          external
+          onPress={() => {
+            openWeb({ ...destination, section: "email-apps" });
+          }}
         />
-      </SettingsGroup>
-    )}
-  </>
-);
+      )}
+      {canEdit ? (
+        <SettingsGroup navigation>
+          <SettingsRow
+            external
+            label="Manage mailbox on the web"
+            onPress={() => {
+              openWeb(destination);
+            }}
+          />
+        </SettingsGroup>
+      ) : (
+        <SettingsGroup>
+          <SettingsRow
+            label="Mailbox settings"
+            subtitle="Ask a mailbox manager to make changes."
+          />
+        </SettingsGroup>
+      )}
+    </>
+  );
+};
 
 export const TeamSettings = ({
+  canManage,
   client,
   team,
   id,
   label,
-  openWeb,
 }: {
   client: MobileClient;
+  canManage: boolean;
   team: SettingsTeam;
   id: "divisions" | "domains" | "billing" | "overview";
   label: string;
-  openWeb: OpenWebSettings;
 }) => {
   const input = { organizationId: team.id };
   const divisions = useQuery(
@@ -641,6 +721,13 @@ export const TeamSettings = ({
   ];
   return (
     <>
+      {id === "overview" && canManage && (
+        <PictureSettings
+          client={client}
+          name={team.name}
+          target={{ kind: "team", organizationId: team.id }}
+        />
+      )}
       {id === "overview" && (
         <SettingsGroup>
           <SettingsRow label="Team name" value={team.name} />
@@ -693,8 +780,7 @@ export const TeamSettings = ({
                 openWeb({
                   domainId: domain.id,
                   organizationId: team.id,
-                  organizationView: "domains",
-                  tab: "organization",
+                  view: "domains",
                 });
               }}
             />
@@ -727,11 +813,15 @@ export const TeamSettings = ({
               : `Open ${label.toLowerCase()} on the web`
           }
           onPress={() => {
-            openWeb({
-              organizationId: team.id,
-              organizationView: id,
-              tab: "organization",
-            });
+            if (id === "domains") {
+              openWeb({ organizationId: team.id, view: id });
+            } else {
+              openWeb({
+                organizationId: team.id,
+                organizationView: id,
+                tab: "organization",
+              });
+            }
           }}
         />
       </SettingsGroup>

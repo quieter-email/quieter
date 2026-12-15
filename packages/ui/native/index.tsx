@@ -277,7 +277,9 @@ export const Avatar = ({
         },
       ]}
     >
-      {!muted && uri && failedUri !== uri ? (
+      {!muted &&
+      uri?.startsWith("data:image/jpeg;base64,") === true &&
+      failedUri !== uri ? (
         <Image
           accessible={false}
           onError={() => {

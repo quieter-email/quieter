@@ -19,7 +19,7 @@ export const SendNotice = ({
   delivery: ComposeDelivery;
   visible: boolean;
   bottom: number;
-  close: (accepted: boolean) => void;
+  close: () => void;
   restore: (draftId: string) => void;
 }) => {
   const colors = useColors();
@@ -78,7 +78,7 @@ export const SendNotice = ({
               : "Your message hasn’t returned to Drafts yet."
           );
         }
-        close(false);
+        close();
       },
     });
   };
@@ -124,7 +124,7 @@ export const SendNotice = ({
       );
     }
     void refresh();
-    close(status === "accepted");
+    close();
   });
   const missing = held.isError || held.data === null;
   useEffect(() => {

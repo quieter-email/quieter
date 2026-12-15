@@ -1,3 +1,4 @@
+import type { consoleAccess } from "@quieter/mail/workspace";
 import type { RouterOutputs } from "@quieter/orpc-client";
 import type { IconName } from "@quieter/ui-native";
 
@@ -9,6 +10,7 @@ export type SettingsTeam = NonNullable<
 >["organizations"][number];
 export type BillingAccount = RouterOutputs["billing"]["overview"]["account"];
 export type PreferenceSheet =
+  | "workspace"
   | "default-mailbox"
   | "start-of-week"
   | "time-format";
@@ -25,7 +27,7 @@ export const personalSections = [
     id: "overview",
     label: "Preferences",
     terms:
-      "mail calendar sending date time format undo send default mailbox start of week",
+      "mail calendar sending date time format undo send default mailbox start of week workspace console startup shortcut",
   },
   {
     icon: "Palette",
@@ -62,14 +64,15 @@ export const teamSections = [
   {
     icon: "Users",
     id: "members",
-    label: "Members",
+    label: "Members and invitations",
     terms: "roles owner admin invite invitations",
   },
   {
     icon: "Inbox",
     id: "mailboxes",
     label: "Mailboxes",
-    terms: "email inbox defaults",
+    terms:
+      "email inbox defaults slack discord notifications webhook picture avatar photo apps imap",
   },
   {
     icon: "Tags",
@@ -77,18 +80,17 @@ export const teamSections = [
     label: "Divisions",
     terms: "group permissions grants",
   },
-  { icon: "Globe", id: "domains", label: "Domains", terms: "addresses dns" },
   {
     icon: "MailCheck",
     id: "delivery",
-    label: "Delivery",
-    terms: "email sending tracking",
+    label: "Mailbox activity",
+    terms: "delivery email sending tracking",
   },
   {
-    icon: "ShieldBan",
-    id: "suppressions",
-    label: "Blocked recipients",
-    terms: "delivery suppressions email",
+    icon: "Sparkles",
+    id: "agent-inboxes",
+    label: "Agent inboxes",
+    terms: "agent credential key access automation managed mailbox",
   },
   {
     icon: "Gauge",
@@ -97,13 +99,49 @@ export const teamSections = [
     terms: "billing usage pricing",
   },
   {
+    icon: "Send",
+    id: "console",
+    label: "Console",
+    terms: "transactional email sending",
+  },
+] as const satisfies readonly {
+  id: string;
+  label: string;
+  icon: IconName;
+  terms: string;
+}[];
+
+export const consoleSections = [
+  {
+    icon: "CircleCheck",
+    id: "start",
+    label: "Get started",
+    terms: "setup test sending",
+  },
+  { icon: "Send", id: "emails", label: "Emails", terms: "sent transactional" },
+  { icon: "Gauge", id: "delivery", label: "Analytics", terms: "delivery" },
+  {
+    icon: "ShieldBan",
+    id: "suppressions",
+    label: "Blocked recipients",
+    terms: "suppressions",
+  },
+  { icon: "Globe", id: "domains", label: "Domains", terms: "addresses dns" },
+  {
+    icon: "Inbox",
+    id: "mailboxes",
+    label: "Mailboxes",
+    terms: "defaults send-only",
+  },
+  { icon: "Users", id: "members", label: "Members", terms: "invite" },
+  {
     icon: "KeyRound",
     id: "api-keys",
     label: "API keys",
     terms: "developer credentials",
   },
 ] as const satisfies readonly {
-  id: string;
+  id: keyof typeof consoleAccess;
   label: string;
   icon: IconName;
   terms: string;
@@ -116,7 +154,13 @@ export type SettingsPage =
     }
   | {
       kind: "team";
-      id: "overview" | "domains" | "divisions" | "billing" | "mailboxes";
+      id:
+        | "console"
+        | "overview"
+        | "domains"
+        | "divisions"
+        | "billing"
+        | "mailboxes";
       teamId: string;
     }
   | { kind: "mailbox"; mailboxId: string; teamId: string };

@@ -109,7 +109,6 @@ export const Files = ({
   filename,
   mailbox,
   onBack,
-  openDrawer,
   openThread,
   threadId,
 }: {
@@ -118,8 +117,7 @@ export const Files = ({
   filename: string;
   threadId?: string;
   mailbox: Mailbox;
-  onBack?: () => void;
-  openDrawer: () => void;
+  onBack: () => void;
   openThread: (threadId: string, queue: string[]) => void;
 }) => {
   const colors = useColors();
@@ -186,11 +184,7 @@ export const Files = ({
       style={[styles.root, { backgroundColor: colors.background }]}
     >
       <View style={styles.toolbar}>
-        <IconButton
-          name={onBack ? "ChevronLeft" : "Menu"}
-          label={onBack ? "Back to conversation" : "Open sidebar"}
-          onPress={onBack ?? openDrawer}
-        />
+        <IconButton name="ChevronLeft" label="Back" onPress={onBack} />
         <Text
           accessibilityRole="header"
           style={[styles.title, { color: colors.text }]}

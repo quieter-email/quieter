@@ -39,6 +39,8 @@
     "./messages": "./src/messages.ts",
     "./unified-inbox": "./src/unified-inbox.ts",
     "./thread-list": "./src/thread-list.ts",
+    "./workspace": "./src/workspace.ts",
+    "./profile-picture": "./src/profile-picture.ts",
     "./webhook": "./src/webhook.ts",
     "./updates": "./src/updates.ts",
     "./dispatch": "./src/dispatch.ts",

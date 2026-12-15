@@ -2,15 +2,14 @@ import { getMailConversationFolder } from "@quieter/mail/messages";
 import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { buildThreadListEntries } from "@quieter/mail/thread-list";
 import {
+  assignMailboxColors,
   buildUnifiedInboxEntries,
-  defaultMailboxColor,
   getMailPageBoundary,
 } from "@quieter/mail/unified-inbox";
 import {
   Action,
   Icon,
   IconButton,
-  Switch,
   Text,
   TextInput,
   useColors,
@@ -19,18 +18,25 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   Keyboard,
+  Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from "react-native";
+import Animated, {
+  LinearTransition,
+  ReduceMotion,
+} from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { MobileClient } from "./data";
+import { labelColor } from "./label-color";
 import { getMailAction, useMailActions, useMailList } from "./mail-data";
 import { MailRow } from "./mail-row";
-import { Sheet } from "./schedule-controls";
+import { ProfileAvatar } from "./profile-avatar";
+import { openWeb } from "./settings-links";
 import type { Mailbox } from "./sidebar";
 import { useThreadVerificationCodes } from "./verification-codes";
 
@@ -46,6 +52,7 @@ type Props = {
   ) => void;
 };
 
+const layout = LinearTransition.duration(250).reduceMotion(ReduceMotion.System);
 const excludedBySession = new WeakMap<MobileClient, ReadonlySet<string>>();
 
 const useInboxSource = (
@@ -86,15 +93,18 @@ const useInboxSource = (
 };
 
 type Source = ReturnType<typeof useInboxSource>;
-type ResultsProps = Pick<Props, "bottomInset" | "openThread"> & {
+type ResultsProps = Pick<Props, "bottomInset" | "client" | "openThread"> & {
+  reconnect: Mailbox[];
   query: string;
   sources: Source[];
 };
 
 const InboxRows = ({
   bottomInset,
+  client,
   openThread,
   query,
+  reconnect,
   sources,
 }: ResultsProps) => {
   const colors = useColors();
@@ -131,7 +141,8 @@ const InboxRows = ({
   };
   return (
     <>
-      <FlatList
+      <Animated.FlatList
+        itemLayoutAnimation={layout}
         data={rows}
         contentContainerStyle={{ paddingBottom: bottomInset + 20 }}
         keyboardDismissMode="on-drag"
@@ -149,6 +160,27 @@ const InboxRows = ({
         onEndReachedThreshold={0.4}
         ListHeaderComponent={
           <>
+            {reconnect.map(({ id, emailAddress, organizationId }) => (
+              <View key={id} style={styles.notice}>
+                <Text
+                  accessibilityRole="alert"
+                  style={[styles.grow, { color: colors.muted }]}
+                >
+                  {emailAddress} needs to be reconnected.
+                </Text>
+                <Action
+                  label="Reconnect"
+                  secondary
+                  onPress={() => {
+                    openWeb({
+                      mailboxId: id,
+                      organizationId,
+                      tab: "mailboxes",
+                    });
+                  }}
+                />
+              </View>
+            ))}
             {failed.map(({ mailbox, list }) => (
               <View key={mailbox.id} style={styles.notice}>
                 <Text
@@ -172,7 +204,10 @@ const InboxRows = ({
           </>
         }
         ListEmptyComponent={
-          !loading && !failed.length && !blockingSources.length ? (
+          !loading &&
+          !failed.length &&
+          !reconnect.length &&
+          !blockingSources.length ? (
             <Text style={[styles.empty, { color: colors.muted }]}>
               {query ? "No matching conversations" : "Your inboxes are clear"}
             </Text>
@@ -202,10 +237,9 @@ const InboxRows = ({
           return (
             <MailRow
               thread={thread}
-              label={{
-                color: defaultMailboxColor(mailbox.id),
-                name: name && !duplicate ? name : mailbox.emailAddress,
-              }}
+              client={client}
+              mailboxId={mailbox.id}
+              mailboxName={name && !duplicate ? name : mailbox.emailAddress}
               verification={source.codes.get(thread.threadId)}
               category="inbox"
               active={revealed === key}
@@ -300,7 +334,7 @@ const InboxRows = ({
 // inbox query, verification-code expiry, mutations and Undo for each source.
 const InboxSource = (
   props: ResultsProps &
-    Pick<Props, "client" | "mailboxes"> & {
+    Pick<Props, "mailboxes"> & {
       mailbox: Mailbox;
       paused: boolean;
       excluded: ReadonlySet<string>;
@@ -322,8 +356,79 @@ const InboxSource = (
   const selected = sources.filter(
     (item) => !props.excluded.has(item.mailboxId)
   );
-  return props.paused || !selected.length ? null : (
-    <InboxRows {...props} key={props.query} sources={selected} />
+  if (props.paused || (!selected.length && !props.reconnect.length)) {
+    return null;
+  }
+  return <InboxRows {...props} key={props.query} sources={selected} />;
+};
+
+const InboxOption = ({
+  mailbox,
+  client,
+  checked,
+  color,
+  onPress,
+}: {
+  mailbox: Mailbox;
+  client: MobileClient;
+  checked: boolean;
+  color: string | undefined;
+  onPress: () => void;
+}) => {
+  const colors = useColors();
+  const { id, displayName, emailAddress, pictureId } = mailbox;
+  const name = displayName?.trim() || emailAddress;
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={
+        name === emailAddress ? emailAddress : `${name}, ${emailAddress}`
+      }
+      accessibilityState={{ checked }}
+      style={({ pressed }) => [
+        styles.option,
+        pressed && { backgroundColor: colors.section },
+      ]}
+      onPress={onPress}
+    >
+      {pictureId ? (
+        <ProfileAvatar
+          client={client}
+          mailboxId={id}
+          pictureId={pictureId}
+          size={24}
+          label={name}
+          muted={false}
+        />
+      ) : (
+        <View style={styles.marker}>
+          <View
+            style={[styles.swatch, { backgroundColor: labelColor(color) }]}
+          />
+        </View>
+      )}
+      <View style={styles.grow}>
+        <Text
+          numberOfLines={1}
+          style={{
+            color: checked ? colors.text : colors.muted,
+            fontWeight: "500",
+          }}
+        >
+          {name}
+        </Text>
+        {name !== emailAddress && (
+          <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 13 }}>
+            {emailAddress}
+          </Text>
+        )}
+      </View>
+      <Icon
+        name={checked ? "CircleCheck" : "Circle"}
+        size={20}
+        color={checked ? colors.primary : colors.muted}
+      />
+    </Pressable>
   );
 };
 
@@ -335,6 +440,7 @@ export const AllInboxes = ({
   openThread,
 }: Props) => {
   const colors = useColors();
+  const { height } = useWindowDimensions();
   const [choosing, setChoosing] = useState(false);
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(
     () => excludedBySession.get(client) ?? new Set()
@@ -349,26 +455,56 @@ export const AllInboxes = ({
       clearTimeout(timer);
     };
   }, [text]);
-  const connected = [
-    ...new Map(
+  const available = useMemo(() => {
+    const accessible = new Map(
       mailboxes
-        .filter(
-          (mailbox) =>
-            mailbox.provider !== "api" &&
-            mailbox.connectionStatus === "connected" &&
-            mailbox.capabilities.categories.includes("inbox")
-        )
+        .filter(({ provider }) => provider !== "api")
         .map((mailbox) => [mailbox.id, mailbox])
-    ).values(),
-  ];
-  const selected = connected.filter((mailbox) => !excluded.has(mailbox.id));
+    );
+    const swatches = assignMailboxColors([...accessible.keys()], {});
+    return [...accessible.values()]
+      .filter(
+        (mailbox) =>
+          !mailbox.archived && mailbox.capabilities.categories.includes("inbox")
+      )
+      .map((mailbox) => ({ color: swatches.get(mailbox.id), mailbox }));
+  }, [mailboxes]);
+  const connected = available.flatMap(({ mailbox }) =>
+    mailbox.connectionStatus === "connected" ? [mailbox] : []
+  );
+  const selected = available.filter(({ mailbox }) => !excluded.has(mailbox.id));
+  const reconnect = selected.flatMap(({ mailbox }) =>
+    mailbox.connectionStatus === "needs_reconnect" ? [mailbox] : []
+  );
   const first = connected.at(0);
   const issue = getMailSearchIssue(
     query,
-    selected.map(({ provider }) => provider),
+    connected
+      .filter(({ id }) => !excluded.has(id))
+      .map(({ provider }) => provider),
     "inbox"
   );
+  const allSelected = selected.length === available.length;
+  let summary = `${selected.length} of ${available.length} inboxes`;
+  if (allSelected) {
+    summary =
+      selected.length === 1 ? "1 inbox" : `All ${selected.length} inboxes`;
+  } else if (!selected.length) {
+    summary = "No inboxes selected";
+  }
+  const updateSelection = (next: ReadonlySet<string>) => {
+    excludedBySession.set(client, next);
+    setExcluded(next);
+  };
   const waiting = text.trim() !== query;
+  const results: ResultsProps = {
+    bottomInset,
+    client,
+    openThread,
+    query,
+    reconnect,
+    sources: [],
+  };
   return (
     <SafeAreaView
       edges={["top", "right", "left"]}
@@ -382,14 +518,6 @@ export const AllInboxes = ({
         >
           All inboxes
         </Text>
-        <IconButton
-          name="SlidersHorizontal"
-          label="Choose inboxes"
-          onPress={() => {
-            Keyboard.dismiss();
-            setChoosing(true);
-          }}
-        />
       </View>
       <View style={[styles.field, { backgroundColor: colors.section }]}>
         <Icon name="Search" color={colors.muted} size={16} />
@@ -400,6 +528,9 @@ export const AllInboxes = ({
           placeholder="Search inboxes"
           placeholderTextColor={colors.muted}
           value={text}
+          onFocus={() => {
+            setChoosing(false);
+          }}
           onChangeText={setText}
           returnKeyType="search"
           onSubmitEditing={() => {
@@ -418,91 +549,129 @@ export const AllInboxes = ({
           />
         )}
       </View>
-      {waiting && <ActivityIndicator color={colors.primary} />}
-      {!waiting && (issue || !selected.length) && (
-        <Text style={[styles.empty, { color: colors.muted }]}>
-          {issue ??
-            (first
-              ? "Choose an inbox to see its messages."
-              : "No inboxes are connected.")}
-        </Text>
-      )}
-      {first && (
-        <InboxSource
-          key={first.id}
-          client={client}
-          mailbox={first}
-          mailboxes={connected}
-          paused={waiting || issue !== null}
-          excluded={excluded}
-          sources={[]}
-          query={query}
-          bottomInset={bottomInset}
-          openThread={openThread}
-        />
-      )}
-      {choosing && (
-        <Sheet
-          title="Choose inboxes"
-          close={() => {
-            setChoosing(false);
-          }}
-        >
-          <ScrollView contentContainerStyle={styles.choices}>
-            {connected.map(({ id, emailAddress, displayName }) => (
-              <View key={id} style={styles.option}>
-                <View style={styles.grow}>
-                  {!!displayName && (
-                    <Text
-                      numberOfLines={1}
-                      style={{ color: colors.text, fontWeight: "500" }}
-                    >
-                      {displayName}
-                    </Text>
-                  )}
-                  <Text numberOfLines={1} style={{ color: colors.muted }}>
-                    {emailAddress}
-                  </Text>
-                </View>
-                <Switch
-                  accessibilityLabel={emailAddress}
-                  value={!excluded.has(id)}
-                  onValueChange={(include) => {
-                    const next = new Set(excludedBySession.get(client));
-                    if (include) {
-                      next.delete(id);
-                    } else {
-                      next.add(id);
-                    }
-                    excludedBySession.set(client, next);
-                    setExcluded(next);
-                  }}
-                />
-              </View>
-            ))}
-          </ScrollView>
-          <View style={styles.footer}>
-            <Action
-              label="Done"
+      {available.length > 0 && (
+        <>
+          <View style={styles.selection}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: choosing }}
               onPress={() => {
-                setChoosing(false);
+                Keyboard.dismiss();
+                setChoosing(!choosing);
               }}
-            />
+              style={({ pressed }) => [
+                styles.summary,
+                pressed && { backgroundColor: colors.section },
+              ]}
+            >
+              <Icon name="Inbox" color={colors.muted} size={16} />
+              <Text
+                accessibilityLiveRegion="polite"
+                numberOfLines={1}
+                style={[styles.count, { color: colors.text }]}
+              >
+                {summary}
+              </Text>
+              <Icon
+                name={choosing ? "ChevronUp" : "ChevronDown"}
+                color={colors.muted}
+                size={16}
+              />
+            </Pressable>
+            {choosing && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: allSelected }}
+                disabled={allSelected}
+                onPress={() => {
+                  const next = new Set(excluded);
+                  for (const { mailbox } of available) {
+                    next.delete(mailbox.id);
+                  }
+                  updateSelection(next);
+                }}
+                style={({ pressed }) => [
+                  styles.summary,
+                  pressed && { backgroundColor: colors.section },
+                ]}
+              >
+                <Text
+                  style={{ color: allSelected ? colors.muted : colors.accent }}
+                >
+                  Show all
+                </Text>
+              </Pressable>
+            )}
           </View>
-        </Sheet>
+          <Animated.View layout={layout} style={styles.clip}>
+            {choosing && (
+              <ScrollView
+                onAccessibilityEscape={() => {
+                  setChoosing(false);
+                }}
+                style={{ maxHeight: Math.min(height * 0.4, 288) }}
+                contentContainerStyle={styles.choices}
+              >
+                {available.map(({ mailbox, color }) => (
+                  <InboxOption
+                    key={mailbox.id}
+                    client={client}
+                    mailbox={mailbox}
+                    checked={!excluded.has(mailbox.id)}
+                    color={color}
+                    onPress={() => {
+                      const next = new Set(excluded);
+                      if (next.has(mailbox.id)) {
+                        next.delete(mailbox.id);
+                      } else {
+                        next.add(mailbox.id);
+                      }
+                      updateSelection(next);
+                    }}
+                  />
+                ))}
+              </ScrollView>
+            )}
+          </Animated.View>
+        </>
       )}
+      <Animated.View layout={layout} style={styles.grow}>
+        {waiting && <ActivityIndicator color={colors.primary} />}
+        {!waiting && (issue || !selected.length) && (
+          <Text style={[styles.empty, { color: colors.muted }]}>
+            {issue ??
+              (available.length
+                ? "Choose an inbox to see its messages."
+                : "No inboxes are connected.")}
+          </Text>
+        )}
+        {first && (
+          <InboxSource
+            {...results}
+            key={first.id}
+            mailbox={first}
+            mailboxes={connected}
+            paused={waiting || issue !== null}
+            excluded={excluded}
+          />
+        )}
+        {!first && !waiting && !issue && reconnect.length > 0 && (
+          <InboxRows {...results} />
+        )}
+      </Animated.View>
     </SafeAreaView>
   );
 };
 const styles = StyleSheet.create({
-  choices: { paddingHorizontal: 20 },
+  choices: { paddingBottom: 8, paddingHorizontal: 12 },
+  clip: { overflow: "hidden" },
+  count: { flexShrink: 1, fontVariant: ["tabular-nums"], fontWeight: "500" },
   empty: { padding: 32, textAlign: "center" },
   field: {
     alignItems: "center",
     borderRadius: 11,
     flexDirection: "row",
     gap: 10,
-    marginBottom: 12,
     marginHorizontal: 20,
     minHeight: 46,
     paddingLeft: 14,
@@ -516,6 +685,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   input: { fontSize: 15, minHeight: 46, paddingHorizontal: 0 },
+  marker: { alignItems: "center", width: 24 },
   notice: {
     alignItems: "center",
     borderRadius: 13,
@@ -528,10 +698,28 @@ const styles = StyleSheet.create({
   notices: { gap: 6, left: 0, position: "absolute", right: 0 },
   option: {
     alignItems: "center",
+    borderRadius: 10,
     flexDirection: "row",
     gap: 12,
-    minHeight: 60,
+    minHeight: 52,
+    paddingHorizontal: 8,
     paddingVertical: 8,
   },
+  selection: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+  },
+  summary: {
+    alignItems: "center",
+    borderRadius: 10,
+    flexDirection: "row",
+    flexShrink: 1,
+    gap: 8,
+    minHeight: 48,
+    paddingHorizontal: 8,
+  },
+  swatch: { borderRadius: 3, height: 10, width: 10 },
   title: { flex: 1, fontSize: 20, fontWeight: "500", letterSpacing: -0.55 },
 });

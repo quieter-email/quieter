@@ -44,7 +44,7 @@ export const splitComposeQuote = (
   const lead = nodes[startIndex];
   const offset = lead?.sourceCodeLocation?.startOffset;
   if (
-    !lead || offset === undefined ||
+    offset === undefined ||
     parts.at(-1) !== "body" ||
     parts.slice(startIndex + 1, -1).some((part) => part !== "headers")
   ) {
@@ -52,8 +52,12 @@ export const splitComposeQuote = (
   }
   const label = getVisibleHtmlText([lead]).trim();
   const index = bodyText.indexOf(label);
-  if (!label || index === -1 || index !== bodyText.lastIndexOf(label) ||
-      (index !== 0 && bodyText[index-1] !== "\n")) {
+  if (
+    !label ||
+    index === -1 ||
+    index !== bodyText.lastIndexOf(label) ||
+    (index !== 0 && bodyText[index - 1] !== "\n")
+  ) {
     return undefined;
   }
   const start = bodyText.slice(0, index).replace(/(?:\r?\n){1,2}$/u, "").length;

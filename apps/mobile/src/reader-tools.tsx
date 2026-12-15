@@ -1,7 +1,7 @@
 import { getMessageReminderTitle } from "@quieter/mail/reminders";
 import { Action, Icon, Text, useColors } from "@quieter/ui-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -161,16 +161,18 @@ export const ReaderReminder = ({
   close: () => void;
 }) => {
   const colors = useColors();
+  const editorId = useId();
   const linked = useQuery({
+    gcTime: 0,
+    meta: { clearOnAccessLoss: true },
     queryFn: async ({ signal }) =>
       await client.rpc.reminders.list(
         { mailboxId, threadId, view: "active" },
         { signal }
       ),
-    queryKey: ["reminders", mailboxId, "thread", threadId],
-    refetchOnMount: "always",
+    queryKey: ["reminders", mailboxId, "thread", threadId, editorId],
   });
-  if (!linked.isFetchedAfterMount || linked.isError || linked.isPaused) {
+  if (!linked.data) {
     return (
       <Sheet title="Reminder" close={close}>
         <View style={styles.content}>
@@ -186,7 +188,7 @@ export const ReaderReminder = ({
       </Sheet>
     );
   }
-  const reminder = linked.data?.items.find(
+  const reminder = linked.data.items.find(
     (entry) =>
       entry.status === "active" &&
       entry.target.kind === "thread" &&

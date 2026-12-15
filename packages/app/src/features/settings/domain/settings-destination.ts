@@ -20,6 +20,7 @@ export type SettingsSectionId =
   | "label-style"
   | "mail-layout"
   | "mobile-done-action"
+  | "new-mail-notifications"
   | "show-shortcut-hints"
   | "start-of-week"
   | "theme"

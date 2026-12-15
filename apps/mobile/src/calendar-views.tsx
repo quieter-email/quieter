@@ -1,6 +1,6 @@
 import { Text, Icon, useColors } from "@quieter/ui-native";
 import type { ComponentRef } from "react";
-import { useContext, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import {
   Pressable,
   ScrollView,
@@ -100,6 +100,8 @@ const placeEvents = (
 
 export const CalendarAgenda = ({
   days,
+  focusDate,
+  selectedEvent,
   today,
   open,
   openDay,
@@ -107,6 +109,8 @@ export const CalendarAgenda = ({
   empty = "No events scheduled",
 }: {
   days: CalendarDay[];
+  focusDate?: Date;
+  selectedEvent?: string;
   today: string;
   open: OpenEvents;
   openDay?: (day: Date) => void;
@@ -115,9 +119,20 @@ export const CalendarAgenda = ({
 }) => {
   const colors = useColors();
   const { clock } = useContext(CalendarFormat);
-  const eventDays = days.filter((day) => day.events.length > 0);
+  const agenda = useRef<ComponentRef<typeof ScrollView>>(null);
+  const anchor = useRef<{ key: string; y: number }>(null);
+  const focusKey = focusDate ? calendarDateKey(focusDate) : undefined;
+  const eventDays = days.filter(
+    (day) => day.events.length > 0 || day.key === focusKey
+  );
+  useEffect(() => {
+    if (anchor.current && anchor.current.key === focusKey) {
+      agenda.current?.scrollTo({ animated: false, y: anchor.current.y });
+    }
+  }, [focusDate, focusKey]);
   return (
     <ScrollView
+      ref={agenda}
       contentContainerStyle={[
         styles.agenda,
         { paddingBottom: bottomInset + 16 },
@@ -128,7 +143,19 @@ export const CalendarAgenda = ({
         <Text style={{ color: colors.muted }}>{empty}</Text>
       )}
       {eventDays.map((day) => (
-        <View key={day.key} style={styles.agendaDay}>
+        <View
+          key={day.key === focusKey ? `focus:${day.key}` : day.key}
+          style={styles.agendaDay}
+          onLayout={
+            day.key === focusKey
+              ? ({ nativeEvent }) => {
+                  const { y } = nativeEvent.layout;
+                  anchor.current = { key: day.key, y };
+                  agenda.current?.scrollTo({ animated: false, y });
+                }
+              : undefined
+          }
+        >
           <Pressable
             disabled={!openDay}
             style={styles.dayHeading}
@@ -140,38 +167,42 @@ export const CalendarAgenda = ({
               {fullDay.format(day.date)}
             </Text>
           </Pressable>
-          {day.events.map((event) => (
-            <Pressable
-              key={eventKey(event)}
-              accessibilityRole="button"
-              accessibilityLabel={`${event.title}, ${eventDayLabel(event, clock)}`}
-              onPress={() => {
-                open([event]);
-              }}
-              style={({ pressed }) => [
-                styles.agendaEvent,
-                pressed && { backgroundColor: colors.control },
-              ]}
-            >
-              <View
-                style={[
-                  styles.eventMarker,
-                  { backgroundColor: event.color ?? colors.primary },
+          {day.events.length === 0 && (
+            <Text style={{ color: colors.muted }}>{empty}</Text>
+          )}
+          {day.events.map((event) => {
+            const selected = eventKey(event) === selectedEvent;
+            const accent = event.color ?? colors.accent;
+            return (
+              <Pressable
+                key={eventKey(event)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${event.title}, ${eventDayLabel(event, clock)}`}
+                onPress={() => {
+                  open([event]);
+                }}
+                style={({ pressed }) => [
+                  styles.agendaEvent,
+                  selected && { backgroundColor: `${accent}3D` },
+                  pressed && { backgroundColor: colors.control },
                 ]}
-              />
-              <View style={styles.agendaCopy}>
-                <Text style={[styles.agendaTitle, { color: colors.text }]}>
-                  {event.title}
-                </Text>
-                <Text style={{ color: colors.muted }}>
-                  {[eventTimeLabel(event, clock), event.location]
-                    .filter(Boolean)
-                    .join(", ")}
-                </Text>
-              </View>
-              <Icon name="ChevronRight" size={14} color={colors.muted} />
-            </Pressable>
-          ))}
+              >
+                <EventMarker selected={selected} color={accent} />
+                <View style={styles.agendaCopy}>
+                  <Text style={[styles.agendaTitle, { color: colors.text }]}>
+                    {event.title}
+                  </Text>
+                  <Text style={{ color: colors.muted }}>
+                    {[eventTimeLabel(event, clock), event.location]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </Text>
+                </View>
+                <Icon name="ChevronRight" size={14} color={colors.muted} />
+              </Pressable>
+            );
+          })}
         </View>
       ))}
     </ScrollView>
@@ -181,6 +212,7 @@ export const CalendarAgenda = ({
 export const CalendarMonth = ({
   days,
   selected,
+  selectedEvent,
   today,
   open,
   selectDate,
@@ -188,6 +220,7 @@ export const CalendarMonth = ({
 }: {
   days: CalendarDay[];
   selected: Date;
+  selectedEvent?: string;
   today: string;
   open: OpenEvents;
   selectDate: (day: Date) => void;
@@ -260,6 +293,7 @@ export const CalendarMonth = ({
         bottomInset={bottomInset}
         days={days.filter(({ key }) => key === selectedKey)}
         today={today}
+        selectedEvent={selectedEvent}
         open={open}
         empty={`No events on ${fullDay.format(selected)}`}
       />
@@ -272,6 +306,7 @@ export const CalendarTimeline = ({
   date,
   now,
   view,
+  selectedEvent,
   bottomInset,
   open,
   selectDay,
@@ -281,6 +316,7 @@ export const CalendarTimeline = ({
   date: Date;
   now: Date;
   view: CalendarView;
+  selectedEvent?: string;
   bottomInset: number;
   open: OpenEvents;
   selectDay: (date: Date) => void;
@@ -294,6 +330,7 @@ export const CalendarTimeline = ({
   } = useContext(CalendarFormat);
   const timeline = useRef<ComponentRef<typeof ScrollView>>(null);
   const initiallyAligned = useRef(false);
+  const previousDate = useRef(date);
   const { width } = useWindowDimensions();
   const today = calendarDateKey(now);
   const selectedKey = calendarDateKey(date);
@@ -301,6 +338,7 @@ export const CalendarTimeline = ({
   const columnWidth = (width - gutter) / Math.max(1, days.length);
   const maxLanes = columnWidth >= 94 ? 2 : 1;
   const initialHour = Math.max(0, Math.min(20, now.getHours() - 3));
+  const initialOffset = Math.max(0, initialHour * hourHeight - hourHeight / 2);
   const hasAllDay = days.some((day) =>
     day.events.some((event) => event.time.kind === "all-day")
   );
@@ -310,6 +348,13 @@ export const CalendarTimeline = ({
         addDays(weekStart(date, weekStartsOn), index)
       )
     : days.map((day) => day.date);
+
+  useEffect(() => {
+    if (previousDate.current !== date && selectedKey === today) {
+      timeline.current?.scrollTo({ animated: false, y: initialOffset });
+    }
+    previousDate.current = date;
+  }, [date, initialOffset, selectedKey, today]);
 
   return (
     <>
@@ -368,29 +413,35 @@ export const CalendarTimeline = ({
             );
             return (
               <View key={day.key} style={styles.allDayColumn}>
-                {events.slice(0, 2).map((event) => (
-                  <Pressable
-                    key={eventKey(event)}
-                    onPress={() => {
-                      open([event]);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${event.title}, all day`}
-                    style={[
-                      styles.allDayEvent,
-                      {
-                        backgroundColor: `${event.color ?? colors.accent}22`,
-                      },
-                    ]}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.tileText, { color: colors.text }]}
+                {events.slice(0, 2).map((event) => {
+                  const selected = eventKey(event) === selectedEvent;
+                  const accent = event.color ?? colors.accent;
+                  return (
+                    <Pressable
+                      key={eventKey(event)}
+                      onPress={() => {
+                        open([event]);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`${event.title}, all day`}
+                      style={[
+                        styles.allDayEvent,
+                        {
+                          backgroundColor: `${accent}${selected ? "3D" : "22"}`,
+                        },
+                      ]}
                     >
-                      {event.title}
-                    </Text>
-                  </Pressable>
-                ))}
+                      <EventMarker color={accent} selected={selected} />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.tileText, { color: colors.text }]}
+                      >
+                        {event.title}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
                 {events.length > 2 && (
                   <Pressable
                     onPress={() => {
@@ -420,10 +471,7 @@ export const CalendarTimeline = ({
         onContentSizeChange={() => {
           if (!initiallyAligned.current) {
             initiallyAligned.current = true;
-            timeline.current?.scrollTo({
-              animated: false,
-              y: Math.max(0, initialHour * hourHeight - hourHeight / 2),
-            });
+            timeline.current?.scrollTo({ animated: false, y: initialOffset });
           }
         }}
       >
@@ -481,6 +529,9 @@ export const CalendarTimeline = ({
                     return null;
                   }
                   const multiple = events.length > 1;
+                  const selected = events.some(
+                    (item) => eventKey(item) === selectedEvent
+                  );
                   const accent = multiple
                     ? colors.muted
                     : (event.color ?? colors.accent);
@@ -504,6 +555,7 @@ export const CalendarTimeline = ({
                     <Pressable
                       key={eventKey(event)}
                       accessibilityRole="button"
+                      accessibilityState={{ selected }}
                       accessibilityLabel={
                         multiple
                           ? `${events.length} events`
@@ -538,19 +590,16 @@ export const CalendarTimeline = ({
                         style={[
                           styles.timelineTile,
                           {
-                            backgroundColor: unanswered
-                              ? colors.section
-                              : `${accent}22`,
-                            paddingHorizontal: compact ? 3 : 7,
+                            backgroundColor:
+                              unanswered && !selected
+                                ? colors.section
+                                : `${accent}${selected ? "3D" : "22"}`,
+                            paddingHorizontal: compact ? 5 : 7,
                             paddingTop: height >= 32 ? 5 : 0,
-                          },
-                          unanswered && {
-                            borderColor: event.color ?? colors.muted,
-                            borderStyle: "dashed",
-                            borderWidth: 1,
                           },
                         ]}
                       >
+                        <EventMarker color={accent} selected={selected} />
                         <Text
                           numberOfLines={
                             height >= 56 || (compact && height >= 40) ? 2 : 1
@@ -610,6 +659,23 @@ export const CalendarTimeline = ({
   );
 };
 
+const EventMarker = ({
+  color,
+  selected,
+}: {
+  color: string;
+  selected: boolean;
+}) => (
+  <View
+    pointerEvents="none"
+    style={
+      selected
+        ? [styles.outline, { borderColor: color }]
+        : [styles.eventMarker, { backgroundColor: color }]
+    }
+  />
+);
+
 const styles = StyleSheet.create({
   agenda: { gap: 20, paddingHorizontal: 20, paddingTop: 8 },
   agendaCopy: { flex: 1, gap: 2 },
@@ -620,6 +686,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 12,
     minHeight: 44,
+    overflow: "hidden",
+    paddingLeft: 12,
     paddingRight: 4,
     paddingVertical: 6,
   },
@@ -637,6 +705,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     justifyContent: "center",
     minHeight: 40,
+    overflow: "hidden",
     paddingHorizontal: 6,
   },
   currentDot: {
@@ -672,7 +741,7 @@ const styles = StyleSheet.create({
     minWidth: 28,
   },
   dayText: { fontSize: 14, fontWeight: "500", lineHeight: 20 },
-  eventMarker: { alignSelf: "stretch", borderRadius: 2, width: 3 },
+  eventMarker: { bottom: 0, left: 0, position: "absolute", top: 0, width: 2 },
   gutterLabel: {
     fontSize: 11,
     paddingRight: 6,
@@ -707,6 +776,7 @@ const styles = StyleSheet.create({
   },
   monthWeek: { flexDirection: "row" },
   monthWeekdays: { alignItems: "center", flexDirection: "row", minHeight: 32 },
+  outline: { ...StyleSheet.absoluteFill, borderRadius: 7, borderWidth: 2 },
   schedule: { flexDirection: "row", height: hours.length * hourHeight },
   shortEvent: { lineHeight: 14 },
   tileDetail: { fontSize: 11, lineHeight: 14, marginTop: 2 },

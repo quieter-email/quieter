@@ -7,9 +7,8 @@ import {
 } from "@quieter/ui-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNetInfo } from "@react-native-community/netinfo";
-import { useQuery } from "@tanstack/react-query";
 import type { Dispatch, SetStateAction } from "react";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   PanResponder,
@@ -24,7 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   addDays,
-  calendarFormat,
+  useCalendarFormat,
   CalendarFormat,
   calendarDateKey,
   calendarDateLabel,
@@ -33,12 +32,17 @@ import {
   dateAtMidnight,
   datesForView,
   dayWithEvents,
+  eventKey,
   monthStart,
   viewOptions,
   useCalendarData,
 } from "./calendar-data";
 import type { CalendarEvent, CalendarView } from "./calendar-data";
-import { CalendarEditor, CalendarEventSheet } from "./calendar-events";
+import {
+  CalendarAccess,
+  CalendarEditor,
+  CalendarEventSheet,
+} from "./calendar-events";
 import { ViewMenu } from "./calendar-menu";
 import {
   CalendarAgenda,
@@ -53,7 +57,6 @@ type CalendarProps = {
   mailboxId: string;
   openDrawer: () => void;
   bottomInset: number;
-  focusDay?: { date: Date };
   visibility: ReadonlyMap<string, boolean>;
   setVisibility: Dispatch<SetStateAction<ReadonlyMap<string, boolean>>>;
 };
@@ -70,7 +73,6 @@ const CalendarWorkspace = ({
   mailboxId,
   openDrawer,
   bottomInset,
-  focusDay,
   visibility,
   setVisibility,
 }: CalendarProps) => {
@@ -79,10 +81,8 @@ const CalendarWorkspace = ({
   const netInfo = useNetInfo();
   const { width } = useWindowDimensions();
   const [now, setNow] = useState(() => new Date());
-  const [date, setDate] = useState(() =>
-    dateAtMidnight(focusDay?.date ?? new Date())
-  );
-  const [view, setView] = useState<CalendarView>(focusDay ? "day" : "three");
+  const [date, setDate] = useState(() => dateAtMidnight(new Date()));
+  const [view, setView] = useState<CalendarView>("three");
   const [sheet, setSheet] = useState<CalendarScreen>();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState("");
@@ -103,13 +103,11 @@ const CalendarWorkspace = ({
         // Storage may be unavailable. Keep the current view for this session.
       }
     };
-    if (!focusDay) {
-      void restore();
-    }
+    void restore();
     return () => {
       current = false;
     };
-  }, [focusDay, viewKey]);
+  }, [viewKey]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -174,13 +172,10 @@ const CalendarWorkspace = ({
   });
   const days = dates.map((day) => dayWithEvents(day, data.events));
   const today = calendarDateKey(now);
-  const writableCalendars = data.available
-    .filter(({ access }) => access === "owner" || access === "write")
-    .toSorted(
-      (a, b) =>
-        Number(b.preferred) - Number(a.preferred) ||
-        Number(b.primary) - Number(a.primary)
-    );
+  const selectedEvent =
+    sheet?.kind === "event" || sheet?.kind === "edit"
+      ? eventKey(sheet.event)
+      : undefined;
   const openEvents = (events: CalendarEvent[]) => {
     const event = events.at(0);
     if (event) {
@@ -200,7 +195,7 @@ const CalendarWorkspace = ({
   };
   const online =
     netInfo.isConnected !== false && netInfo.isInternetReachable !== false;
-  const canCreate = online && writableCalendars.length > 0;
+  const canCreate = online && data.writable.length > 0;
   const notice = (() => {
     if (!online) {
       return {
@@ -221,9 +216,13 @@ const CalendarWorkspace = ({
     }
     if (data.available.length === 0) {
       return {
-        label: data.accessIssue
-          ? `${data.accessIssue.name} has no calendar access. Reconnect in Quieter settings.`
-          : "No calendars are connected. Connect a calendar in Quieter settings.",
+        action: "Set up",
+        label: data.accessIssues.length
+          ? "Calendar access needs attention."
+          : "No calendars are connected.",
+        onPress: () => {
+          setSheet({ kind: "calendars" });
+        },
       };
     }
     if (data.visible.length === 0) {
@@ -381,6 +380,7 @@ const CalendarWorkspace = ({
             )}
             empty={data.loading ? "" : "No matching events"}
             open={openEvents}
+            selectedEvent={selectedEvent}
             today={today}
           />
         )}
@@ -391,12 +391,15 @@ const CalendarWorkspace = ({
             open={openEvents}
             selectDate={setDate}
             selected={date}
+            selectedEvent={selectedEvent}
             today={today}
           />
         )}
         {!search && view === "agenda" && (
           <CalendarAgenda
             days={days}
+            focusDate={date}
+            selectedEvent={selectedEvent}
             today={today}
             open={openEvents}
             openDay={openDay}
@@ -410,6 +413,7 @@ const CalendarWorkspace = ({
             days={days}
             now={now}
             view={view}
+            selectedEvent={selectedEvent}
             open={openEvents}
             selectDay={view === "day" ? setDate : openDay}
             create={canCreate ? create : undefined}
@@ -430,11 +434,15 @@ const CalendarWorkspace = ({
           ]}
           onPress={() => {
             const start = new Date(date);
-            start.setHours(
-              calendarDateKey(start) === today
-                ? Math.min(23, now.getHours() + 1)
-                : 9
-            );
+            const current = new Date();
+            if (calendarDateKey(start) === calendarDateKey(current)) {
+              const quarter = 15 * 60_000;
+              start.setTime(
+                (Math.floor(current.getTime() / quarter) + 1) * quarter
+              );
+            } else {
+              start.setHours(9);
+            }
             create(start);
           }}
         >
@@ -448,7 +456,7 @@ const CalendarWorkspace = ({
             setSheet(undefined);
           }}
         >
-          <ScrollView>
+          <ScrollView contentContainerStyle={styles.calendarList}>
             {data.available.map((calendar) => {
               const key = calendarKey(calendar);
               const enabled = visibility.get(key) ?? true;
@@ -486,6 +494,16 @@ const CalendarWorkspace = ({
                 </Pressable>
               );
             })}
+            {online && (
+              <CalendarAccess
+                client={client}
+                mailboxId={mailboxId}
+                issues={data.accessIssues}
+                showConnect={
+                  !data.problem && !data.loading && data.available.length === 0
+                }
+              />
+            )}
           </ScrollView>
         </Sheet>
       )}
@@ -534,7 +552,7 @@ const CalendarWorkspace = ({
           mailboxId={mailboxId}
           mode={sheet}
           online={online}
-          calendars={writableCalendars}
+          calendars={data.writable}
           close={() => {
             setSheet(
               sheet.kind === "edit"
@@ -569,8 +587,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 12,
     minHeight: 52,
-    paddingHorizontal: 20,
   },
+  calendarList: { paddingHorizontal: 20 },
   chevronTarget: {
     alignItems: "center",
     justifyContent: "center",
@@ -630,27 +648,10 @@ const styles = StyleSheet.create({
 });
 
 export const Calendar = (props: CalendarProps) => {
-  const preferences = useQuery(
-    props.client.orpc.accountPreferences.get.queryOptions()
-  );
-  const format = useMemo(
-    () =>
-      calendarFormat(
-        preferences.data?.weekStartsOn ?? 1,
-        preferences.data ? preferences.data.timeFormat === "12h" : undefined
-      ),
-    [preferences.data]
-  );
+  const format = useCalendarFormat(props.client);
   return (
     <CalendarFormat value={format}>
-      <CalendarWorkspace
-        key={
-          props.focusDay
-            ? `${props.mailboxId}:day:${calendarDateKey(props.focusDay.date)}`
-            : props.mailboxId
-        }
-        {...props}
-      />
+      <CalendarWorkspace key={props.mailboxId} {...props} />
     </CalendarFormat>
   );
 };

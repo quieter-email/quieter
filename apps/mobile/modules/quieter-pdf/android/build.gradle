@@ -1,0 +1,12 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.quieter.mobile'
+version = '1.0.0'
+
+android {
+  namespace "com.quieter.mobile.pdf"
+  buildFeatures { aidl = true }
+}

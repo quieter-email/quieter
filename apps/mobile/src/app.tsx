@@ -1,4 +1,5 @@
 import "../global.css";
+import { mailboxRefreshOptions } from "@quieter/orpc-client/query";
 import { Text, Action, Typography, useColors } from "@quieter/ui-native";
 import { addEventListener } from "@react-native-community/netinfo";
 import {
@@ -26,6 +27,7 @@ import { Path, Svg } from "react-native-svg";
 import type { MobileClient } from "./data";
 import { clearExpiredAttachments } from "./reader-attachment";
 import { mobileAPIOrigin, useMobileSession } from "./session";
+import { openWeb } from "./settings-links";
 import { Workspace } from "./workspace";
 
 onlineManager.setEventListener((setOnline) =>
@@ -113,20 +115,32 @@ const Account = ({
   const colors = useColors();
   const [selectedId, setSelectedId] = useState<string>();
   const manifest = useQuery(
-    client.orpc.mail.listMailboxes.queryOptions({ input: undefined })
+    client.orpc.mail.listMailboxes.queryOptions({
+      input: undefined,
+      ...mailboxRefreshOptions,
+    })
   );
-  const mailboxes =
+  const accounts =
     manifest.data?.groups.flatMap((group) => group.mailboxes) ?? [];
+  const mailboxes = accounts.filter(
+    (item) => item.provider !== "api" && !item.archived
+  );
+  const transactionAccount = accounts.find((item) => item.provider === "api");
   const active =
     mailboxes.find((item) => item.id === selectedId) ??
     mailboxes.find((item) => item.id === manifest.data?.defaultMailboxId) ??
+    mailboxes.find((item) => item.connectionStatus === "connected") ??
     mailboxes.at(0);
   if (active && active.id !== selectedId) {
     setSelectedId(active.id);
   }
   if (!active || active.connectionStatus === "needs_reconnect") {
     const needsSetup = !manifest.isError && !manifest.isPending;
-    const setupTitle = active ? "Reconnect your mailbox" : "Connect a mailbox";
+    const consoleOnly = !active && !!transactionAccount;
+    const connectTitle = consoleOnly
+      ? "Transactional email is in Console"
+      : "Connect a mailbox";
+    const setupTitle = active ? "Reconnect your mailbox" : connectTitle;
     return (
       <SafeAreaView style={styles.center}>
         {manifest.isPending ? (
@@ -136,12 +150,35 @@ const Account = ({
             <Text style={[styles.title, { color: colors.text }]}>
               {needsSetup ? setupTitle : "Couldn’t load your mailboxes"}
             </Text>
-            {needsSetup ? (
+            {needsSetup && consoleOnly && (
               <Action
-                label="Open Quieter in your browser"
-                onPress={() => void Linking.openURL(mobileAPIOrigin.href)}
+                label="Open Console"
+                onPress={() => {
+                  openWeb({
+                    organizationId:
+                      transactionAccount.organizationId ?? undefined,
+                    view: "emails",
+                  });
+                }}
               />
-            ) : null}
+            )}
+            {needsSetup && (
+              <Action
+                label={
+                  active
+                    ? "Reconnect in browser"
+                    : "Connect a mailbox in browser"
+                }
+                secondary={consoleOnly}
+                onPress={() => {
+                  openWeb({
+                    mailboxId: active?.id,
+                    organizationId: active?.organizationId ?? undefined,
+                    tab: "mailboxes",
+                  });
+                }}
+              />
+            )}
             {mailboxes
               .filter((item) => item.connectionStatus === "connected")
               .map((item) => (

@@ -55,6 +55,7 @@ type MailProps = {
   mailboxId: string;
   mailboxName: string;
   onCompose: (draftId?: string) => void;
+  onFiles: (filename: string) => void;
   onOpenThread: (
     threadId: string,
     queue: string[],
@@ -77,6 +78,7 @@ export const Mail = ({
   mailboxId,
   mailboxName,
   onCompose,
+  onFiles,
   onOpenThread,
   onSearchingChange,
   openDrawer,
@@ -224,6 +226,27 @@ export const Mail = ({
             }}
             labels={visibleLabels.map((item) => item.name)}
           />
+          {provider !== "api" && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Search files"
+              onPress={() => {
+                const filename = search.filters.find(
+                  (filter) => filter.type === "filename"
+                );
+                onFiles(filename?.value ?? search.text.trim());
+              }}
+              style={({ pressed }) => [
+                styles.files,
+                pressed && { backgroundColor: colors.active },
+              ]}
+            >
+              <Icon name="FileText" color={colors.accent} />
+              <Text style={{ color: colors.accent }}>Files</Text>
+              <View className="flex-1" />
+              <Icon name="ChevronRight" color={colors.muted} />
+            </Pressable>
+          )}
           {!pending && !list.isError && (
             <Text
               style={[styles.summary, { color: colors.muted }]}
@@ -398,6 +421,8 @@ export const Mail = ({
             message.draftId ?? (category === "drafts" ? message.id : undefined);
           return (
             <MailRow
+              client={client}
+              mailboxId={mailboxId}
               action={action}
               category={category}
               thread={item}
@@ -524,6 +549,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 30,
   },
   emptyTitle: { fontSize: 17, fontWeight: "500", textAlign: "center" },
+  files: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+    minHeight: 48,
+    paddingHorizontal: 20,
+  },
   footer: { gap: 10, padding: 20 },
   heading: {
     alignItems: "center",

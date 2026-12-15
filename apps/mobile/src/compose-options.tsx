@@ -1,14 +1,10 @@
 import {
-  extractMailAddress,
-  findInvalidMailAddresses,
+  getSnippetFieldLabel,
   resolveSnippetVariables,
-  splitMailAddressList,
 } from "@quieter/mail/compose/schema";
-import type { SnippetContextValues } from "@quieter/mail/compose/schema";
 import { resolveMailSender } from "@quieter/mail/compose/sender";
 import { getFollowUpReminderTitle } from "@quieter/mail/reminders";
 import type { ScheduledSendTime } from "@quieter/mail/scheduled-send";
-import { parseSender } from "@quieter/mail/thread-list";
 import { Action, Icon, Text, TextInput, useColors } from "@quieter/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -23,6 +19,7 @@ import {
 } from "react-native";
 
 import { calendarTimeZone } from "./calendar-data";
+import { getSnippetContext } from "./compose-model";
 import type { ComposeDraft } from "./compose-model";
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
@@ -75,24 +72,7 @@ const Snippets = ({
       </View>
     );
   }
-  const sender = resolveMailSender(
-    mailbox,
-    mailbox.capabilities.canSetSenderName ? draft.senderName : undefined,
-    draft.senderAddress?.trim() || mailbox.emailAddress
-  );
-  const context: SnippetContextValues = { "sender.name": sender.name };
-  if (!sender.address.startsWith("*@")) {
-    context["sender.email"] = sender.address;
-  }
-  const { to } = draft.recipients;
-  const recipients = splitMailAddressList(to);
-  if (recipients.length === 1 && findInvalidMailAddresses(to).length === 0) {
-    const recipient = parseSender(recipients[0]);
-    context["recipient.email"] = recipient.email;
-    if (recipient.name && recipients[0] !== extractMailAddress(recipients[0])) {
-      context["recipient.name"] = recipient.name;
-    }
-  }
+  const context = getSnippetContext(mailbox, draft);
   const needle = query.trim().toLocaleLowerCase();
   const matches = snippets.data.snippets.filter(
     ({ name, bodyText }) =>
@@ -132,7 +112,7 @@ const Snippets = ({
             key={snippet.id}
             accessibilityRole="button"
             onPress={() => {
-              insert(text);
+              insert(snippet.bodyText);
             }}
             style={({ pressed }) => [
               styles.snippet,
@@ -150,7 +130,8 @@ const Snippets = ({
             </Text>
             {fields.length > 0 && (
               <Text style={[styles.description, { color: colors.accent }]}>
-                Fill in {fields.join(", ")} after inserting.
+                Fill in {fields.map(getSnippetFieldLabel).join(", ")} after
+                inserting.
               </Text>
             )}
           </Pressable>

@@ -719,6 +719,7 @@ export const MailboxWebhookSettings = ({
 
   return (
     <SettingsSection
+      anchor="new-mail-notifications"
       title="New mail notifications"
       action={
         <DropdownMenu>

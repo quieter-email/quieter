@@ -1,13 +1,9 @@
 import type { OrganizationSettingsView } from "@quieter/app/features/settings/domain/organization-settings-view";
 import type { ConsoleView } from "@quieter/app/route-search";
-
-const consoleSettings = {
-  "api-keys": "admin",
-  domains: "admin",
-  suppressions: "admin",
-} as const satisfies Partial<
-  Record<OrganizationSettingsView, "admin" | "member">
->;
+import {
+  consoleSettings,
+  consoleAccess as access,
+} from "@quieter/mail/workspace";
 
 export const isConsoleSetting = (
   view: OrganizationSettingsView | undefined
@@ -18,12 +14,7 @@ export const isConsoleSetting = (
   return Object.hasOwn(consoleSettings, view);
 };
 
-export const consoleAccess = {
-  ...consoleSettings,
-  delivery: "admin",
-  emails: "member",
-  mailboxes: "member",
-  members: "member",
-  setup: "admin",
-  start: "admin",
-} as const satisfies Record<ConsoleView, "admin" | "member">;
+export const consoleAccess = access satisfies Record<
+  ConsoleView,
+  "admin" | "member"
+>;

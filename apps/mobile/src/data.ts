@@ -1,4 +1,5 @@
 import { createOrpcClient } from "@quieter/orpc-client";
+import { isNonTransientClientError } from "@quieter/orpc-client/client-errors";
 import {
   createTanstackQueryUtils,
   orpcQueryDefaults,
@@ -40,7 +41,18 @@ export const createMobileDataClient = ({
     queryClient: new QueryClient({
       defaultOptions: orpcQueryDefaults,
       mutationCache: new MutationCache({ onError }),
-      queryCache: new QueryCache({ onError }),
+      queryCache: new QueryCache({
+        onError(error, query) {
+          onError(error);
+          if (
+            (query.meta?.clearOnAccessLoss === true ||
+              query.queryKey[0] === "mail") &&
+            isNonTransientClientError(error)
+          ) {
+            query.setState({ data: undefined, dataUpdatedAt: 0 });
+          }
+        },
+      }),
     }),
     rpc,
   };

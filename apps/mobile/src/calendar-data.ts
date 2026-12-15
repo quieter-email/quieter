@@ -1,9 +1,13 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { createContext } from "react";
+import type { InvalidateQueryFilters } from "@tanstack/react-query";
+import { createContext, useMemo } from "react";
 
 import type { MobileClient } from "./data";
 
 type CalendarRpc = MobileClient["rpc"]["calendar"];
+export type CalendarAccount = Awaited<
+  ReturnType<CalendarRpc["accounts"]>
+>["accounts"][number];
 export type CalendarEvent = Awaited<ReturnType<CalendarRpc["event"]>>;
 export type CalendarSummary = Awaited<
   ReturnType<CalendarRpc["calendars"]>
@@ -57,6 +61,19 @@ export const calendarFormat = (weekStartsOn: number, hour12?: boolean) => ({
   weekStartsOn,
 });
 export const CalendarFormat = createContext(calendarFormat(1));
+export const useCalendarFormat = (client: MobileClient) => {
+  const preferences = useQuery(
+    client.orpc.accountPreferences.get.queryOptions()
+  );
+  return useMemo(
+    () =>
+      calendarFormat(
+        preferences.data?.weekStartsOn ?? 1,
+        preferences.data ? preferences.data.timeFormat === "12h" : undefined
+      ),
+    [preferences.data]
+  );
+};
 const monthAndYear = new Intl.DateTimeFormat(undefined, {
   month: "long",
   year: "numeric",
@@ -114,6 +131,28 @@ export const calendarEventQueryKey = (
   mailboxId: string,
   event: CalendarEvent
 ) => [...calendarQueryKey(mailboxId), "event", eventRef(event)] as const;
+
+// All inboxes can import from a different mailbox than the active Calendar tab.
+export const calendarEventQueries = ({
+  calendarId,
+  connectionId,
+}: Pick<
+  CalendarSummary,
+  "calendarId" | "connectionId"
+>): InvalidateQueryFilters => ({
+  predicate: ({ queryKey }) => {
+    const ref = queryKey.at(3);
+    return (
+      typeof ref === "object" &&
+      ref !== null &&
+      "calendarId" in ref &&
+      ref.calendarId === calendarId &&
+      "connectionId" in ref &&
+      ref.connectionId === connectionId
+    );
+  },
+  queryKey: ["calendar"],
+});
 
 export const startOfEvent = (time: CalendarTime) =>
   time.kind === "all-day"
@@ -192,7 +231,7 @@ export const dayWithEvents = (
 };
 
 export const eventTimeLabel = (
-  event: CalendarEvent,
+  event: Pick<CalendarEvent, "time">,
   clockTime: Intl.DateTimeFormat
 ) => {
   if (event.time.kind === "all-day") {
@@ -214,22 +253,14 @@ export const eventDayLabel = (
 ) =>
   `${fullDay.format(startOfEvent(event.time))}, ${eventTimeLabel(event, clockTime)}`;
 
-export const useCalendarData = ({
+export const useCalendarSources = ({
   client,
   mailboxId,
-  start,
-  end,
-  timeZone,
-  search,
-  visibility,
+  forInvitation = false,
 }: {
   client: MobileClient;
   mailboxId: string;
-  start: string;
-  end: string;
-  timeZone: string;
-  search: string;
-  visibility: ReadonlyMap<string, boolean>;
+  forInvitation?: boolean;
 }) => {
   const key = calendarQueryKey(mailboxId);
   const accounts = useQuery({
@@ -238,7 +269,9 @@ export const useCalendarData = ({
     queryKey: [...key, "accounts"],
     staleTime: 300_000,
   });
-  const eligible = accounts.data?.accounts ?? [];
+  const eligible = (accounts.data?.accounts ?? []).filter(
+    (account) => !forInvitation || account.provider !== "microsoft_calendar"
+  );
   const connected = eligible.filter(
     (account) => account.status === "connected"
   );
@@ -281,7 +314,48 @@ export const useCalendarData = ({
     }
   }
   const available = [...byCalendar.values()];
-  const visible = available.filter(
+  return {
+    accessIssues: eligible.filter((account) => account.status !== "connected"),
+    available,
+    loading: accounts.isPending || calendars.some((query) => query.isPending),
+    problem: accounts.isError || calendars.some((query) => query.isError),
+    retry: () => {
+      for (const query of [accounts, ...calendars]) {
+        if (query.isError) {
+          void query.refetch();
+        }
+      }
+    },
+    writable: available
+      .filter(({ access }) => access === "owner" || access === "write")
+      .toSorted(
+        (a, b) =>
+          Number(b.preferred) - Number(a.preferred) ||
+          Number(b.primary) - Number(a.primary)
+      ),
+  };
+};
+
+export const useCalendarData = ({
+  client,
+  mailboxId,
+  start,
+  end,
+  timeZone,
+  search,
+  visibility,
+}: {
+  client: MobileClient;
+  mailboxId: string;
+  start: string;
+  end: string;
+  timeZone: string;
+  search: string;
+  visibility: ReadonlyMap<string, boolean>;
+}) => {
+  const key = calendarQueryKey(mailboxId);
+  const sources = useCalendarSources({ client, mailboxId });
+  const visible = sources.available.filter(
     (calendar) => visibility.get(calendarKey(calendar)) ?? true
   );
   const eventQueries = useQueries({
@@ -327,19 +401,13 @@ export const useCalendarData = ({
     );
 
   return {
-    accessIssue: eligible.find((account) => account.status !== "connected"),
-    available,
+    ...sources,
     events,
-    loading:
-      accounts.isPending ||
-      calendars.some((query) => query.isPending) ||
-      eventQueries.some((query) => query.isPending),
-    problem:
-      accounts.isError ||
-      calendars.some((query) => query.isError) ||
-      eventQueries.some((query) => query.isError),
+    loading: sources.loading || eventQueries.some((query) => query.isPending),
+    problem: sources.problem || eventQueries.some((query) => query.isError),
     retry: () => {
-      for (const query of [accounts, ...calendars, ...eventQueries]) {
+      sources.retry();
+      for (const query of eventQueries) {
         if (query.isError) {
           void query.refetch();
         }

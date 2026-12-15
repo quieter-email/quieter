@@ -1,5 +1,4 @@
 import {
-  Avatar,
   Text,
   TextInput,
   Icon,
@@ -83,7 +82,7 @@ export const SettingsRow = ({
   checked,
   external = false,
   danger = false,
-  avatar = false,
+  avatar,
   strong = false,
 }: {
   label: string;
@@ -96,13 +95,13 @@ export const SettingsRow = ({
   checked?: boolean;
   external?: boolean;
   danger?: boolean;
-  avatar?: boolean;
+  avatar?: ReactNode;
   strong?: boolean;
 }) => {
   const colors = useColors();
   const content = (
     <>
-      {avatar && <Avatar label={label} muted={false} size={38} />}
+      {avatar}
       {icon && (
         <Icon
           color={danger ? colors.danger : colors.muted}
@@ -115,7 +114,7 @@ export const SettingsRow = ({
           style={[
             styles.label,
             strong && styles.strong,
-            avatar && styles.profileLabel,
+            strong && avatar !== undefined && styles.profileLabel,
             { color: danger ? colors.danger : colors.text },
           ]}
         >
@@ -149,7 +148,7 @@ export const SettingsRow = ({
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
-        avatar && styles.profile,
+        strong && avatar !== undefined && styles.profile,
         pressed && { backgroundColor: colors.active },
       ]}
     >

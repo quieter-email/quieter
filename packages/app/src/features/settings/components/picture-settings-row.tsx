@@ -7,7 +7,10 @@ import { orpc, rpc } from "@quieter/app/lib/orpc";
 import {
   PROFILE_PICTURE_SIZE as pictureSize,
   PROFILE_PICTURE_MAX_BYTES,
-} from "@quieter/mail/sender-avatar";
+  PROFILE_PICTURE_MAX_INPUT_BYTES,
+  PROFILE_PICTURE_MAX_PIXELS,
+  PROFILE_PICTURE_TYPES as pictureTypes,
+} from "@quieter/mail/profile-picture";
 import type { RouterInputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import {
@@ -33,8 +36,6 @@ import { getSenderInitials } from "../../../components/mail-sender-avatar";
 import { ProfileAvatar } from "../../../components/profile-avatar";
 import { SettingsInsetFieldRow, SettingsRowText } from "./settings-layout";
 
-const pictureTypes = ["image/jpeg", "image/png", "image/webp"];
-
 // Animate the actual row height so rewrapping the description also moves the following settings.
 const followRowHeight = (row: HTMLDivElement) => {
   const observer = new ResizeObserver(([entry]) => {
@@ -50,7 +51,7 @@ const followRowHeight = (row: HTMLDivElement) => {
 };
 
 const compressPicture = async (file: File) => {
-  if (file.size > 20 * 1024 * 1024) {
+  if (file.size > PROFILE_PICTURE_MAX_INPUT_BYTES) {
     throw new ORPCError("BAD_REQUEST", {
       message: "This picture is too large. Choose an image up to 20 MB.",
     });
@@ -66,7 +67,7 @@ const compressPicture = async (file: File) => {
     });
   });
   try {
-    if (image.width * image.height > 50_000_000) {
+    if (image.width * image.height > PROFILE_PICTURE_MAX_PIXELS) {
       throw new ORPCError("BAD_REQUEST", {
         message: "Choose a picture with a resolution of 50 megapixels or less.",
       });

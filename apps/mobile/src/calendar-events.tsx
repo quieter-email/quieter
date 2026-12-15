@@ -20,6 +20,7 @@ import {
 
 import {
   addDays,
+  calendarEventQueries,
   CalendarFormat,
   calendarDateKey,
   calendarEventQueryKey,
@@ -33,13 +34,17 @@ import {
   startOfEvent,
 } from "./calendar-data";
 import type {
+  CalendarAccount,
   CalendarEvent,
   CalendarResponse,
   CalendarSummary,
   CalendarTime,
 } from "./calendar-data";
 import type { MobileClient } from "./data";
+import { mailErrorMessage } from "./reader-error";
 import { DateField, Sheet } from "./schedule-controls";
+import { SettingsRow } from "./settings-components";
+import { openWeb } from "./settings-links";
 
 type EventProps = {
   client: MobileClient;
@@ -60,6 +65,12 @@ const styles = StyleSheet.create({
   },
   content: { gap: 20, paddingHorizontal: 20, paddingVertical: 16 },
   detail: { flex: 1, gap: 3 },
+  draft: {
+    borderRadius: 10,
+    borderWidth: 2,
+    paddingBottom: 10,
+  },
+  draftDescription: { paddingHorizontal: 14 },
   field: {
     borderRadius: 10,
     fontSize: 16,
@@ -87,6 +98,64 @@ const answers: { label: string; value: CalendarResponse }[] = [
   { label: "Yes", value: "accepted" },
 ];
 
+export const CalendarAccess = ({
+  client,
+  mailboxId,
+  issues,
+  showConnect,
+}: {
+  client: MobileClient;
+  mailboxId: string;
+  issues: CalendarAccount[];
+  showConnect: boolean;
+}) => {
+  const connect = (account?: CalendarAccount) => {
+    // Permission changes happen in the browser. Refresh when the app regains focus.
+    void client.queryClient.invalidateQueries({
+      queryKey: calendarQueryKey(mailboxId),
+      refetchType: "none",
+    });
+    if (account?.provider === "microsoft_calendar") {
+      openWeb({ tab: "connectors" });
+    } else if (account?.mailboxId) {
+      openWeb({ mailboxId: account.mailboxId, tab: "mailboxes" });
+    } else {
+      openWeb({ tab: "mailboxes" });
+    }
+  };
+  return (
+    <>
+      {issues.map((account) => (
+        <SettingsRow
+          key={account.id}
+          external
+          icon="CalendarDays"
+          label={
+            account.status === "needs-reconnect"
+              ? "Reconnect calendar"
+              : "Enable calendar"
+          }
+          subtitle={account.email ?? account.name}
+          onPress={() => {
+            connect(account);
+          }}
+        />
+      ))}
+      {showConnect && issues.length === 0 && (
+        <SettingsRow
+          external
+          icon="CalendarDays"
+          label="Connect a calendar"
+          subtitle="Manage mailboxes on the web"
+          onPress={() => {
+            connect();
+          }}
+        />
+      )}
+    </>
+  );
+};
+
 export const CalendarEventSheet = ({
   calendarName,
   client,
@@ -95,8 +164,10 @@ export const CalendarEventSheet = ({
   online,
   close,
   edit,
+  notice,
 }: EventProps & {
   calendarName?: string;
+  notice?: string;
   event: CalendarEvent;
   edit: (event: CalendarEvent) => void;
 }) => {
@@ -117,18 +188,17 @@ export const CalendarEventSheet = ({
         version: current.version,
       }),
     mutationKey: [...queryKey, "respond"],
-    onSuccess: async (result) => {
+    onSuccess: (result) => {
       if (result.event) {
         client.queryClient.setQueryData(queryKey, result.event);
       }
-      await client.queryClient.invalidateQueries({
-        queryKey: calendarQueryKey(mailboxId),
-      });
+      void client.queryClient.invalidateQueries(calendarEventQueries(result));
     },
   });
   const guest = current.attendees.find((attendee) => attendee.self);
   const editable =
     online &&
+    !detail.isFetching &&
     !detail.isError &&
     !response.isPending &&
     !detail.isPlaceholderData &&
@@ -153,6 +223,14 @@ export const CalendarEventSheet = ({
       busy={response.isPending}
     >
       <ScrollView contentContainerStyle={styles.content}>
+        {notice && (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.text, { color: colors.accent }]}
+          >
+            {notice}
+          </Text>
+        )}
         <View style={styles.row}>
           <Icon name="Clock" size={17} color={colors.muted} />
           <View style={styles.detail}>
@@ -172,6 +250,32 @@ export const CalendarEventSheet = ({
             </Text>
           </View>
         ) : null}
+        {current.recurringEventId || current.recurrence.length > 0 ? (
+          <Text style={[styles.label, { color: colors.muted }]}>
+            {current.recurringEventId
+              ? "Part of a recurring series"
+              : "Recurring event"}
+          </Text>
+        ) : null}
+        {current.reminders.kind === "custom" &&
+          current.reminders.items.length > 0 && (
+            <View style={styles.row}>
+              <Icon name="Bell" color={colors.muted} size={17} />
+              <Text
+                style={[styles.text, styles.stretch, { color: colors.text }]}
+              >
+                {current.reminders.items
+                  .map(({ method, minutesBefore }) => {
+                    const channel =
+                      method === "email" ? "Email" : "Notification";
+                    return minutesBefore === 0
+                      ? `${channel} at start`
+                      : `${channel} ${minutesBefore} min before`;
+                  })
+                  .join("\n")}
+              </Text>
+            </View>
+          )}
         {detail.isError && (
           <Action
             secondary
@@ -217,7 +321,10 @@ export const CalendarEventSheet = ({
         )}
         {response.isError && (
           <Text accessibilityRole="alert" style={{ color: colors.danger }}>
-            Couldn’t update your response. Try again.
+            {mailErrorMessage(
+              response.error,
+              "Couldn’t update your response. Try again."
+            )}
           </Text>
         )}
         {current.attendees.length > 0 && (
@@ -318,6 +425,7 @@ export const CalendarEditor = ({
 }) => {
   const colors = useColors();
   const original = mode.kind === "edit" ? mode.event : undefined;
+  const { clock } = useContext(CalendarFormat);
   const operationId = useRef<string | null>(null);
   const [title, setTitle] = useState(original?.title ?? "");
   const [location, setLocation] = useState(original?.location ?? "");
@@ -335,12 +443,13 @@ export const CalendarEditor = ({
     }
     return new Date(original.time.end);
   });
-  const [calendar, setCalendar] = useState(() =>
-    original
-      ? calendars.find(
-          (candidate) => calendarKey(candidate) === calendarKey(original)
-        )
-      : calendars.at(0)
+  const [selection, setSelection] = useState(() => {
+    const target = original ?? calendars.at(0);
+    const key = target && calendarKey(target);
+    return { current: key, initial: key };
+  });
+  const calendar = calendars.find(
+    (candidate) => calendarKey(candidate) === selection.current
   );
   const [chooseCalendar, setChooseCalendar] = useState(false);
   const [addMeeting, setAddMeeting] = useState(false);
@@ -413,16 +522,14 @@ export const CalendarEditor = ({
       });
     },
     mutationKey: [...calendarQueryKey(mailboxId), "save"],
-    onSuccess: async (result) => {
+    onSuccess: (result) => {
       if (result.event) {
         client.queryClient.setQueryData(
           calendarEventQueryKey(mailboxId, result.event),
           result.event
         );
       }
-      await client.queryClient.invalidateQueries({
-        queryKey: calendarQueryKey(mailboxId),
-      });
+      void client.queryClient.invalidateQueries(calendarEventQueries(result));
       saved(result.event, start);
     },
   });
@@ -430,9 +537,21 @@ export const CalendarEditor = ({
     styles.field,
     { backgroundColor: colors.section, color: colors.text },
   ];
-  const changed = original
-    ? Object.keys(changes).length > 0
-    : Boolean(titleValue || location || description || guests);
+  const changed =
+    mode.kind === "edit"
+      ? Object.keys(changes).length > 0
+      : Boolean(
+          titleValue ||
+          location ||
+          description ||
+          guests ||
+          addMeeting ||
+          allDay ||
+          start.getTime() !== mode.start.getTime() ||
+          end.getTime() !== mode.start.getTime() + 3_600_000 ||
+          selection.current !== selection.initial
+        );
+  const draft = !original || changed;
   const cancel = () => {
     if (!changed) {
       close();
@@ -453,21 +572,49 @@ export const CalendarEditor = ({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       >
-        {original?.recurringEventId ? (
+        {original &&
+        (original.recurringEventId || original.recurrence.length > 0) ? (
           <Text style={[styles.label, { color: colors.muted }]}>
-            Changes apply to this occurrence.
+            {original.recurringEventId
+              ? "Changes apply to this occurrence."
+              : "Changes apply to the series."}
           </Text>
         ) : null}
-        <TextInput
-          editable={!submit.isPending}
-          value={title}
-          onChangeText={setTitle}
-          accessibilityLabel="Event title"
-          placeholder="Event title"
-          placeholderTextColor={colors.muted}
-          maxLength={1000}
-          style={[...field, styles.title]}
-        />
+        <View
+          style={[
+            styles.draft,
+            {
+              borderColor:
+                original?.colorOverride ?? calendar?.color ?? colors.accent,
+              borderStyle: draft ? "dotted" : "solid",
+            },
+          ]}
+        >
+          <TextInput
+            editable={!submit.isPending}
+            value={title}
+            onChangeText={setTitle}
+            accessibilityLabel="Event title"
+            placeholder="Event title"
+            placeholderTextColor={colors.muted}
+            maxLength={1000}
+            style={[styles.field, styles.title, { color: colors.text }]}
+          />
+          <Text
+            style={[
+              styles.label,
+              styles.draftDescription,
+              { color: colors.muted },
+            ]}
+          >
+            {draft ? "Unsaved, " : ""}
+            {start.toLocaleDateString(undefined, {
+              day: "numeric",
+              month: "short",
+            })}
+            {validTime ? `, ${eventTimeLabel({ time }, clock)}` : ""}
+          </Text>
+        </View>
         <View>
           <DateField
             disabled={submit.isPending}
@@ -475,15 +622,20 @@ export const CalendarEditor = ({
             date={start}
             allDay={allDay}
             onChange={(value) => {
-              const duration = end.getTime() - start.getTime();
-              setStart(value);
-              if (value >= end) {
+              if (validTime && allDay) {
+                const days =
+                  (Date.parse(calendarDateKey(end)) -
+                    Date.parse(calendarDateKey(start))) /
+                  86_400_000;
+                const moved = addDays(value, days);
+                moved.setHours(end.getHours(), end.getMinutes());
+                setEnd(moved);
+              } else if (validTime) {
                 setEnd(
-                  new Date(
-                    value.getTime() + Math.max(duration, allDay ? 0 : 3_600_000)
-                  )
+                  new Date(value.getTime() + (end.getTime() - start.getTime()))
                 );
               }
+              setStart(value);
             }}
           />
           <DateField
@@ -541,7 +693,12 @@ export const CalendarEditor = ({
             {!original && <Icon name="ChevronDown" />}
           </Pressable>
         )}
-        {chooseCalendar &&
+        {!calendar && (
+          <Text accessibilityRole="alert" style={{ color: colors.danger }}>
+            Calendar no longer available.
+          </Text>
+        )}
+        {(chooseCalendar || (!calendar && !original)) &&
           calendars.map((candidate) => (
             <Pressable
               key={calendarKey(candidate)}
@@ -549,7 +706,7 @@ export const CalendarEditor = ({
               accessibilityRole="button"
               style={styles.row}
               onPress={() => {
-                setCalendar(candidate);
+                setSelection({ ...selection, current: calendarKey(candidate) });
                 setChooseCalendar(false);
                 setAddMeeting(false);
               }}
@@ -634,8 +791,10 @@ export const CalendarEditor = ({
         )}
         {submit.isError && (
           <Text accessibilityRole="alert" style={{ color: colors.danger }}>
-            Couldn’t save. Check the details or reopen the latest version of the
-            event.
+            {mailErrorMessage(
+              submit.error,
+              "Couldn’t save. Check the details or reopen the latest version of the event."
+            )}
           </Text>
         )}
       </ScrollView>
@@ -657,7 +816,7 @@ export const CalendarEditor = ({
               !titleValue ||
               !validTime ||
               !changed ||
-              (!original && !calendar)
+              !calendar
             }
             onPress={() => {
               submit.mutate();

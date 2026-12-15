@@ -3,8 +3,10 @@ import { publicEnv } from "@quieter/env/public";
 import type { createBimiResolver } from "./bimi";
 import { extractMailAddress } from "./compose/schema";
 
-export const PROFILE_PICTURE_SIZE = 96;
-export const PROFILE_PICTURE_MAX_BYTES = 128 * 1024 - 1;
+export {
+  PROFILE_PICTURE_SIZE,
+  PROFILE_PICTURE_MAX_BYTES,
+} from "./profile-picture";
 
 const EMAIL_ADDRESS_PATTERN =
   /(?<email>[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)/iu;

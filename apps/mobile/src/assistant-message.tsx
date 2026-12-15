@@ -1,10 +1,12 @@
 import type { ListMessagesPageResult } from "@quieter/mail/messages";
 import { formatMessageListDate, parseSender } from "@quieter/mail/thread-list";
 import type { RouterOutputs } from "@quieter/orpc-client";
-import { Avatar, Text, Icon, useColors } from "@quieter/ui-native";
-import { useQueryClient } from "@tanstack/react-query";
+import { Text, Icon, useColors } from "@quieter/ui-native";
 import type { InfiniteData } from "@tanstack/react-query";
-import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+
+import type { MobileClient } from "./data";
+import { ProfileAvatar } from "./profile-avatar";
 
 type SavedMessage = RouterOutputs["chat"]["get"]["messages"][number];
 type Reply = NonNullable<RouterOutputs["chat"]["reply"]["reply"]>;
@@ -114,17 +116,18 @@ const formatReply = (text: string) => {
 };
 
 export const Message = ({
+  client,
   mailboxId,
   message,
   openMessage,
 }: {
+  client: MobileClient;
   mailboxId: string;
   message: AssistantMessage;
-  openMessage?: (threadId: string) => void;
+  openMessage?: (threadId: string, messageId: string) => void;
 }) => {
   const colors = useColors();
-  const scheme = useColorScheme() ?? "light";
-  const cache = useQueryClient();
+  const cache = client.queryClient;
   const text = messageText(message);
   if (message.role === "system") {
     return null;
@@ -231,7 +234,7 @@ export const Message = ({
             onPress={
               canOpen
                 ? () => {
-                    openMessage(threadId);
+                    openMessage(threadId, id);
                   }
                 : undefined
             }
@@ -241,10 +244,12 @@ export const Message = ({
             ]}
           >
             {senderName ? (
-              <Avatar
+              <ProfileAvatar
+                client={client}
                 label={senderName}
+                mailboxId={mailboxId}
                 muted={false}
-                uri={mail?.senderAvatarUrls?.[scheme]}
+                pictureId={mail?.senderAvatarUrls?.pictureId}
               />
             ) : (
               <Icon name="Mail" color={colors.muted} size={17} />

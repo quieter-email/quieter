@@ -1,3 +1,4 @@
+import { getReminderPresetTime } from "@quieter/calendar/time";
 import type {
   ChangeReminder,
   Reminder,
@@ -12,9 +13,9 @@ import {
   IconButton,
   useColors,
 } from "@quieter/ui-native";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -26,23 +27,22 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { addDays, calendarFormat, dateAtMidnight } from "./calendar-data";
+import {
+  addDays,
+  calendarTimeZone,
+  dateAtMidnight,
+  useCalendarFormat,
+} from "./calendar-data";
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
 import { DateField, Sheet } from "./schedule-controls";
-
-const quickDate = (days: number) => {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  date.setHours(9, 0, 0, 0);
-  return date;
-};
 
 type Editor = {
   target: ReminderTarget;
   title: string;
   date: Date;
   requestId: string;
+  timeZone: string;
   reminder?: Reminder;
 };
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -59,10 +59,10 @@ const dayLabel = (time: Date, now: number) => {
   return time < addDays(today, 2) ? "Tomorrow" : weekday.format(time);
 };
 
-export const useReminderList = (
+const useReminderList = (
   client: MobileClient,
   mailboxId: string,
-  view: "active" | "history" = "active"
+  view: "active" | "history"
 ) =>
   useInfiniteQuery({
     getNextPageParam: (
@@ -83,10 +83,13 @@ export const useReminderList = (
     queryKey: ["reminders", mailboxId, "remote", view],
   });
 
-export const useReminderSave = (
+const useReminderSave = (
   client: MobileClient,
   mailboxId: string,
-  close?: () => void
+  editor?: {
+    close: () => void;
+    onConflict: (latest: Reminder) => void;
+  }
 ) =>
   useMutation({
     mutationFn: async (input: Editor | ChangeReminder) => {
@@ -97,7 +100,7 @@ export const useReminderSave = (
       const fields = {
         dueAt: date.toISOString(),
         target: input.target,
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+        timeZone: input.timeZone,
         title: title.trim(),
       };
       if (reminder) {
@@ -117,7 +120,33 @@ export const useReminderSave = (
     },
     mutationKey: ["reminders", mailboxId, "save"],
     networkMode: "always",
-    onError: (error) => {
+    onError: async (error, input) => {
+      const reminderId =
+        "command" in input ? input.reminderId : input.reminder?.id;
+      if (
+        editor &&
+        reminderId &&
+        "code" in error &&
+        error.code === "CONFLICT"
+      ) {
+        try {
+          const latest = await client.rpc.reminders.get({
+            mailboxId,
+            reminderId,
+          });
+          editor.onConflict(latest);
+          Alert.alert(
+            "Reminder changed",
+            "Review the latest reminder with your edits before saving again."
+          );
+        } catch (reloadError) {
+          Alert.alert(
+            "Couldn’t reload reminder",
+            mailErrorMessage(reloadError)
+          );
+        }
+        return;
+      }
       Alert.alert("Couldn’t update reminder", mailErrorMessage(error));
     },
     onSettled: async () => {
@@ -133,7 +162,7 @@ export const useReminderSave = (
       ]);
     },
     onSuccess: () => {
-      close?.();
+      editor?.close();
     },
   });
 
@@ -143,7 +172,6 @@ export const ReminderEditor = ({
   close,
   reminder,
   openMessage,
-  date: initialDate,
   title: initialTitle,
   target,
 }: {
@@ -152,25 +180,92 @@ export const ReminderEditor = ({
   close: () => void;
   reminder?: Reminder;
   openMessage?: (threadId: string) => void;
-  date?: Date;
   title?: string;
   target?: ReminderTarget;
 }) => {
   const colors = useColors();
-  const [editor, setEditor] = useState<Editor>(() => ({
-    date: reminder ? new Date(reminder.dueAt) : (initialDate ?? quickDate(1)),
-    reminder,
-    requestId: randomUUID(),
-    target: reminder?.target ?? target ?? { kind: "standalone" },
-    title: reminder?.title ?? initialTitle ?? "",
-  }));
-  const save = useReminderSave(client, mailboxId, close);
+  const [initial, setInitial] = useState<Editor>(() => {
+    const timeZone = reminder?.timeZone ?? calendarTimeZone();
+    return {
+      date: new Date(
+        reminder?.dueAt ?? getReminderPresetTime({ days: 1, timeZone })
+      ),
+      reminder,
+      requestId: randomUUID(),
+      target: reminder?.target ?? target ?? { kind: "standalone" },
+      timeZone,
+      title: reminder?.title ?? initialTitle ?? "",
+    };
+  });
+  const [editor, setEditor] = useState(initial);
+  const original = editor.reminder;
   const linked = editor.target;
   const linkedId = linked.kind === "thread" ? linked.threadId : undefined;
+  const baseTarget = initial.target;
+  const baseTime = initial.date.getTime();
+  const scheduleChanged =
+    editor.date.getTime() !== baseTime || editor.timeZone !== initial.timeZone;
+  const titleChanged = editor.title !== initial.title;
+  const targetChanged =
+    linked.kind !== baseTarget.kind ||
+    (linked.kind === "thread" &&
+      baseTarget.kind === "thread" &&
+      (linked.condition !== baseTarget.condition ||
+        linked.threadId !== baseTarget.threadId ||
+        linked.anchorMessageId !== baseTarget.anchorMessageId));
+  const dirty = titleChanged || scheduleChanged || targetChanged;
+  const save = useReminderSave(client, mailboxId, {
+    close,
+    onConflict: (latest) => {
+      const base = {
+        date: new Date(latest.dueAt),
+        reminder: latest,
+        requestId: initial.requestId,
+        target: latest.target,
+        timeZone: latest.timeZone,
+        title: latest.title,
+      };
+      setInitial(base);
+      setEditor({
+        ...base,
+        date: scheduleChanged ? editor.date : base.date,
+        target: targetChanged ? linked : base.target,
+        timeZone: scheduleChanged ? editor.timeZone : base.timeZone,
+        title: titleChanged ? editor.title : base.title,
+      });
+    },
+  });
+  const leave = (afterClose?: () => void) => {
+    const dismiss = () => {
+      close();
+      afterClose?.();
+    };
+    if (!dirty) {
+      dismiss();
+      return;
+    }
+    Alert.alert("Discard changes?", "Your reminder edits will be lost.", [
+      { style: "cancel", text: "Keep editing" },
+      { onPress: dismiss, style: "destructive", text: "Discard" },
+    ]);
+  };
+  const presets =
+    original?.status === "active"
+      ? ([
+          { delay: "hour", label: "+1 hour" },
+          { delay: 1, label: "Next morning" },
+          { delay: 7, label: "+1 week" },
+        ] as const)
+      : ([
+          { delay: 1, label: "Tomorrow" },
+          { delay: 7, label: "Next week" },
+        ] as const);
   return (
     <Sheet
       title={editor.reminder ? "Reminder" : "New reminder"}
-      close={close}
+      close={() => {
+        leave();
+      }}
       busy={save.isPending}
     >
       <ScrollView
@@ -193,14 +288,28 @@ export const ReminderEditor = ({
           maxLength={240}
         />
         <View style={styles.row}>
-          {[1, 7].map((days) => (
-            <View key={days} className="flex-1">
+          {presets.map(({ delay, label }) => (
+            <View key={delay} className="flex-1">
               <Action
                 disabled={save.isPending}
-                label={days === 1 ? "Tomorrow" : "Next week"}
+                label={label}
                 secondary
                 onPress={() => {
-                  setEditor({ ...editor, date: quickDate(days) });
+                  const from =
+                    original?.status === "active"
+                      ? Math.max(Date.now(), baseTime)
+                      : Date.now();
+                  const date =
+                    delay === "hour"
+                      ? new Date(from + 60 * 60_000)
+                      : new Date(
+                          getReminderPresetTime({
+                            days: delay,
+                            now: new Date(from),
+                            timeZone: editor.timeZone,
+                          })
+                        );
+                  setEditor({ ...editor, date });
                 }}
               />
             </View>
@@ -211,10 +320,16 @@ export const ReminderEditor = ({
           label="When"
           allDay={false}
           date={editor.date}
+          timeZone={editor.timeZone}
           onChange={(date) => {
             setEditor({ ...editor, date });
           }}
         />
+        {editor.timeZone !== calendarTimeZone() && (
+          <Text style={[styles.caption, { color: colors.muted }]}>
+            Times shown in {editor.timeZone}.
+          </Text>
+        )}
         {linked.kind === "thread" && (
           <TextInput
             accessibilityLabel="Reminder condition"
@@ -245,24 +360,38 @@ export const ReminderEditor = ({
             disabled={save.isPending}
             label="Open linked mail"
             onPress={() => {
-              close();
-              openMessage(linkedId);
+              leave(() => {
+                openMessage(linkedId);
+              });
             }}
           />
         ) : null}
-        {editor.reminder?.status === "active" && (
+        {original?.status === "active" && (
           <Pressable
             accessibilityRole="button"
             style={styles.cancel}
             onPress={() => {
-              if (editor.reminder) {
-                save.mutate({
-                  command: { kind: "cancel" },
-                  expectedVersion: editor.reminder.version,
-                  mailboxId,
-                  reminderId: editor.reminder.id,
-                });
-              }
+              Alert.alert(
+                "Cancel reminder?",
+                dirty
+                  ? "Your unsaved changes will also be lost."
+                  : original.title,
+                [
+                  { style: "cancel", text: "Keep reminder" },
+                  {
+                    onPress: () => {
+                      save.mutate({
+                        command: { kind: "cancel" },
+                        expectedVersion: original.version,
+                        mailboxId,
+                        reminderId: original.id,
+                      });
+                    },
+                    style: "destructive",
+                    text: "Cancel reminder",
+                  },
+                ]
+              );
             }}
             disabled={save.isPending}
           >
@@ -271,8 +400,28 @@ export const ReminderEditor = ({
         )}
         <Action
           label={editor.reminder ? "Save changes" : "Set reminder"}
-          disabled={save.isPending || !editor.title.trim()}
+          disabled={
+            save.isPending || !editor.title.trim() || (!!original && !dirty)
+          }
           onPress={() => {
+            if (
+              original?.status === "active" &&
+              !titleChanged &&
+              !targetChanged &&
+              editor.date.getTime() > baseTime
+            ) {
+              save.mutate({
+                command: {
+                  dueAt: editor.date.toISOString(),
+                  kind: "snooze",
+                  timeZone: editor.timeZone,
+                },
+                expectedVersion: original.version,
+                mailboxId,
+                reminderId: original.id,
+              });
+              return;
+            }
             save.mutate(editor);
           }}
         />
@@ -295,23 +444,10 @@ export const Reminders = ({
   const colors = useColors();
   const [view, setView] = useState<"active" | "history">("active");
   const [editor, setEditor] = useState<Reminder | "new">();
-  const preferences = useQuery(
-    client.orpc.accountPreferences.get.queryOptions()
-  );
-  const { clock } = useMemo(
-    () =>
-      calendarFormat(
-        preferences.data?.weekStartsOn ?? 1,
-        preferences.data ? preferences.data.timeFormat === "12h" : undefined
-      ),
-    [preferences.data]
-  );
+  const { clock } = useCalendarFormat(client);
   const list = useReminderList(client, mailboxId, view);
   const save = useReminderSave(client, mailboxId);
-  const change = (
-    reminder: Reminder,
-    kind: "complete" | "reactivate" | "cancel"
-  ) => {
+  const change = (reminder: Reminder, kind: "complete" | "reactivate") => {
     save.mutate({
       command: { kind },
       expectedVersion: reminder.version,
@@ -432,6 +568,7 @@ export const Reminders = ({
                     {overdue ? "Due now, " : ""}
                     {dayLabel(date, list.dataUpdatedAt)}, {clock.format(date)}
                     {item.status === "cancelled" ? ", cancelled" : ""}
+                    {item.status === "suspended" ? ", paused" : ""}
                   </Text>
                 </View>
                 <Icon

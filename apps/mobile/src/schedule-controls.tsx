@@ -27,10 +27,6 @@ export const scheduleTimeError = (date: Date) => {
   return null;
 };
 
-const clockTime = new Intl.DateTimeFormat(undefined, {
-  hour: "numeric",
-  minute: "2-digit",
-});
 type SheetProps = {
   children: ReactNode;
   close: () => void;
@@ -124,12 +120,14 @@ export const DateField = ({
   disabled = false,
   label,
   onChange,
+  timeZone,
   allDay,
 }: {
   date: Date;
   disabled?: boolean;
   label: string;
   onChange: (date: Date) => void;
+  timeZone?: string;
   allDay: boolean;
 }) => {
   const colors = useColors();
@@ -149,6 +147,7 @@ export const DateField = ({
               disabled={disabled}
               mode={mode}
               value={date}
+              timeZoneName={timeZone}
               display="compact"
               onValueChange={(_, value) => {
                 onChange(value);
@@ -169,14 +168,19 @@ export const DateField = ({
                 onValueChange: (_, value) => {
                   onChange(value);
                 },
+                timeZoneName: timeZone,
                 value: date,
               });
             }}
           >
             <Text style={[styles.text, { color: colors.text }]}>
               {mode === "date"
-                ? date.toLocaleDateString()
-                : clockTime.format(date)}
+                ? date.toLocaleDateString(undefined, { timeZone })
+                : date.toLocaleTimeString(undefined, {
+                    hour: "numeric",
+                    minute: "2-digit",
+                    timeZone,
+                  })}
             </Text>
           </Pressable>
         );

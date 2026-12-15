@@ -33,7 +33,7 @@ type AssistantProps = {
   organizationId: string;
   openPlans?: () => void;
   openDrawer: () => void;
-  openMessage?: (threadId: string) => void;
+  openMessage?: (threadId: string, messageId: string) => void;
 };
 
 type Chat = { id: string; saved: boolean; title?: string | null };
@@ -229,6 +229,7 @@ const MailboxAssistant = ({
 
   const accessKey = ["assistant", mailboxId, "access", organizationId];
   const access = useQuery({
+    meta: { clearOnAccessLoss: true },
     queryFn: async ({ signal }) =>
       await client.rpc.billing.assistantAccess({ organizationId }, { signal }),
     queryKey: accessKey,
@@ -478,6 +479,7 @@ const MailboxAssistant = ({
         ) : null}
         {messages.map((message) => (
           <Message
+            client={client}
             key={message.id}
             mailboxId={mailboxId}
             message={message}
