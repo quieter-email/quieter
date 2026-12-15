@@ -682,6 +682,13 @@
   display: none;
 }
 
+.q-color-picker-inline .react-colorful__hue {
+  display: block;
+  height: 0.625rem;
+  margin-top: 0.75rem;
+  border-radius: var(--radius-md);
+}
+
 .q-color-picker .react-colorful__pointer {
   width: 0.875rem;
   height: 0.875rem;

@@ -70,15 +70,29 @@ export const LightField = ({
     let visible = false;
     let raf = 0;
     let lastDrawnAt = 0;
-    let pendingFrames = 0;
+    let drawing = false;
+    let stale = false;
 
     const draw = async () => {
       if (!renderer) {
         return;
       }
-      pendingFrames += 1;
+      if (drawing) {
+        stale = true;
+        return;
+      }
+      drawing = true;
       try {
-        await renderer.draw(latest.current.scene, latest.current.clock.current);
+        // Changes during a frame share the next one, so dragging a control never builds a queue.
+        do {
+          stale = false;
+          // oxlint-disable-next-line no-await-in-loop -- Each frame waits for the one before it.
+          await renderer.draw(
+            latest.current.scene,
+            latest.current.clock.current
+          );
+          // oxlint-disable-next-line no-unmodified-loop-condition -- Cleanup cancels while a frame is pending.
+        } while (stale && !cancelled);
         if (!cancelled) {
           canvas.dataset.ready = "";
         }
@@ -89,12 +103,12 @@ export const LightField = ({
           console.error(error);
         }
       } finally {
-        pendingFrames -= 1;
+        drawing = false;
       }
     };
 
     const render = (now: number) => {
-      if (pendingFrames === 0 && now - lastDrawnAt >= FRAME_INTERVAL_MS - 2) {
+      if (!drawing && now - lastDrawnAt >= FRAME_INTERVAL_MS - 2) {
         // A long gap means the loop was stopped, so resume from the same frame.
         const elapsed = Math.min(now - lastDrawnAt, 100) / 1000;
         latest.current.clock.current +=
@@ -119,7 +133,9 @@ export const LightField = ({
     };
 
     const refresh = () => {
-      void draw();
+      if (visible) {
+        void draw();
+      }
       updateLoop();
     };
     const resize = new ResizeObserver(refresh);
@@ -157,6 +173,7 @@ export const LightField = ({
         visible = entry?.isIntersecting ?? false;
         if (visible) {
           void start();
+          void draw();
         }
         updateLoop();
       },
