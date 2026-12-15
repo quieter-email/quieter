@@ -95,6 +95,12 @@ export const buttonVariants = cva(
         variant: "secondary",
       },
       {
+        // Content supplies the fill and shape, so state fills would only show
+        // as a fringe around its edges.
+        className: "hover:bg-transparent active:bg-transparent",
+        size: "graphic",
+      },
+      {
         className: "p-0 text-body-sm",
         size: "text",
         variant: ["link", "subtle-link"],
@@ -123,7 +129,9 @@ export const buttonVariants = cva(
         auto: "h-auto justify-start px-3 py-2 text-left text-body-sm whitespace-normal [&_svg]:size-4",
         default: "h-8 px-3 text-body-sm [&_svg]:size-4",
         field: "h-10 px-3 text-body-sm [&_svg]:size-4",
-        graphic: "h-auto p-0 font-normal",
+        // The focus outline follows the content's corners.
+        graphic:
+          "h-auto rounded-lg border-0 p-0 font-normal hover:brightness-95 has-[>.rounded-sm]:rounded-sm dark:hover:brightness-115",
         icon: "size-8 p-0 [&_svg]:size-4",
         "icon-sm": "size-7 p-0 [&_svg]:size-3.5",
         "icon-xs": "size-6 p-0 [&_svg]:size-3.5",
@@ -133,7 +141,7 @@ export const buttonVariants = cva(
       },
       variant: {
         // Large selectable card, e.g. the mailbox-type options.
-        card: "group h-auto min-h-32 w-full flex-col items-start justify-start rounded-section bg-section p-4 text-left text-fg whitespace-normal hover:bg-control-hover",
+        card: "group h-auto min-h-32 w-full flex-col items-start justify-start rounded-section border-fg/5 bg-section p-4 text-left text-fg whitespace-normal hover:bg-control-hover",
         default: "bg-primary text-primary-fg shadow-sm hover:bg-primary-hover",
         destructive:
           "bg-destructive text-destructive-fg shadow-sm hover:bg-destructive-hover",

@@ -4,7 +4,7 @@ import {
   Mail01Icon,
   Refresh01Icon,
   Search01Icon,
-  Tick01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { ChatMessage } from "@quieter/app/features/chat/components/chat-message";
 import { Button } from "@quieter/ui/button";
@@ -110,14 +110,11 @@ const PanelBackdrop = ({
   children: ReactNode;
   className?: string;
 }) => (
-  <div
-    className={cn(
-      "flex flex-1 flex-col justify-center rounded-panel bg-panel p-4",
-      className
-    )}
-  >
-    {children}
-  </div>
+  <WorkspaceSection className="flex-1" layout="inset">
+    <div className={cn("flex flex-1 flex-col justify-center p-4", className)}>
+      {children}
+    </div>
+  </WorkspaceSection>
 );
 
 const WorkspaceExample = () => {
@@ -128,9 +125,9 @@ const WorkspaceExample = () => {
   );
 
   return (
-    <WorkspaceSection layout="surface">
+    <WorkspaceSection layout="inset">
       <WorkspaceHeader>
-        <div className="flex items-center gap-2">
+        <div className="-ms-px flex items-center gap-2 lg:ms-1.25">
           <Text size="body" weight="medium">
             Inbox
           </Text>
@@ -150,7 +147,7 @@ const WorkspaceExample = () => {
           </InputGroup>
         </div>
       </WorkspaceHeader>
-      <div className="px-2 pb-2">
+      <div className="flex flex-col gap-0.5 px-2 pb-2">
         {matches.map((subject) => (
           <Button
             aria-current={selected === subject}
@@ -268,15 +265,15 @@ export const TypographyShowcase = () => (
     <div className="py-3">
       {typeScale.map((token) => (
         <div
-          className="flex flex-col gap-1 py-1.5 @md:flex-row @md:items-baseline @md:gap-6"
+          className="flex flex-col gap-1 py-1.5 @2xl:flex-row @2xl:items-baseline @2xl:gap-6"
           key={token.name}
         >
-          <p className="flex shrink-0 gap-2 text-body-sm text-muted-fg @md:w-44">
+          <p className="flex shrink-0 gap-2 text-body-sm text-muted-fg @2xl:w-44">
             <span className="text-fg">{token.name}</span>
             {token.size}
           </p>
           <p className={cn("min-w-0 flex-1 truncate text-fg", token.cls)}>
-            Quiet structure
+            Quiet type
           </p>
         </div>
       ))}
@@ -364,7 +361,7 @@ const iconSet = [
   ["mail", Mail01Icon],
   ["search", Search01Icon],
   ["refresh", Refresh01Icon],
-  ["tick", Tick01Icon],
+  ["tick", Tick02Icon],
 ] as const;
 
 export const IconsShowcase = () => (
@@ -384,7 +381,7 @@ export const IconsShowcase = () => (
     <ShowcaseRow label="Tones">
       {(["default", "muted", "success", "destructive"] as const).map((tone) => (
         <div className="flex items-center gap-2 pe-5" key={tone}>
-          <Icon aria-hidden icon={Tick01Icon} tone={tone} />
+          <Icon aria-hidden icon={Tick02Icon} tone={tone} />
           <Text as="span" size="caption" tone="muted">
             {tone.charAt(0).toUpperCase() + tone.slice(1)}
           </Text>

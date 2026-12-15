@@ -170,7 +170,7 @@ export const ThreadRailShowcase = () => {
   const interactionRef = useRef<HTMLDivElement | null>(null);
   const items = examples[example];
   const selectedIndex = items.findIndex((item) => item.id === selectedId);
-  const selected = items[selectedIndex];
+  const selected = items[selectedIndex] ?? items[0];
   const highlightedStart = Math.max(0, selectedIndex);
   const highlightedIds = items
     .slice(highlightedStart, highlightedStart + 3)
@@ -178,7 +178,7 @@ export const ThreadRailShowcase = () => {
 
   return (
     <div className="rounded-panel bg-canvas p-2" id="thread-rail">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3 pb-2">
+      <div className="px-4 pt-3 pb-2">
         <fieldset aria-label="Example conversation" className="flex gap-1">
           <Button
             aria-pressed={example === "mail"}
@@ -201,17 +201,14 @@ export const ThreadRailShowcase = () => {
             AI conversation
           </Button>
         </fieldset>
-        <Text size="caption" tone="muted">
-          {items.length} messages
-        </Text>
       </div>
       <Surface chrome="inset" padding="none">
         <div
-          className="relative flex min-h-88 items-center py-10 pl-8 sm:pl-16 pointer-coarse:pb-24"
+          className="group/rail relative flex min-h-52 items-center justify-center gap-3 px-4 py-6 sm:gap-6 sm:px-8"
           ref={interactionRef}
         >
           <ThreadRail
-            activeId={selectedId}
+            activeId={selected.id}
             aria-label={
               example === "mail"
                 ? "Messages in the mail thread"
@@ -224,32 +221,10 @@ export const ThreadRailShowcase = () => {
             maxHeight={144}
             onSelect={setSelectedId}
           />
-          <div className="pointer-events-none absolute right-6 bottom-6 left-6 text-right">
-            <Text size="sm" tone="muted">
-              Move closer. Follow the conversation.
-            </Text>
-            <Text className="mt-1" size="caption" tone="muted">
-              Click a mark or preview to choose a message.
-            </Text>
-          </div>
-        </div>
-      </Surface>
-      <div
-        aria-live="polite"
-        className="flex min-h-28 flex-col justify-center gap-1 p-4"
-      >
-        {selected === undefined ? (
-          <>
-            <Text size="sm" weight="medium">
-              A small map of a long conversation.
-            </Text>
-            <Text size="sm" tone="muted">
-              Approach to preview. Use the arrow keys to explore, then Enter to
-              select.
-            </Text>
-          </>
-        ) : (
-          <>
+          <div
+            aria-live="polite"
+            className="flex w-full max-w-md min-w-0 flex-col gap-1 transition-opacity duration-150 group-has-[[data-popup-open]]/rail:opacity-0 motion-reduce:transition-none"
+          >
             <Text size="micro" tone="muted">
               {selected.meta}
             </Text>
@@ -259,9 +234,9 @@ export const ThreadRailShowcase = () => {
             <Text size="sm" tone="muted">
               {selected.description}
             </Text>
-          </>
-        )}
-      </div>
+          </div>
+        </div>
+      </Surface>
     </div>
   );
 };

@@ -19,6 +19,12 @@ export const inputVariants = cva(inputControlClassName, {
       className: "px-2.5",
     },
     {
+      // Lines up with the text of an inline-edit button it replaces.
+      chrome: "ghost",
+      className: "px-2.25",
+      size: "sm",
+    },
+    {
       chrome: "command",
       className: "h-12 min-w-0 p-0 text-body",
     },
@@ -42,8 +48,8 @@ export const inputVariants = cva(inputControlClassName, {
         "rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0",
       default:
         "rounded-md border border-border bg-input shadow-none read-only:cursor-default read-only:bg-input dark:border-transparent",
+      // Text edited in place, e.g. an event title or a label name.
       ghost: ghostInputClassName,
-      // Text edited in place inside a row: the caret and the row mark focus.
     },
     size: inputControlSizeVariants,
   },

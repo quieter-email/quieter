@@ -17,10 +17,16 @@ const recordingMimeTypes = [
   "audio/ogg",
 ];
 
-const stopStreamTracks = (stream: MediaStream) => {
+export const stopStreamTracks = (stream: MediaStream) => {
   for (const track of stream.getTracks()) {
     track.stop();
   }
+};
+
+type AudioMeter = {
+  context: AudioContext;
+  source: MediaStreamAudioSourceNode;
+  analyser: AnalyserNode;
 };
 
 type RecordingSession = {
@@ -29,11 +35,7 @@ type RecordingSession = {
   stream: MediaStream;
   chunks: Blob[];
   startedAt: number;
-  meter: {
-    context: AudioContext;
-    source: MediaStreamAudioSourceNode;
-    analyser: AnalyserNode;
-  } | null;
+  meter: AudioMeter | null;
   completion: {
     resolve: (recording: AudioRecorderRecording) => void;
     reject: (error: Error) => void;
@@ -53,14 +55,64 @@ const closeAudioContext = async (context: AudioContext) => {
   }
 };
 
+export const releaseAudioMeter = (meter: AudioMeter) => {
+  meter.source.disconnect();
+  meter.analyser.disconnect();
+  void closeAudioContext(meter.context);
+};
+
+export const createAudioMeter = (stream: MediaStream): AudioMeter => {
+  const context = new AudioContext();
+  try {
+    const source = context.createMediaStreamSource(stream);
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 256;
+    source.connect(analyser);
+    return { analyser, context, source };
+  } catch (error) {
+    void closeAudioContext(context);
+    throw error;
+  }
+};
+
 const releaseRecording = (session: RecordingSession) => {
   stopStreamTracks(session.stream);
   if (session.meter !== null) {
-    session.meter.source.disconnect();
-    session.meter.analyser.disconnect();
-    void closeAudioContext(session.meter.context);
+    releaseAudioMeter(session.meter);
     session.meter = null;
   }
+};
+
+const microphoneErrorMessages = new Map([
+  ["AbortError", "Microphone startup was interrupted. Please try again."],
+  [
+    "NotAllowedError",
+    "Allow microphone access in your browser and device settings, then try again.",
+  ],
+  ["NotFoundError", "Connect or enable a microphone, then try again."],
+  [
+    "NotReadableError",
+    "Check your microphone and close other apps using it, then try again.",
+  ],
+  [
+    "NotSupportedError",
+    "This browser cannot record audio. Try another browser.",
+  ],
+  [
+    "SecurityError",
+    "Allow microphone access in your browser and device settings, then try again.",
+  ],
+]);
+
+/** Explains microphone startup failures the user can fix. */
+export const toMicrophoneError = (error: unknown) => {
+  const message =
+    error instanceof DOMException
+      ? microphoneErrorMessages.get(error.name)
+      : undefined;
+  return message === undefined
+    ? error
+    : new ORPCError("BAD_REQUEST", { message });
 };
 
 export const useAudioRecorder = () => {
@@ -143,26 +195,16 @@ export const useAudioRecorder = () => {
         stream,
       };
       sessionRef.current = session;
-      let context: AudioContext | null = null;
-      let source: MediaStreamAudioSourceNode | null = null;
-      let meterAnalyser: AnalyserNode | null = null;
       try {
-        context = new AudioContext();
-        source = context.createMediaStreamSource(stream);
-        meterAnalyser = context.createAnalyser();
-        meterAnalyser.fftSize = 256;
-        source.connect(meterAnalyser);
-        const meter = { analyser: meterAnalyser, context, source };
+        const meter = createAudioMeter(stream);
         session.meter = meter;
-        setAnalyser(meterAnalyser);
+        setAnalyser(meter.analyser);
         void (async () => {
           try {
             await meter.context.resume();
           } catch {
             if (session.meter === meter) {
-              meter.source.disconnect();
-              meter.analyser.disconnect();
-              void closeAudioContext(meter.context);
+              releaseAudioMeter(meter);
               session.meter = null;
               if (sessionRef.current === session) {
                 setAnalyser(null);
@@ -171,11 +213,7 @@ export const useAudioRecorder = () => {
           }
         })();
       } catch {
-        source?.disconnect();
-        meterAnalyser?.disconnect();
-        if (context !== null) {
-          void closeAudioContext(context);
-        }
+        // Recording still works without the level meter.
       }
       recorder.ondataavailable = (event) => {
         if (session.kind !== "cancelled" && event.data.size > 0) {
@@ -241,41 +279,7 @@ export const useAudioRecorder = () => {
         return;
       }
       cancel();
-      if (error instanceof DOMException) {
-        let message: string | undefined;
-        switch (error.name) {
-          case "NotAllowedError":
-          case "SecurityError": {
-            message =
-              "Allow microphone access in your browser and device settings, then try again.";
-            break;
-          }
-          case "NotFoundError": {
-            message = "Connect or enable a microphone, then try again.";
-            break;
-          }
-          case "NotReadableError": {
-            message =
-              "Check your microphone and close other apps using it, then try again.";
-            break;
-          }
-          case "AbortError": {
-            message = "Microphone startup was interrupted. Please try again.";
-            break;
-          }
-          case "NotSupportedError": {
-            message = "This browser cannot record audio. Try another browser.";
-            break;
-          }
-          default: {
-            break;
-          }
-        }
-        if (message !== undefined) {
-          throw new ORPCError("BAD_REQUEST", { message });
-        }
-      }
-      throw error;
+      throw toMicrophoneError(error);
     }
   }, [cancel, preferredMimeType]);
 

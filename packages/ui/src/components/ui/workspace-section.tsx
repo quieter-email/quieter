@@ -22,6 +22,7 @@ export const workspaceSectionVariants = cva(
       layout: {
         cell: "m-(--workspace-gutter) min-h-0 min-w-0 flex-1 flex-col lg:ml-0 lg:flex",
         fill: "absolute inset-(--workspace-gutter) flex min-h-0 min-w-0 flex-col",
+        inset: "flex min-h-0 min-w-0 flex-col rounded-lg border border-fg/5",
         surface: "flex min-h-0 min-w-0 flex-col",
       },
     },
@@ -44,7 +45,7 @@ export const WorkspaceSection = ({
 );
 
 export const workspaceHeaderVariants = cva(
-  "relative m-2 flex min-h-15 shrink-0 flex-col justify-center rounded-section bg-section tray-controls p-3.5 lg:m-0 lg:min-h-14 lg:rounded-none lg:bg-transparent lg:px-4 lg:py-2"
+  "relative m-2 flex min-h-15 shrink-0 flex-col justify-center rounded-section bg-section tray-controls p-3.5 max-lg:surface-edge lg:m-0 lg:min-h-14 lg:rounded-none lg:bg-transparent lg:px-4 lg:py-2"
 );
 
 export type WorkspaceHeaderProps = ComponentPropsWithoutRef<"header">;

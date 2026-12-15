@@ -2,7 +2,7 @@
 
 import {
   Alert02Icon,
-  CheckmarkCircle01Icon,
+  CheckmarkCircle02Icon,
   Globe02Icon,
   Loading03Icon,
 } from "@hugeicons/core-free-icons";
@@ -108,7 +108,7 @@ const getDnsRecordStatusOk = (
 
 const getStatusIcon = (tone: DomainStatusTone) => {
   if (tone === "success") {
-    return CheckmarkCircle01Icon;
+    return CheckmarkCircle02Icon;
   }
   if (tone === "error") {
     return Alert02Icon;

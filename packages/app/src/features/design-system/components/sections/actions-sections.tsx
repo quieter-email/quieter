@@ -68,6 +68,9 @@ export const ButtonsShowcase = ({
           Small
         </Button>
         <Button variant="secondary">Default</Button>
+        <Button size="field" variant="secondary">
+          Field
+        </Button>
       </ShowcaseRow>
       <ShowcaseRow label="Icon buttons">
         <IconButtonTooltip label="Refresh">
@@ -112,12 +115,12 @@ export const ButtonsShowcase = ({
         <Button chrome="toolbar" variant="secondary">
           Refresh
         </Button>
-        <Button chrome="toolbar" size="field" variant="secondary">
-          Field action
-        </Button>
       </ShowcaseRow>
       <ShowcaseRow label="Options">
-        <fieldset aria-label="Sample reminder time" className="flex gap-1">
+        <fieldset
+          aria-label="Sample reminder time"
+          className="flex flex-wrap gap-1"
+        >
           {optionPresets.map((label) => (
             <Button
               aria-pressed={preset === label}
@@ -137,8 +140,12 @@ export const ButtonsShowcase = ({
         <Button size="text" variant="subtle-link">
           Ran 2 hours ago
         </Button>
-        <Button variant="link">Open conversation</Button>
-        <Button variant="subtle-link">Open Console</Button>
+        <Button size="text" variant="link">
+          Open conversation
+        </Button>
+        <Button size="text" variant="subtle-link">
+          Open Console
+        </Button>
       </ShowcaseRow>
       <ShowcaseRow label="Multiline">
         <div className="flex w-72 max-w-full">
@@ -287,7 +294,7 @@ export const KeyboardShortcutsShowcase = () => (
           Ctrl+Enter
         </Kbd>
       </Button>
-      <Button size="sm" variant="ghost">
+      <Button variant="ghost">
         <Icon aria-hidden icon={MailReplyAll02Icon} />
         Reply all
         <Kbd aria-hidden className="ml-2" variant="hint">

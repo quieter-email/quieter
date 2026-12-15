@@ -34,7 +34,7 @@ export const FullPageDialogHeader = ({
 }: ComponentPropsWithoutRef<"header">) => (
   <header
     className={cn(
-      "m-2 flex shrink-0 items-center gap-3 rounded-section bg-section p-3.5",
+      "m-2 flex shrink-0 items-center gap-3 rounded-section bg-section p-3.5 surface-edge",
       className
     )}
     {...props}

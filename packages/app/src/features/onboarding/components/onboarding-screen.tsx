@@ -1231,11 +1231,13 @@ export const OnboardingScreen = () => {
         <span className="text-caption text-muted-fg tabular-nums">
           Step {stepIndex + 1} of {steps.length}
         </span>
-        <FlowProgress
-          label="Onboarding progress"
-          max={steps.length}
-          value={stepIndex + 1}
-        />
+        <div className="hidden sm:block">
+          <FlowProgress
+            label="Onboarding progress"
+            max={steps.length}
+            value={stepIndex + 1}
+          />
+        </div>
       </div>
       <LazyMotion features={domAnimation}>
         <m.div

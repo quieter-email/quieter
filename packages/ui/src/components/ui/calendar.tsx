@@ -95,7 +95,7 @@ export const Calendar = ({
           defaultClassNames.day
         ),
         day_button: cn(
-          "inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-transparent p-0 text-body-sm font-normal text-fg tabular-nums transition-transform duration-100 ease-out select-none hover:bg-muted hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+          "inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-transparent p-0 text-body-sm font-normal text-fg tabular-nums transition-transform duration-100 ease-out select-none hover:bg-fg/10 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:shrink-0",
           { "size-7 text-caption": compact },
           defaultClassNames.day_button
         ),
@@ -128,8 +128,9 @@ export const Calendar = ({
           defaultClassNames.outside
         ),
         root: cn("text-body text-fg", defaultClassNames.root),
+        // Translucent so the day stands out on the popup and the week band.
         selected: cn(
-          "[&:not([data-today])>button]:bg-secondary [&:not([data-today])>button]:text-secondary-fg [&:not([data-today])>button]:shadow-sm [&:not([data-today])>button]:hover:bg-secondary-hover [&:not([data-today])>button]:hover:text-secondary-fg [&:not([data-today])>button]:focus:bg-secondary [&:not([data-today])>button]:focus:text-secondary-fg",
+          "[&:not([data-today])>button]:bg-fg/20 [&:not([data-today])>button]:font-medium [&:not([data-today])>button]:hover:bg-fg/25",
           defaultClassNames.selected
         ),
         today: cn(

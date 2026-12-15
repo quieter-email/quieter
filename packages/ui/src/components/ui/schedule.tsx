@@ -677,6 +677,9 @@ export const Schedule = ({
       timeFormat,
       clocks?.endTime.offset
     );
+    const hasOffset = Boolean(
+      clocks?.startTime.offset || clocks?.endTime.offset
+    );
     const timeLabel = item.allDay ? "all day" : `${startLabel} to ${endLabel}`;
     let actionLabel =
       item.readOnly === true ? "Open event details." : "Open event to edit.";
@@ -762,12 +765,24 @@ export const Schedule = ({
           ) : null}
           {item.title}
         </span>
-        {((!compact && duration >= 45) ||
-          clocks?.startTime.offset ||
-          clocks?.endTime.offset) &&
-        !item.allDay ? (
-          <span className="mt-0.5 w-full shrink-0 truncate text-caption text-fg/80 tabular-nums">
-            {timeLabel}
+        {((!compact && duration >= 45) || hasOffset) && !item.allDay ? (
+          <span
+            className={cn(
+              "mt-0.5 w-full shrink-0 truncate text-caption text-fg/80 tabular-nums",
+              {
+                "hidden @min-[4rem]/event-card:block": !hasOffset,
+              }
+            )}
+          >
+            {startLabel}
+            <span
+              className={cn({
+                "hidden @min-[6rem]/event-card:inline":
+                  timeFormat !== "12h" && !hasOffset,
+                "hidden @min-[8rem]/event-card:inline":
+                  timeFormat === "12h" && !hasOffset,
+              })}
+            >{` to ${endLabel}`}</span>
           </span>
         ) : null}
         {!compact && duration >= 90 && item.detail ? (
