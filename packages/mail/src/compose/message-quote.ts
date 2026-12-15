@@ -1,6 +1,11 @@
 import type { MessageListItem } from "../messages";
 import { formatMessageDate } from "../thread-list";
-import { escapeComposeHtml, readComposeQuote } from "./body-html";
+import {
+  escapeComposeHtml,
+  readComposeQuote,
+  textToComposeBodyHtml,
+} from "./body-html";
+import type { ComposeDraftAnchor } from "./schema";
 
 export type ComposeQuoteSource = Pick<
   MessageListItem,
@@ -107,5 +112,127 @@ export const buildComposeMessageQuotes = (
     ].join("\n"),
     replyHtml: `<p data-compose-quote="lead">${escapeComposeHtml(lead)}</p>${body}`,
     replyText: ["", "", lead, quotePlainText(text)].join("\n"),
+  };
+};
+
+const withSubjectPrefix = (
+  subject: string | undefined,
+  prefix: "Re:" | "Fwd:",
+  pattern: RegExp
+) => {
+  const normalizedSubject = subject?.trim() ?? "";
+  if (normalizedSubject === "") {
+    return prefix;
+  }
+  if (pattern.test(normalizedSubject)) {
+    return normalizedSubject;
+  }
+  return `${prefix} ${normalizedSubject}`;
+};
+
+const buildDraftAnchor = (
+  message: Pick<MessageListItem, "id" | "threadId" | "messageHeaderId">,
+  action: ComposeDraftAnchor["seededBy"]
+): ComposeDraftAnchor | null => {
+  const sourceMessageId = message.id?.trim();
+  const sourceThreadId = message.threadId?.trim();
+
+  if (!sourceMessageId || !sourceThreadId) {
+    return null;
+  }
+
+  const sourceMessageHeaderId = message.messageHeaderId?.trim() ?? "";
+
+  return {
+    seededBy: action,
+    sourceMessageHeaderId:
+      sourceMessageHeaderId === ""
+        ? undefined
+        : message.messageHeaderId?.trim(),
+    sourceMessageId,
+    sourceThreadId,
+  };
+};
+
+type QuoteAsset = {
+  gmailAttachmentId: string;
+  id: string;
+  mimeType: string;
+  name: string;
+  size: number;
+  sourceMessageId: string;
+};
+
+type QuoteFiles = {
+  attachments: (QuoteAsset & { isInline: false })[];
+  inlineImages: (QuoteAsset & { contentId: string; isInline: true })[];
+};
+
+export const buildComposeActionContent = ({
+  action,
+  authoredBodyText,
+  message,
+}: {
+  action: ComposeDraftAnchor["seededBy"];
+  authoredBodyText: string;
+  message: ComposeQuoteSource &
+    Pick<
+      MessageListItem,
+      "id" | "threadId" | "messageHeaderId" | "attachments" | "inlineImages"
+    >;
+}): QuoteFiles & {
+  actionQuote: QuoteFiles & {
+    forwardHtml: string;
+    html: string;
+    replyHtml: string;
+  };
+  bodyHtml: string;
+  bodyText: string;
+  draftAnchor: ComposeDraftAnchor | null;
+  subject: string;
+} => {
+  const quotedImages = (message.inlineImages ?? []).map((image) => ({
+    contentId: image.contentId,
+    gmailAttachmentId: image.attachmentId,
+    id: crypto.randomUUID(),
+    isInline: true as const,
+    mimeType: image.mimeType,
+    name: image.fileName,
+    size: image.size,
+    sourceMessageId: message.id,
+  }));
+  const forwardedAttachments = (message.attachments ?? []).map(
+    (attachment) => ({
+      gmailAttachmentId: attachment.attachmentId,
+      id: crypto.randomUUID(),
+      isInline: false as const,
+      mimeType: attachment.mimeType,
+      name: attachment.fileName,
+      size: attachment.size,
+      sourceMessageId: message.id,
+    })
+  );
+  const { replyHtml, replyText, forwardHtml, forwardText } =
+    buildComposeMessageQuotes(message);
+  const actionQuote = {
+    attachments: action === "forward" ? forwardedAttachments : [],
+    forwardHtml,
+    html: action === "forward" ? forwardHtml : replyHtml,
+    inlineImages: quotedImages,
+    replyHtml,
+  };
+  const authoredHtml = textToComposeBodyHtml(authoredBodyText) || "<p></p>";
+  return {
+    actionQuote,
+    attachments: actionQuote.attachments,
+    bodyHtml: authoredHtml + actionQuote.html,
+    bodyText:
+      authoredBodyText + (action === "forward" ? forwardText : replyText),
+    draftAnchor: buildDraftAnchor(message, action),
+    inlineImages: quotedImages,
+    subject:
+      action === "forward"
+        ? withSubjectPrefix(message.subject, "Fwd:", /^fwd?:/iu)
+        : withSubjectPrefix(message.subject, "Re:", /^re:/iu),
   };
 };

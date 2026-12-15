@@ -382,12 +382,14 @@ export const compileAgentManifest = (
   catalog: AgentCatalogTool[]
 ) => {
   const mentioned = resolveMentionedConnectionIds(specification.sourceText);
+  const { automation } = specification;
   if (
     specification.connectors.some(
       (connection) => !mentioned.includes(connection.connectionId)
     ) ||
     mentioned.some(
       (id) =>
+        automation?.connectionIds.includes(id) !== true &&
         !specification.connectors.some(
           (connection) => connection.connectionId === id
         )
@@ -453,9 +455,15 @@ export const compileAgentManifest = (
   );
   return {
     digest: agentDigest(
-      specification.eligibility ||
+      automation ||
+        specification.eligibility ||
         specification.toolGrants.some((grant) => grant.argumentTemplate)
         ? {
+            ...(automation && {
+              automation,
+              instruction: specification.sourceText,
+              mailboxId: specification.mailboxId,
+            }),
             effects: specification.toolGrants.filter(
               (grant) => grant.argumentTemplate
             ),

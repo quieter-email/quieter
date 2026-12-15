@@ -1,8 +1,5 @@
 import type { ComposeActionDraft } from "@quieter/app/features/compose/domain/compose-action-quote";
-import {
-  createEmptyComposeDraft,
-  textToComposeBodyHtml,
-} from "@quieter/app/features/compose/domain/draft";
+import { createEmptyComposeDraft } from "@quieter/app/features/compose/domain/draft";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { parseSender } from "@quieter/app/lib/gmail/message-utils";
 import type { MessageListItem } from "@quieter/app/lib/mail";
@@ -10,14 +7,13 @@ import {
   DEMO_FIXTURE_ATTACHMENT_PREFIX,
   isGmailSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
-import { buildComposeMessageQuotes } from "@quieter/mail/compose/message-quote";
+import { buildComposeActionContent } from "@quieter/mail/compose/message-quote";
 import {
   dedupeAddresses,
   extractMailAddress,
   getMailAddressKey,
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
-import type { ComposeDraftAnchor } from "@quieter/mail/compose/schema";
 import {
   composeSenderAddressSchema,
   pickReplySenderAddress,
@@ -75,45 +71,6 @@ const filterOutOwnedAddresses = (
   values: readonly string[],
   ownedAddressKeys: ReadonlySet<string>
 ) => values.filter((value) => !ownedAddressKeys.has(getMailAddressKey(value)));
-
-const withSubjectPrefix = (
-  subject: string | undefined,
-  prefix: "Re:" | "Fwd:",
-  pattern: RegExp
-) => {
-  const normalizedSubject = subject?.trim() ?? "";
-  if (normalizedSubject === "") {
-    return prefix;
-  }
-  if (pattern.test(normalizedSubject)) {
-    return normalizedSubject;
-  }
-  return `${prefix} ${normalizedSubject}`;
-};
-
-const buildDraftAnchor = (
-  message: MessageListItem,
-  action: ComposeActionType
-): ComposeDraftAnchor | null => {
-  const sourceMessageId = message.id?.trim();
-  const sourceThreadId = message.threadId?.trim();
-
-  if (!sourceMessageId || !sourceThreadId) {
-    return null;
-  }
-
-  const sourceMessageHeaderId = message.messageHeaderId?.trim() ?? "";
-
-  return {
-    seededBy: action,
-    sourceMessageHeaderId:
-      sourceMessageHeaderId === ""
-        ? undefined
-        : message.messageHeaderId?.trim(),
-    sourceMessageId,
-    sourceThreadId,
-  };
-};
 
 const getMessageTimestamp = (message: MessageListItem): number => {
   const source = message.internalDate ?? message.date;
@@ -286,77 +243,30 @@ export const buildComposeDraftFromMessageAction = ({
     currentUserEmail,
     senderDomain
   );
-  const quotedImages = (message.inlineImages ?? []).map((image) => ({
-    contentId: image.contentId,
-    gmailAttachmentId: image.attachmentId,
-    id: crypto.randomUUID(),
-    isInline: true as const,
-    mimeType: image.mimeType,
-    name: image.fileName,
-    size: image.size,
-    sourceMessageId: message.id,
-  }));
   const demo = mailboxId !== undefined && isGmailSandboxMailboxId(mailboxId);
-  const forwardedAttachments = (message.attachments ?? [])
-    .filter(
-      ({ attachmentId }) =>
-        !demo || !attachmentId.startsWith(DEMO_FIXTURE_ATTACHMENT_PREFIX)
-    )
-    .map((attachment) => ({
-      gmailAttachmentId: attachment.attachmentId,
-      id: crypto.randomUUID(),
-      isInline: false as const,
-      mimeType: attachment.mimeType,
-      name: attachment.fileName,
-      size: attachment.size,
-      sourceMessageId: message.id,
-    }));
-  const { replyHtml, replyText, forwardHtml, forwardText } =
-    buildComposeMessageQuotes(message);
-  const actionQuote = {
-    attachments: action === "forward" ? forwardedAttachments : [],
-    forwardHtml,
-    html: action === "forward" ? forwardHtml : replyHtml,
-    inlineImages: quotedImages,
-    replyHtml,
-  };
   const draft = createEmptyComposeDraft();
-  const authoredHtml = textToComposeBodyHtml(authoredBodyText) || "<p></p>";
-  const replyContext = buildReplyContext(message);
-  const draftAnchor = buildDraftAnchor(message, action);
-
-  if (action === "forward") {
-    return {
-      ...draft,
-      actionQuote,
-      attachments: forwardedAttachments,
-      bodyHtml: `${authoredHtml}${forwardHtml}`,
-      bodyText: `${authoredBodyText}${forwardText}`,
-      draftAnchor,
-      inlineImages: quotedImages,
-      replyContext: null,
-      senderAddress,
-      subject: withSubjectPrefix(message.subject, "Fwd:", /^fwd?:/iu),
-    };
-  }
-
-  const recipients = getReplyRecipients(
-    message,
-    ownedAddresses,
-    action === "reply-all"
-  );
-
+  const content = buildComposeActionContent({
+    action,
+    authoredBodyText,
+    message: demo
+      ? {
+          ...message,
+          attachments: message.attachments?.filter(
+            ({ attachmentId }) =>
+              !attachmentId.startsWith(DEMO_FIXTURE_ATTACHMENT_PREFIX)
+          ),
+        }
+      : message,
+  });
   return {
     ...draft,
-    actionQuote,
-    bodyHtml: `${authoredHtml}${replyHtml}`,
-    bodyText: `${authoredBodyText}${replyText}`,
-    draftAnchor,
-    inlineImages: quotedImages,
-    recipients,
-    replyContext,
+    ...content,
+    recipients:
+      action === "forward"
+        ? draft.recipients
+        : getReplyRecipients(message, ownedAddresses, action === "reply-all"),
+    replyContext: action === "forward" ? null : buildReplyContext(message),
     senderAddress,
-    subject: withSubjectPrefix(message.subject, "Re:", /^re:/iu),
   };
 };
 

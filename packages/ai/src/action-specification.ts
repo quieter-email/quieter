@@ -91,7 +91,7 @@ const triggerSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-export const actionSpecificationSchema = z
+export const reviewedActionSpecificationSchema = z
   .strictObject({
     connectors: z.array(connectorReferenceSchema).max(16),
     eligibility: z
@@ -235,6 +235,74 @@ export const actionSpecificationSchema = z
           path: ["toolGrants", index, "confirmation"],
         });
       }
+    }
+  });
+
+export const actionSpecificationSchema = reviewedActionSpecificationSchema
+  .safeExtend({
+    automation: z
+      .strictObject({
+        connectionIds: z.array(nonEmptyTextSchema.max(128)).max(16),
+        forwardTo: z.array(z.email().max(254)).max(5),
+        includeAttachments: z.boolean(),
+        sendTo: z.array(z.email().max(254)).max(5),
+        tools: z
+          .array(
+            z.strictObject({
+              effect: z.enum(["read", "write", "send", "trash"]),
+              id: identifierSchema,
+            })
+          )
+          .min(1)
+          .max(16),
+      })
+      .optional(),
+  })
+  .superRefine((specification, context) => {
+    const { automation, permissions, toolGrants } = specification;
+    if (!automation) {
+      return;
+    }
+    if (
+      specification.trigger.kind !== "mail_received" ||
+      specification.instructions !== specification.sourceText ||
+      specification.connectors.length !== 0 ||
+      permissions.length !== 1 ||
+      permissions[0].scope !== "mailbox" ||
+      permissions[0].operation !== "read" ||
+      toolGrants.length !== 1 ||
+      toolGrants[0].toolId !== "mail.read_thread" ||
+      toolGrants[0].confirmation !== "none" ||
+      toolGrants[0].argumentTemplate !== undefined
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Automatic tools require a single incoming thread grant.",
+        path: ["automation"],
+      });
+    }
+    const { connectionIds, tools, forwardTo, sendTo } = automation;
+    if (
+      tools.some((tool) => tool.id === "forward_mail") !==
+        forwardTo.length > 0 ||
+      tools.some((tool) => tool.id === "send_mail") !== sendTo.length > 0
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Every delivery needs a fixed destination.",
+        path: ["automation"],
+      });
+    }
+    if (
+      new Set(connectionIds).size !== connectionIds.length ||
+      new Set(tools.map((tool) => tool.id)).size !== tools.length ||
+      tools.filter((tool) => tool.effect !== "read").length > 3
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Use unique accounts and tools with at most three changes.",
+        path: ["automation"],
+      });
     }
   });
 

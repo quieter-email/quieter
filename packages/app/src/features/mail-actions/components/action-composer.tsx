@@ -72,6 +72,7 @@ export const ActionComposer = ({
   pending: boolean;
   saveBlocked?: boolean;
 }) => {
+  const automationNoteId = useId();
   const senderErrorId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [instruction, setInstruction] = useState(initialInstruction);
@@ -164,6 +165,7 @@ export const ActionComposer = ({
       <UnsavedChangesGuard dirty={dirty} />
       <PromptComposerFrame>
         <Textarea
+          aria-describedby={canSaveInstruction ? automationNoteId : undefined}
           aria-label="What should happen when mail arrives?"
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- Inline editing moves focus into the field the reader chose to edit.
           autoFocus={focus === "instruction"}
@@ -313,6 +315,17 @@ export const ActionComposer = ({
           </div>
         </div>
       </PromptComposerFrame>
+      {canSaveInstruction && (
+        <Text
+          as="p"
+          className="mx-3.5 mt-2"
+          id={automationNoteId}
+          size="sm"
+          tone="muted"
+        >
+          Actions can send mail and update connected apps without asking again.
+        </Text>
+      )}
     </form>
   );
 };

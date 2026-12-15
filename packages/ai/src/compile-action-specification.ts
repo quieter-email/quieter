@@ -1,7 +1,7 @@
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
 import { generateText, jsonSchema, Output, zodSchema } from "ai";
 
-import { actionSpecificationSchema } from "./action-specification";
+import { reviewedActionSpecificationSchema } from "./action-specification";
 import type { ActionSpecification } from "./action-specification";
 import type { ChatModel } from "./chat-models";
 import { summarizeAiUsage } from "./chat-usage";
@@ -25,14 +25,14 @@ const replaceExclusiveUnions = (value: unknown) => {
 export const actionGenerationSchema = jsonSchema<ActionSpecification>(
   async () => {
     const schema = structuredClone(
-      await zodSchema(actionSpecificationSchema).jsonSchema
+      await zodSchema(reviewedActionSpecificationSchema).jsonSchema
     );
     replaceExclusiveUnions(schema);
     return schema;
   },
   {
     validate: (value) => {
-      const parsed = actionSpecificationSchema.safeParse(value);
+      const parsed = reviewedActionSpecificationSchema.safeParse(value);
       return parsed.success
         ? { success: true, value: parsed.data }
         : { error: parsed.error, success: false };
@@ -60,5 +60,5 @@ export const compileActionSpecification = async (input: {
     output: Output.object({ schema: actionGenerationSchema }),
     prompt: input.prompt,
   });
-  return actionSpecificationSchema.parse(result.output);
+  return reviewedActionSpecificationSchema.parse(result.output);
 };

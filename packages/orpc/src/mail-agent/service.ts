@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
-import { actionSpecificationSchema } from "@quieter/ai/action-specification";
+import {
+  actionSpecificationSchema,
+  reviewedActionSpecificationSchema,
+} from "@quieter/ai/action-specification";
 import { compileActionSpecification } from "@quieter/ai/compile-action-specification";
 import { resolveBackgroundModel } from "@quieter/ai/model-config";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
@@ -52,7 +55,9 @@ export const getAgentRevisionView = (
   revision: typeof mailboxAgentRevision.$inferSelect,
   input: { canSaveDraft?: boolean; shared: boolean; userId: string }
 ) => {
-  const specification = actionSpecificationSchema.parse(revision.specification);
+  const specification = reviewedActionSpecificationSchema.parse(
+    revision.specification
+  );
   const manifest = savedManifestSchema.parse(revision.manifest);
   const blockingReasons = [...specification.review.questions];
   const changeLimitReason = getAgentChangeLimitReason(specification);
