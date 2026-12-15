@@ -16,7 +16,6 @@ export type McpEndpoint = {
   secret: string;
   previousSecret?: string;
   previousUntil?: number;
-  routine?: boolean;
 };
 
 type Receiver = (request: Request) => Promise<Response>;
@@ -45,24 +44,6 @@ export const checkedMcpEndpoint = (
   }
   signingKey(secret);
   return { secret, url: target };
-};
-
-export const checkedRoutineEndpoint = (
-  url: string,
-  key: string
-): McpEndpoint => {
-  const target = parsePublicHttpsEndpoint(url);
-  if (
-    !target ||
-    url.length > 4096 ||
-    !/(?:^|\.)(?:grok\.com|x\.ai)$/u.test(new URL(target).hostname)
-  ) {
-    throw new McpEventError(-32_602, "Use a public HTTPS Grok routine URL.");
-  }
-  if (key.length > 4096 || !/^[\w.~+/-]+=*$/u.test(key)) {
-    throw new McpEventError(-32_602, "Invalid routine webhook key.");
-  }
-  return { routine: true, secret: key, url: target };
 };
 
 const signedHeaders = (
@@ -99,10 +80,7 @@ const postWebhook = async (
   signal: AbortSignal,
   fixture?: Receiver
 ) => {
-  const url =
-    endpoint.routine === true
-      ? checkedRoutineEndpoint(endpoint.url, endpoint.secret).url
-      : parsePublicHttpsEndpoint(endpoint.url);
+  const url = parsePublicHttpsEndpoint(endpoint.url);
   if (!url || Buffer.byteLength(body) > 256 * 1024) {
     throw new McpEventError(-32_602, "Invalid webhook delivery.");
   }
@@ -123,9 +101,7 @@ const postWebhook = async (
       body,
       headers: {
         "content-type": "application/json",
-        ...(endpoint.routine === true
-          ? { authorization: `Bearer ${endpoint.secret}` }
-          : signedHeaders(id, endpoint, webhookId, body)),
+        ...signedHeaders(id, endpoint, webhookId, body),
       },
       method: "POST",
       redirect: "manual",
@@ -179,12 +155,6 @@ export const verifyMcpEndpoint = async (
   endpoint: McpEndpoint,
   receive?: Receiver
 ) => {
-  if (endpoint.routine === true) {
-    throw new McpEventError(
-      -32_602,
-      "Routine webhooks do not support verification."
-    );
-  }
   const challenge = randomBytes(32).toString("base64url");
   const signal = AbortSignal.timeout(10_000);
   let reason = "connection_refused";

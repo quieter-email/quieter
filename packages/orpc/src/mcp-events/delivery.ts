@@ -73,7 +73,7 @@ const deliverNextEvent = async (
     eq(delivery.attempts, event.attempts),
     eq(delivery.dueAt, event.dueAt)
   );
-  // Every renewal encrypts with a fresh IV, including rotations of a routine key.
+  // Every renewal encrypts with a fresh IV, so an old response cannot cancel a renewed subscription.
   const activeClaim = and(
     eq(subscription.id, subscriptionId),
     eq(subscription.encryptedEndpoint, target.encryptedEndpoint),

@@ -8,7 +8,6 @@ import {
   db,
 } from "@quieter/database/client";
 import {
-  mcpEventDelivery,
   mcpEventSubscription as subscription,
   oauthAccessToken,
   oauthConsent,
@@ -24,11 +23,7 @@ import {
 } from "../gmail-credential-crypto";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { McpEventError } from "./error";
-import {
-  checkedMcpEndpoint,
-  checkedRoutineEndpoint,
-  verifyMcpEndpoint,
-} from "./transport";
+import { checkedMcpEndpoint, verifyMcpEndpoint } from "./transport";
 import type { McpEndpoint } from "./transport";
 
 export { McpEventError } from "./error";
@@ -56,7 +51,6 @@ const subscribe = identity.extend({
 const endpointSchema = z.strictObject({
   previousSecret: z.string().optional(),
   previousUntil: z.number().optional(),
-  routine: z.boolean().optional(),
   secret: z.string(),
   url: z.string(),
 });
@@ -118,7 +112,7 @@ export const listMcpEvents = () => {
 const ownerFor = (
   account: McpAccount,
   mailboxId: string,
-  url: string | null
+  url: string
 ): Owner => {
   const principal = [
     account.id,
@@ -130,7 +124,7 @@ const ownerFor = (
   ];
   return {
     consentId: account.consentId,
-    id: `${url === null ? "routine-" : "sub_"}${createHash("sha256").update(JSON.stringify(principal)).digest("base64url")}`,
+    id: `sub_${createHash("sha256").update(JSON.stringify(principal)).digest("base64url")}`,
     mailboxId,
   };
 };
@@ -207,11 +201,7 @@ const saveSubscription = async (
   if (!mcpEventsEnabled(account) || !(await canRead(account, mailboxId))) {
     throw new McpEventError(-32_602, "Mailbox unavailable.");
   }
-  const owner = ownerFor(
-    account,
-    mailboxId,
-    endpoint.routine === true ? null : endpoint.url
-  );
+  const owner = ownerFor(account, mailboxId, endpoint.url);
   const [existing] = await db
     .select()
     .from(subscription)
@@ -225,7 +215,7 @@ const saveSubscription = async (
     existing !== undefined &&
     previous?.secret === endpoint.secret &&
     existing.verifiedAt.getTime() + overlapMs > Date.now();
-  if (endpoint.routine !== true && !cached) {
+  if (!cached) {
     await verifyMcpEndpoint(owner.id, endpoint, mcpEventReceiver());
   }
   const now = new Date();
@@ -288,16 +278,7 @@ const saveSubscription = async (
         "Subscription changed. Retry the request."
       );
     }
-    if (
-      endpoint.routine === true &&
-      current !== undefined &&
-      decryptEndpoint(current).url !== endpoint.url
-    ) {
-      await tx
-        .delete(mcpEventDelivery)
-        .where(eq(mcpEventDelivery.subscriptionId, owner.id));
-    }
-    if (endpoint.routine !== true && current !== undefined) {
+    if (current !== undefined) {
       const prior = decryptEndpoint(current);
       if (prior.secret !== endpoint.secret) {
         endpoint.previousSecret = prior.secret;
@@ -367,44 +348,4 @@ export const unsubscribeMcpEvent = async (
   const owner = ownerFor(account, parsed.data.arguments.mailboxId, url);
   await db.delete(subscription).where(eq(subscription.id, owner.id));
   return {};
-};
-
-export const configureMcpRoutine = async (
-  account: McpAccount,
-  input: {
-    mailboxId: string;
-    action: "start" | "stop" | "status";
-    url: string | null;
-    key: string | null;
-  }
-) => {
-  const owner = ownerFor(account, input.mailboxId, null);
-  if (input.action === "stop") {
-    await db.delete(subscription).where(eq(subscription.id, owner.id));
-    return { active: false, lastFailureAt: null };
-  }
-  if (input.action === "start") {
-    if (!input.url || !input.key) {
-      throw new McpEventError(
-        -32_602,
-        "Configure the routine URL and key first."
-      );
-    }
-    await saveSubscription(
-      account,
-      input.mailboxId,
-      checkedRoutineEndpoint(input.url, input.key),
-      null
-    );
-  } else if (!(await canRead(account, input.mailboxId))) {
-    throw new McpEventError(-32_602, "Mailbox unavailable.");
-  }
-  const [current] = await db
-    .select({ lastFailureAt: subscription.lastFailureAt })
-    .from(subscription)
-    .where(eq(subscription.id, owner.id));
-  return {
-    active: current !== undefined,
-    lastFailureAt: current?.lastFailureAt?.toISOString() ?? null,
-  };
 };

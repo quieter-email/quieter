@@ -1,6 +1,5 @@
 import { db } from "@quieter/database/client";
 import {
-  mcpEventSubscription,
   oauthAccessToken,
   oauthClient,
   oauthConsent,
@@ -18,7 +17,6 @@ import {
   gt,
   isNotNull,
   isNull,
-  like,
   or,
   sql,
 } from "drizzle-orm";
@@ -69,7 +67,6 @@ export const mcpAccountSchema = z.object({
   consentId: z.string(),
   email: z.string(),
   expiresAt: z.date(),
-  hasRoutine: z.boolean(),
   id: z.string(),
   name: z.string(),
   offlineAccess: z.boolean(),
@@ -147,17 +144,6 @@ export const getMcpAccount = async (
         sql`least(${oauthAccessToken.expiresAt}, ${session.expiresAt})`.mapWith(
           oauthAccessToken.expiresAt
         ),
-      hasRoutine: exists(
-        db
-          .select({ id: mcpEventSubscription.id })
-          .from(mcpEventSubscription)
-          .where(
-            and(
-              eq(mcpEventSubscription.consentId, oauthConsent.id),
-              like(mcpEventSubscription.id, "routine-%")
-            )
-          )
-      ).mapWith(Boolean),
       id: user.id,
       name: user.name,
       resources: oauthAccessToken.resources,
@@ -222,7 +208,6 @@ export const getMcpAccount = async (
     consentId: grant.consentId,
     email: grant.email,
     expiresAt: grant.expiresAt,
-    hasRoutine: grant.hasRoutine,
     id: grant.id,
     name: grant.name,
     offlineAccess:

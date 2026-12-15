@@ -59,19 +59,14 @@ export const runLocalMcpEvent = async (
         body: string;
         signature: string | null;
         timestamp: string | null;
-        routine: boolean;
       }[] = [];
       const { nextWakeAt } = await deliverMcpEvents(id, async (request) => {
-        const routine = request.headers.has("authorization");
         requests.push({
           body: await request.text(),
-          routine,
           signature: request.headers.get("webhook-signature"),
           timestamp: request.headers.get("webhook-timestamp"),
         });
-        return new Response(null, {
-          status: routine && status === 204 ? 200 : status,
-        });
+        return new Response(null, { status });
       });
       return { nextWakeAt, requests };
     })

@@ -72,7 +72,7 @@ const createAccountMcpHandler = (
         scheduleBackgroundTask,
         webOrigin: new URL(mcpResourceUrl()).origin,
       });
-      registerMailEvents(server, account, requestInfo);
+      registerMailEvents(server, account);
       if (era === "modern") {
         registerMailboxChanges(server, account);
       }

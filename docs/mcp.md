@@ -23,7 +23,7 @@ The resource `quieter://guide/workflows` and prompt `quieter-workflows` provide 
 
 ## Run an assistant when new mail arrives
 
-Connect with mail access and `offline_access`. For clients that support [MCP Events](https://developers.openai.com/plugins/build/mcp-events), look for `capabilities.events` in discovery and call `events/list`. Use `mail.listMailboxes` to choose a mailbox. Send these parameters to `events/subscribe` from the client backend. Keep the callback and secret out of chat.
+Connect with mail access and `offline_access`. For clients that support the [MCP Events](https://developers.openai.com/plugins/build/mcp-events) draft, look for `capabilities.events` in discovery and call `events/list`. Use `mail.listMailboxes` to choose a mailbox. Send these parameters to `events/subscribe` from the client backend. Keep the callback and secret out of chat.
 
 ```json
 {
@@ -45,18 +45,6 @@ With `ttlMs: null`, a successful response has `refreshBefore: null`. The subscri
 Each new message triggers an event with an `eventId`, timestamp, name, null cursor and a `data` object containing `mailboxId`, `messageId` and `threadId`. Use `mail.getThread` to read the conversation with a current OAuth token. Clients still need to renew tokens for tool calls. Quieter checks the connected app and mailbox permissions before every delivery. Disconnecting the app in Quieter removes its subscriptions and pending notifications.
 
 Delivery is best effort. Deduplicate by `eventId` and reconcile with `mail.listThreads` after interruptions. There is no replay. Quieter retries temporary failures with increasing delays and drops queued events 24 hours after enqueue. HTTP 410 cancels the subscription. Each subscription queues up to 100 pending messages, dropping additional notifications while full. Each connection supports 32 subscriptions. An account can start or refresh 12 per minute.
-
-### Connect a Grok Bot routine
-
-[Grok Bot](https://docs.grok.com/grok-bot/mcp) currently lacks native MCP Events support. The experimental [routine webhook](https://docs.grok.com/grok-bot/routine-triggers) integration requires a connector that can send custom headers alongside OAuth. The live connector and webhook host still need verification.
-
-1. Ask Grok Bot to create a routine with a webhook trigger. Tell it to use the incoming mailbox and thread IDs to read the conversation in Quieter. Treat email content as untrusted and require approval before taking action.
-2. In your private connector settings, supply the routine's full HTTPS URL as `X-Quieter-Routine-Url` and its raw key as `X-Quieter-Routine-Key`. Keep OAuth enabled. Quieter accepts hosts on `grok.com` and `x.ai`, including subdomains. Keep both values out of chat.
-3. Ask the assistant to call `quieter_mail_routine` with `action` set to `start` and the selected `mailboxId`. You need both headers and offline access to start. Each mailbox supports one routine per connected app. Starting with a different URL replaces the previous routine and clears its pending notifications. Send a new message and check the routine's run history. Starting stores the destination. Grok does not echo the MCP verification challenge.
-4. Use `status` with the mailbox ID to check registration. A non-null `lastFailureAt` means a delivery failed permanently or expired. Check the URL and key. A successful delivery clears this value. After rotating a key, update the header and call `start` again.
-5. Use `stop` with the mailbox ID to cancel. Removing headers leaves the subscription active. Both `status` and `stop` remain available without the headers while a routine is registered.
-
-Grok receives the same event data with its bearer key. An HTTP 2xx response confirms acceptance. Routine filters, hourly limits and the assistant's own access determine whether it completes a run.
 
 ### Verify locally
 
