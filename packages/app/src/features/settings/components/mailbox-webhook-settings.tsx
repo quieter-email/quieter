@@ -3,12 +3,16 @@
 import {
   Add01Icon,
   ArrowDown01Icon,
-  ArrowUp01Icon,
   CornerDownLeftIcon,
   Link01Icon,
   MoreHorizontalIcon,
   ViewIcon,
 } from "@hugeicons/core-free-icons";
+import {
+  appEaseOut,
+  appMotionDuration,
+} from "@quieter/app/features/motion/app-motion";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import {
   SettingsCard,
   SettingsErrorState,
@@ -46,7 +50,15 @@ import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AnimatePresence,
+  domAnimation,
+  LazyMotion,
+  m,
+  useReducedMotion,
+} from "motion/react";
 import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 type Webhook = NonNullable<RouterOutputs["mail"]["listMailWebhooks"]>[number];
 type WebhookFields = Webhook["fields"];
@@ -76,6 +88,94 @@ type Editor = { kind: "add" | "edit" | "replace"; provider: Provider };
 type Action =
   | { kind: "save"; fields: WebhookFields; provider: Provider; url?: string }
   | { kind: "disconnect" | "test"; provider: Provider };
+
+const ServiceLabel = ({
+  provider,
+  shortcut = false,
+}: {
+  provider: Provider | null;
+  shortcut?: boolean;
+}) => {
+  const reducedMotion = useReducedMotion() === true;
+  return (
+    <AnimatePresence initial={false}>
+      {provider && (
+        <m.span
+          key={provider}
+          initial={reducedMotion ? false : { opacity: 0, width: 0 }}
+          animate={{ opacity: 1, width: "auto" }}
+          exit={{ opacity: 0, width: 0 }}
+          transition={{
+            duration: reducedMotion ? 0 : appMotionDuration.enter,
+            ease: appEaseOut,
+          }}
+          className="overflow-clip"
+        >
+          <span
+            className={cn("flex w-max items-center gap-2", {
+              "pl-1": shortcut,
+              "pl-2": !shortcut,
+            })}
+          >
+            {services[provider].name}
+            {shortcut && (
+              <Icon
+                aria-hidden
+                className="hidden @md:block"
+                icon={CornerDownLeftIcon}
+              />
+            )}
+          </span>
+        </m.span>
+      )}
+    </AnimatePresence>
+  );
+};
+
+const WebhookPreview = ({
+  fields,
+  provider,
+}: {
+  fields: WebhookFields;
+  provider: Provider | null;
+}) => (
+  <div className="pt-3.5">
+    <Surface aria-label="Example notification" padding="snug" variant="detail">
+      <AnimatePresence initial={false}>
+        {fields.sender && (
+          <MailLayoutRegion key="sender">
+            <Text size="sm">From: Alex Chen &lt;alex@example.com&gt;</Text>
+          </MailLayoutRegion>
+        )}
+        {fields.subject && (
+          <MailLayoutRegion key="subject">
+            <Text size="sm">Subject: Friday’s agenda</Text>
+          </MailLayoutRegion>
+        )}
+        {fields.attachments && (
+          <MailLayoutRegion key="attachments">
+            <Text size="sm">Attachments:</Text>
+            <Text size="sm">Agenda.pdf (84 KB)</Text>
+          </MailLayoutRegion>
+        )}
+        {fields.body && (
+          <MailLayoutRegion key="body">
+            <Text size="sm">Here’s the plan for our meeting.</Text>
+          </MailLayoutRegion>
+        )}
+        {fields.link && (
+          <MailLayoutRegion key="link">
+            <div className="text-body-sm text-primary">
+              {provider === "discord"
+                ? "https://quieter.email/…"
+                : "Open in Quieter"}
+            </div>
+          </MailLayoutRegion>
+        )}
+      </AnimatePresence>
+    </Surface>
+  </div>
+);
 
 const WebhookForm = ({
   editor,
@@ -121,9 +221,18 @@ const WebhookForm = ({
         : `Enter a valid ${name ?? "Slack or Discord"} webhook URL.`;
   }
   let action = replacing ? "Replace URL" : "Save";
-  if (!saved) {
-    action = name ? `Connect ${name}` : "Connect";
+  if (editor?.kind === "add") {
+    action = `Connect ${services[editor.provider].name}`;
   }
+  const hint = [
+    "The channel sees the selected details.",
+    fields.body && "Message text is shortened to fit.",
+    fields.attachments
+      ? "File details require the link. Files stay in Quieter."
+      : fields.link && "Opening the link requires mailbox access.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const cancelIfUnchanged = (event: React.KeyboardEvent) => {
     if (event.key === "Escape" && !pending && !detected && unchanged) {
@@ -148,9 +257,9 @@ const WebhookForm = ({
       }}
     >
       {needsUrl && (
-        <div className="flex flex-col gap-2">
+        <div>
           {saved && (
-            <Text size="caption" tone="muted">
+            <Text className="mb-2" size="caption" tone="muted">
               {saved.requiresUrl
                 ? "Another manager connected this channel. Paste its webhook URL to save changes."
                 : "Your sharing choices will stay the same. Replacing the URL cancels pending notifications."}
@@ -158,21 +267,19 @@ const WebhookForm = ({
           )}
           <div className="flex items-center gap-2">
             <InputGroup className="flex-1">
-              <div className="ml-3 flex shrink-0 items-center gap-2">
+              <div className="ml-3 flex shrink-0 items-center">
                 {provider ? (
-                  <>
-                    <img
-                      alt=""
-                      className="size-4 object-contain"
-                      src={`/${provider}.svg`}
-                    />
-                    <Text as="span" className="hidden @md:inline" size="sm">
-                      {name}
-                    </Text>
-                  </>
+                  <img
+                    alt=""
+                    className="size-4 object-contain"
+                    src={`/${provider}.svg`}
+                  />
                 ) : (
-                  <Icon aria-hidden icon={Link01Icon} size={15} tone="muted" />
+                  <Icon aria-hidden icon={Link01Icon} size={16} tone="muted" />
                 )}
+                <Text as="span" className="hidden @md:flex" size="sm">
+                  <ServiceLabel provider={provider} />
+                </Text>
               </div>
               <Input
                 aria-invalid={Boolean(error)}
@@ -201,22 +308,27 @@ const WebhookForm = ({
             </InputGroup>
             {!editor && (
               <Button disabled={disabled} pending={pending} type="submit">
-                {action}
-                {provider && (
-                  <Icon
-                    aria-hidden
-                    className="hidden @md:block"
-                    icon={CornerDownLeftIcon}
-                  />
-                )}
+                <span className="flex items-center">
+                  Connect
+                  <ServiceLabel provider={provider} shortcut />
+                </span>
               </Button>
             )}
           </div>
-          {error && (
-            <Text role="alert" size="caption" tone="destructive">
-              {error}
-            </Text>
-          )}
+          <AnimatePresence initial={false}>
+            {error && (
+              <MailLayoutRegion key={error}>
+                <Text
+                  className="mt-2"
+                  role="alert"
+                  size="caption"
+                  tone="destructive"
+                >
+                  {error}
+                </Text>
+              </MailLayoutRegion>
+            )}
+          </AnimatePresence>
           <span aria-live="polite" className="sr-only">
             {detected && valid ? `${name} webhook detected` : ""}
           </span>
@@ -224,7 +336,7 @@ const WebhookForm = ({
       )}
       {!replacing && (
         <>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 @max-sm:gap-x-2">
             {fieldChoices.map(([key, label]) => (
               <label
                 key={key}
@@ -250,7 +362,7 @@ const WebhookForm = ({
               </label>
             ))}
             <Button
-              aria-expanded={preview}
+              aria-expanded={preview && hasSelection}
               onKeyDown={cancelIfUnchanged}
               className="ml-auto"
               disabled={!hasSelection}
@@ -263,54 +375,33 @@ const WebhookForm = ({
               <Icon aria-hidden icon={ViewIcon} /> Preview
               <Icon
                 aria-hidden
-                className="hidden @xl:block"
-                icon={preview ? ArrowUp01Icon : ArrowDown01Icon}
+                className={cn("hidden @xl:block", {
+                  "rotate-180": preview && hasSelection,
+                })}
+                icon={ArrowDown01Icon}
               />
             </Button>
           </div>
-          {hasSelection ? (
-            <Text size="caption" tone="muted">
-              The channel sees the selected details.{" "}
-              {fields.body && "Message text is shortened to fit. "}
-              {fields.attachments
-                ? "File details require the link. Files stay in Quieter."
-                : fields.link && "Opening the link requires mailbox access."}
-            </Text>
-          ) : (
-            <Text role="alert" size="sm" tone="destructive">
-              Select at least one detail.
-            </Text>
-          )}
-          {preview && hasSelection && (
-            <Surface
-              aria-label="Example notification"
-              padding="snug"
-              variant="detail"
-            >
-              {fields.sender && (
-                <Text size="sm">From: Alex Chen &lt;alex@example.com&gt;</Text>
+          <div>
+            <AnimatePresence initial={false}>
+              <MailLayoutRegion key={hasSelection ? hint : "empty"}>
+                {hasSelection ? (
+                  <Text size="caption" tone="muted">
+                    {hint}
+                  </Text>
+                ) : (
+                  <Text role="alert" size="sm" tone="destructive">
+                    Select at least one detail.
+                  </Text>
+                )}
+              </MailLayoutRegion>
+              {preview && hasSelection && (
+                <MailLayoutRegion key="preview">
+                  <WebhookPreview fields={fields} provider={provider} />
+                </MailLayoutRegion>
               )}
-              {fields.subject && (
-                <Text size="sm">Subject: Friday’s agenda</Text>
-              )}
-              {fields.attachments && (
-                <>
-                  <Text size="sm">Attachments:</Text>
-                  <Text size="sm">Agenda.pdf (84 KB)</Text>
-                </>
-              )}
-              {fields.body && (
-                <Text size="sm">Here’s the plan for our meeting.</Text>
-              )}
-              {fields.link && (
-                <div className="text-body-sm text-primary">
-                  {provider === "discord"
-                    ? "https://quieter.email/…"
-                    : "Open in Quieter"}
-                </div>
-              )}
-            </Surface>
-          )}
+            </AnimatePresence>
+          </div>
         </>
       )}
       {editor && (
@@ -352,110 +443,123 @@ const WebhookRow = ({
     .map(([, label], index) => (index === 0 ? label : label.toLowerCase()))
     .join(", ");
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <img alt="" className="size-5 object-contain" src={`/${provider}.svg`} />
-      <div className="flex min-w-0 flex-1 flex-col items-start @md:flex-row @md:items-center">
-        <Text className="@md:w-20" size="sm" weight="medium">
-          {name}
-        </Text>
-        {saved && (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <img
+          alt=""
+          className="size-5 object-contain"
+          src={`/${provider}.svg`}
+        />
+        <div className="flex min-w-0 flex-1 flex-col items-start @md:flex-row @md:items-center">
+          <Text className="@md:w-20" size="sm" weight="medium">
+            {name}
+          </Text>
+          {saved && (
+            <Button
+              aria-expanded={active}
+              aria-label={`Edit ${name} notifications, ${summary}`}
+              className="max-w-full"
+              data-action={`edit-${provider}`}
+              disabled={blocked}
+              onClick={() => {
+                onOpen({ kind: "edit", provider });
+              }}
+              size="text"
+              variant="ghost"
+            >
+              <span className="hidden truncate @xl:block">{summary}</span>
+              <span className="truncate @xl:hidden">{countLabel}</span>
+              <Icon
+                aria-hidden
+                className={cn({ "rotate-180": active })}
+                icon={ArrowDown01Icon}
+                size={14}
+              />
+            </Button>
+          )}
+        </div>
+        {saved ? (
+          <>
+            <Button
+              aria-label={`Send test to ${name}`}
+              data-action={`test-${provider}`}
+              disabled={blocked}
+              onClick={() => {
+                onAction({ kind: "test", provider });
+              }}
+              pending={testing}
+              size="sm"
+              variant="secondary"
+            >
+              Send test
+            </Button>
+            <DropdownMenu>
+              <IconButtonTooltip label={`${name} options`}>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      aria-label={`${name} options`}
+                      data-action={`options-${provider}`}
+                      disabled={blocked}
+                      size="icon-sm"
+                      variant="secondary"
+                    />
+                  }
+                >
+                  <Icon aria-hidden icon={MoreHorizontalIcon} />
+                </DropdownMenuTrigger>
+              </IconButtonTooltip>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  onSelect={() => {
+                    onOpen({ kind: "replace", provider });
+                  }}
+                >
+                  Replace URL
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    onAction({ kind: "disconnect", provider });
+                  }}
+                  tone="destructive"
+                >
+                  Disconnect
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        ) : (
           <Button
-            aria-expanded={active}
-            aria-label={`Edit ${name} notifications, ${summary}`}
-            className="max-w-full"
-            data-action={`edit-${provider}`}
+            data-action={`add-${provider}`}
             disabled={blocked}
             onClick={() => {
-              onOpen({ kind: "edit", provider });
+              onOpen({ kind: "add", provider });
             }}
-            size="text"
-            variant="ghost"
-          >
-            <span className="hidden truncate @xl:block">
-              {active ? "Editing" : summary}
-            </span>
-            <span className="truncate @xl:hidden">
-              {active ? "Editing" : countLabel}
-            </span>
-            <Icon
-              aria-hidden
-              icon={active ? ArrowUp01Icon : ArrowDown01Icon}
-              size={14}
-            />
-          </Button>
-        )}
-      </div>
-      {saved ? (
-        <>
-          <Button
-            aria-label={`Send test to ${name}`}
-            data-action={`test-${provider}`}
-            disabled={blocked}
-            onClick={() => {
-              onAction({ kind: "test", provider });
-            }}
-            pending={testing}
             size="sm"
             variant="secondary"
           >
-            Send test
+            Add {name} <Icon aria-hidden icon={Add01Icon} />
           </Button>
-          <DropdownMenu>
-            <IconButtonTooltip label={`${name} options`}>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    aria-label={`${name} options`}
-                    data-action={`options-${provider}`}
-                    disabled={blocked}
-                    size="icon-sm"
-                    variant="secondary"
-                  />
-                }
-              >
-                <Icon aria-hidden icon={MoreHorizontalIcon} />
-              </DropdownMenuTrigger>
-            </IconButtonTooltip>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onSelect={() => {
-                  onOpen({ kind: "replace", provider });
-                }}
-              >
-                Replace URL
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => {
-                  onAction({ kind: "disconnect", provider });
-                }}
-                tone="destructive"
-              >
-                Disconnect
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {saved.failed && (
-            <Text className="w-full" size="caption" tone="destructive">
+        )}
+      </div>
+      <AnimatePresence initial={false}>
+        {saved?.failed === true && (
+          <MailLayoutRegion>
+            <Text className="mt-2" size="caption" tone="destructive">
               Delivery failed. Send a test or replace the webhook URL.
             </Text>
-          )}
-        </>
-      ) : (
-        <Button
-          data-action={`add-${provider}`}
-          disabled={blocked}
-          onClick={() => {
-            onOpen({ kind: "add", provider });
-          }}
-          size="sm"
-          variant="secondary"
-        >
-          Add {name} <Icon aria-hidden icon={Add01Icon} />
-        </Button>
-      )}
-    </div>
+          </MailLayoutRegion>
+        )}
+      </AnimatePresence>
+    </>
   );
 };
+
+const WebhookItem = ({ children }: { children: ReactNode }) => (
+  <MailLayoutRegion>
+    <div className="px-1 py-1.5">{children}</div>
+  </MailLayoutRegion>
+);
 
 export const MailboxWebhookSettings = ({
   mailboxId,
@@ -464,7 +568,7 @@ export const MailboxWebhookSettings = ({
 }) => {
   const queryClient = useQueryClient();
   const group = useRef<HTMLDivElement>(null);
-  const [editor, setEditor] = useState<Editor | null>(null);
+  const [editor, setEditor] = useState<(Editor & { key: string }) | null>(null);
   const [disconnect, setDisconnect] = useState<Provider | null>(null);
   const [pending, setPending] = useState<Pick<
     Action,
@@ -479,13 +583,19 @@ export const MailboxWebhookSettings = ({
     return null;
   }
 
-  const focusAction = (action: string) => {
+  const focusAction = (action?: string) => {
     requestAnimationFrame(() => {
+      const selector = action
+        ? `[data-action="${action}"]`
+        : 'form :is(input[type="password"], [role="checkbox"])';
       const target =
         group.current?.querySelector<HTMLElement>(
-          `[data-action="${action}"]`
-        ) ?? group.current?.querySelector("input");
-      target?.focus();
+          `${selector}:not([inert] *)`
+        ) ??
+        group.current?.querySelector<HTMLInputElement>(
+          'input[type="password"]:not([inert] *)'
+        );
+      target?.focus({ preventScroll: true });
     });
   };
 
@@ -540,6 +650,73 @@ export const MailboxWebhookSettings = ({
     }
   };
 
+  const items: ReactNode[] = [];
+  if (webhooks?.length === 0) {
+    items.push(
+      <WebhookItem key="setup">
+        <WebhookForm
+          editor={null}
+          onSave={runAction}
+          pending={pending !== null}
+        />
+      </WebhookItem>
+    );
+  } else if (webhooks) {
+    const rows = providers
+      .map((provider) => ({
+        provider,
+        saved: webhooks.find((hook) => hook.provider === provider),
+      }))
+      .toSorted((a, b) => Number(!!b.saved) - Number(!!a.saved));
+    for (const { provider, saved } of rows) {
+      const active = editor?.provider === provider;
+      if (saved || !active) {
+        items.push(
+          <WebhookItem key={saved ? provider : `add-${provider}`}>
+            <WebhookRow
+              active={active}
+              blocked={!!editor || !!pending}
+              onAction={(action) => {
+                if (action.kind === "disconnect") {
+                  setDisconnect(provider);
+                } else {
+                  void runAction(action);
+                }
+              }}
+              onOpen={(next) => {
+                setEditor({ ...next, key: crypto.randomUUID() });
+                focusAction();
+              }}
+              provider={provider}
+              saved={saved}
+              testing={
+                pending?.provider === provider && pending.kind === "test"
+              }
+            />
+          </WebhookItem>
+        );
+      }
+      if (active) {
+        items.push(
+          <WebhookItem key={editor.key}>
+            <WebhookForm
+              editor={editor}
+              onCancel={() => {
+                setEditor(null);
+                focusAction(
+                  `${editor.kind === "replace" ? "options" : editor.kind}-${provider}`
+                );
+              }}
+              onSave={runAction}
+              pending={pending !== null}
+              saved={saved}
+            />
+          </WebhookItem>
+        );
+      }
+    }
+  }
+
   return (
     <SettingsSection
       title="New mail notifications"
@@ -583,73 +760,14 @@ export const MailboxWebhookSettings = ({
       ) : (
         <SettingsCard>
           <div
-            className={settingsSurfaceVariants({ variant: "body" })}
+            className={settingsSurfaceVariants({ variant: "padding" })}
             ref={group}
           >
-            {webhooks.length === 0 ? (
-              <WebhookForm
-                editor={null}
-                onSave={runAction}
-                pending={pending !== null}
-              />
-            ) : (
-              providers
-                .map((provider) => ({
-                  provider,
-                  saved: webhooks.find((hook) => hook.provider === provider),
-                }))
-                .toSorted((a, b) => Number(!!b.saved) - Number(!!a.saved))
-                .map(({ provider, saved }) => {
-                  const active = editor?.provider === provider;
-                  return (
-                    <div key={provider} className="space-y-3">
-                      {(!active || saved) && (
-                        <WebhookRow
-                          active={active}
-                          blocked={!!editor || !!pending}
-                          onAction={(action) => {
-                            if (action.kind === "disconnect") {
-                              setDisconnect(provider);
-                            } else {
-                              void runAction(action);
-                            }
-                          }}
-                          onOpen={(next) => {
-                            setEditor(next);
-                            requestAnimationFrame(() =>
-                              group.current
-                                ?.querySelector<HTMLElement>(
-                                  'form input[type="password"], form [role="checkbox"]'
-                                )
-                                ?.focus()
-                            );
-                          }}
-                          provider={provider}
-                          saved={saved}
-                          testing={
-                            pending?.provider === provider &&
-                            pending.kind === "test"
-                          }
-                        />
-                      )}
-                      {active && (
-                        <WebhookForm
-                          editor={editor}
-                          onCancel={() => {
-                            setEditor(null);
-                            focusAction(
-                              `${editor.kind === "replace" ? "options" : editor.kind}-${provider}`
-                            );
-                          }}
-                          onSave={runAction}
-                          pending={pending !== null}
-                          saved={saved}
-                        />
-                      )}
-                    </div>
-                  );
-                })
-            )}
+            <LazyMotion features={domAnimation}>
+              <div className="-mx-1 -my-1.5">
+                <AnimatePresence initial={false}>{items}</AnimatePresence>
+              </div>
+            </LazyMotion>
           </div>
         </SettingsCard>
       )}
