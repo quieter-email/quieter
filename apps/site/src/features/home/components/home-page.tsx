@@ -9,7 +9,7 @@ import { domAnimation, LazyMotion } from "motion/react";
 import { useSyncExternalStore } from "react";
 
 import { HomeSections } from "./home-sections";
-import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
+import { HomeLightField } from "./lazy-light-field";
 import { ProductPreview } from "./product-preview/product-preview";
 import { WaitlistForm } from "./waitlist-form";
 
@@ -43,7 +43,7 @@ const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-hero">
     <div className="home-hero-card">
       <div aria-hidden className="home-shader">
-        <HomeAtmosphericBackground variant="hero" />
+        <HomeLightField anchor="hero" />
       </div>
       <header className="home-navigation">
         <Link aria-label="quieter home" to="/home">

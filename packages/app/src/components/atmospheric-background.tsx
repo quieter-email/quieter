@@ -23,14 +23,10 @@ const VISIBLE_ROOT_MARGIN = "120px 0px";
 
 type AtmosphericBackgroundProps = {
   interactive?: boolean;
-  dpr?: number;
-  maxFps?: number;
-  /** Composite the light field over black instead of the parent surface. */
-  opaque?: boolean;
   className?: string;
   /** Texture in the light field. Default 1. */
   grain?: number;
-  variant?: "default" | "closing" | "hero";
+  variant?: "default" | "closing";
   vignette?: boolean;
   /** Light-field strength. Default 1. */
   intensity?: number;
@@ -157,7 +153,6 @@ type AtmosphericShaderParams = {
   fadeBottom: number;
   danger: number;
   closing: number;
-  hero: number;
   vignette: number;
   mood: number;
   hardness: number;
@@ -186,14 +181,11 @@ const createAtmosphericSession = (): AtmosphericSession => ({
 export const AtmosphericBackground = ({
   animate = true,
   className,
-  dpr,
   fadeBottom,
   fadeTop,
   grain = 1,
   intensity = 1,
   interactive = false,
-  maxFps,
-  opaque = false,
   danger,
   variant = "default",
   vignette = true,
@@ -215,9 +207,6 @@ export const AtmosphericBackground = ({
     let firstFrameReady = false;
     let visible = false;
     let raf = 0;
-    let lastDrawnAt = 0;
-    let pendingFrames = 0;
-    const frameInterval = maxFps === undefined ? 0 : 1000 / maxFps;
     let initializing = false;
     let resizeObserver: ResizeObserver | null = null;
     let gpuContext: Gpu | null = null;
@@ -252,15 +241,12 @@ export const AtmosphericBackground = ({
       window.addEventListener("blur", handlePointerBlur);
     }
     const [sx, sy, sz] = session.seed;
-    const hero = variant === "hero";
-    const closing = variant === "closing" || hero;
+    const closing = variant === "closing";
     const motionSpeed = closing ? 0.7 : 1;
 
     const layoutX = f32(f32(sx - 0.5) * 0.55);
     const layoutY = f32(f32(sy - 0.5) * 0.55 - (closing ? 0.12 : 0));
-    const angA = hero
-      ? 0.12 + sx * 0.16
-      : f32((closing ? 0.34 : -0.22) + f32(sx - 0.5) * 0.55);
+    const angA = f32((closing ? 0.34 : -0.22) + f32(sx - 0.5) * 0.55);
     const angB = f32(0.48 + f32(sy - 0.5) * 0.7);
     const angC = f32(-0.61 + f32(sz - 0.5) * 0.65);
     const cosA: [number, number] = [f32(Math.cos(angA)), f32(Math.sin(angA))];
@@ -305,11 +291,9 @@ export const AtmosphericBackground = ({
         currentEffect.set({ params });
         currentFrame.pass(currentSurface, currentEffect);
       });
-      if (maxFps !== undefined || !firstFrameReady) {
+      if (!firstFrameReady) {
         void (async () => {
-          pendingFrames += 1;
           await submitted.done;
-          pendingFrames -= 1;
           if (!cancelled && !firstFrameReady) {
             firstFrameReady = true;
             reveal.observe(canvas);
@@ -319,10 +303,7 @@ export const AtmosphericBackground = ({
     };
 
     const render = (now: number) => {
-      if (pendingFrames === 0 && now - lastDrawnAt >= frameInterval - 2) {
-        lastDrawnAt = now;
-        draw((now - session.startedAt) * 0.001 + session.timeOffset);
-      }
+      draw((now - session.startedAt) * 0.001 + session.timeOffset);
       raf = requestAnimationFrame(render);
     };
 
@@ -377,9 +358,8 @@ export const AtmosphericBackground = ({
 
         gpuContext = nextGpu;
         const nextSurface = surface(nextGpu, canvas, {
-          alphaMode: opaque ? "opaque" : "premultiplied",
-          clearColor: [0, 0, 0, opaque ? 1 : 0],
-          dpr: dpr ?? [1, 2],
+          clearColor: [0, 0, 0, 0],
+          dpr: [1, 2],
           label: "atmospheric-background",
         });
         canvasSurface = nextSurface;
@@ -400,9 +380,8 @@ export const AtmosphericBackground = ({
           fadeTop: fadeTop === true ? 1 : 0,
           grain,
           hardness: initialGlobals.hardness,
-          hero: hero ? 1 : 0,
           intensity,
-          layoutOffset: [layoutX, hero ? 0 : layoutY],
+          layoutOffset: [layoutX, layoutY],
           mood: initialGlobals.mood,
           phase: [
             initialGlobals.phaseA,
@@ -440,10 +419,10 @@ export const AtmosphericBackground = ({
           }
         });
         resizeObserver = new ResizeObserver(() => {
-          lastDrawnAt = performance.now();
           draw(
             shouldAnimate
-              ? (lastDrawnAt - session.startedAt) * 0.001 + session.timeOffset
+              ? (performance.now() - session.startedAt) * 0.001 +
+                  session.timeOffset
               : session.timeOffset
           );
           startLoop();
@@ -483,14 +462,11 @@ export const AtmosphericBackground = ({
   }, [
     animate,
     danger,
-    dpr,
     fadeBottom,
     fadeTop,
     grain,
     intensity,
     interactive,
-    maxFps,
-    opaque,
     session,
     variant,
     vignette,

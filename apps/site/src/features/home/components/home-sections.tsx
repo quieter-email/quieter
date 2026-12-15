@@ -10,7 +10,7 @@ import { cn } from "@quieter/ui/cn";
 import { Pill } from "@quieter/ui/pill";
 import type { ReactNode } from "react";
 
-import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
+import { HomeLightField } from "./lazy-light-field";
 import {
   DeliveryPreview,
   KeyValueListPreview,
@@ -733,7 +733,7 @@ const Pricing = () => (
 const Closing = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-closing">
     <div aria-hidden className="home-shader">
-      <HomeAtmosphericBackground />
+      <HomeLightField />
     </div>
     <div className="home-closing-content">
       <Reveal as="h2" className="home-closing-heading" stagger={0.2}>
