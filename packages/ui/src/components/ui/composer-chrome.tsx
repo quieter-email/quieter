@@ -23,7 +23,7 @@ export const PromptComposerFrame = ({
 }: ComponentPropsWithoutRef<"div">) => (
   <div
     className={cn(
-      "flex min-w-0 flex-col gap-1 rounded-lg border border-transparent bg-section px-2.75 py-2 shadow-sm",
+      "flex min-w-0 flex-col gap-1 rounded-lg border border-fg/5 bg-section px-2.75 py-2 shadow-sm",
       className
     )}
     {...props}
@@ -36,7 +36,7 @@ export const ComposerActionBar = ({
 }: ComponentPropsWithoutRef<"div">) => (
   <div
     className={cn(
-      "flex min-w-0 flex-wrap items-center gap-1 rounded-lg bg-section p-1 shadow-sm tray-controls",
+      "flex min-w-0 flex-wrap items-center gap-1 rounded-lg bg-section p-1 shadow-sm surface-edge tray-controls",
       className
     )}
     {...props}
@@ -249,8 +249,9 @@ export const ComposerEditorFrame = ({
         "flex min-h-0 flex-col overflow-hidden",
         {
           "flex-1": layout !== "inline",
-          "flex-none rounded-lg bg-section shadow-sm": layout === "inline",
-          "rounded-section bg-section": layout === null,
+          "flex-none rounded-lg bg-section shadow-sm surface-edge":
+            layout === "inline",
+          "rounded-section bg-section surface-edge": layout === null,
         },
         className
       )}

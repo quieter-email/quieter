@@ -141,7 +141,7 @@ export const buttonVariants = cva(
       },
       variant: {
         // Large selectable card, e.g. the mailbox-type options.
-        card: "group h-auto min-h-32 w-full flex-col items-start justify-start rounded-section bg-section p-4 text-left text-fg whitespace-normal hover:bg-control-hover",
+        card: "group h-auto min-h-32 w-full flex-col items-start justify-start rounded-section border-fg/5 bg-section p-4 text-left text-fg whitespace-normal hover:bg-control-hover",
         default: "bg-primary text-primary-fg shadow-sm hover:bg-primary-hover",
         destructive:
           "bg-destructive text-destructive-fg shadow-sm hover:bg-destructive-hover",

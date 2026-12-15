@@ -556,6 +556,11 @@
   }
 }
 
+/* Match the workspace panel border without changing a card's content inset. */
+@utility surface-edge {
+  @apply inset-ring inset-ring-fg/5;
+}
+
 @utility tray-controls {
   --tray-control-radius: var(--radius-sm);
 }

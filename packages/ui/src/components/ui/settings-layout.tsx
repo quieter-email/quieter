@@ -108,7 +108,7 @@ export const SettingsCard = ({
 }) => (
   <div
     className={cn(
-      "@container overflow-hidden rounded-section bg-section",
+      "@container overflow-hidden rounded-section bg-section surface-edge",
       {
         "flex min-h-15 items-center justify-between gap-4 px-4 py-(--settings-row-padding) @md:px-6":
           variant === "error",

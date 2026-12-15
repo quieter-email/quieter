@@ -10,6 +10,11 @@ import { popupSurfaceClassName } from "./popup-surface";
 export const surfaceVariants = cva("", {
   compoundVariants: [
     {
+      chrome: ["default", "inset"],
+      className: "surface-edge",
+      variant: ["section", "detail"],
+    },
+    {
       chrome: "bubble",
       className: "rounded-2xl",
     },

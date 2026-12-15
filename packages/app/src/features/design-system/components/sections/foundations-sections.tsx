@@ -127,7 +127,7 @@ const WorkspaceExample = () => {
   return (
     <WorkspaceSection layout="inset">
       <WorkspaceHeader>
-        <div className="flex items-center gap-2">
+        <div className="-ms-px flex items-center gap-2 lg:ms-1.25">
           <Text size="body" weight="medium">
             Inbox
           </Text>
