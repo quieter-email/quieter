@@ -30,7 +30,10 @@ export const scheduledSendMailboxSchema = z.object({
 export const scheduledSendActionSchema = scheduledSendMailboxSchema.extend({
   id: z.uuid(),
 });
-export const rescheduleSendSchema = scheduledSendActionSchema.extend(
+export const scheduledSendChangeSchema = scheduledSendActionSchema.extend({
+  expectedUpdatedAt: z.iso.datetime().optional(),
+});
+export const rescheduleSendSchema = scheduledSendChangeSchema.extend(
   scheduledSendTimeSchema.shape
 );
 export const scheduledSendOperationSchema = scheduledSendMailboxSchema.extend({

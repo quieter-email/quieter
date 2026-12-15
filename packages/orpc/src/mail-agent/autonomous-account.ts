@@ -342,11 +342,16 @@ export const createAutonomousAccountTools = async (
           `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
       }
     }
+    const scheduledChange =
+      action === "scheduledSends.cancel" ||
+      action === "scheduledSends.reschedule";
     const modelSchema = z.strictObject(
       Object.fromEntries(
         Object.entries(fields).filter(
           ([field]) =>
-            !Object.hasOwn(scope, field) && field !== "expectedRequestHash"
+            !Object.hasOwn(scope, field) &&
+            field !== "expectedRequestHash" &&
+            !(scheduledChange && field === "expectedUpdatedAt")
         )
       )
     );
@@ -375,10 +380,7 @@ export const createAutonomousAccountTools = async (
               reminderId: z.uuid().parse(request.reminderId),
             });
           }
-          if (
-            action === "scheduledSends.cancel" ||
-            action === "scheduledSends.reschedule"
-          ) {
+          if (scheduledChange) {
             return await getScheduledSendSummary({
               ...owner,
               id: z.uuid().parse(request.id),
@@ -387,6 +389,9 @@ export const createAutonomousAccountTools = async (
           return null;
         };
         const target = await loadTarget();
+        if (scheduledChange && target !== null) {
+          request.expectedUpdatedAt = target.updatedAt;
+        }
         let preview: AccountChange | undefined;
         const invoke = async (approved?: AccountChange) => {
           const handlers = new Map<string, () => Promise<ActionResult>>();
