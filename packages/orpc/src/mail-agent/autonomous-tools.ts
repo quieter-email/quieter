@@ -114,7 +114,11 @@ export const getAutonomousCapabilities = async (input: {
   provider: AutonomousContext["provider"];
   mcpAccess?: McpAccess;
 }) => {
-  const connectionIds = await resolveAutonomousConnections(input);
+  const allMailboxes =
+    !input.mcpAccess || input.mcpAccess.mailboxes.kind === "all";
+  const connectionIds = allMailboxes
+    ? await resolveAutonomousConnections(input)
+    : [];
   const connectors = await loadAutonomousConnectorCapabilities({
     connectionIds,
     userId: input.userId,
@@ -137,11 +141,12 @@ export const getAutonomousCapabilities = async (input: {
     ...autonomousSendCapabilities,
     ...autonomousBulkCapabilities,
     ...(input.organizationId &&
-      (!input.mcpAccess || input.mcpAccess.mailboxes.kind === "all") &&
+      allMailboxes &&
       autonomousTransactionalCapabilities),
     ...Object.fromEntries(
       Object.entries(autonomousAssistantCapabilities).filter(
         ([id]) =>
+          (allMailboxes || id !== "read_personal_context") &&
           (input.provider === "gmail" || !gmailOnlyAssistantTools.has(id)) &&
           (id !== "list_calendar_availability" || calendarIds.length > 0)
       )

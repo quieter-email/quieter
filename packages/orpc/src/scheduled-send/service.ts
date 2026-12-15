@@ -731,6 +731,25 @@ export const countScheduledSends = async (scope: {
   return rows.length;
 };
 
+export const getScheduledSendSummary = async (scope: ScheduledSendScope) => {
+  await assertAccessibleMailbox(scope);
+  const row = await getScopedSend(scope);
+  if (row === null || row.deliveryKind !== "scheduled") {
+    throw new ORPCError("NOT_FOUND", {
+      message: "This scheduled message is no longer available.",
+    });
+  }
+  const { recipients } = await readPayload(row);
+  return {
+    id: row.id,
+    recipients,
+    sendAt: row.sendAt.toISOString(),
+    status: row.status,
+    subject: row.subject,
+    timeZone: row.timeZone,
+  };
+};
+
 export const getScheduledSendPreview = async (scope: ScheduledSendScope) => {
   await assertAccessibleMailbox(scope);
   const row = await getScopedSend(scope);

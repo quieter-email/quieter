@@ -111,7 +111,6 @@ const linearReads = new Set([
   "list_templates",
 ]);
 
-// Each write must identify a target, or create directly in the pinned workspace.
 const requiredDestinations = new Map([
   ["calendar.create_event", ["calendarId"]],
   ["clickup.create_task", ["listId"]],

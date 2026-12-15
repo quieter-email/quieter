@@ -272,6 +272,7 @@ const reportRunUsage = async (run: typeof mailboxAgentRun.$inferSelect) => {
 const executeRun = async (
   run: ClaimedRun
 ): Promise<ReceiveStageOutcome<"personal_action">> => {
+  const deadline = Date.now() + 80_000;
   const signal = AbortSignal.timeout(80_000);
   const linearScope = createLinearMcpScope(signal);
   const context: MailRequestContext = {
@@ -334,7 +335,12 @@ const executeRun = async (
     const { automation } = specification;
     const defaultSteps = quickAction ? 2 : maxAgentSteps;
     const maxSteps = automation
-      ? Math.max(maxAgentSteps, automation.tools.length + 2)
+      ? Math.max(
+          maxAgentSteps,
+          automation.tools.length +
+            automation.tools.filter((tool) => tool.effect === "read").length +
+            2
+        )
       : defaultSteps;
     const checkAccess = (access: typeof authorized) => {
       if (
@@ -668,6 +674,12 @@ const executeRun = async (
           throw new ORPCError("FORBIDDEN", {
             message:
               "Use a mailbox only you can access to save drafts with personal context or connected account information.",
+          });
+        }
+        if (automation && deadline - Date.now() < 10_000) {
+          throw new ORPCError("TIMEOUT", {
+            message:
+              "This action ran out of time before it could start another change.",
           });
         }
         await tx.insert(mailboxAgentEffect).values({
@@ -1097,9 +1109,13 @@ const executeRun = async (
     const completed = new Set<string>();
     const billingContext =
       billing ?? (await createMailboxAiBillingContext(billingScope));
+    const lookups: Parameters<
+      typeof checkAutonomousMailOperation
+    >[0]["lookups"] = { omitted: false, results: [] };
     const decisionContext = {
       billing: billingContext,
       instruction: specification.sourceText,
+      lookups,
       message: {
         bodyText: targetBody ?? sourceTarget.snippet,
         from: sourceTarget.from,
@@ -1164,7 +1180,20 @@ const executeRun = async (
                 }
                 await assertActive();
                 if (!write) {
-                  return boundAgentToolOutput(await prepared.execute());
+                  const output = boundAgentToolOutput(await prepared.execute());
+                  lookups.results.push({
+                    input: prepared.review,
+                    operation: tool.id,
+                    output,
+                  });
+                  while (
+                    lookups.results.length &&
+                    JSON.stringify(lookups.results).length > 16_384
+                  ) {
+                    lookups.omitted = true;
+                    lookups.results.shift();
+                  }
+                  return output;
                 }
                 const result = await runEffect({
                   execute: prepared.execute,

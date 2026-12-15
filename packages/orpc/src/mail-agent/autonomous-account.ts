@@ -18,6 +18,8 @@ import {
   getCalendarEventForUser,
   listCalendarsForUser,
 } from "../calendar/service";
+import { getReminder } from "../reminders/service";
+import { getScheduledSendSummary } from "../scheduled-send/service";
 import { getInstructionRecipients } from "./autonomous-send";
 import type { AutonomousContext, AutonomousTool } from "./autonomous-tools";
 import { agentDigest } from "./catalog";
@@ -26,6 +28,7 @@ type Automation = NonNullable<ActionSpecification["automation"]>;
 
 const interactiveOnly = new Set([
   "ai.exportMemory",
+  "ai.interactMemory",
   "ai.memories",
   "ai.updateLearningGuidance",
   "billing.createCheckout",
@@ -174,8 +177,16 @@ const verifyCalendarChange = async (
   }
   args.calendarId = calendar.calendarId;
   const event = z
-    .object({ attendees: z.array(z.object({ email: z.email() })).optional() })
+    .object({
+      attendees: z.array(z.object({ email: z.email() })).optional(),
+      visibility: z.enum(["private", "default", "public"]).optional(),
+    })
     .parse(args.event ?? args.changes ?? {});
+  if (event.visibility === "public") {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Actions cannot make events public.",
+    });
+  }
   const addresses = getInstructionRecipients(input.instruction);
   if (
     event.attendees?.some(
@@ -197,6 +208,11 @@ const verifyCalendarChange = async (
     signal: input.signal,
     userId: input.context.userId,
   });
+  if (existing.visibility === "private" && event.visibility === "default") {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Actions cannot make private events more visible.",
+    });
+  }
   if (existing.version !== args.version) {
     throw new ORPCError("CONFLICT", {
       message: "The event changed. Check its current details first.",
@@ -209,6 +225,7 @@ const verifyCalendarChange = async (
       organizer: existing.organizer,
       time: existing.time,
       title: existing.title,
+      visibility: existing.visibility,
     },
   };
 };
@@ -226,13 +243,17 @@ export const assertAutomationScope = async (
   const denied = new ORPCError("FORBIDDEN", {
     message: "This app does not have permission for the saved action.",
   });
+  if (
+    access.mailboxes.kind !== "all" &&
+    (automation.connectionIds.length > 0 ||
+      automation.tools.some(
+        ({ id }) =>
+          id === "read_personal_context" || id.startsWith("transactional_")
+      ))
+  ) {
+    throw denied;
+  }
   for (const grant of automation.tools) {
-    if (
-      grant.id.startsWith("transactional_") &&
-      access.mailboxes.kind !== "all"
-    ) {
-      throw denied;
-    }
     if (!grant.id.startsWith("quieter_")) {
       continue;
     }
@@ -346,6 +367,26 @@ export const createAutonomousAccountTools = async (
           connectionId && effect !== "read"
             ? await verifyCalendarChange(input, request, connectionId)
             : undefined;
+        const loadTarget = async () => {
+          const owner = { mailboxId: input.mailboxId, userId: actor.id };
+          if (action === "reminders.change") {
+            return await getReminder({
+              ...owner,
+              reminderId: z.uuid().parse(request.reminderId),
+            });
+          }
+          if (
+            action === "scheduledSends.cancel" ||
+            action === "scheduledSends.reschedule"
+          ) {
+            return await getScheduledSendSummary({
+              ...owner,
+              id: z.uuid().parse(request.id),
+            });
+          }
+          return null;
+        };
+        const target = await loadTarget();
         let preview: AccountChange | undefined;
         const invoke = async (approved?: AccountChange) => {
           const handlers = new Map<string, () => Promise<ActionResult>>();
@@ -378,7 +419,11 @@ export const createAutonomousAccountTools = async (
                   preview = change;
                   return { content: [], structuredContent: {} };
                 }
-                if (agentDigest(change) !== agentDigest(approved)) {
+                if (
+                  agentDigest(change) !== agentDigest(approved) ||
+                  (target !== null &&
+                    agentDigest(target) !== agentDigest(await loadTarget()))
+                ) {
                   throw new ORPCError("CONFLICT", {
                     message: "The action changed after the safety check.",
                   });
@@ -434,7 +479,7 @@ export const createAutonomousAccountTools = async (
         }
         return {
           execute: async () => await invoke(change),
-          review: { action, calendar, change },
+          review: { action, calendar, change, target },
         };
       },
       schema: modelSchema,
