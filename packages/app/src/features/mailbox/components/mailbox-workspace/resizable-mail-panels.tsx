@@ -5,7 +5,7 @@ import { cn } from "@quieter/ui/cn";
 import { workspaceGutterClassName } from "@quieter/ui/workspace-section";
 import { resizeHandleLineClassName } from "@quieter/ui/workspace-sidebar";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from "react";
 
 const defaultListWidth = 368;
 const minListWidth = 280;
@@ -41,18 +41,21 @@ type ListDrag = {
 };
 
 const MailListResizeHandle = ({
-  drag,
+  dragging,
   onDragChange,
+  panelsRef,
   onResize,
   panelsWidth,
   width,
 }: {
-  drag: ListDrag | null;
-  onDragChange: (drag: ListDrag | null) => void;
+  dragging: boolean;
+  onDragChange: (dragging: boolean) => void;
+  panelsRef: RefObject<HTMLDivElement | null>;
   onResize: (width?: number) => void;
   panelsWidth: number;
   width: number | undefined;
 }) => {
+  const dragRef = useRef<ListDrag | null>(null);
   const [released, setReleased] = useState(false);
   const { initial, max, min } = getListWidths(panelsWidth);
   const clampWidth = (next: number) => Math.min(max, Math.max(min, next));
@@ -63,16 +66,23 @@ const MailListResizeHandle = ({
       ? null
       : clampWidth(current.startWidth + distance);
   };
-  const stopDrag = () => {
-    onDragChange(null);
+  const stopDrag = (handle: HTMLDivElement) => {
+    if (!dragRef.current) {
+      return;
+    }
+    dragRef.current = null;
+    panelsRef.current?.style.removeProperty("grid-template-columns");
+    handle.ariaValueNow = String(Math.round(listWidth));
+    onDragChange(false);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
     if (drag) {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         event.currentTarget.releasePointerCapture(drag.pointerId);
-        stopDrag();
+        stopDrag(event.currentTarget);
       }
       return;
     }
@@ -97,7 +107,7 @@ const MailListResizeHandle = ({
       aria-orientation="vertical"
       aria-valuemax={Math.round(max)}
       aria-valuemin={Math.round(min)}
-      aria-valuenow={Math.round(drag?.width ?? listWidth)}
+      aria-valuenow={Math.round(listWidth)}
       className={cn(
         "focus-inset absolute inset-y-0 right-0 z-20 col-start-1 col-end-2 hidden w-(--workspace-gutter) cursor-col-resize touch-none justify-center outline-none select-none lg:flex",
         { "group/resize": !released }
@@ -113,42 +123,48 @@ const MailListResizeHandle = ({
       onLostPointerCapture={(event) => {
         event.currentTarget.blur();
         setReleased(event.currentTarget.matches(":hover"));
-        stopDrag();
+        stopDrag(event.currentTarget);
       }}
       onMouseDown={(event) => {
         event.preventDefault();
         event.currentTarget.focus({ preventScroll: true });
       }}
       onPointerDown={(event) => {
-        if (event.button !== 0 || !event.isPrimary || drag) {
+        if (event.button !== 0 || !event.isPrimary || dragRef.current) {
           return;
         }
         event.currentTarget.setPointerCapture(event.pointerId);
-        onDragChange({
+        onDragChange(true);
+        dragRef.current = {
           pointerId: event.pointerId,
           startWidth: listWidth,
           startX: event.clientX,
           width: null,
-        });
+        };
       }}
       onPointerLeave={() => {
         setReleased(false);
       }}
       onPointerMove={(event) => {
+        const drag = dragRef.current;
         if (drag?.pointerId !== event.pointerId) {
           return;
         }
         const next = dragWidth(drag, event.clientX);
-        if (next !== null) {
-          onDragChange({ ...drag, width: next });
+        if (next !== null && next !== drag.width && panelsRef.current) {
+          drag.width = next;
+          // Updating an inherited variable would recalculate styles for every message.
+          panelsRef.current.style.gridTemplateColumns = `${next}px minmax(0, 1fr)`;
+          event.currentTarget.ariaValueNow = String(Math.round(next));
         }
       }}
       onPointerUp={(event) => {
+        const drag = dragRef.current;
         if (drag?.pointerId !== event.pointerId) {
           return;
         }
         const next = dragWidth(drag, event.clientX);
-        stopDrag();
+        stopDrag(event.currentTarget);
         if (next !== null) {
           onResize(next);
         }
@@ -160,7 +176,7 @@ const MailListResizeHandle = ({
       <span
         aria-hidden
         className={cn(resizeHandleLineClassName, {
-          "opacity-100": drag !== null,
+          "opacity-100": dragging,
         })}
       />
     </div>
@@ -177,7 +193,7 @@ export const ResizableMailPanels = ({
   userId: string;
 }) => {
   const { preferences, updatePreferences } = useSidebarPreferences(userId);
-  const [drag, setDrag] = useState<ListDrag | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [panelsWidth, setPanelsWidth] = useState(0);
   const panelsRef = useRef<HTMLDivElement>(null);
   useLayoutEffect((): (() => void) | undefined => {
@@ -196,7 +212,7 @@ export const ResizableMailPanels = ({
     };
   }, []);
   const style: CSSProperties & Record<"--mail-list-column", string> = {
-    "--mail-list-column": listColumn(drag?.width ?? preferences.mailListWidth),
+    "--mail-list-column": listColumn(preferences.mailListWidth),
   };
 
   return (
@@ -211,7 +227,7 @@ export const ResizableMailPanels = ({
           // Only the handle animates the split, so a restored width appears directly.
           // oxlint-disable-next-line shadcn/no-arbitrary-values -- The split is a grid track, which has no transition token.
           "transition-[grid-template-columns] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) not-has-[[data-mail-list-resize]:focus]:transition-none motion-reduce:transition-none":
-            drag === null,
+            !dragging,
         }
       )}
       ref={panelsRef}
@@ -220,8 +236,9 @@ export const ResizableMailPanels = ({
       {children}
       {!onePanelDesktop && panelsWidth > 0 && (
         <MailListResizeHandle
-          drag={drag}
-          onDragChange={setDrag}
+          dragging={dragging}
+          onDragChange={setDragging}
+          panelsRef={panelsRef}
           onResize={(mailListWidth) => {
             updatePreferences((current) => ({ ...current, mailListWidth }));
           }}
