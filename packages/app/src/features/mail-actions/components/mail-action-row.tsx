@@ -314,7 +314,7 @@ const MailActionStatus = ({
           }}
           size="xs"
           type="button"
-          variant="ghost"
+          variant="subtle-link"
         >
           View conversation
         </Button>
@@ -331,7 +331,7 @@ const MailActionStatus = ({
       size="text"
       title="View the latest conversation"
       type="button"
-      variant="ghost"
+      variant="subtle-link"
     >
       {ran}
     </Button>

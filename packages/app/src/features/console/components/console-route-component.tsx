@@ -194,7 +194,7 @@ export const ConsoleRouteComponent = () => {
           <LinkButton
             to="/console"
             search={{ organizationId, view: "mailboxes" }}
-            variant="link"
+            variant="subtle-link"
             size="text"
           >
             <Icon icon={ArrowLeft01Icon} />

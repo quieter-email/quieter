@@ -164,7 +164,7 @@ export const useMailReading = ({
             <Button
               aria-label={`Back to ${listName}`}
               size="sm"
-              variant="ghost"
+              variant="subtle-link"
               onClick={() => {
                 void navigate({ mailboxId, messageId: null, threadId: null });
               }}

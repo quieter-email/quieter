@@ -43,7 +43,7 @@ import type { RouterOutputs } from "@quieter/orpc";
 import { starterMailActions } from "@quieter/orpc/mail-agent/contracts";
 import type { StarterMailActionId } from "@quieter/orpc/mail-agent/contracts";
 import { ActionFooter } from "@quieter/ui/action-footer";
-import { Button } from "@quieter/ui/button";
+import { Button, buttonVariants } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
 import { Field, FieldLabel } from "@quieter/ui/field";
@@ -415,7 +415,9 @@ const SendingPlaybook = ({
             </li>
             <li>
               <a
-                className="rounded-sm text-fg underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+                className={cn(
+                  buttonVariants({ size: "text", variant: "subtle-link" })
+                )}
                 href={`${DOCS_ORIGIN}/send`}
                 rel="noreferrer"
                 target="_blank"
@@ -1523,7 +1525,7 @@ export const OnboardingScreen = () => {
                         goToStep(previousStep);
                       }}
                       size="sm"
-                      variant="ghost"
+                      variant="subtle-link"
                     >
                       <Icon aria-hidden icon={ArrowLeft01Icon} />
                       {previousStep === "about" ? "About you" : "Your setup"}

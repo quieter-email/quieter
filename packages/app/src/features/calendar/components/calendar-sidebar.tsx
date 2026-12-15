@@ -192,6 +192,7 @@ const CalendarMailboxSettingsItem = ({
           to="/settings"
         />
       }
+      variant="subtle-link"
     >
       {account.provider === "microsoft_calendar"
         ? "Manage connection"

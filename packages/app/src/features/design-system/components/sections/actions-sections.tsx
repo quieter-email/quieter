@@ -134,7 +134,7 @@ export const ButtonsShowcase = ({
         </fieldset>
       </ShowcaseRow>
       <ShowcaseRow label="Inline actions">
-        <Button size="text" variant="ghost">
+        <Button size="text" variant="subtle-link">
           Ran 2 hours ago
         </Button>
         <Button variant="link">Open conversation</Button>

@@ -353,7 +353,7 @@ const CommitmentRows = ({
                 pending={status === "opening"}
                 pendingLabel="Opening"
                 size="sm"
-                variant="secondary"
+                variant="subtle-link"
               >
                 {
                   {
@@ -376,7 +376,7 @@ const CommitmentRows = ({
                     );
                   }}
                   size="sm"
-                  variant="ghost"
+                  variant="subtle-link"
                 >
                   View reminder
                 </Button>

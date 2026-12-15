@@ -28,7 +28,7 @@ export const OperationsDashboard = () => (
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Button renders an anchor through its render slot.
               role="link"
               size="sm"
-              variant="ghost"
+              variant="subtle-link"
             >
               <Icon icon={ArrowLeft01Icon} />
               Back to settings

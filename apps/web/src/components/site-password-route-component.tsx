@@ -49,7 +49,7 @@ export const SitePasswordRouteComponent = ({
           nativeButton={false}
           render={<a aria-label="Join the waitlist" href="/home#waitlist" />}
           size="text"
-          variant="link"
+          variant="subtle-link"
         >
           Join the waitlist
         </Button>
@@ -57,7 +57,7 @@ export const SitePasswordRouteComponent = ({
           nativeButton={false}
           render={<a aria-label="Contact support" href="/contact" />}
           size="text"
-          variant="link"
+          variant="subtle-link"
         >
           Contact support
         </Button>

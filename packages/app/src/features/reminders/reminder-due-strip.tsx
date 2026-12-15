@@ -136,7 +136,7 @@ export const ReminderDueStrip = ({
                   }}
                   size="text"
                   type="button"
-                  variant="ghost"
+                  variant="subtle-link"
                 >
                   <span className="truncate">
                     {label ?? "View all reminders"}
