@@ -6,6 +6,7 @@ import { reportError } from "@quieter/observability";
 import { z } from "zod";
 
 import type { OrpcContext } from "../context";
+import { quickActionInputs } from "../mail-agent/contracts";
 import { authorizeAccountChange, mcpAuthorizationSchema } from "./approval";
 import { bulkMailTools, chatBulkMailPrepareSchema } from "./bulk-mail";
 import type { ActionPolicy, ActionSpec } from "./catalog";
@@ -124,7 +125,9 @@ const changesMailAutomation = new Set([
   "mail.startManagedRuleBackfill",
   "mail.updateManagedRule",
   "mailAgent.activate",
+  "mailAgent.create",
   "mailAgent.run",
+  "mailAgent.update",
 ]);
 
 const permitsMcpAction = (
@@ -191,6 +194,11 @@ const permitsMcpAction = (
 
 const actionInputOverrides = new Map<string, z.ZodObject>([
   ["mail.listThreads", listThreadsInputSchema],
+  ["mailAgent.create", quickActionInputs.create.required({ requestId: true })],
+  [
+    "mailAgent.update",
+    quickActionInputs.update.extend({ actionId: z.uuid() }).required(),
+  ],
   ["mail.startManagedRuleBackfill", backfillScopeSchema],
 ]);
 const uncertainSendSchema = z.object({

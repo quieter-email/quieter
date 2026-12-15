@@ -402,12 +402,18 @@ export const orpcActions = {
       "write",
       "Activate a reviewed personal Action for incoming mail or manual runs.",
     ],
-    create: "internal",
+    create: [
+      "automation",
+      "Create and enable an automatic Action for future incoming mail. Give the instruction, including exact addresses for forwarding or sending, and a new requestId UUID. Reuse it for retries. Matching messages run without further confirmation.",
+    ],
     deleteAction: "internal",
     discardReview: "internal",
     get: ["read", "Read personal Action settings and current readiness."],
     history: "internal",
-    list: "internal",
+    list: [
+      "read",
+      "List personal incoming mail Actions, instructions, conditions, status, IDs and versions for this mailbox.",
+    ],
     pause: ["write", "Pause a mailbox's personal Action."],
     remove: "internal",
     retry: "internal",
@@ -420,7 +426,10 @@ export const orpcActions = {
       "Queue a manual run of a reviewed Action for a selected incoming message.",
     ],
     threadResults: ["read", "Read personal Action results for a conversation."],
-    update: "internal",
+    update: [
+      "automation",
+      "Edit, pause or resume a quick Action from mailAgent.list. Include the current version and complete desired instruction, restrictions and enabled state. Enabled Actions run without further confirmation.",
+    ],
   },
   mailDomains: {
     checkSetup: [
