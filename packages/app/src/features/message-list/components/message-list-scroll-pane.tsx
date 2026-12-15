@@ -414,18 +414,23 @@ export const MessageListScrollPane = ({
       if (!element || element.clientWidth <= 0 || element.clientHeight <= 0) {
         return false;
       }
-      // Width changes reach this through the ResizeObserver, so a render at
-      // the measured width only needs to check the row height.
+      const width = element.clientWidth;
+      const firstRow = element.querySelector<HTMLLIElement>("li[data-index]");
+      const height =
+        firstRow?.querySelector<HTMLElement>("[data-message-row-frame]")
+          ?.offsetHeight ?? 0;
+      // Row observers track individual heights. Keep the virtualizer's cache
+      // while a resize leaves the row layout unchanged.
       if (
         !force &&
         pendingLayoutRef.current === null &&
-        measuredWidthRef.current > 0 &&
-        measuredWidthRef.current === element.clientWidth
+        measuredWidthRef.current > 0
       ) {
-        const rowHeight =
-          element.querySelector<HTMLElement>("[data-message-row-frame]")
-            ?.offsetHeight ?? 0;
-        if (rowHeight <= 0 || rowHeight === rowHeightEstimateRef.current) {
+        if (height === rowHeightEstimateRef.current) {
+          measuredWidthRef.current = width;
+          return false;
+        }
+        if (height <= 0 && measuredWidthRef.current === width) {
           return false;
         }
       }
@@ -459,14 +464,7 @@ export const MessageListScrollPane = ({
         }
         return true;
       }
-      const layoutSettled = force || pendingLayoutRef.current !== null;
       pendingLayoutRef.current = null;
-      const width = element.clientWidth;
-      const rows = element.querySelectorAll<HTMLLIElement>("li[data-index]");
-      const firstRow = element.querySelector<HTMLLIElement>("li[data-index]");
-      const height =
-        firstRow?.querySelector<HTMLElement>("[data-message-row-frame]")
-          ?.offsetHeight ?? 0;
       if (
         !firstRow &&
         measuredWidthRef.current !== width &&
@@ -478,15 +476,11 @@ export const MessageListScrollPane = ({
           paddingTopRef.current
         );
       }
-      if (
-        height <= 0 ||
-        (!layoutSettled &&
-          measuredWidthRef.current === width &&
-          rowHeightEstimateRef.current === height)
-      ) {
+      if (height <= 0) {
         return false;
       }
 
+      const rows = element.querySelectorAll<HTMLLIElement>("li[data-index]");
       const viewportTop = element.getBoundingClientRect().top;
       let anchorRow = firstRow;
       for (const row of rows) {
