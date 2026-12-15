@@ -17,6 +17,7 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
+import { InputGroup } from "@quieter/ui/input-group";
 import {
   MailListRowDetails,
   mailListRowFrameVariants,
@@ -133,11 +134,11 @@ export const WorkspaceDockShowcase = () => {
                       <Button
                         aria-label="Hide details"
                         chrome="toolbar"
-                        className="-me-1.75"
+                        className="-me-2"
                         onClick={() => {
                           setOpen(false);
                         }}
-                        size="icon-sm"
+                        size="icon"
                         variant="ghost"
                       >
                         <Icon aria-hidden icon={LayoutRightIcon} />
@@ -186,18 +187,19 @@ export const WorkspaceDockShowcase = () => {
           <WorkspaceSection>
             <WorkspaceHeader>
               <div className="flex items-center gap-2">
-                <Input
-                  aria-label="Search mail"
-                  className="min-w-0 flex-1"
-                  value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                  }}
-                  placeholder="Search mail"
-                />
+                <InputGroup chrome="toolbar" className="flex-1">
+                  <Input
+                    aria-label="Search mail"
+                    chrome="attached"
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                    }}
+                    placeholder="Search mail"
+                  />
+                </InputGroup>
                 <WorkspaceHeaderActionSlot
                   className="data-[visible=false]:-ms-2"
-                  size="icon-sm"
                   visible={!open}
                 >
                   <IconButtonTooltip label="Show details">
@@ -208,7 +210,7 @@ export const WorkspaceDockShowcase = () => {
                       onClick={() => {
                         setOpen(true);
                       }}
-                      size="icon-sm"
+                      size="icon"
                       variant="ghost"
                     >
                       <Icon aria-hidden icon={LayoutRightIcon} />

@@ -246,7 +246,7 @@ export const MailListRowsShowcase = () => {
         </div>
       </div>
       <div className="rounded-panel bg-canvas p-2">
-        <WorkspaceSection layout="surface">
+        <WorkspaceSection layout="inset">
           <LazyMotion features={domAnimation}>
             <div className="@container p-2">
               {groups.map(({ day, rows }) => (

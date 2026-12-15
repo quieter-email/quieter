@@ -287,7 +287,7 @@ export const KeyboardShortcutsShowcase = () => (
           Ctrl+Enter
         </Kbd>
       </Button>
-      <Button size="sm" variant="ghost">
+      <Button variant="ghost">
         <Icon aria-hidden icon={MailReplyAll02Icon} />
         Reply all
         <Kbd aria-hidden className="ml-2" variant="hint">

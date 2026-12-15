@@ -22,6 +22,7 @@ export const workspaceSectionVariants = cva(
       layout: {
         cell: "m-(--workspace-gutter) min-h-0 min-w-0 flex-1 flex-col lg:ml-0 lg:flex",
         fill: "absolute inset-(--workspace-gutter) flex min-h-0 min-w-0 flex-col",
+        inset: "flex min-h-0 min-w-0 flex-col rounded-lg",
         surface: "flex min-h-0 min-w-0 flex-col",
       },
     },

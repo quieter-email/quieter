@@ -110,14 +110,11 @@ const PanelBackdrop = ({
   children: ReactNode;
   className?: string;
 }) => (
-  <div
-    className={cn(
-      "flex flex-1 flex-col justify-center rounded-panel bg-panel p-4",
-      className
-    )}
-  >
-    {children}
-  </div>
+  <WorkspaceSection className="flex-1" layout="inset">
+    <div className={cn("flex flex-1 flex-col justify-center p-4", className)}>
+      {children}
+    </div>
+  </WorkspaceSection>
 );
 
 const WorkspaceExample = () => {
@@ -128,7 +125,7 @@ const WorkspaceExample = () => {
   );
 
   return (
-    <WorkspaceSection layout="surface">
+    <WorkspaceSection layout="inset">
       <WorkspaceHeader>
         <div className="flex items-center gap-2">
           <Text size="body" weight="medium">
