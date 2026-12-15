@@ -1,0 +1,94 @@
+name: Publish catalog and docs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/verify-release.yml
+    permissions:
+      contents: read
+      actions: read
+
+  publish:
+    name: Publish ${{ matrix.app }}
+    needs: verify
+    if: github.ref == 'refs/heads/main' && needs.verify.outputs.verified == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [ui-catalog, docs]
+    concurrency:
+      group: quieter-publish-${{ matrix.app }}
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: production
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      - name: Build ${{ matrix.app }}
+        run: |
+          vp run @quieter/observability#build
+          vp run quieter#build
+          vp run @quieter/${{ matrix.app }}#build
+
+      - name: Check for a newer release
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy UI catalog
+        if: steps.head.outputs.sha == github.sha && matrix.app == 'ui-catalog'
+        working-directory: apps/ui
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
+        run: vp exec cf deploy dist
+
+      - name: Verify the public catalog
+        if: steps.head.outputs.sha == github.sha && matrix.app == 'ui-catalog'
+        timeout-minutes: 3
+        run: |
+          catalog_url=https://ui.quieter.email
+          catalog_html="$RUNNER_TEMP/ui-catalog.html"
+          curl_args=(--fail --silent --show-error --connect-timeout 5 --max-time 10
+            --retry 8 --retry-all-errors --retry-delay 5)
+          curl "${curl_args[@]}" --output "$catalog_html" "$catalog_url/"
+          grep -Fq '<title>Quieter UI</title>' "$catalog_html"
+          entry=$(sed -n 's/.*<script type="module"[^>]*src="\([^"]*\)".*/\1/p' "$catalog_html")
+          test -n "$entry"
+          curl "${curl_args[@]}" --output /dev/null "$catalog_url$entry"
+
+      - name: Deploy developer documentation
+        if: steps.head.outputs.sha == github.sha && matrix.app == 'docs'
+        working-directory: apps/docs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
+        run: vp exec cf deploy --prebuilt
+
+      - name: Verify developer documentation
+        if: steps.head.outputs.sha == github.sha && matrix.app == 'docs'
+        timeout-minutes: 3
+        run: |
+          docs_url=https://docs.quieter.email/send
+          curl_args=(--fail --silent --show-error --connect-timeout 5 --max-time 10
+            --retry 8 --retry-all-errors --retry-delay 5)
+          curl "${curl_args[@]}" -H 'Accept: text/html' "$docs_url" -o "$RUNNER_TEMP/docs.html"
+          grep -Fq '<title>Send an email | quieter docs</title>' "$RUNNER_TEMP/docs.html"
+          curl "${curl_args[@]}" -H 'Accept: text/markdown' "$docs_url" -o "$RUNNER_TEMP/send.md"
+          grep -Fxq '# Send an email' "$RUNNER_TEMP/send.md"
