@@ -1423,6 +1423,7 @@ export const gmailMessageWork = pgTable(
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),
+    newMailProcessedAt: timestamp("newMailProcessedAt"),
     notificationReceivedAt: timestamp("notificationReceivedAt"),
     position: integer("position").notNull().default(0),
     priorityAt: timestamp("priorityAt").notNull(),
@@ -5473,6 +5474,57 @@ export const agentWebhookDelivery = pgTable(
   ]
 );
 
+export const mcpEventSubscription = pgTable(
+  "mcpEventSubscription",
+  {
+    consentId: text("consentId")
+      .notNull()
+      .references(() => oauthConsent.id, { onDelete: "cascade" }),
+    createdAt: timestamp("createdAt").notNull(),
+    encryptedEndpoint: text("encryptedEndpoint").notNull(),
+    expiresAt: timestamp("expiresAt"),
+    id: text("id").primaryKey(),
+    lastFailureAt: timestamp("lastFailureAt"),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    verifiedAt: timestamp("verifiedAt").notNull(),
+  },
+  (table) => [
+    index("mcp_event_consent_idx").on(table.consentId),
+    index("mcp_event_mailbox_idx").on(table.mailboxId),
+    index("mcp_event_expiry_idx").on(table.expiresAt),
+  ]
+);
+
+export const mcpEventDelivery = pgTable(
+  "mcpEventDelivery",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    dueAt: timestamp("dueAt").notNull(),
+    id: text("id").primaryKey(),
+    messageId: text("messageId").notNull(),
+    queuedAt: timestamp("queuedAt"),
+    receivedAt: timestamp("receivedAt").notNull(),
+    subscriptionId: text("subscriptionId")
+      .notNull()
+      .references(() => mcpEventSubscription.id, { onDelete: "cascade" }),
+    threadId: text("threadId").notNull(),
+  },
+  (table) => [
+    unique("mcp_event_message_unique").on(
+      table.subscriptionId,
+      table.messageId
+    ),
+    index("mcp_event_head_idx").on(
+      table.subscriptionId,
+      table.attempts.desc(),
+      table.dueAt,
+      table.id
+    ),
+  ]
+);
+
 export const tables = {
   account,
   agentCredential,
@@ -5554,6 +5606,8 @@ export const tables = {
   managedMailRuleRun,
   managedMailboxImapSettings,
   managementReadAuditEvent,
+  mcpEventDelivery,
+  mcpEventSubscription,
   member,
   oauthAccessToken,
   oauthClient,

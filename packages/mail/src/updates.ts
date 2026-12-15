@@ -61,6 +61,7 @@ export type MailUpdate = z.infer<typeof mailUpdateSchema>;
 
 export const mailConnectionSchema = z.object({
   expiresAt: z.number().int().positive(),
+  mcpSessionExpiresAt: z.number().int().positive().optional(),
   purpose: z.literal("mail-connection"),
   userId: z.string().min(1),
 });

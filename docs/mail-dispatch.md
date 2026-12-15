@@ -23,6 +23,8 @@ To revert an applied TLS policy, unset the variable and remove the hostname over
 3. Set `QUIETER_GMAIL_EVENTS_ENABLED` and `QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED` for the scans you intend to retire. Allow older executors to drain before retiring their resources. If you enable encrypted storage later, rerun the protected activation after old capture writers finish to schedule legacy body backfill.
 4. To revert, restore the old schedules and confirm they have taken over. Run **Administer production mail dispatch and capture** with `disable-dispatch` and confirm the fallback schedules are live to close the producer gate. Then remove the dispatch Worker in a subsequent deploy. The preflight also checks for any replication slots from a pre-release installation of the previous relay.
 
+After deploying the MCP event migrations and Workers with event-driven maintenance, rerun **Administer production mail dispatch and capture** with `enable-dispatch`. Confirm that the global `mcp-events` task is enrolled to clean up expired subscriptions and recover missed delivery requests.
+
 After deploying the managed search backfill and draining older managed-message writers, run **Administer production mail dispatch and capture** with `enable-dispatch`. Maintenance enrollment repairs legacy HTML search text in bounded batches using the stored message bodies.
 
 Watch dispatch failures and the age of the oldest pending event. The five-minute repair bounds recovery delay in ordinary operation. A prolonged outage or backlog can take longer to clear.

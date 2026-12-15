@@ -1,0 +1,68 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1ff8793e-ad2c-4489-bceb-c8fb1753cc08",
+  "prevIds": ["bf7c3c1a-e7f8-4c76-b153-1e7ee2475277"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "mcpEventDelivery", "queuedAt"],
+      "writes": [
+        "s|col|public.mcpEventDelivery.queuedAt",
+        "n|col|public.mcpEventDelivery.queuedAt",
+        "e|col|public.mcpEventDelivery.queuedAt"
+      ],
+      "reads": ["n|tbl|public.mcpEventDelivery", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mcpEventSubscription",
+        "lastFailureAt"
+      ],
+      "writes": [
+        "s|col|public.mcpEventSubscription.lastFailureAt",
+        "n|col|public.mcpEventSubscription.lastFailureAt",
+        "e|col|public.mcpEventSubscription.lastFailureAt"
+      ],
+      "reads": ["n|tbl|public.mcpEventSubscription", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventDelivery",
+        "name": "queuedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcpEventSubscription",
+        "name": "lastFailureAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

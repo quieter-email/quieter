@@ -21,6 +21,63 @@ Use `mail.listMailboxes` to get the `mailboxId`. The `mail.listThreads` action d
 
 The resource `quieter://guide/workflows` and prompt `quieter-workflows` provide agent guidance for links, drafts, and approvals. Clients that only support tools can get the same guide from `quieter_find_actions`.
 
+## Run an assistant when new mail arrives
+
+Connect with mail access and `offline_access`. For clients that support the [MCP Events](https://developers.openai.com/plugins/build/mcp-events) draft, look for `capabilities.events` in discovery and call `events/list`. Use `mail.listMailboxes` to choose a mailbox. Send these parameters to `events/subscribe` from the client backend. Keep the callback and secret out of chat.
+
+```json
+{
+  "name": "message.received",
+  "arguments": { "mailboxId": "your-mailbox-id" },
+  "delivery": {
+    "mode": "webhook",
+    "url": "https://callbacks.example.org/your-route",
+    "secret": "whsec_<base64 signing key>"
+  },
+  "ttlMs": null
+}
+```
+
+Generate 24 to 64 random bytes for the signing key and encode them with standard base64. Use public HTTPS on port 443 without redirects. Verify the [Standard Webhooks signature](https://www.standardwebhooks.com/) over the raw body before processing any request. For a signed verification request, return a successful JSON response with just the matching `challenge` property. Quieter verifies the callback before activating it.
+
+With `ttlMs: null`, a successful response has `refreshBefore: null`. The subscription persists across access token refreshes and Worker restarts. Keep the offline grant valid by refreshing OAuth credentials before their 30-day refresh token expires. Explicit refresh token revocation or invalidation of the token family removes the app’s subscriptions for that account. Quieter stops delivery if no valid offline grant remains. Omitting `ttlMs` requests the 30-day default. For a finite subscription, repeat the request before `refreshBefore` to renew. Finite lifetimes are capped at one year. To rotate the signing key, repeat the subscription with the new secret. Quieter signs with both keys for five minutes. To stop, call `events/unsubscribe` with the same name, arguments, delivery mode and URL. Leave out the secret and lifetime.
+
+Each new message triggers an event with an `eventId`, timestamp, name, null cursor and a `data` object containing `mailboxId`, `messageId` and `threadId`. Use `mail.getThread` to read the conversation with a current OAuth token. Clients still need to renew tokens for tool calls. Quieter checks the connected app and mailbox permissions before every delivery. Disconnecting the app in Quieter removes its subscriptions and pending notifications.
+
+Delivery is best effort. Deduplicate by `eventId` and reconcile with `mail.listThreads` after interruptions. There is no replay. Quieter retries temporary failures with increasing delays and drops queued events 24 hours after enqueue. HTTP 410 cancels the subscription. Each subscription queues up to 100 pending messages, dropping additional notifications while full. Each connection supports 32 subscriptions. An account can start or refresh 12 per minute.
+
+### Verify locally
+
+Use the [disposable mail fixture](agent-inboxes-operations.md#try-a-hosted-address-locally) with the loopback database `quieter_mail_api_fixture`, fixture transport and a local `AGENT_WEBHOOK_ENCRYPTION_KEY`. Run `vp run env:doctor`, `vp run db:migrate` and `vp run dev:full`. Connect through `http://localhost:3000/api/mcp` and subscribe with the example callback host above. The local receiver echoes verification only for `callbacks.example.org`. No callback leaves the fixture.
+
+Run `vp run dev:trigger mcp-event <mailbox-id> 503` to simulate a failed delivery. The trigger queues a synthetic message when the queue is empty. Retry with `204` after the reported wake time and compare the event IDs. Use `410` to test removal. The trigger exercises every subscription to that fixture mailbox.
+
+### Rollout
+
+Apply both additive migrations before deploying the Workers. They add two event tables, delivery and failure timestamps and a nullable Gmail work timestamp. The MCP and maintenance Workers share the existing linked webhook encryption secret. Deploy maintenance support before enabling subscription registration. When maintenance events are enabled, rerun **Administer production mail dispatch and capture** with `enable-dispatch` after deployment. Confirm the global `mcp-events` task is enrolled for expiry cleanup and recovery of missed deliveries. Keep the expanded schema if rolling back. Removing the delivery handler pauses pending subscriptions.
+
+## Watch a mailbox
+
+OAuth clients that support [MCP 2026-07-28 subscriptions](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions) can listen for mailbox changes. Check for `capabilities.resources.subscribe` in `server/discover`. Call `resources/list` and copy the change URI for each mailbox you want to watch.
+
+Send a `subscriptions/listen` request with these notification settings in `params`, alongside your client's usual `_meta`. Replace the example URI with the URIs you want to watch. Group mailboxes in one request. Each account can start 12 streams per minute and keep 60 streams open across all clients. The request body limit is 64 KiB.
+
+```json
+{
+  "notifications": {
+    "resourceSubscriptions": ["quieter://mailboxes/my-mailbox/changes"]
+  }
+}
+```
+
+Check which URIs appear in `notifications/subscriptions/acknowledged`. Quieter only accepts mailboxes that both you and the connected app can access. Each `notifications/resources/updated` event identifies the changed resource by URI. It contains no message content. A change can mean new mail, a label edit, or another mailbox update.
+
+Read the resource with `resources/read` after acknowledgement and after each update. It returns the mailbox ID and revision counters. Use `mail.listThreads` to refresh the inbox. Your client decides whether to notify you or start a task.
+
+The stream can stay open until the access token or its linked session expires, whichever comes first. Quieter checks access before each push. If access has been revoked, Quieter closes the stream without sending the update.
+
+Close the response stream to stop listening. If the acknowledgement is empty, check access and list resources again before retrying. After a disconnect or token refresh, open a new stream with a valid token and refresh the mailbox. Quieter does not replay missed events.
+
 ## Preview and send mail
 
 For mail to another person, call `quieter_sensitive_change` without `authorization` first. Replace the sample mailbox and addresses. Generate a UUID for each new send.
