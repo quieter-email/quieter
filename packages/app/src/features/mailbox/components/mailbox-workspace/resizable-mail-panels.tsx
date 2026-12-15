@@ -11,26 +11,27 @@ const defaultListWidth = 368;
 const minListWidth = 280;
 const maxListWidth = 720;
 const minReaderWidth = 400;
-// When both minimums do not fit, the list keeps its original share of the space.
-const narrowListShare = 0.44;
+const maxDefaultListShare = 0.44;
 
-const getListLimits = (panelsWidth: number) => {
-  const narrowWidth = panelsWidth * narrowListShare;
+const getListWidths = (panelsWidth: number) => {
+  const initial = Math.min(defaultListWidth, panelsWidth * maxDefaultListShare);
   return {
+    initial,
+    // Narrow panels cannot fit both minimums, so the default width always stays in range.
     max: Math.max(
-      narrowWidth,
+      initial,
       Math.min(maxListWidth, panelsWidth - minReaderWidth)
     ),
-    min: Math.min(minListWidth, narrowWidth),
+    min: Math.min(minListWidth, initial),
   };
 };
 
 // CSS applies the same limits so the saved width also fits before measurement and while the window resizes.
-const narrowListWidth = `${narrowListShare * 100}%`;
+const initialListColumn = `min(${defaultListWidth}px, ${maxDefaultListShare * 100}%)`;
 const listColumn = (width: number | undefined) =>
   width === undefined
-    ? `min(${defaultListWidth}px, ${narrowListWidth})`
-    : `clamp(min(${minListWidth}px, ${narrowListWidth}), ${width}px, max(${narrowListWidth}, min(${maxListWidth}px, 100% - ${minReaderWidth}px)))`;
+    ? initialListColumn
+    : `clamp(min(${minListWidth}px, ${initialListColumn}), ${width}px, max(${initialListColumn}, min(${maxListWidth}px, 100% - ${minReaderWidth}px)))`;
 
 type ListDrag = {
   pointerId: number;
@@ -52,11 +53,9 @@ const MailListResizeHandle = ({
   panelsWidth: number;
   width: number | undefined;
 }) => {
-  const { max, min } = getListLimits(panelsWidth);
+  const { initial, max, min } = getListWidths(panelsWidth);
   const clampWidth = (next: number) => Math.min(max, Math.max(min, next));
-  const listWidth = clampWidth(
-    width ?? Math.min(defaultListWidth, panelsWidth * narrowListShare)
-  );
+  const listWidth = clampWidth(width ?? initial);
   const dragWidth = (current: ListDrag, x: number) => {
     const distance = x - current.startX;
     return current.width === null && Math.abs(distance) < 4
