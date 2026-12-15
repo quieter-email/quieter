@@ -237,7 +237,7 @@ export const sendMcpEvent = async (
     } catch {
       // The response status already determines whether the receiver accepted the event.
     }
-    if (endpoint.routine === true ? response.status === 200 : response.ok) {
+    if (response.ok) {
       return "delivered";
     }
     if (response.status === 410) {

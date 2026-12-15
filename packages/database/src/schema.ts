@@ -5484,6 +5484,7 @@ export const mcpEventSubscription = pgTable(
     encryptedEndpoint: text("encryptedEndpoint").notNull(),
     expiresAt: timestamp("expiresAt"),
     id: text("id").primaryKey(),
+    lastFailureAt: timestamp("lastFailureAt"),
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),
@@ -5503,6 +5504,7 @@ export const mcpEventDelivery = pgTable(
     dueAt: timestamp("dueAt").notNull(),
     id: text("id").primaryKey(),
     messageId: text("messageId").notNull(),
+    queuedAt: timestamp("queuedAt"),
     receivedAt: timestamp("receivedAt").notNull(),
     subscriptionId: text("subscriptionId")
       .notNull()

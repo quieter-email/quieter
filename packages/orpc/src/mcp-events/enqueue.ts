@@ -11,6 +11,7 @@ import { reportError } from "@quieter/observability";
 import { and, count, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 
 import { enqueueMailDispatch } from "../mail-dispatch";
+import { discardExpiredDeliveries } from "./retention";
 
 const pendingLimit = 100;
 
@@ -47,15 +48,12 @@ export const enqueueMcpNewMail = async (
     return;
   }
   // Count after acquiring subscription locks so concurrent receipts share the same limit.
+  const ids = targets.map(({ id }) => id);
+  await discardExpiredDeliveries(tx, ids);
   const counts = await tx
     .select({ id: delivery.subscriptionId, pending: count() })
     .from(delivery)
-    .where(
-      inArray(
-        delivery.subscriptionId,
-        targets.map(({ id }) => id)
-      )
-    )
+    .where(inArray(delivery.subscriptionId, ids))
     .groupBy(delivery.subscriptionId);
   const backlog = new Map(counts.map(({ id, pending }) => [id, pending]));
   const available = targets.filter(
@@ -67,6 +65,7 @@ export const enqueueMcpNewMail = async (
       .update(JSON.stringify([id, input.messageId]))
       .digest("base64url")}`,
     messageId: input.messageId,
+    queuedAt: now,
     receivedAt: input.receivedAt,
     subscriptionId: id,
     threadId: input.threadId,

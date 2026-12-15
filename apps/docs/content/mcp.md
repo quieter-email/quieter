@@ -31,13 +31,15 @@ After OAuth approval, ask your client to call `quieter_read` with this input. Us
 
 Connect with mail access and `offline_access`. With a client that supports [MCP Events](https://developers.openai.com/plugins/build/mcp-events), ask it to monitor a mailbox for new mail. The client can discover `message.received` through `events/list` and subscribe with `arguments.mailboxId`, a verified webhook and `ttlMs: null` for ongoing delivery. A null `refreshBefore` means no renewal is needed. Omitting the lifetime gives a 30-day subscription.
 
-Quieter sends only mailbox, message and thread IDs as event data. The assistant uses `mail.getThread` with a current OAuth token to read the mail. Delivery continues through token refreshes. Use `events/unsubscribe` to stop, or disconnect the app in Quieter to remove all its subscriptions. Delivery is best effort. Check `mail.listThreads` for missed messages after an interruption.
+Quieter sends only mailbox, message and thread IDs as event data. The assistant uses `mail.getThread` with a current OAuth token to read the mail. Delivery continues through token refreshes while the app keeps its offline access valid. Quieter stops delivery when the refresh token is revoked or the offline grant expires. Use `events/unsubscribe` to stop, or disconnect the app in Quieter to remove all its subscriptions. Delivery is best effort. Each subscription queues up to 100 events for up to 24 hours. Check `mail.listThreads` for missed messages after an interruption.
 
 ### Grok Bot
 
+Grok Bot does not yet support MCP Events. This experimental integration requires custom headers alongside OAuth and still needs verification with a live connector.
+
 Create a [Grok Bot routine with a webhook trigger](https://docs.grok.com/grok-bot/routine-triggers). In the Quieter connector's private headers, set `X-Quieter-Routine-Url` to the routine's HTTPS URL and `X-Quieter-Routine-Key` to its raw key. Keep OAuth enabled. URLs must be on `grok.com`, `x.ai` or their subdomains. Never put the key in chat.
 
-Ask the assistant to call `quieter_mail_routine` with a `mailboxId` and the action `start`. Check the routine's run history after the next message arrives. Use `stop` before changing or removing the URL. Grok's routine filters and run limits apply.
+Ask the assistant to call `quieter_mail_routine` with a `mailboxId` and the action `start`. Starting replaces the previous routine for that mailbox and app. Check the run history after the next message arrives. Use `status` to check registration and `lastFailureAt` for failed deliveries. Use `stop` to cancel. Removing the headers leaves the routine active. You can still check its status or stop it. Grok's routine filters and run limits apply.
 
 ## Receive mailbox updates
 

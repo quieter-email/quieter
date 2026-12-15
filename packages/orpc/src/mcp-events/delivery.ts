@@ -10,6 +10,8 @@ import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { and, desc, eq, exists, gt, inArray, lte, sql } from "drizzle-orm";
 
+import { McpEventError } from "./error";
+import { discardExpiredDeliveries, retentionMs } from "./retention";
 import {
   loadAuthorizedMcpEndpoint,
   mcpEventName,
@@ -32,6 +34,7 @@ const claimEvent = async (subscriptionId: string) =>
     if (target === undefined) {
       return null;
     }
+    await discardExpiredDeliveries(tx, [subscriptionId]);
     const head = tx
       .select({ id: delivery.id })
       .from(delivery)
@@ -105,11 +108,11 @@ const deliverNextEvent = async (
             },
             receive
           );
-  } catch {
+  } catch (error) {
     reportError(new Error("MCP event processing failed."), {
       operation: "mcp-event-delivery",
     });
-    result = "retry";
+    result = error instanceof McpEventError ? "discard" : "retry";
   }
   if (result === "unsubscribe") {
     await db.delete(subscription).where(activeClaim);
@@ -117,9 +120,11 @@ const deliverNextEvent = async (
   }
   if (result === "retry" && event.attempts < maxAttempts) {
     const delay = Math.min(60 * 60_000, 30_000 * 2 ** (event.attempts - 1));
+    const discardAt =
+      (event.queuedAt ?? event.receivedAt).getTime() + retentionMs;
     await db
       .update(delivery)
-      .set({ dueAt: new Date(Date.now() + delay) })
+      .set({ dueAt: new Date(Math.min(discardAt, Date.now() + delay)) })
       .where(lease);
     return false;
   }
@@ -130,11 +135,17 @@ const deliverNextEvent = async (
   }
   // Serialize the last removal with empty-to-nonempty queue checks in enqueue.
   await db.transaction(async (tx) => {
-    await tx
-      .select({ id: subscription.id })
+    const [current] = await tx
+      .select({ lastFailureAt: subscription.lastFailureAt })
       .from(subscription)
       .where(eq(subscription.id, subscriptionId))
       .for("update");
+    if (result !== "delivered" || current?.lastFailureAt !== null) {
+      await tx
+        .update(subscription)
+        .set({ lastFailureAt: result === "delivered" ? null : new Date() })
+        .where(activeClaim);
+    }
     await tx.delete(delivery).where(lease);
   });
   return result === "delivered";

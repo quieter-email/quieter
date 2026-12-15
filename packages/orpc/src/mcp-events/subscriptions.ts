@@ -8,12 +8,14 @@ import {
   db,
 } from "@quieter/database/client";
 import {
+  mcpEventDelivery,
   mcpEventSubscription as subscription,
+  oauthAccessToken,
   oauthConsent,
 } from "@quieter/database/schema";
 import { requireServerEnv, serverEnv } from "@quieter/env/server";
 import { parsePublicHttpsEndpoint } from "@quieter/mail/public-endpoint";
-import { and, eq, lte } from "drizzle-orm";
+import { and, eq, gt, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -116,8 +118,7 @@ export const listMcpEvents = () => {
 const ownerFor = (
   account: McpAccount,
   mailboxId: string,
-  url: string,
-  routine = false
+  url: string | null
 ): Owner => {
   const principal = [
     account.id,
@@ -125,12 +126,11 @@ const ownerFor = (
     account.consentId,
     mailboxId,
     mcpEventName,
-    routine,
     url,
   ];
   return {
     consentId: account.consentId,
-    id: `sub_${createHash("sha256").update(JSON.stringify(principal)).digest("base64url")}`,
+    id: `${url === null ? "routine-" : "sub_"}${createHash("sha256").update(JSON.stringify(principal)).digest("base64url")}`,
     mailboxId,
   };
 };
@@ -188,7 +188,14 @@ export const loadAuthorizedMcpEndpoint = async (row: Subscription) => {
   if (!grant || !(await canRead(grant, row.mailboxId))) {
     return null;
   }
-  return decryptEndpoint(row);
+  try {
+    return decryptEndpoint(row);
+  } catch {
+    throw new McpEventError(
+      -32_603,
+      "Stored event configuration is unreadable."
+    );
+  }
 };
 
 const saveSubscription = async (
@@ -200,7 +207,11 @@ const saveSubscription = async (
   if (!mcpEventsEnabled(account) || !(await canRead(account, mailboxId))) {
     throw new McpEventError(-32_602, "Mailbox unavailable.");
   }
-  const owner = ownerFor(account, mailboxId, endpoint.url, endpoint.routine);
+  const owner = ownerFor(
+    account,
+    mailboxId,
+    endpoint.routine === true ? null : endpoint.url
+  );
   const [existing] = await db
     .select()
     .from(subscription)
@@ -234,7 +245,17 @@ const saveSubscription = async (
         )
       )
       .for("update");
-    if (active === undefined) {
+    const [token] = await tx
+      .select({ id: oauthAccessToken.id })
+      .from(oauthAccessToken)
+      .where(
+        and(
+          eq(oauthAccessToken.id, account.tokenId),
+          isNull(oauthAccessToken.revoked),
+          gt(oauthAccessToken.expiresAt, new Date())
+        )
+      );
+    if (active === undefined || token === undefined) {
       throw new McpEventError(-32_602, "Connection unavailable.");
     }
     await tx
@@ -266,6 +287,15 @@ const saveSubscription = async (
         -32_603,
         "Subscription changed. Retry the request."
       );
+    }
+    if (
+      endpoint.routine === true &&
+      current !== undefined &&
+      decryptEndpoint(current).url !== endpoint.url
+    ) {
+      await tx
+        .delete(mcpEventDelivery)
+        .where(eq(mcpEventDelivery.subscriptionId, owner.id));
     }
     if (endpoint.routine !== true && current !== undefined) {
       const prior = decryptEndpoint(current);
@@ -343,17 +373,38 @@ export const configureMcpRoutine = async (
   account: McpAccount,
   input: {
     mailboxId: string;
-    action: "start" | "stop";
-    url: string;
-    key: string;
+    action: "start" | "stop" | "status";
+    url: string | null;
+    key: string | null;
   }
 ) => {
-  const endpoint = checkedRoutineEndpoint(input.url, input.key);
+  const owner = ownerFor(account, input.mailboxId, null);
   if (input.action === "stop") {
-    const owner = ownerFor(account, input.mailboxId, endpoint.url, true);
     await db.delete(subscription).where(eq(subscription.id, owner.id));
-    return { active: false };
+    return { active: false, lastFailureAt: null };
   }
-  await saveSubscription(account, input.mailboxId, endpoint, null);
-  return { active: true };
+  if (input.action === "start") {
+    if (!input.url || !input.key) {
+      throw new McpEventError(
+        -32_602,
+        "Configure the routine URL and key first."
+      );
+    }
+    await saveSubscription(
+      account,
+      input.mailboxId,
+      checkedRoutineEndpoint(input.url, input.key),
+      null
+    );
+  } else if (!(await canRead(account, input.mailboxId))) {
+    throw new McpEventError(-32_602, "Mailbox unavailable.");
+  }
+  const [current] = await db
+    .select({ lastFailureAt: subscription.lastFailureAt })
+    .from(subscription)
+    .where(eq(subscription.id, owner.id));
+  return {
+    active: current !== undefined,
+    lastFailureAt: current?.lastFailureAt?.toISOString() ?? null,
+  };
 };

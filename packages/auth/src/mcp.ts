@@ -1,5 +1,6 @@
 import { db } from "@quieter/database/client";
 import {
+  mcpEventSubscription,
   oauthAccessToken,
   oauthClient,
   oauthConsent,
@@ -9,7 +10,18 @@ import {
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { MCP_API_PATH } from "@quieter/mail/public-api";
-import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  gt,
+  isNotNull,
+  isNull,
+  like,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -57,10 +69,12 @@ export const mcpAccountSchema = z.object({
   consentId: z.string(),
   email: z.string(),
   expiresAt: z.date(),
+  hasRoutine: z.boolean(),
   id: z.string(),
   name: z.string(),
   offlineAccess: z.boolean(),
   scope: z.enum([MCP_ACCOUNT_SCOPE, MCP_MAIL_SCOPE]),
+  tokenId: z.string(),
 });
 
 export type McpAccount = z.infer<typeof mcpAccountSchema>;
@@ -133,10 +147,22 @@ export const getMcpAccount = async (
         sql`least(${oauthAccessToken.expiresAt}, ${session.expiresAt})`.mapWith(
           oauthAccessToken.expiresAt
         ),
+      hasRoutine: exists(
+        db
+          .select({ id: mcpEventSubscription.id })
+          .from(mcpEventSubscription)
+          .where(
+            and(
+              eq(mcpEventSubscription.consentId, oauthConsent.id),
+              like(mcpEventSubscription.id, "routine-%")
+            )
+          )
+      ).mapWith(Boolean),
       id: user.id,
       name: user.name,
       resources: oauthAccessToken.resources,
       scopes: oauthAccessToken.scopes,
+      tokenId: oauthAccessToken.id,
     })
     .from(oauthAccessToken)
     .innerJoin(oauthClient, eq(oauthClient.clientId, oauthAccessToken.clientId))
@@ -196,12 +222,14 @@ export const getMcpAccount = async (
     consentId: grant.consentId,
     email: grant.email,
     expiresAt: grant.expiresAt,
+    hasRoutine: grant.hasRoutine,
     id: grant.id,
     name: grant.name,
     offlineAccess:
       grant.scopes.includes(MCP_OFFLINE_SCOPE) &&
       grant.consentScopes.includes(MCP_OFFLINE_SCOPE),
     scope,
+    tokenId: grant.tokenId,
   };
 };
 
@@ -219,6 +247,23 @@ export const getMcpEventGrant = async (consentId: string) => {
     .where(
       and(
         eq(oauthConsent.id, consentId),
+        exists(
+          db
+            .select({ id: oauthRefreshToken.id })
+            .from(oauthRefreshToken)
+            .where(
+              and(
+                eq(oauthRefreshToken.clientId, oauthConsent.clientId),
+                eq(oauthRefreshToken.userId, oauthConsent.userId),
+                isNull(oauthRefreshToken.referenceId),
+                isNull(oauthRefreshToken.revoked),
+                gt(oauthRefreshToken.expiresAt, new Date()),
+                sql`${oauthRefreshToken.scopes} ? ${MCP_OFFLINE_SCOPE}`,
+                sql`${oauthRefreshToken.scopes} ?| array[${MCP_MAIL_SCOPE},${MCP_ACCOUNT_SCOPE}]`,
+                sql`${oauthRefreshToken.resources} ? ${mcpResourceUrl()}`
+              )
+            )
+        ),
         isNull(oauthConsent.referenceId),
         eq(
           oauthConsent.id,
