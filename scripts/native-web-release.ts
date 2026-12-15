@@ -27,16 +27,15 @@ import type {
   versionSchema,
   cloudflareDeploymentSchema,
 } from "./cloudflare-releases.ts";
+import { readNativeWebBuild, worker } from "./native-web-build.ts";
 import {
   hasWebAppChanges,
   readWebReleaseChanges,
 } from "./web-release-inputs.ts";
 
 const origin = "https://quieter.email";
-const worker = "quieter-production-web-app";
 const planFile = ".sst/native-web-release.json";
 const appDirectory = "apps/web";
-const workerConfig = `${appDirectory}/.cloudflare/output/v1/workers/default/worker.config.json`;
 const bootstrapTag = "quieter-web-bootstrap";
 const retentionMs = 12 * 60 * 60 * 1000;
 
@@ -209,25 +208,10 @@ const uploadCandidate = async (
   buildId: string,
   bootstrapVersion: string | undefined
 ) => {
-  const config = z
-    .object({
-      compatibilityDate: z.iso.date(),
-      compatibilityFlags: z.array(z.string()),
-      manifest: z.object({ mainModule: z.string().regex(/^[\w.-]+\.js$/u) }),
-      name: z.literal(worker),
-    })
-    .parse(JSON.parse(await readFile(workerConfig, "utf-8")));
-  const marker = await readFile(
-    `${path.dirname(workerConfig)}/assets/assets/build-id.txt`,
-    "utf-8"
-  );
-  if (marker.trim() !== buildId) {
-    throw new Error("The web build output does not match the planned release.");
-  }
+  const { config, main, output } = await readNativeWebBuild(buildId);
   const secrets = Object.fromEntries(
     Object.entries(runtime.secrets).filter(([, value]) => value !== "")
   );
-  const output = path.resolve(path.dirname(workerConfig));
   const directory = await mkdtemp(path.join(tmpdir(), "quieter-web-release-"));
   try {
     const secretsFile = path.join(directory, "secrets.json");
@@ -250,7 +234,7 @@ const uploadCandidate = async (
           compatibility_date: config.compatibilityDate,
           compatibility_flags: config.compatibilityFlags,
           hyperdrive: [{ binding: "AppDatabaseV2", id: runtime.hyperdriveId }],
-          main: path.join(output, "bundle", config.manifest.mainModule),
+          main,
           name: worker,
           preview_urls: false,
           rules: [

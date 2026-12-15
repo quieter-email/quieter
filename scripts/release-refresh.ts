@@ -19,6 +19,7 @@ const jobs = z.object({
       conclusion: z.string().nullable(),
       name: z.string(),
       run_attempt: z.number(),
+      runner_id: z.number().nullish(),
       steps: z
         .array(
           z.object({
@@ -34,6 +35,7 @@ const jobs = z.object({
   total_count: z.number(),
 });
 
+const refreshState = "Refresh SST state";
 const bootstrap = "Bootstrap private native web Worker";
 const deploy = "Deploy prepared build with SST";
 const secure = "Disable direct private release URLs";
@@ -42,6 +44,41 @@ const restore = [
   "Restore the retained native web version",
   "Restore and verify previous web version",
 ];
+
+const readWorkflowRuns = (read: (path: string) => unknown, query: string) => {
+  // A push between pages can shift the boundary. Retry from the first page
+  // instead of accepting a listing with missing or duplicated runs.
+  for (let retry = 0; retry < 2; retry += 1) {
+    const history = new Map<number, z.infer<typeof workflowRun>>();
+    let expected: number | undefined;
+    for (let page = 1; ; page += 1) {
+      const { total_count: total, workflow_runs: batch } = runs.parse(
+        read(`${query}&page=${page}`)
+      );
+      if (total >= 1000) {
+        return null;
+      }
+      expected ??= total;
+      if (
+        total !== expected ||
+        batch.length !== Math.min(100, total - history.size)
+      ) {
+        break;
+      }
+      const { size } = history;
+      for (const run of batch) {
+        history.set(run.id, run);
+      }
+      if (history.size !== size + batch.length) {
+        break;
+      }
+      if (history.size === total) {
+        return history;
+      }
+    }
+  }
+  return null;
+};
 
 export const needsReleaseRefresh = (
   read: (path: string) => unknown,
@@ -55,25 +92,15 @@ export const needsReleaseRefresh = (
   const history = new Map<number, z.infer<typeof workflowRun>>();
   for (const workflow of ["sst-deploy", "web-recovery"]) {
     const query = `workflows/${workflow}.yml/runs?branch=main&created=%3E%3D${since.toISOString().slice(0, 10)}&exclude_pull_requests=true&per_page=100`;
-    let count = 0;
-    for (let page = 1; ; page += 1) {
-      const result = runs.parse(read(`${query}&page=${page}`));
-      if (result.total_count >= 1000) {
+    const listed = readWorkflowRuns(read, query);
+    if (!listed) {
+      return true;
+    }
+    for (const [id, run] of listed) {
+      if (history.has(id)) {
         return true;
       }
-      for (const run of result.workflow_runs) {
-        if (history.has(run.id)) {
-          return true;
-        }
-        history.set(run.id, run);
-      }
-      count += result.workflow_runs.length;
-      if (count === result.total_count) {
-        break;
-      }
-      if (result.workflow_runs.length !== 100) {
-        return true;
-      }
+      history.set(id, run);
     }
   }
   if (history.get(runId)?.run_attempt !== attempt) {
@@ -87,13 +114,15 @@ export const needsReleaseRefresh = (
   );
   let reconciledAt = 0;
   let changedAt = 0;
-  for (const [index, run] of recent.entries()) {
+  let inspected = 0;
+  for (const run of recent) {
     if (run.updated_at < reconciledAt && run.status === "completed") {
       continue;
     }
-    if (index >= 10) {
+    if (inspected >= 100) {
       return true;
     }
+    inspected += 1;
     const result = jobs.parse(
       read(`runs/${run.id}/jobs?filter=all&per_page=100`)
     );
@@ -104,6 +133,9 @@ export const needsReleaseRefresh = (
       if (
         (run.id === runId && job.run_attempt === attempt) ||
         (job.conclusion === null && (job.steps?.length ?? 0) === 0) ||
+        (job.conclusion === "cancelled" &&
+          (job.runner_id === null || job.runner_id === 0) &&
+          job.steps?.length === 0) ||
         job.conclusion === "skipped"
       ) {
         continue;
@@ -114,11 +146,12 @@ export const needsReleaseRefresh = (
       if (!recovery && job.name !== "Deploy production" && !steps.has(deploy)) {
         continue;
       }
-      const names = recovery ? restore : [bootstrap, deploy];
+      const names = recovery ? restore : [refreshState, bootstrap, deploy];
       for (const name of names) {
         const step = steps.get(name);
         if (
           step?.conclusion === "skipped" ||
+          (name === refreshState && step?.conclusion === "success") ||
           (job.conclusion === null && step?.started_at === null)
         ) {
           continue;
@@ -163,9 +196,16 @@ if (import.meta.main) {
       Number(id),
       Number(attempt)
     );
-  } catch {
+  } catch (error) {
+    const issue = error instanceof z.ZodError ? error.issues[0] : undefined;
+    let reason = "GitHub API request failed";
+    if (issue) {
+      reason = `${issue.code} at ${issue.path.join(".")}`;
+    } else if (error instanceof SyntaxError) {
+      reason = "invalid JSON from GitHub";
+    }
     process.stderr.write(
-      "Unable to confirm production history. Refreshing SST state.\n"
+      `Unable to confirm production history (${reason}). Refreshing SST state.\n`
     );
   }
   process.stdout.write(`refresh=${refresh}\n`);

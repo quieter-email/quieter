@@ -18,7 +18,7 @@ jobs:
   publish:
     name: Publish ${{ matrix.app }}
     needs: verify
-    if: github.ref == 'refs/heads/main' && needs.verify.outputs.verified == 'true'
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.verify.outputs.verified == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -32,24 +32,36 @@ jobs:
       name: production
       deployment: false
     steps:
+      - name: Check main before building
+        id: start
+        env: &read-head
+          GH_TOKEN: ${{ github.token }}
+        run: &check-head |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [[ "$sha" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Skipping publication." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.start.outputs.sha == github.sha
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        if: steps.start.outputs.sha == github.sha
 
       - name: Build ${{ matrix.app }}
+        if: steps.start.outputs.sha == github.sha
         run: |
           vp run @quieter/observability#build
           vp run quieter#build
           vp run @quieter/${{ matrix.app }}#build
 
-      - name: Check for a newer release
+      - name: Check main before publishing
+        if: steps.start.outputs.sha == github.sha
         id: head
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+        env: *read-head
+        run: *check-head
 
       - name: Deploy UI catalog
         if: steps.head.outputs.sha == github.sha && matrix.app == 'ui-catalog'
