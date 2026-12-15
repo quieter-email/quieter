@@ -16,11 +16,18 @@ export const pausePersonalAgentConnections = async (
   input: { connectionIds: string[]; userId: string },
   database: Pick<typeof db, "select" | "update">
 ) => {
+  if (!input.connectionIds.length) {
+    return;
+  }
+  const quickSettings = await database
+    .select({ mailboxId: mailboxQuickAction.mailboxId })
+    .from(mailboxQuickAction)
+    .where(eq(mailboxQuickAction.userId, input.userId));
   const settings = await database
     .select({ mailboxId: mailboxPersonalAgentSetting.mailboxId })
     .from(mailboxPersonalAgentSetting)
     .where(eq(mailboxPersonalAgentSetting.userId, input.userId));
-  if (settings.length === 0 || input.connectionIds.length === 0) {
+  if (!settings.length && !quickSettings.length) {
     return;
   }
   await database
@@ -29,11 +36,60 @@ export const pausePersonalAgentConnections = async (
     .where(
       inArray(
         mailbox.id,
-        settings.map((setting) => setting.mailboxId)
+        [...settings, ...quickSettings].map((setting) => setting.mailboxId)
       )
     )
     .orderBy(asc(mailbox.id))
     .for("update");
+  const quick = await database
+    .select({
+      id: mailboxQuickAction.id,
+      specification: mailboxAgentRevision.specification,
+    })
+    .from(mailboxQuickAction)
+    .innerJoin(
+      mailboxAgentRevision,
+      and(
+        eq(mailboxAgentRevision.id, mailboxQuickAction.activeRevisionId),
+        eq(mailboxAgentRevision.mailboxId, mailboxQuickAction.mailboxId),
+        eq(mailboxAgentRevision.createdByUserId, input.userId)
+      )
+    )
+    .where(
+      and(
+        eq(mailboxQuickAction.userId, input.userId),
+        eq(mailboxQuickAction.enabled, true)
+      )
+    )
+    .for("update");
+  const pauseIds = quick.flatMap(({ id, specification }) => {
+    const parsed = actionSpecificationSchema.safeParse(specification);
+    return !parsed.success ||
+      parsed.data.automation?.connectionIds.some((key) =>
+        input.connectionIds.includes(key)
+      ) === true
+      ? [id]
+      : [];
+  });
+  if (pauseIds.length) {
+    await database
+      .update(mailboxQuickAction)
+      .set({
+        enabled: false,
+        updatedAt: new Date(),
+        version: sql`${mailboxQuickAction.version} + 1`,
+      })
+      .where(
+        and(
+          eq(mailboxQuickAction.userId, input.userId),
+          inArray(
+            mailboxQuickAction.mailboxId,
+            quickSettings.map(({ mailboxId }) => mailboxId)
+          ),
+          inArray(mailboxQuickAction.id, pauseIds)
+        )
+      );
+  }
   const active = await database
     .select({
       setting: mailboxPersonalAgentSetting,

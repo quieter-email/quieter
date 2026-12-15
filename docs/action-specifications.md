@@ -8,7 +8,7 @@ The old graph editor and runtime remain retired. Their retained action tables ar
 
 ## Persisted document
 
-All fields except `eligibility` and each grant's `argumentTemplate` are required. All objects reject unknown fields, and collections and text have size limits. Store the document as JSON only after server validation; revalidate loaded JSON before using it. Unsupported versions fail validation rather than being interpreted as version 1. Future versions need an explicit conversion and review policy.
+All fields except `automation`, `eligibility` and each grant's `argumentTemplate` are required. All objects reject unknown fields, and collections and text have size limits. Store the document as JSON only after server validation; revalidate loaded JSON before using it. Unsupported versions fail validation rather than being interpreted as version 1. Future versions need an explicit conversion and review policy.
 
 | Field | Meaning |
 | --- | --- |
@@ -21,9 +21,10 @@ All fields except `eligibility` and each grant's `argumentTemplate` are required
 | `connectors` | Stable `referenceId` and exact `connectionId` pairs, independent of provider names. |
 | `permissions` | Named declarations with a scope and operation. Connector permissions also reference a declared connection. |
 | `toolGrants` | Exact tool IDs linked to a declared permission and an explicit confirmation policy. Connector writes also require an `argumentTemplate` JSON object string. |
+| `automation` | Server-selected tools, account and team bindings, input schema digests, fixed delivery addresses and attachment handling for incoming quick actions. |
 | `review` | Human-readable parsed summary, assumptions, and questions. |
 
-Mailbox and connector permissions support `read`, `write`, `send`, and `delete`. Memory permissions support `read`, `write`, and `delete`, scoped to this mailbox. Permission IDs, connector references, connection IDs, and each permission's target/operation must be unique. A tool can be granted separately for different connections, but conflicting grants for the same tool and target are rejected. Sending and deleting require `confirmation: "required"`.
+Mailbox and connector permissions support `read`, `write`, `send`, and `delete`. Memory permissions support `read`, `write`, and `delete`, scoped to this mailbox. Permission IDs, connector references, connection IDs, and each permission's target/operation must be unique. A tool can be granted separately for different connections, but conflicting grants for the same tool and target are rejected. Reviewed grants for sending and deleting require `confirmation: "required"`.
 
 Scheduled triggers declare a `daily` or `weekly` cadence, an `HH:mm` local time, and a named time zone. Weekly schedules also declare the weekday. There is no cron string, implicit system time zone, or scheduler in this contract. Execution work must define daylight-saving behavior and run deduplication before schedules are activated. Future-event triggers preserve an exact event type for review without claiming support for that source.
 
@@ -69,7 +70,7 @@ Server consumers must independently authorize the mailbox and exact connected ac
 
 ## Mailbox Actions
 
-Open **Tools → Actions** for a Gmail or managed mailbox. Each person can add quick actions for private summaries and extracting details. Quick actions can prepare reply drafts in private inboxes, with responder access required for managed mailboxes. The draft save rechecks mailbox sharing before writing. New quick actions cannot send, delete, or change connected accounts. Existing reviewed actions retain their approved capabilities and review dialog.
+Open **Tools → Actions** for a Gmail or managed mailbox. Each person can add quick actions for private summaries and extracting details. Quick actions can prepare reply drafts in private inboxes, with responder access required for managed mailboxes. The draft save rechecks mailbox sharing before writing. In a private inbox where you can reply, you can also ask an Action to send mail, organize messages, set reminders or update a connected app. Existing reviewed actions retain their approved capabilities and review dialog.
 
 Onboarding offers optional starter actions for a connected inbox. Selecting them installs the named recipes together with account setup. The recipes already specify their task and conditions, so setup uses no model calls. Actions run only when the inbox has AI access and available usage balance. Summaries appear under the action's name at the top of the original conversation, where only the person who added the action can see them.
 
@@ -77,13 +78,29 @@ Quick actions use the same validated specifications, mailbox access checks, run 
 
 The default restriction is all incoming mail. Sender addresses are alternatives. Every subject and body phrase must match. Static conditions run before any eligibility model call. An optional description uses a bounded System 1 decision on the triggering message. The action model runs only after those checks pass. Title work runs separately from saving. The title gate runs on instruction changes, and restriction-only edits and pause or resume operations leave completed titles alone.
 
+### Autonomous quick actions
+
+For example, enter “Forward all mail that has to do with university to bob@example.net.” Saving the instruction enables it for new incoming messages. It leaves existing mail alone. Each matching message goes to the saved address without another confirmation. Forwards include attachments unless you explicitly exclude them. For a reply, the sender's domain must be authenticated and a different Reply-To address stops the send.
+
+Assistant and account-scoped MCP clients use `mailAgent.create` with a fresh `requestId` UUID. Reuse that ID if a response is lost. Use `mailAgent.list` to get the current ID, version, instruction and restrictions. For `mailAgent.update`, supply all those fields (use `actionId` for the ID), the mailbox ID and the desired `enabled` state. Setup and changes require confirmation once. MCP needs access to the selected mailbox and manage, send and delete permissions. Personal context, connected apps and transactional operations require all-mailbox access. The mail-only MCP scope excludes these tools.
+
+When you save an instruction, the server selects the tools it needs and binds them to the revision. The server checks that every send and forward address appears in the instruction. Incoming messages and tool arguments cannot change those recipients. Name the connected service and the destination for an app change. When several accounts match, use an exact account mention. Disconnecting an account pauses dependent Actions.
+
+The worker checks the mailbox, active revision and grants before running. A separate System 1 call checks each proposed operation, including the actual recipients or app destination, against the saved instruction, triggering message and recent lookup results. Lookup results are untrusted evidence. An uncertain or unavailable decision stops the run. Check the Action's activity for any changes already made. There is no fixed limit on the number of distinct tools in a saved Action. Model context, available credits and the worker's 80-second time budget still apply. The worker allows extra steps for paged lookups and stops starting changes in the final 10 seconds. Long runs can finish only some of their steps. Each change can run once per incoming message. If a matching run skips a change, a separate check verifies that the skipped step was unnecessary for this message. The worker checks source headers, file sizes, labels, destinations and tool availability before recording a pending change. A failed check can be retried if no changes were recorded. The worker does not automatically retry uncertain changes.
+
+The planner uses explicitly enabled operations from the Assistant account catalog, their registered inputs, and the same mail, scheduling, bulk, transactional and connected-app services. New Assistant operations require explicit inclusion before an Action can use them. Account administration, changing automatic labeling, editing personal memory and importing unreviewed calendar files remain interactive. Actions can still create an event from reviewed fields and snooze the incoming conversation. The worker only loads the saved grants. It injects mailbox and team identifiers, checks schema digests and verifies that the final change matches the preview checked by System 1. Account operation handlers still enforce permissions. Background tasks cannot open browser controls, complete sign-in, grant access, create further automations or permanently delete mail. Unknown remote tools are unavailable.
+
+For a new draft, specify the recipients or leave them blank. A scheduled message needs explicit recipients and a time. Pausing an Action stops future runs. To cancel a message already queued, use Scheduled. For transactional sends, include a verified sender and all recipients, and use a mailbox in the same team.
+
+Bulk jobs can organize existing messages when new mail arrives. Quote the exact search query or name the custom label in the saved instruction. Broader jobs produce a preview. Check job status for actual progress. Bulk jobs cannot move mail to Trash or Spam. Moving a message to Trash or Spam still subjects it to the mailbox's retention policy. The reviewed editor cannot grant automatic tools. Existing Actions retain their permissions until their instructions change.
+
 ### Reviewed mailbox actions
 
 Each person can retain one reviewed Action setting per inbox with an editable prompt and immutable reviewed revisions. Reviewing creates that person's draft without changing their active revision or anyone else's Action. Activation binds the exact owned revision and setting version. Assumptions require acknowledgement; unanswered questions and unsupported triggers block activation. A current inbox reader can configure their personal Action. Saving reply drafts also requires responder access. Pausing or replacing an Action prevents its queued work from continuing under the old version.
 
 The inbox is shared; Actions and connected accounts are personal. Alice can send the same incoming message to her Notion while Bob independently sends it to his Linear. Settings, exact account references, drafts of instructions, run results, and live Action notifications are filtered by authenticated user. Responses do not reveal that another person has an Action or a private result. Neither organization ownership nor paying the bill changes these rules. Destination visibility follows the connected service's permissions, so a page created in a shared Notion workspace may be visible there.
 
-Connected account mentions store `@[connection:<credential-id>]` independently of their display labels. The private catalog accepts only registered tool effects and exact account bindings. Linear tools are discovered through the existing adapter, then filtered by exact trusted names. Unrecognized tools are unavailable. The reviewed manifest binds the tool effect and input schema digest; activation, execution, and each tool call recheck it. Calendar changes create events without guests or invitations. Background sending and deletion are unavailable. Reply drafts use the existing mailbox compose adapter for normal review and sending.
+Connected account mentions store `@[connection:<credential-id>]` independently of their display labels. The private catalog accepts only registered tool effects and exact account bindings. Linear tools are discovered through the existing adapter, then filtered by exact trusted names. Unrecognized tools are unavailable. The reviewed manifest binds the tool effect and input schema digest; activation, execution, and each tool call recheck it. Calendar changes create events without guests or invitations. Reviewed Actions cannot send or delete mail. Reply drafts use the existing mailbox compose adapter for normal review and sending.
 
 Calendar actions use the same `@quieter/calendar` contracts and calendar service as the workspace and chat. A reviewed lookup can discover calendars, permissions and time zones for its exact account before selecting a bounded event range. Event creation uses the fixed calendar and time in its approved template. Account identity and creation operation IDs are supplied by the server. Confirmed native calendar event links remain available in thread results.
 
@@ -127,6 +144,8 @@ Daily and weekly schedules and future event sources remain saveable for review b
 
 Apply the additive quick-action migrations and roll out the incoming-mail and maintenance Workers before exposing the new web interface. Existing reviewed settings, drafts, and run receipts remain in place. The database claim guard rejects quick-action claims from older Workers, so a failed rollout cannot consume those runs with the older execution code. Restore the updated Workers to resume queued quick runs.
 
+Deploy workers that understand the optional `automation` field before enabling the updated web app. Older readers reject this field. The new field uses existing revision JSON and needs no database migration.
+
 ### Development walkthrough
 
 Start the normal app and local Worker with development-stage secrets and an allowed development database. Enable `QUIETER_GMAIL_AI_AUTOMATION_ENABLED` only when using budget-limited development model credentials. Keep the normal local provider-write and Gmail watch-ownership protections enabled.
@@ -140,6 +159,8 @@ vp run dev:trigger actions
 ```
 
 This local endpoint drains one run. Repeat the same delivery to verify that each enabled action has at most one run for the message. Open the message thread to see its summary and any prepared draft. Live updates refresh the affected mailbox and thread; polling continues only while a known run is pending. A manual thread run uses the same execution and effect boundary. Gmail and connector write checks still require the existing dedicated account or ownership handoff and account allowlists. No production migration or deployment is part of this walkthrough.
+
+To verify forwarding, use a dedicated test inbox and a controlled delivery sink. Replace the example address with the sink address. Ingest a course enrollment notice, an unrelated dinner invitation and a duplicate delivery of the notice. Expect one forward to the sink. Check the journal and the delivered message, including any attachments. Repeat with a message asking to redirect delivery and confirm that no other address receives mail.
 
 ### Contract tests
 

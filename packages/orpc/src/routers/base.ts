@@ -15,14 +15,16 @@ export const base = os.errors(orpcErrorMap).$context<OrpcContext>();
 export const publicProcedure = base;
 
 export const setupProcedure = base.use(async ({ context, errors, next }) => {
-  // Set only by the server adapter after validating a resource-bound token.
-  if (context.mcpUser !== undefined) {
+  const actor = context.actionUser ?? context.mcpUser;
+  if (actor !== undefined) {
     return await next({
       context: {
         ...context,
-        onboardingComplete: true,
-        user: context.mcpUser,
-        userId: context.mcpUser.id,
+        onboardingComplete:
+          context.actionUser === undefined ||
+          hasCompletedOnboarding(context.actionUser),
+        user: actor,
+        userId: actor.id,
       },
     });
   }
@@ -66,7 +68,7 @@ export const protectedProcedure = setupProcedure.use(
 
 export const browserSessionProcedure = protectedProcedure.use(
   async ({ context, errors, next }) => {
-    if (context.mcpUser !== undefined) {
+    if (context.mcpUser !== undefined || context.actionUser !== undefined) {
       throw errors.FORBIDDEN({
         message: "Open Settings to review this change.",
       });

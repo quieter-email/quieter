@@ -28,12 +28,17 @@ ${bulkMailWorkflow}
 
 ${mcpMailApprovals}`;
 
+export const incomingActionWorkflow =
+  "For an ongoing task on future incoming mail, use mailAgent.create with a fresh requestId UUID and reuse it for retries. Put the user's conditions and exact destinations in instruction. Use mailAgent.list before mailAgent.update. Show the user which new messages will trigger the Action and what will happen automatically, including any recipients. Confirmation covers setup. Future runs do not ask again. Use bulk tools only for existing mail.";
+
 export const agentInboxWorkflow =
   "For agent mail, use agentInboxes.overview with the organizationId to check domains and keys. Use an active key issued by the user that matches the requested agent. If none fits, provision a receive-only key with agentInboxes.provision, then use its credentialId in agentInboxes.create. Use a different operationId UUID for each new action and keep it for retries. Share the returned Settings link for one-time key collection. Never request or display an agent key. Generated addresses use agents.quieter.dev. Custom domains use the exact prefix. Set expiresIn to 24h, 7d or 30d for temporary mail, or omit it on create for permanent mail. Use the mailboxId with mail actions only if the user has mailbox access. Enable sending only on explicit request.";
 
 export const mcpWorkflowGuide = `${workflows} For transactional mail, use the \`transactional_*\` tools and reuse \`idempotencyKey\` on retries.
 
 ${agentInboxWorkflow}
+
+${incomingActionWorkflow}
 
 ${bulkMailWorkflow}
 
@@ -44,6 +49,8 @@ ${browserWorkflow}`;
 export const chatWorkflowGuide = `${workflows} Discover transactional actions through the account catalog and reuse \`idempotencyKey\` on retries.
 
 ${agentInboxWorkflow}
+
+${incomingActionWorkflow}
 
 ${bulkMailWorkflow}
 

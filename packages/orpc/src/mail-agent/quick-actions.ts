@@ -8,6 +8,7 @@ import {
   classifyQuickMailAction,
   MAIL_ACTION_DECISION_MODEL,
 } from "@quieter/ai/mail-action-decisions";
+import type { McpAccess } from "@quieter/auth/mcp";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
@@ -32,6 +33,9 @@ import { publishMailUpdate } from "../mail-updates";
 import { signalGmailMailbox } from "../mailbox/gmail-mailbox-signal";
 import { assertAgentMailboxAccess } from "./access";
 import { assertPersonalAgentSettingAccess } from "./authority";
+import { assertAutomationScope } from "./autonomous-account";
+import { planAutonomousAction } from "./autonomous-plan";
+import { getAutonomousToolLabel } from "./autonomous-tools";
 import { compileAgentManifest, loadAgentCatalog } from "./catalog";
 import { starterMailActions } from "./contracts";
 import type {
@@ -46,6 +50,7 @@ import { reportAgentUsage } from "./usage";
 type ActionScope = { mailboxId: string; userId: string };
 type ActionVersion = ActionScope & { actionId: string; version: number };
 type QuickAction = typeof mailboxQuickAction.$inferSelect;
+type Automation = NonNullable<ActionSpecification["automation"]>;
 type ActionInput<T extends keyof typeof quickActionInputs> = ActionScope &
   z.infer<(typeof quickActionInputs)[T]>;
 
@@ -312,11 +317,25 @@ const classifyInstruction = async (
   }
 };
 
+const assertAutomationAccess = (
+  access: Pick<
+    Awaited<ReturnType<typeof assertAgentMailboxAccess>>,
+    "canSaveDraft" | "shared" | "status"
+  >
+) => {
+  if (!access.canSaveDraft || access.shared || access.status !== "connected") {
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        "Use a connected inbox where only you have access and can reply to set up this action.",
+    });
+  }
+};
+
 const compileQuickRevision = async (
   input: ActionScope & {
     id: string;
     instruction: string;
-    mode: "draft" | "summarize";
+    mode: "draft" | "summarize" | Automation;
     restrictions: QuickActionRestrictions;
     title?: string;
   }
@@ -324,6 +343,7 @@ const compileQuickRevision = async (
   const { mode } = input;
   const { bodyIncludes, senderAddresses, subjectIncludes } = input.restrictions;
   const specification = actionSpecificationSchema.parse({
+    ...(typeof mode === "object" && { automation: mode }),
     connectors: [],
     eligibility:
       senderAddresses.length + bodyIncludes.length + subjectIncludes.length > 0
@@ -380,12 +400,20 @@ const compileQuickRevision = async (
     id: input.id,
     mailboxId: input.mailboxId,
     manifest: {
-      capabilities: compiled.tools.map((tool) => ({
-        accountLabel: tool.accountLabel,
-        label: tool.label,
-        operation: tool.operation,
-        toolId: tool.toolId,
-      })),
+      capabilities: [
+        ...compiled.tools.map((tool) => ({
+          accountLabel: tool.accountLabel,
+          label: tool.label,
+          operation: tool.operation,
+          toolId: tool.toolId,
+        })),
+        ...(specification.automation?.tools ?? []).map((tool) => ({
+          accountLabel: null,
+          label: getAutonomousToolLabel(tool),
+          operation: tool.effect === "read" ? "read" : "write",
+          toolId: tool.id,
+        })),
+      ],
       entries: compiled.manifest,
     },
     manifestDigest: compiled.digest,
@@ -395,7 +423,9 @@ const compileQuickRevision = async (
 
 const buildQuickRevision = async (
   input: ActionScope & {
-    canSaveDraft: boolean;
+    access: Awaited<ReturnType<typeof assertAgentMailboxAccess>>;
+    allowNewAutomation: boolean;
+    mcpAccess?: McpAccess;
     instruction: string;
     restrictions: QuickActionRestrictions;
     signal?: AbortSignal;
@@ -406,7 +436,12 @@ const buildQuickRevision = async (
   const previousDraft = previous?.toolGrants.some(
     (grant) => grant.toolId === "mail.save_draft"
   );
-  const previousMode = previousDraft === true ? "draft" : "summarize";
+  const previousAutomation =
+    previous?.sourceText === input.instruction
+      ? previous.automation
+      : undefined;
+  const previousMode =
+    previousAutomation ?? (previousDraft === true ? "draft" : "summarize");
   const mode =
     previous === undefined
       ? await classifyInstruction({ ...input, revisionId: id })
@@ -414,10 +449,33 @@ const buildQuickRevision = async (
   if (mode === "unsupported") {
     throw new ORPCError("BAD_REQUEST", {
       message:
-        "Actions can summarize mail, extract details, or prepare reply drafts. Describe one of those tasks.",
+        "Describe what to do when a new message arrives. Include the exact destinations and avoid permanent deletion or changes to access.",
     });
   }
-  if (mode === "draft" && !input.canSaveDraft) {
+  if (mode === "automate") {
+    if (!input.allowNewAutomation) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "Edit the instruction before enabling this action so its permissions can be checked.",
+      });
+    }
+    assertAutomationAccess(input.access);
+    const automation = await planAutonomousAction({
+      ...input,
+      organizationId: input.access.organizationId,
+      provider: input.access.provider,
+      revisionId: id,
+    });
+    if (input.mcpAccess) {
+      await assertAutomationScope(automation, input.mcpAccess, input.mailboxId);
+    }
+    return await compileQuickRevision({ ...input, id, mode: automation });
+  }
+  if (
+    mode === "draft" &&
+    !input.access.canSaveDraft &&
+    previous === undefined
+  ) {
     throw new ORPCError("FORBIDDEN", {
       message:
         "You need permission to reply in this mailbox to create a draft action.",
@@ -525,7 +583,7 @@ export const installStarterMailActions = async (
 };
 
 export const createQuickMailAction = async (
-  input: ActionInput<"create"> & { signal?: AbortSignal }
+  input: ActionInput<"create"> & { mcpAccess?: McpAccess; signal?: AbortSignal }
 ) => {
   const access = await assertAgentMailboxAccess(input);
   const id = input.requestId ?? randomUUID();
@@ -553,7 +611,8 @@ export const createQuickMailAction = async (
   const restrictions = input.restrictions ?? noRestrictions;
   const revision = await buildQuickRevision({
     ...input,
-    ...access,
+    access,
+    allowNewAutomation: true,
     restrictions,
   });
   const savesDraft = revision.specification.toolGrants.some(
@@ -566,13 +625,19 @@ export const createQuickMailAction = async (
       .where(eq(mailbox.id, input.mailboxId))
       .for("update");
     const current = await assertAgentMailboxAccess(
-      { ...input, saveDraft: savesDraft },
+      {
+        ...input,
+        saveDraft: savesDraft || !!revision.specification.automation,
+      },
       tx
     );
     if (current.memberId !== access.memberId) {
       throw actionChanged();
     }
     assertQuickActionDraftAccess({ savesDraft, shared: current.shared });
+    if (revision.specification.automation) {
+      assertAutomationAccess(current);
+    }
     const [alreadyCreated] = await tx
       .select({ id: mailboxQuickAction.id })
       .from(mailboxQuickAction)
@@ -593,7 +658,7 @@ export const createQuickMailAction = async (
 };
 
 export const updateQuickMailAction = async (
-  input: ActionInput<"update"> & { signal?: AbortSignal }
+  input: ActionInput<"update"> & { mcpAccess?: McpAccess; signal?: AbortSignal }
 ) => {
   const access = await assertAgentMailboxAccess(input);
   if (input.actionId === "reviewed") {
@@ -638,8 +703,7 @@ export const updateQuickMailAction = async (
     action.semanticRestriction
   );
   const restrictions = input.restrictions ?? currentRestrictions;
-  const needsClassification =
-    enabled && (instructionChanged || !action.instructionValidated);
+  let needsClassification = enabled && !action.instructionValidated;
   const needsRevision =
     instructionChanged ||
     needsClassification ||
@@ -647,20 +711,26 @@ export const updateQuickMailAction = async (
   if (!needsRevision && enabled === action.enabled) {
     return { titleWork: null };
   }
-  if (needsClassification || (enabled && !action.enabled)) {
+  if (
+    instructionChanged ||
+    needsClassification ||
+    (enabled && !action.enabled)
+  ) {
     const budget = await getMailAutomationAiBudgetStatus({
       organizationId: access.organizationId,
       userId: input.userId,
     });
-    if (!budget.allowed) {
+    if (enabled && !budget.allowed) {
       throw new ORPCError("FORBIDDEN", { message: budget.message });
     }
+    needsClassification ||= instructionChanged && budget.allowed;
   }
   const revision = needsRevision
     ? await buildQuickRevision(
         {
           ...input,
-          canSaveDraft: !enabled || access.canSaveDraft,
+          access,
+          allowNewAutomation: instructionChanged,
           instruction,
           restrictions,
         },
@@ -670,9 +740,24 @@ export const updateQuickMailAction = async (
   const instructionVersion =
     action.instructionVersion + Number(instructionChanged);
   const titlePending = instructionChanged || action.titlePending;
+  const specification = revision?.specification ?? current;
+  if (
+    enabled &&
+    input.mcpAccess &&
+    specification.automation &&
+    !instructionChanged
+  ) {
+    await assertAutomationScope(
+      specification.automation,
+      input.mcpAccess,
+      input.mailboxId
+    );
+  }
+  const requiresAutomationAccess =
+    !!specification.automation && (enabled || instructionChanged);
   const savesDraft =
     enabled &&
-    (revision?.specification ?? current).toolGrants.some(
+    specification.toolGrants.some(
       (grant) => grant.toolId === "mail.save_draft"
     );
   await db.transaction(async (tx) => {
@@ -682,13 +767,16 @@ export const updateQuickMailAction = async (
       .where(eq(mailbox.id, input.mailboxId))
       .for("update");
     const authorized = await assertAgentMailboxAccess(
-      { ...input, saveDraft: savesDraft },
+      { ...input, saveDraft: savesDraft || requiresAutomationAccess },
       tx
     );
     if (authorized.memberId !== action.memberId) {
       throw actionChanged();
     }
     assertQuickActionDraftAccess({ savesDraft, shared: authorized.shared });
+    if (requiresAutomationAccess) {
+      assertAutomationAccess(authorized);
+    }
     if (revision) {
       await tx.insert(mailboxAgentRevision).values(revision);
     }

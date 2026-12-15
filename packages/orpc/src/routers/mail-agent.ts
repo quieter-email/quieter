@@ -30,6 +30,7 @@ export const mailAgentRouter = {
     .input(quickActionInputs.create)
     .handler(async ({ context, input }) => {
       const { id, titleWork } = await createQuickMailAction({
+        mcpAccess: context.mcpAccess,
         ...input,
         signal: context.signal,
         userId: context.userId,
@@ -126,6 +127,7 @@ export const mailAgentRouter = {
     .input(quickActionInputs.update)
     .handler(async ({ context, input }) => {
       const { titleWork } = await updateQuickMailAction({
+        mcpAccess: context.mcpAccess,
         ...input,
         signal: context.signal,
         userId: context.userId,

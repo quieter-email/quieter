@@ -94,6 +94,11 @@ const canonicalJson = (value: unknown): string => {
 export const agentDigest = (value: unknown) =>
   createHash("sha256").update(canonicalJson(value)).digest("hex");
 
+export const agentOperationId = (digest: string, version: 4 | 8 = 8) => {
+  const prefix = digest.slice(0, 8);
+  return `${prefix}-${digest.slice(8, 12)}-${version}${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+};
+
 export const resolveMentionedConnectionIds = (sourceText: string) =>
   [
     ...new Set(
@@ -144,6 +149,10 @@ export const getAgentAccounts = async (userId: string) => {
 };
 
 export const loadAgentCatalog = async (input: {
+  autonomous?: {
+    linearReads: ReadonlySet<string>;
+    writes: ReadonlyMap<string, readonly string[]>;
+  };
   connectionIds: string[];
   linearScope?: LinearMcpScope;
   refreshLinearTools?: boolean;
@@ -310,14 +319,17 @@ export const loadAgentCatalog = async (input: {
     const registry = connectorToolRegistry[account.provider];
     if (registry) {
       for (const descriptor of registry.tools) {
+        const toolId = `${account.provider}.${descriptor.name}`;
         if (
           descriptor.effect === "write" &&
-          ![
-            "notion_create_page",
-            "notion_append_blocks",
-            "create_task",
-            "update_task",
-          ].includes(descriptor.name)
+          !(input.autonomous
+            ? input.autonomous.writes.has(toolId)
+            : [
+                "notion_create_page",
+                "notion_append_blocks",
+                "create_task",
+                "update_task",
+              ].includes(descriptor.name))
         ) {
           continue;
         }
@@ -328,7 +340,7 @@ export const loadAgentCatalog = async (input: {
           label: descriptor.name.replaceAll("_", " "),
           operation: descriptor.effect,
           providerToolName: descriptor.name,
-          toolId: `${account.provider}.${descriptor.name}`,
+          toolId,
         });
       }
       continue;
@@ -357,20 +369,30 @@ export const loadAgentCatalog = async (input: {
       });
     });
     for (const tool of discovered) {
-      if (
-        (!linearReadTools.has(tool.name) && !linearWriteTools.has(tool.name)) ||
-        tool.inputSchema === undefined
-      ) {
+      const name = input.autonomous
+        ? tool.name
+            .trim()
+            .toLowerCase()
+            .replace(/^linear[-_:](?:linear_)?/u, "")
+        : tool.name;
+      const toolId = `linear.${name}`;
+      const read =
+        linearReadTools.has(name) ||
+        input.autonomous?.linearReads.has(name) === true;
+      const write = input.autonomous
+        ? input.autonomous.writes.has(toolId)
+        : linearWriteTools.has(name);
+      if ((!read && !write) || tool.inputSchema === undefined) {
         continue;
       }
       tools.push({
         ...base,
         description: (tool.description ?? tool.name).slice(0, 2000),
         inputSchema: tool.inputSchema,
-        label: tool.name.replaceAll("_", " "),
-        operation: linearReadTools.has(tool.name) ? "read" : "write",
+        label: name.replaceAll("_", " "),
+        operation: read ? "read" : "write",
         providerToolName: tool.name,
-        toolId: `linear.${tool.name}`,
+        toolId,
       });
     }
   }
@@ -382,12 +404,14 @@ export const compileAgentManifest = (
   catalog: AgentCatalogTool[]
 ) => {
   const mentioned = resolveMentionedConnectionIds(specification.sourceText);
+  const { automation } = specification;
   if (
     specification.connectors.some(
       (connection) => !mentioned.includes(connection.connectionId)
     ) ||
     mentioned.some(
       (id) =>
+        automation?.connectionIds.includes(id) !== true &&
         !specification.connectors.some(
           (connection) => connection.connectionId === id
         )
@@ -453,9 +477,15 @@ export const compileAgentManifest = (
   );
   return {
     digest: agentDigest(
-      specification.eligibility ||
+      automation ||
+        specification.eligibility ||
         specification.toolGrants.some((grant) => grant.argumentTemplate)
         ? {
+            ...(automation && {
+              automation,
+              instruction: specification.sourceText,
+              mailboxId: specification.mailboxId,
+            }),
             effects: specification.toolGrants.filter(
               (grant) => grant.argumentTemplate
             ),

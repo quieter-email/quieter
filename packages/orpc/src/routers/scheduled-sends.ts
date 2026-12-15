@@ -2,6 +2,7 @@ import {
   createScheduledSendSchema,
   rescheduleSendSchema,
   scheduledSendActionSchema,
+  scheduledSendChangeSchema,
   scheduledSendMailboxSchema,
   scheduledSendOperationSchema,
 } from "@quieter/mail/scheduled-send";
@@ -20,7 +21,7 @@ import { protectedProcedure } from "./base";
 
 export const scheduledSendsRouter = {
   cancel: protectedProcedure
-    .input(scheduledSendActionSchema)
+    .input(scheduledSendChangeSchema)
     .handler(
       async ({ context, input }) =>
         await cancelScheduledSend({ ...input, userId: context.userId })

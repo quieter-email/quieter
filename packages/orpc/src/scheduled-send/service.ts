@@ -11,6 +11,7 @@ import {
 import type {
   createScheduledSendSchema,
   rescheduleSendSchema,
+  scheduledSendChangeSchema,
 } from "@quieter/mail/scheduled-send";
 import type { ScheduledSendScope } from "@quieter/mail/scheduled-send-ticket";
 import { reportError } from "@quieter/observability";
@@ -731,6 +732,32 @@ export const countScheduledSends = async (scope: {
   return rows.length;
 };
 
+export const getScheduledSendSummary = async (
+  scope: ScheduledSendScope,
+  rescheduleAt?: string
+) => {
+  await assertAccessibleMailbox(scope);
+  const row = await getScopedSend(scope);
+  if (row === null || row.deliveryKind !== "scheduled") {
+    throw new ORPCError("NOT_FOUND", {
+      message: "This scheduled message is no longer available.",
+    });
+  }
+  const { recipients, followUpReminder } = await readPayload(row);
+  if (rescheduleAt !== undefined) {
+    validateScheduledSendTime(rescheduleAt, followUpReminder?.dueAt);
+  }
+  return {
+    id: row.id,
+    recipients,
+    sendAt: row.sendAt.toISOString(),
+    status: row.status,
+    subject: row.subject,
+    timeZone: row.timeZone,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+};
+
 export const getScheduledSendPreview = async (scope: ScheduledSendScope) => {
   await assertAccessibleMailbox(scope);
   const row = await getScopedSend(scope);
@@ -834,6 +861,9 @@ export const rescheduleSend = async (
     .where(
       and(
         eq(scheduledMailSend.id, row.id),
+        input.expectedUpdatedAt === undefined
+          ? undefined
+          : eq(scheduledMailSend.updatedAt, new Date(input.expectedUpdatedAt)),
         inArray(scheduledMailSend.status, ["scheduled", "failed"]),
         or(
           isNull(scheduledMailSend.leaseUntil),
@@ -845,7 +875,7 @@ export const rescheduleSend = async (
   if (updated === undefined) {
     throw new ORPCError("CONFLICT", {
       message:
-        "This message has started sending and can no longer be rescheduled.",
+        "This scheduled message changed or started sending. Check its current status before rescheduling.",
     });
   }
   await requestScheduledSendWake(updated);
@@ -944,7 +974,9 @@ const restoreCancelledSend = async (row: ScheduledSend) => {
   }
 };
 
-export const cancelScheduledSend = async (scope: ScheduledSendScope) => {
+export const cancelScheduledSend = async (
+  scope: z.infer<typeof scheduledSendChangeSchema> & { userId: string }
+) => {
   await assertCanSchedule(scope);
   const row = await getScopedSend(scope);
   if (row === null) {
@@ -952,7 +984,7 @@ export const cancelScheduledSend = async (scope: ScheduledSendScope) => {
       message: "Scheduled message not found.",
     });
   }
-  if (row.status === "cancelled") {
+  if (row.status === "cancelled" && scope.expectedUpdatedAt === undefined) {
     const restored = await restoreCancelledSend(row);
     return {
       ...toSummary(restored ?? row),
@@ -971,6 +1003,15 @@ export const cancelScheduledSend = async (scope: ScheduledSendScope) => {
         )
       )
       .for("update");
+    if (
+      scope.expectedUpdatedAt !== undefined &&
+      scope.expectedUpdatedAt !== locked?.updatedAt.toISOString()
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "This scheduled message changed. Check its current status before canceling.",
+      });
+    }
     if (locked?.status === "cancelled") {
       return locked;
     }

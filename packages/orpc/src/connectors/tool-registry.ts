@@ -10,6 +10,7 @@ type ConnectorToolCall = {
   arguments: Record<string, unknown>;
   connectionId: string;
   operationId?: string;
+  preserveStructuredLists?: boolean;
   signal?: AbortSignal;
   toolName: string;
   userId: string;

@@ -6,6 +6,13 @@ import type { McpAccess } from "@quieter/auth/mcp";
 import { assertDatabaseConfigured, db } from "@quieter/database/client";
 
 export type OrpcContext = {
+  actionUser?: {
+    email: string;
+    id: string;
+    name: string;
+    onboardingCompletedAt: Date | null;
+    termsAcceptedAt: Date | null;
+  };
   db: typeof db;
   disableUndoHold?: boolean;
   headers: Headers;
