@@ -6,7 +6,7 @@ import { parseDocument } from "yaml";
 
 const script: unknown = parseDocument(
   readFileSync(
-    new URL("../.github/workflows/sst-deploy.yml", import.meta.url),
+    new URL("../.github/workflows/verify-release.yml", import.meta.url),
     "utf8"
   )
 ).getIn(["jobs", "prior-checks", "steps", 0, "with", "script"]);
