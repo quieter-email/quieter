@@ -731,10 +731,10 @@ export const profilePicture = pgTable(
   "profilePicture",
   {
     id: text("id").primaryKey(),
-    image: text("image").notNull(),
     mailboxId: text("mailboxId")
       .unique()
       .references(() => mailbox.id, { onDelete: "cascade" }),
+    objectId: text("image").notNull(),
     organizationId: text("organizationId")
       .unique()
       .references(() => organization.id, { onDelete: "cascade" }),

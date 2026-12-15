@@ -4,12 +4,26 @@ import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
-import { mailbox, member, profilePicture } from "@quieter/database/schema";
-import { PROFILE_PICTURE_SIZE } from "@quieter/mail/sender-avatar";
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+  mailbox,
+  mailObjectCleanup,
+  member,
+  profilePicture,
+} from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
+import {
+  PROFILE_PICTURE_SIZE,
+  PROFILE_PICTURE_MAX_BYTES,
+} from "@quieter/mail/sender-avatar";
+import { and, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getAuthorizedManagedMailbox } from "../mailbox/access";
+import { LOCAL_MAIL_BUCKET } from "../managed-mail/local-storage";
+import {
+  readMailObject,
+  writeRawMailObject,
+} from "../managed-mail/messages/raw-object";
 import { assertOrganizationManager } from "../organization/divisions";
 import { browserSessionProcedure, mailboxIdSchema } from "./base";
 
@@ -20,7 +34,6 @@ const pictureProcedure = browserSessionProcedure.use(
   }
 );
 
-const rgbaBytes = PROFILE_PICTURE_SIZE * PROFILE_PICTURE_SIZE * 4;
 const pictureTarget = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("account") }),
   z.object({ kind: z.literal("mailbox"), mailboxId: mailboxIdSchema }),
@@ -113,17 +126,34 @@ const authorizeTarget = async (
   }
 };
 
-const encodePicture = async (pixels: string) => {
-  const jpeg = await import("jpeg-js");
-  const { data } = jpeg.default.encode(
-    {
-      data: Buffer.from(pixels, "base64"),
-      height: PROFILE_PICTURE_SIZE,
-      width: PROFILE_PICTURE_SIZE,
-    },
-    85
-  );
-  return `data:image/jpeg;base64,${data.toString("base64")}`;
+const encodePicture = async (jpeg: string) => {
+  const codec = await import("jpeg-js");
+  const bytes = Buffer.from(jpeg, "base64");
+  const invalid = new ORPCError("BAD_REQUEST", {
+    message: "Couldn’t open this image. Choose a different picture.",
+  });
+  if (bytes.length > PROFILE_PICTURE_MAX_BYTES) {
+    throw invalid;
+  }
+  let image;
+  try {
+    image = codec.default.decode(bytes, {
+      maxMemoryUsageInMB: 2,
+      maxResolutionInMP: PROFILE_PICTURE_SIZE ** 2 / 1_000_000,
+      tolerantDecoding: false,
+    });
+  } catch {
+    throw invalid;
+  }
+  const { width, height, data } = image;
+  if (width !== PROFILE_PICTURE_SIZE || height !== PROFILE_PICTURE_SIZE) {
+    throw invalid;
+  }
+  const encoded = codec.default.encode({ data, height, width }, 85);
+  if (encoded.data.length > PROFILE_PICTURE_MAX_BYTES) {
+    throw invalid;
+  }
+  return encoded.data;
 };
 
 export const profilePicturesRouter = {
@@ -193,8 +223,15 @@ export const profilePicturesRouter = {
     .input(z.object({ id: z.uuid() }))
     .handler(async ({ context, input }) => {
       const [picture] = await context.db
-        .select({ image: profilePicture.image })
+        .select({
+          bucket: mailObjectCleanup.bucket,
+          key: mailObjectCleanup.key,
+        })
         .from(profilePicture)
+        .innerJoin(
+          mailObjectCleanup,
+          eq(mailObjectCleanup.id, profilePicture.objectId)
+        )
         .leftJoin(
           member,
           and(
@@ -208,38 +245,94 @@ export const profilePicturesRouter = {
             or(isNull(profilePicture.organizationId), isNotNull(member.id))
           )
         );
-      return picture?.image ?? null;
+      if (picture === undefined) {
+        return null;
+      }
+      const bytes = await readMailObject(
+        { ...picture, provider: "r2" },
+        {
+          kind: "bounded",
+          maxBytes: PROFILE_PICTURE_MAX_BYTES,
+        }
+      );
+      return `data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`;
     }),
   set: pictureProcedure
     .input(
       z.object({
-        pixels: z
-          .string()
-          .length((rgbaBytes * 4) / 3)
-          .regex(/^[A-Za-z0-9+/]+$/u)
+        jpeg: z
+          .base64()
+          .min(1)
+          .max(Math.ceil(PROFILE_PICTURE_MAX_BYTES / 3) * 4)
           .nullable(),
         target: pictureTarget,
       })
     )
-    .handler(
-      async ({ context, input }) =>
-        await context.db.transaction(async (tx) => {
-          const { key, id } = await authorizeTarget(
-            tx,
-            input.target,
-            context.userId
-          );
-          if (input.pixels === null) {
-            await tx.delete(profilePicture).where(eq(profilePicture[key], id));
-            return { pictureId: null };
-          }
-          const image = await encodePicture(input.pixels);
-          const [picture] = await tx
-            .insert(profilePicture)
-            .values({ id: randomUUID(), image, [key]: id })
-            .onConflictDoUpdate({ set: { image }, target: profilePicture[key] })
-            .returning({ id: profilePicture.id });
-          return { pictureId: picture.id };
-        })
-    ),
+    .handler(async ({ context, input }) => {
+      const { db, userId } = context;
+      const { jpeg, target } = input;
+      if (jpeg === null) {
+        return await db.transaction(async (tx) => {
+          const { key, id } = await authorizeTarget(tx, target, userId);
+          await tx.delete(profilePicture).where(eq(profilePicture[key], id));
+          return { pictureId: null };
+        });
+      }
+
+      // Check permissions before processing the file, then recheck after R2 I/O.
+      await db.transaction(
+        async (tx) => await authorizeTarget(tx, target, userId)
+      );
+      const data = await encodePicture(jpeg);
+      const bucket =
+        serverEnv.QUIETER_DEPLOYMENT_ENV === "local"
+          ? LOCAL_MAIL_BUCKET
+          : serverEnv.R2_BUCKET;
+      if (!bucket) {
+        throw new Error("Profile picture storage is unavailable.");
+      }
+      const objectId = randomUUID();
+      const object = {
+        bucket,
+        key: `profile-pictures/${objectId}.jpg`,
+        provider: "r2" as const,
+      };
+      const createdAt = new Date();
+      const notBefore = new Date(createdAt.getTime() + 24 * 60 * 60 * 1000);
+      await db
+        .insert(mailObjectCleanup)
+        .values({ ...object, createdAt, id: objectId, notBefore });
+      await writeRawMailObject(object, data, "image/jpeg");
+
+      return await db.transaction(async (tx) => {
+        const { key, id } = await authorizeTarget(tx, target, userId);
+        // Park the job until the picture is replaced or deleted, including by cascade.
+        const [marker] = await tx
+          .update(mailObjectCleanup)
+          .set({ notBefore: sql`'infinity'::timestamp` })
+          .where(
+            and(
+              eq(mailObjectCleanup.id, objectId),
+              eq(mailObjectCleanup.notBefore, notBefore),
+              gt(
+                mailObjectCleanup.notBefore,
+                sql`timezone('UTC', clock_timestamp())`
+              )
+            )
+          )
+          .returning({ id: mailObjectCleanup.id });
+        if (marker === undefined) {
+          throw new Error("The staged picture expired before publication.");
+        }
+        const [picture] = await tx
+          .insert(profilePicture)
+          .values({ id: randomUUID(), [key]: id, objectId })
+          .onConflictDoUpdate({
+            set: { objectId },
+            target: profilePicture[key],
+          })
+          .returning({ id: profilePicture.id });
+        return { pictureId: picture.id };
+      });
+    }),
 };

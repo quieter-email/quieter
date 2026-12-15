@@ -1,11 +1,13 @@
 "use client";
 
-import { convertUint8ArrayToBase64 } from "@ai-sdk/provider-utils";
 import { ORPCError } from "@orpc/client";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
-import { PROFILE_PICTURE_SIZE as pictureSize } from "@quieter/mail/sender-avatar";
+import {
+  PROFILE_PICTURE_SIZE as pictureSize,
+  PROFILE_PICTURE_MAX_BYTES,
+} from "@quieter/mail/sender-avatar";
 import type { RouterInputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import {
@@ -47,10 +49,15 @@ const followRowHeight = (row: HTMLDivElement) => {
   };
 };
 
-const readPicturePixels = async (file: File) => {
-  if (!pictureTypes.includes(file.type) || file.size > 5 * 1024 * 1024) {
+const compressPicture = async (file: File) => {
+  if (file.size > 20 * 1024 * 1024) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "Choose a JPG, PNG or WebP image up to 5 MB.",
+      message: "This picture is too large. Choose an image up to 20 MB.",
+    });
+  }
+  if (!pictureTypes.includes(file.type)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose a JPG, PNG or WebP image.",
     });
   }
   const image = await createImageBitmap(file).catch(() => {
@@ -59,6 +66,11 @@ const readPicturePixels = async (file: File) => {
     });
   });
   try {
+    if (image.width * image.height > 50_000_000) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Choose a picture with a resolution of 50 megapixels or less.",
+      });
+    }
     const canvas = document.createElement("canvas");
     canvas.width = pictureSize;
     canvas.height = pictureSize;
@@ -81,8 +93,20 @@ const readPicturePixels = async (file: File) => {
       pictureSize,
       pictureSize
     );
-    const { data } = context.getImageData(0, 0, pictureSize, pictureSize);
-    return convertUint8ArrayToBase64(new Uint8Array(data.buffer));
+    const prefix = "data:image/jpeg;base64,";
+    for (const quality of [0.92, 0.8]) {
+      const url = canvas.toDataURL("image/jpeg", quality);
+      if (
+        url.startsWith(prefix) &&
+        url.length - prefix.length <=
+          Math.ceil(PROFILE_PICTURE_MAX_BYTES / 3) * 4
+      ) {
+        return url.slice(prefix.length);
+      }
+    }
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Couldn’t compress this image. Choose a different picture.",
+    });
   } finally {
     image.close();
   }
@@ -140,7 +164,7 @@ export const PictureSettingsRow = ({
   const update = useMutation({
     mutationFn: async (file: File | null) =>
       await rpc.profilePictures.set({
-        pixels: file ? await readPicturePixels(file) : null,
+        jpeg: file ? await compressPicture(file) : null,
         target,
       }),
     mutationKey: ["profile-picture", target],

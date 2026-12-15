@@ -43,8 +43,8 @@ export const assertLocalMailObject = (object: {
   if (
     object.provider !== "r2" ||
     object.bucket !== LOCAL_MAIL_BUCKET ||
-    !["fixtures/", "messages/", "gmail-bodies/"].some((prefix) =>
-      object.key.startsWith(prefix)
+    !["fixtures/", "messages/", "gmail-bodies/", "profile-pictures/"].some(
+      (prefix) => object.key.startsWith(prefix)
     )
   ) {
     throw new Error(
