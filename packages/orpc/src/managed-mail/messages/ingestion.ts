@@ -45,6 +45,7 @@ import { runReceiveStage } from "../../mail-receive";
 import { enqueueMailWebhooks } from "../../mail-webhooks/enqueue";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { currentAgentReservation } from "../../mailbox/agent-restrictions";
+import { enqueueMcpNewMail } from "../../mcp-events/enqueue";
 import { observeReminderMail } from "../../reminders/service";
 import { handleSnoozeInbound } from "../../snooze/service";
 import {
@@ -450,6 +451,12 @@ const ingestManagedMessageForMailbox = async (input: {
           messageId: message.id,
         });
       }
+      await enqueueMcpNewMail(tx, {
+        mailboxId: message.mailboxId,
+        messageId: message.id,
+        receivedAt: input.receivedAt,
+        threadId: message.threadId,
+      });
       await inheritManagedThreadLabels({
         createdAt: input.receivedAt,
         database: tx,

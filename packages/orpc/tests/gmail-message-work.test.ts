@@ -91,6 +91,7 @@ const work = (): typeof gmailMessageWork.$inferSelect => ({
   leaseUntil: new Date(Date.now() + 60_000),
   liveArrival: null,
   mailboxId: "mailbox",
+  newMailProcessedAt: null,
   notificationReceivedAt: new Date(),
   position: 0,
   priorityAt: new Date(),

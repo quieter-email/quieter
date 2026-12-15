@@ -2,9 +2,11 @@ import {
   oauthProvider,
   verifyOAuthQueryParams,
 } from "@better-auth/oauth-provider";
+import type { StoreTokenType } from "@better-auth/oauth-provider";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import {
+  mcpEventSubscription,
   oauthAccessToken,
   oauthClient,
   oauthConsent,
@@ -129,7 +131,10 @@ const connectionsPlugin = {
  * Built per request. The provider reads the database while initializing, and a
  * Worker must not await database work started by another request.
  */
-const createMcpAuth = (database: DatabaseExecutor = db) =>
+const createMcpAuth = (
+  database: DatabaseExecutor = db,
+  hash: (token: string, type: StoreTokenType) => Promise<string> = hashMcpToken
+) =>
   betterAuth({
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
     baseURL: mcpAuthBaseUrl(),
@@ -166,7 +171,7 @@ const createMcpAuth = (database: DatabaseExecutor = db) =>
         resourceSeedScope: "process",
         resources: [mcpResourceUrl()],
         scopes: SCOPES,
-        storeTokens: { hash: hashMcpToken },
+        storeTokens: { hash },
       }),
       connectionsPlugin,
     ],
@@ -432,13 +437,80 @@ const removeUnusedRecords = async (records: "clients" | "tokens") => {
   }
 };
 
+const handleMcpTokenRequest = async (request: Request) =>
+  await db.transaction(async (tx) => {
+    // The provider also returns 200 for unknown tokens. Observe the actual
+    // refresh-token change instead of inferring revocation from the response.
+    let consents: { id: string }[] = [];
+    let before: { id: string; revoked: Date | null } | undefined;
+    const auth = createMcpAuth(tx, async (token, type) => {
+      const hash = await hashMcpToken(token);
+      if (type === "refresh_token") {
+        // Serialize with registration after its callback challenge, using
+        // the same consent-first lock order as disconnect.
+        consents = await tx
+          .select({ id: oauthConsent.id })
+          .from(oauthConsent)
+          .innerJoin(
+            oauthRefreshToken,
+            and(
+              eq(oauthConsent.userId, oauthRefreshToken.userId),
+              eq(oauthConsent.clientId, oauthRefreshToken.clientId)
+            )
+          )
+          .where(
+            and(
+              eq(oauthRefreshToken.token, hash),
+              isNull(oauthConsent.referenceId)
+            )
+          )
+          .for("update", { of: oauthConsent });
+        [before] = await tx
+          .select({
+            id: oauthRefreshToken.id,
+            revoked: oauthRefreshToken.revoked,
+          })
+          .from(oauthRefreshToken)
+          .where(eq(oauthRefreshToken.token, hash))
+          .for("update");
+      }
+      return hash;
+    });
+    const response = await auth.handler(request);
+    if (before === undefined) {
+      return response;
+    }
+    const [after] = await tx
+      .select({
+        revoked: oauthRefreshToken.revoked,
+        rotatedAt: oauthRefreshToken.rotatedAt,
+      })
+      .from(oauthRefreshToken)
+      .where(eq(oauthRefreshToken.id, before.id));
+    if (
+      after === undefined ||
+      (before.revoked === null &&
+        after.revoked !== null &&
+        after.rotatedAt === null)
+    ) {
+      await tx.delete(mcpEventSubscription).where(
+        inArray(
+          mcpEventSubscription.consentId,
+          consents.map(({ id }) => id)
+        )
+      );
+    }
+    return response;
+  });
+
 const handleClientRequest = async (request: Request) => {
   const url = new URL(request.url);
   const headers = new Headers(request.headers);
   headers.delete("cookie");
-  const response = await createMcpAuth().handler(
-    new Request(request, { headers })
-  );
+  const clientRequest = new Request(request, { headers });
+  const response = /\/(?:revoke|token)\/*$/u.test(url.pathname)
+    ? await handleMcpTokenRequest(clientRequest)
+    : await createMcpAuth().handler(clientRequest);
   if (url.pathname.endsWith("/register") && response.ok) {
     await removeUnusedRecords("clients");
   } else if (url.pathname.endsWith("/token") && response.ok) {

@@ -8,6 +8,7 @@ import { DurableObject } from "cloudflare:workers";
 import { readLinkedSecret } from "./worker-runtime";
 
 const SESSION_MS = 5 * 60_000;
+const MAX_MCP_CONNECTIONS = 60;
 
 export class MailLiveUser extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -64,10 +65,22 @@ export class MailLiveUser extends DurableObject<Env> {
       ) {
         return new Response(null, { status: 401 });
       }
+      const { mcpSessionExpiresAt } = parsed.data;
+      if (mcpSessionExpiresAt !== undefined) {
+        if (mcpSessionExpiresAt <= Date.now()) {
+          return new Response(null, { status: 401 });
+        }
+        if (this.ctx.getWebSockets("mcp").length >= MAX_MCP_CONNECTIONS) {
+          return new Response(null, { status: 429 });
+        }
+      }
       const pair = new WebSocketPair();
-      const expiresAt = Date.now() + SESSION_MS;
+      const expiresAt = mcpSessionExpiresAt ?? Date.now() + SESSION_MS;
       pair[1].serializeAttachment({ expiresAt });
-      this.ctx.acceptWebSocket(pair[1]);
+      this.ctx.acceptWebSocket(
+        pair[1],
+        mcpSessionExpiresAt === undefined ? [] : ["mcp"]
+      );
       const alarm = await this.ctx.storage.getAlarm();
       if (alarm === null || alarm > expiresAt) {
         await this.ctx.storage.setAlarm(expiresAt);

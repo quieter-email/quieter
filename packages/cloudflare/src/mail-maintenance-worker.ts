@@ -263,6 +263,7 @@ export default withSentryReporting({
           retryPendingManagedVerificationCodes(),
           cleanupMailboxVerificationCodes(),
           wakeMaintenance(env, { scopeKey: "global", task: "agent-webhooks" }),
+          wakeMaintenance(env, { scopeKey: "global", task: "mcp-events" }),
           drainMailAgentRuns({ concurrency: 4, limit: 8, ...globalScope }),
           mailboxLanes
             ? reportPendingMailAgentUsage({ provider: "gmail" })

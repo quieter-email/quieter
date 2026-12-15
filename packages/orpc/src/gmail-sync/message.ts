@@ -642,6 +642,7 @@ export const processGmailMessage = async ({
   extractCodes,
   gmailMessageId,
   mailboxId,
+  newMailLeaseToken,
   onAttemptComplete,
   onCriticalComplete,
   organizationId,
@@ -656,6 +657,7 @@ export const processGmailMessage = async ({
   extractCodes: boolean;
   gmailMessageId: string;
   mailboxId: string;
+  newMailLeaseToken?: string;
   onAttemptComplete?: (attempt: GmailMessageAttempt) => void;
   onCriticalComplete?: (
     timings: GmailMessageCriticalTimings
@@ -813,19 +815,32 @@ export const processGmailMessage = async ({
           const snapshot = capturedSnapshot;
           const receivedAt = Number(message?.internalDate);
           const incoming =
-            message !== null &&
+            message &&
             !message.draftId &&
             message.labelIds?.some((label) =>
               AUTO_LABEL_EXCLUDED_LABELS.has(label)
             ) !== true &&
             Number.isFinite(receivedAt) &&
-            receivedAt > 0;
+            receivedAt > 0
+              ? {
+                  messageId: message.id,
+                  receivedAt: new Date(receivedAt),
+                  threadId: message.threadId,
+                }
+              : undefined;
           const trigger =
             triggerActions &&
             (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS);
           await writeGmailCapturedMessage({
             mailboxId,
-            notify: incoming && trigger,
+            newMail:
+              incoming && newMailLeaseToken
+                ? {
+                    leaseToken: newMailLeaseToken,
+                    receivedAt: incoming.receivedAt,
+                  }
+                : undefined,
+            notify: incoming !== undefined && trigger,
             snapshot,
             source: "history",
           });
@@ -837,11 +852,9 @@ export const processGmailMessage = async ({
             }),
             incoming
               ? observeReminderMail({
+                  ...incoming,
                   mailboxId,
-                  messageId: message.id,
-                  receivedAt: new Date(receivedAt),
                   suggest: trigger,
-                  threadId: message.threadId,
                 })
               : undefined,
           ]);
