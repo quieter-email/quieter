@@ -105,6 +105,9 @@
     animation-delay: 800ms;
   }
 }
+.home-hero {
+  min-height: 100svh;
+}
 .home-hero-card {
   position: relative;
   display: grid;

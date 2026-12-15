@@ -18,18 +18,18 @@ const previews = {
     mobile: { height: 662, src: askMobile, width: 383 },
   },
   calendar: {
-    alt: "A day in Calendar with a focus block and a catch-up with Maya.",
+    alt: "Calendar shows a morning focus block and a catch-up with Maya at 1 pm.",
     desktop: { height: 418, src: calendarDesktop, width: 530 },
     mobile: { height: 449, src: calendarMobile, width: 374 },
   },
   compose: {
-    alt: "A draft to Mara confirming a print run of 1,200 copies.",
+    alt: "A draft to Mara confirming a print run of 1,500 copies.",
     desktop: { height: 532, src: composeDesktop, width: 700 },
     mobile: { height: 514, src: composeMobile, width: 390 },
   },
   find: {
     alt: "A search for Fieldwork highlights two matching conversations.",
-    desktop: { height: 285, src: findDesktop, width: 358 },
+    desktop: { height: 297, src: findDesktop, width: 358 },
     mobile: { height: 224, src: findMobile, width: 397 },
   },
   hero: {
@@ -38,7 +38,7 @@ const previews = {
     mobile: { height: 631, src: heroMobile, width: 397 },
   },
   reminder: {
-    alt: "A reminder to check the final print proof tomorrow at 9 am.",
+    alt: "A reminder to confirm the Fieldwork print run tomorrow at 9 am.",
     desktop: { height: 286, src: reminderDesktop, width: 334 },
     mobile: { height: 298, src: reminderMobile, width: 390 },
   },
