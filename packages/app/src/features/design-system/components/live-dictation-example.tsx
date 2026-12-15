@@ -66,6 +66,14 @@ export const LiveDictationExample = () => {
             "Open this page using a secure connection to access your microphone.",
         });
       }
+      if (
+        typeof navigator.mediaDevices?.getUserMedia !== "function" ||
+        typeof AudioContext === "undefined"
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Microphone levels aren't available in this browser.",
+        });
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       // The permission prompt can outlive a cancel or an unmount.
       if (signal.aborted) {

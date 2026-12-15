@@ -356,7 +356,7 @@ const sampleCommands: CommandMenuItem[] = [
 ];
 
 export const CommandMenuShowcase = () => {
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [highlight, setHighlight] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(true);
   const container = useRef<HTMLDivElement>(null);
@@ -365,6 +365,8 @@ export const CommandMenuShowcase = () => {
   const items = sampleCommands.filter((item) =>
     item.label.toLowerCase().includes(query.trim().toLowerCase())
   );
+  const activeIndex =
+    highlight ?? items.findIndex((item) => !item.disabledReason);
   const select = (index: number) => {
     const item = items[index];
     if (item !== undefined && !item.disabledReason) {
@@ -385,7 +387,11 @@ export const CommandMenuShowcase = () => {
       !target ||
       !(
         target.contains(document.activeElement) ||
-        (document.activeElement === document.body && target.matches(":hover"))
+        ((event.key === "ArrowUp" || event.key === "ArrowDown") &&
+          (document.activeElement === document.body ||
+            document.activeElement?.matches('a[href="#command-menu"]') ===
+              true) &&
+          target.matches(":hover"))
       )
     ) {
       return;
@@ -407,11 +413,14 @@ export const CommandMenuShowcase = () => {
       return;
     }
     event.preventDefault();
+    if (!target.contains(document.activeElement)) {
+      input.current?.focus({ preventScroll: true });
+    }
     const step = event.key === "ArrowDown" ? 1 : -1;
     for (let offset = 1; offset <= items.length; offset += 1) {
       const index = (activeIndex + step * offset + items.length) % items.length;
       if (!items[index]?.disabledReason) {
-        setActiveIndex(index);
+        setHighlight(index);
         document
           .querySelector(`#showcase-commands-${index}`)
           ?.scrollIntoView({ block: "nearest" });
@@ -439,12 +448,16 @@ export const CommandMenuShowcase = () => {
             id="showcase-commands"
             items={items}
             label="Sample commands"
-            onHighlight={setActiveIndex}
+            onHighlight={(index) => {
+              if (!items[index]?.disabledReason) {
+                setHighlight(index);
+              }
+            }}
             onSelect={select}
             search={
               <Input
                 aria-activedescendant={
-                  items.length > 0
+                  activeIndex >= 0
                     ? `showcase-commands-${activeIndex}`
                     : undefined
                 }
@@ -455,7 +468,7 @@ export const CommandMenuShowcase = () => {
                 chrome="command"
                 onChange={(event) => {
                   setQuery(event.target.value);
-                  setActiveIndex(0);
+                  setHighlight(null);
                 }}
                 placeholder="Search commands"
                 ref={input}

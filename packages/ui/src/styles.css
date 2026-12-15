@@ -761,10 +761,6 @@
   @apply opacity-0;
 }
 
-.card-stack-trigger {
-  @apply absolute end-2 top-1 z-10;
-}
-
 .card-stack-footer {
   @apply grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   KeyboardEvent,
   MouseEvent,
@@ -40,7 +40,7 @@ export const useMessageRowSwipe = ({
 }: {
   allowMouse?: boolean;
   enabled: boolean;
-  onCommit: () => Promise<void> | void;
+  onCommit: () => Promise<void> | "removed";
 }) => {
   const [phase, setPhase] = useState<MessageRowSwipePhase>("closed");
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -79,15 +79,28 @@ export const useMessageRowSwipe = ({
     }
     enterPhase("committing");
     setOffset(-(viewportRef.current?.offsetWidth ?? 0));
+    let removed = false;
     try {
-      await onCommit();
+      removed = (await onCommit()) === "removed";
     } finally {
       // The row usually leaves the list; one that stays slides back.
-      if (viewportRef.current?.isConnected === true) {
+      if (!removed && viewportRef.current?.isConnected === true) {
         settle("closed");
       }
     }
   };
+
+  if (!enabled && (phase === "open" || phase === "dragging")) {
+    setPhase("closed");
+  }
+  useLayoutEffect(() => {
+    if (!enabled && phase === "closed") {
+      trackRef.current = null;
+      suppressClicksUntilRef.current = 0;
+      viewportRef.current?.style.removeProperty("--row-swipe-offset");
+      delete viewportRef.current?.dataset.swipeArmed;
+    }
+  }, [enabled, phase]);
 
   useEffect(() => {
     if (phase !== "open") {
@@ -155,6 +168,13 @@ export const useMessageRowSwipe = ({
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const track = trackRef.current;
     if (track === null || track.pointerId !== event.pointerId) {
+      return;
+    }
+    if (event.pointerType === "mouse" && event.buttons === 0) {
+      trackRef.current = null;
+      if (track.originX !== null) {
+        settle(track.baseOffset === 0 ? "closed" : "open");
+      }
       return;
     }
     const deltaX = event.clientX - track.startX;
@@ -279,6 +299,14 @@ export const useMessageRowSwipe = ({
       onKeyDown: handleKeyDown,
       onPointerCancel: handlePointerCancel,
       onPointerDown: handlePointerDown,
+      onPointerLeave: (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (
+          event.pointerType === "mouse" &&
+          trackRef.current?.originX === null
+        ) {
+          trackRef.current = null;
+        }
+      },
       onPointerMove: handlePointerMove,
       onPointerUp: handlePointerUp,
       ref: viewportRef,

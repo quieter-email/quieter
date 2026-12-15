@@ -109,7 +109,10 @@ const SampleRow = ({
   const swipe = useMessageRowSwipe({
     allowMouse: true,
     enabled: !tile,
-    onCommit: onDone,
+    onCommit: () => {
+      onDone();
+      return "removed";
+    },
   });
   const doneLabel = `Mark ${message.subject} Done`;
   const done = (
@@ -130,8 +133,9 @@ const SampleRow = ({
       <div
         className={cn(
           mailListRowFrameVariants({ layout }),
-          mailListRowParts.swipeFrame,
-          "transition-all select-none"
+          { [mailListRowParts.swipeFrame]: !tile },
+          // oxlint-disable-next-line shadcn/no-arbitrary-values -- The row layout toggle changes height independently of the swipe offset.
+          "transition-[height,translate] duration-(--app-motion-duration-layout) select-none motion-reduce:transition-none"
         )}
       >
         {/* The product row uses an overlay trigger so its sibling actions stay independently focusable. */}
@@ -197,19 +201,21 @@ export const MailListRowsShowcase = () => {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <ToggleGroup
-          aria-label="Row layout"
-          value={[adaptive ? "adaptive" : "stacked"]}
-          onValueChange={([value]) => {
-            if (value) {
-              setAdaptive(value === "adaptive");
-            }
-          }}
-          variant="plain"
-        >
-          <Toggle value="stacked">Stacked</Toggle>
-          <Toggle value="adaptive">Adaptive</Toggle>
-        </ToggleGroup>
+        <div className="hidden @4xl:block">
+          <ToggleGroup
+            aria-label="Row layout"
+            value={[adaptive ? "adaptive" : "stacked"]}
+            onValueChange={([value]) => {
+              if (value) {
+                setAdaptive(value === "adaptive");
+              }
+            }}
+            variant="plain"
+          >
+            <Toggle value="stacked">Stacked</Toggle>
+            <Toggle value="adaptive">Adaptive</Toggle>
+          </ToggleGroup>
+        </div>
         <ToggleGroup
           aria-label="Done action"
           value={[tile ? "tile" : "swipe"]}
@@ -459,6 +465,7 @@ export const ReminderStackShowcase = () => {
       <Button
         disabled={cleared.length === 0}
         onClick={() => {
+          setPinned(false);
           setCleared([]);
         }}
         size="sm"

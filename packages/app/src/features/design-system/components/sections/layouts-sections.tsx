@@ -43,7 +43,7 @@ import {
   WorkspaceSection,
 } from "@quieter/ui/workspace-section";
 import { useInView } from "motion/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ShowcaseRow } from "../showcase-layout";
 
@@ -79,6 +79,18 @@ const dockConversations = [
 
 export const WorkspaceDockShowcase = () => {
   const [open, setOpen] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 80rem)");
+    const update = () => {
+      setNarrow(!desktop.matches);
+    };
+    update();
+    desktop.addEventListener("change", update);
+    return () => {
+      desktop.removeEventListener("change", update);
+    };
+  }, []);
   const [query, setQuery] = useState("");
   const matches = dockConversations.filter(({ sender, subject, email }) =>
     `${sender} ${subject} ${email}`
@@ -102,6 +114,7 @@ export const WorkspaceDockShowcase = () => {
       </Button>
       <div className="flex h-80 overflow-hidden rounded-panel bg-canvas">
         <WorkspaceDock
+          contentInert={narrow}
           open={open}
           sidebar={
             <div

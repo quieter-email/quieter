@@ -431,6 +431,7 @@ export const MotionShowcase = () => {
   const [replay, setReplay] = useState(0);
   const [duration, setDuration] = useState(1200);
   const [reveal, setReveal] = useState(false);
+  const [location, setLocation] = useState("");
 
   return (
     <>
@@ -489,7 +490,13 @@ export const MotionShowcase = () => {
                 </SliderTrack>
                 <SliderThumb aria-label="Animation duration in milliseconds" />
               </SliderControl>
-              <SliderValue>{() => `${duration} ms`}</SliderValue>
+              <SliderValue className="w-16 shrink-0">
+                {() => (
+                  <span className="block text-end whitespace-nowrap tabular-nums">
+                    {duration} ms
+                  </span>
+                )}
+              </SliderValue>
             </Slider>
           </div>
         </div>
@@ -503,7 +510,7 @@ export const MotionShowcase = () => {
           <CollapsibleTrigger variant="text">
             {reveal ? "Hide location" : "Add location"}
           </CollapsibleTrigger>
-          <CollapsiblePanel>
+          <CollapsiblePanel keepMounted={false}>
             <div className="px-1 pt-3 pb-1">
               <Field reveal>
                 <FieldLabel htmlFor="showcase-revealed-field">
@@ -511,6 +518,10 @@ export const MotionShowcase = () => {
                 </FieldLabel>
                 <Input
                   id="showcase-revealed-field"
+                  value={location}
+                  onChange={(event) => {
+                    setLocation(event.target.value);
+                  }}
                   placeholder="Add a location"
                 />
               </Field>

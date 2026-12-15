@@ -8,11 +8,10 @@ import {
   useIsPresent,
   useReducedMotion,
 } from "motion/react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
-import { cn } from "../../lib/cn";
-import { Button, buttonVariants } from "./button";
+import { Button } from "./button";
 import { ChevronDownIcon } from "./icons";
 
 const visibleCardLimit = 3;
@@ -39,10 +38,12 @@ export type CardStackProps = {
 const CardStackCard = ({
   children,
   index,
+  trigger,
   tucked,
 }: {
   children: ReactNode;
   index: number;
+  trigger?: ReactNode;
   tucked: boolean;
 }) => {
   const isPresent = useIsPresent();
@@ -59,7 +60,10 @@ const CardStackCard = ({
       style={style}
       transition={{ duration: reducedMotion ? 0 : 0.15 }}
     >
-      <div className="card-stack-content">{children}</div>
+      <div className="card-stack-content">
+        {children}
+        {isPresent && trigger}
+      </div>
     </m.div>
   );
 };
@@ -78,7 +82,12 @@ export const CardStack = ({
   const [hover, setHover] = useState<"inactive" | "preview" | "dismissed">(
     "inactive"
   );
-  const expanded = pinned || hover === "preview";
+  const expanded = totalCount > 1 && (pinned || hover === "preview");
+  useEffect(() => {
+    if (totalCount <= 1 && pinned) {
+      onPinnedChange(false);
+    }
+  }, [totalCount, pinned, onPinnedChange]);
   const cards = items.slice(0, visibleCardLimit);
   const hiddenCount = totalCount - 1;
   const style: CardStackStyle = { "--card-stack-count": cards.length };
@@ -94,6 +103,25 @@ export const CardStack = ({
     </>
   );
 
+  const trigger =
+    hiddenCount > 0 ? (
+      <Button
+        aria-controls={cardsId}
+        aria-expanded={expanded}
+        aria-label={`${pinned ? "Collapse" : "Pin"} ${hiddenCount} more ${label.toLowerCase()}`}
+        onClick={() => {
+          // A click keeps a hover preview open. Only a pinned stack closes.
+          setHover(pinned ? "dismissed" : "inactive");
+          onPinnedChange(!pinned);
+        }}
+        ref={triggerRef}
+        size="xs"
+        variant="option"
+      >
+        {count}
+      </Button>
+    ) : null;
+
   return (
     // The group only tracks hover, focus and Escape around its own controls.
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Every action also has its own control inside.
@@ -103,6 +131,7 @@ export const CardStack = ({
       data-expanded={expanded ? "" : undefined}
       onFocusCapture={(event) => {
         if (
+          expanded &&
           hover === "preview" &&
           triggerRef.current?.contains(event.target) !== true
         ) {
@@ -119,6 +148,7 @@ export const CardStack = ({
       }}
       onPointerDownCapture={(event) => {
         if (
+          expanded &&
           hover === "preview" &&
           event.target instanceof Node &&
           triggerRef.current?.contains(event.target) !== true
@@ -146,25 +176,6 @@ export const CardStack = ({
       role="group"
       style={style}
     >
-      {hiddenCount > 0 ? (
-        <Button
-          aria-controls={cardsId}
-          aria-expanded={expanded}
-          aria-label={`${hiddenCount} more ${label.toLowerCase()}`}
-          aria-pressed={pinned}
-          className="card-stack-trigger"
-          onClick={() => {
-            // A click keeps a hover preview open. Only a pinned stack closes.
-            setHover(pinned ? "dismissed" : "inactive");
-            onPinnedChange(!pinned);
-          }}
-          ref={triggerRef}
-          size="xs"
-          variant="option"
-        >
-          {count}
-        </Button>
-      ) : null}
       <LazyMotion features={domAnimation}>
         <div className="card-stack-cards" id={cardsId}>
           <AnimatePresence initial={false}>
@@ -172,17 +183,10 @@ export const CardStack = ({
               <CardStackCard
                 index={index}
                 key={item.id}
+                trigger={index === 0 ? trigger : null}
                 tucked={!expanded && index > 0}
               >
                 {item.content}
-                {hiddenCount > 0 ? (
-                  <span
-                    aria-hidden
-                    className={cn(buttonVariants({ size: "xs" }), "invisible")}
-                  >
-                    {count}
-                  </span>
-                ) : null}
               </CardStackCard>
             ))}
           </AnimatePresence>
