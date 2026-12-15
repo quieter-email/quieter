@@ -726,6 +726,29 @@ export const mailbox = pgTable(
   ]
 );
 
+export const profilePicture = pgTable(
+  "profilePicture",
+  {
+    id: text("id").primaryKey(),
+    image: text("image").notNull(),
+    mailboxId: text("mailboxId")
+      .unique()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    organizationId: text("organizationId")
+      .unique()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text("userId")
+      .unique()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    check(
+      "profile_picture_owner_check",
+      sql`num_nonnulls(${table.mailboxId}, ${table.organizationId}, ${table.userId}) = 1`
+    ),
+  ]
+);
+
 export const mailboxOwnership = pgTable(
   "mailboxOwnership",
   {

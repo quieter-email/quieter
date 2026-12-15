@@ -1,0 +1,278 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e4d0fc9c-bbe1-460a-9794-c1ff75069d9b",
+  "prevIds": ["0611176c-0bad-4081-a5bd-96c24b26ac4b"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "profilePicture"],
+      "writes": [
+        "s|tbl|public.profilePicture",
+        "n|tbl|public.profilePicture",
+        "e|tbl|public.profilePicture",
+        "n|rel|public.profilePicture",
+        "n|type|public.profilePicture",
+        "n|rel|public.profilePicture_pkey",
+        "n|rel|public.profilePicture_mailboxId_key",
+        "n|rel|public.profilePicture_organizationId_key",
+        "n|rel|public.profilePicture_userId_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "profilePicture"],
+      "writes": [
+        "s|fk|public.profilePicture.profilePicture_mailboxId_mailbox_id_fkey",
+        "n|fk|public.profilePicture.profilePicture_mailboxId_mailbox_id_fkey",
+        "e|fk|public.profilePicture.profilePicture_mailboxId_mailbox_id_fkey",
+        "n|con|public.profilePicture.profilePicture_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.profilePicture",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.profilePicture.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "profilePicture"],
+      "writes": [
+        "s|fk|public.profilePicture.profilePicture_organizationId_organization_id_fkey",
+        "n|fk|public.profilePicture.profilePicture_organizationId_organization_id_fkey",
+        "e|fk|public.profilePicture.profilePicture_organizationId_organization_id_fkey",
+        "n|con|public.profilePicture.profilePicture_organizationId_organization_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.profilePicture",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.profilePicture.organizationId",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "profilePicture"],
+      "writes": [
+        "s|fk|public.profilePicture.profilePicture_userId_user_id_fkey",
+        "n|fk|public.profilePicture.profilePicture_userId_user_id_fkey",
+        "e|fk|public.profilePicture.profilePicture_userId_user_id_fkey",
+        "n|con|public.profilePicture.profilePicture_userId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.profilePicture",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.profilePicture.userId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "profilePicture",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "image",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "organizationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "userId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "profilePicture_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "profilePicture_organizationId_organization_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organizationId"],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "profilePicture_userId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["userId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "profilePicture_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "profilePicture_mailboxId_key",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "profilePicture_organizationId_key",
+        "nameExplicit": false,
+        "columns": ["organizationId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "profilePicture_userId_key",
+        "nameExplicit": false,
+        "columns": ["userId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "profilePicture",
+        "name": "profile_picture_owner_check",
+        "value": "num_nonnulls(\"mailboxId\", \"organizationId\", \"userId\") = 1",
+        "entityType": "checks"
+      }
+    }
+  ]
+}
