@@ -707,56 +707,82 @@
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
 }
 
+/* Every card keeps its element while the stack opens, so each one travels
+   between its tucked and open position. Cards move with top because a translate
+   runs on the compositor and slips ahead of the animated height below them. */
 .card-stack {
-  @apply transition-[padding-bottom] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none;
+  --card-stack-height: calc(var(--spacing) * 8);
+  --card-stack-step: calc(var(--spacing) * 1.5);
+  @apply relative isolate;
 }
 
-.card-stack[data-closed]:has(.card-stack-peek) {
-  @apply pb-2;
+.card-stack[data-expanded] {
+  --card-stack-step: calc(var(--card-stack-height) + var(--spacing));
 }
 
-.card-stack-summary {
-  @apply relative;
+.card-stack-cards {
+  height: calc(
+    var(--card-stack-height) + (var(--card-stack-count) - 1) *
+      var(--card-stack-step)
+  );
+  @apply relative isolate transition-[height] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none;
 }
 
-.card-stack-row {
-  @apply relative flex h-8 min-w-0 items-center gap-2 rounded-md bg-section px-2;
+.card-stack-card {
+  z-index: calc(var(--card-stack-index) * -1);
+  height: var(--card-stack-height);
+  top: calc(var(--card-stack-index) * var(--card-stack-step));
+  @apply absolute inset-x-0 transition-[top] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none;
 }
 
-.card-stack-peek {
-  @apply pointer-events-none absolute h-8 rounded-md bg-section transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) motion-reduce:transition-none;
+/* The surface narrows and fades toward the back on its own layer, which keeps
+   the text unscaled. */
+.card-stack-card::before {
+  content: "";
+  scale: calc(1 - var(--card-stack-index) * 0.03) 1;
+  background-color: color-mix(
+    in oklab,
+    var(--panel) calc(var(--card-stack-index) * 25%),
+    var(--section)
+  );
+  @apply absolute inset-0 rounded-md inset-ring inset-ring-fg/5 transition-[scale,background-color] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none;
 }
 
-.card-stack[data-open] .card-stack-peek {
+.card-stack[data-expanded] .card-stack-card::before {
+  scale: 1;
+  background-color: var(--section);
+}
+
+.card-stack-content {
+  @apply relative flex h-full min-w-0 items-center gap-2 px-2 transition-opacity duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none;
+}
+
+.card-stack:not([data-expanded]) .card-stack-card[inert] .card-stack-content {
   @apply opacity-0;
 }
 
-.card-stack-peek-front {
-  @apply inset-x-1 top-1;
-}
-
-.card-stack-peek-back {
-  @apply inset-x-2 top-2;
-}
-
-.card-stack-continuation {
-  @apply flex flex-col gap-1 pt-1;
+.card-stack-trigger {
+  @apply absolute end-2 top-1 z-10;
 }
 
 .card-stack-footer {
-  @apply flex justify-center;
+  @apply grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none;
+}
+
+.card-stack[data-expanded] .card-stack-footer {
+  @apply grid-rows-[1fr] opacity-100;
 }
 
 .card-stack-indicator {
-  @apply transition-transform duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) motion-reduce:transition-none;
+  @apply transition-transform duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none;
 }
 
-.card-stack[data-open] .card-stack-indicator {
+.card-stack[data-expanded] .card-stack-indicator {
   @apply rotate-180;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .card-stack-row:not(:hover, :focus-within, :has([data-popup-open]))
+  .card-stack-card:not(:hover, :focus-within, :has([data-popup-open]))
     [data-card-stack-actions] {
     opacity: 0;
   }

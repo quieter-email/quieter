@@ -1,6 +1,7 @@
 "use client";
 
 import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
+import { BarChart } from "@quieter/ui/bar-chart";
 import { Button } from "@quieter/ui/button";
 import { CompositionChart } from "@quieter/ui/composition-chart";
 import { Schedule } from "@quieter/ui/schedule";
@@ -59,14 +60,35 @@ export const UsageSummaryShowcase = () => (
   />
 );
 
+const activity = [
+  { label: "Monday", shortLabel: "Mon", values: { received: 62, sent: 22 } },
+  { label: "Tuesday", shortLabel: "Tue", values: { received: 85, sent: 43 } },
+  { label: "Wednesday", shortLabel: "Wed", values: { received: 56, sent: 26 } },
+  { label: "Thursday", shortLabel: "Thu", values: { received: 74, sent: 42 } },
+  { label: "Friday", shortLabel: "Fri", values: { received: 48, sent: 35 } },
+  { label: "Saturday", shortLabel: "Sat", values: { received: 17, sent: 5 } },
+  { label: "Sunday", shortLabel: "Sun", values: { received: 26, sent: 8 } },
+];
+
+export const ActivityChartShowcase = () => (
+  <BarChart
+    data={activity}
+    label="Weekly mail activity"
+    series={[
+      { color: "var(--q-blue)", key: "received", label: "Received" },
+      { color: "var(--q-purple)", key: "sent", label: "Sent" },
+    ]}
+  />
+);
+
 export const CompositionChartShowcase = () => (
   <CompositionChart
-    description="The share and count for each subscription plan."
+    description="50 active subscriptions"
     segments={[
       { color: "var(--q-purple)", label: "Pro", value: 38 },
       { color: "var(--q-cyan)", label: "Managed", value: 12 },
     ]}
-    title="Sample subscriptions"
+    title="Plans"
   />
 );
 

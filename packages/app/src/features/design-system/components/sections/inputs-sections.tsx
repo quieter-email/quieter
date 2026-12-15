@@ -24,12 +24,7 @@ import {
   PromptComposerFrame,
 } from "@quieter/ui/composer-chrome";
 import { DatePicker } from "@quieter/ui/date-picker";
-import {
-  Field,
-  FieldControl,
-  FieldDescription,
-  FieldLabel,
-} from "@quieter/ui/field";
+import { Field, FieldControl, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
@@ -60,62 +55,11 @@ import { toast } from "@quieter/ui/toast";
 import { Toggle, ToggleGroup } from "@quieter/ui/toggle";
 import { TokenField } from "@quieter/ui/token-field";
 import type { TokenFieldToken } from "@quieter/ui/token-field";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
 import { CalendarTimeZonePicker } from "../../../calendar/components/calendar-time-zone-picker";
+import { LiveDictationExample } from "../live-dictation-example";
 import { ShowcaseRow } from "../showcase-layout";
-
-const InlineNameExample = () => {
-  const [name, setName] = useState("Project updates");
-  const [draft, setDraft] = useState<string | null>(null);
-  const focusInput = useCallback((input: HTMLInputElement | null) => {
-    input?.focus();
-    input?.select();
-  }, []);
-
-  return (
-    <div className="w-64 max-w-full">
-      {draft === null ? (
-        <Button
-          aria-label="Edit example name"
-          className="w-full"
-          onClick={() => {
-            setDraft(name);
-          }}
-          size="text"
-          variant="inline-edit"
-        >
-          <span className="truncate">{name}</span>
-        </Button>
-      ) : (
-        <Input
-          aria-label="Example name"
-          chrome="ghost"
-          onBlur={() => {
-            setName(draft.trim() || name);
-            setDraft(null);
-          }}
-          onChange={(event) => {
-            setDraft(event.currentTarget.value);
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) {
-              return;
-            }
-            if (event.key === "Escape") {
-              setDraft(null);
-            } else if (event.key === "Enter") {
-              event.currentTarget.blur();
-            }
-          }}
-          ref={focusInput}
-          size="sm"
-          value={draft}
-        />
-      )}
-    </div>
-  );
-};
 
 export const TextFieldsShowcase = () => {
   const [limit, setLimit] = useState<number | null>(25);
@@ -139,7 +83,6 @@ export const TextFieldsShowcase = () => {
         <Field className="w-64 max-w-full">
           <FieldLabel htmlFor="showcase-email">Email address</FieldLabel>
           <Input id="showcase-email" placeholder="you@example.com" />
-          <FieldDescription>Use a label, not a placeholder.</FieldDescription>
         </Field>
       </ShowcaseRow>
       <ShowcaseRow label="Caption label">
@@ -178,9 +121,6 @@ export const TextFieldsShowcase = () => {
           className="w-64 max-w-full"
           placeholder="Add guests"
         />
-      </ShowcaseRow>
-      <ShowcaseRow label="Inline name">
-        <InlineNameExample />
       </ShowcaseRow>
       <ShowcaseRow label="Search">
         <InputGroup className="w-64 max-w-full">
@@ -864,35 +804,38 @@ export const ComposerFieldsShowcase = () => {
           />
         </PromptComposerFrame>
       </ShowcaseRow>
-      <ShowcaseRow label="Dictation">
-        {(
-          [
-            { phase: "starting" },
-            { analyser: null, phase: "recording" },
-            { phase: "transcribing" },
-          ] as const
-        ).map((state) => (
-          <ComposerDictationControl
-            key={state.phase}
-            onCancel={() => {
-              toast("Dictation cancelled");
-            }}
-            onFinish={() => {
-              toast("Recording finished");
-            }}
-            state={state}
-          />
-        ))}
+      <ShowcaseRow label="Live dictation">
+        <LiveDictationExample />
+      </ShowcaseRow>
+      <ShowcaseRow label="Dictation states">
+        {([{ phase: "starting" }, { phase: "transcribing" }] as const).map(
+          (state) => (
+            <ComposerDictationControl
+              key={state.phase}
+              onCancel={() => {
+                toast("Dictation cancelled");
+              }}
+              onFinish={() => {
+                toast("Recording finished");
+              }}
+              state={state}
+            />
+          )
+        )}
       </ShowcaseRow>
       <ShowcaseRow label="Reply actions">
         <ComposerActionBar className="w-full max-w-md">
-          <Button className="min-w-0 flex-1" size="auto" variant="ghost">
+          <Button
+            chrome="toolbar"
+            className="min-w-0 flex-1 justify-start"
+            variant="ghost"
+          >
             <Icon aria-hidden icon={Mail01Icon} />
             <Text as="span" size="sm" tone="muted" truncate>
               Reply to Alex
             </Text>
           </Button>
-          <Button size="sm" variant="ghost">
+          <Button chrome="toolbar" variant="ghost">
             Forward
           </Button>
         </ComposerActionBar>

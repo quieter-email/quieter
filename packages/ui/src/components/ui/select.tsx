@@ -55,8 +55,9 @@ export const selectTriggerVariants = cva(
         sm: "h-7 px-2 text-body-sm [&_svg]:size-3.5",
       },
       variant: {
+        // Sits inside an InputGroup with an even inset, like an inset button.
         attached:
-          "h-full w-auto rounded-l-none bg-transparent pr-2.5 pl-1.5 text-muted-fg shadow-none hover:bg-muted hover:text-fg active:bg-control-active active:text-fg",
+          "focus-inset m-0.5 h-auto w-auto self-stretch rounded-sm bg-transparent pr-2 pl-1.5 text-muted-fg shadow-none hover:bg-fg/10 hover:text-fg active:bg-fg/15 active:text-fg data-popup-open:bg-fg/10 data-popup-open:text-fg",
         default:
           "w-full border border-transparent bg-control text-fg hover:bg-control-hover active:bg-control-active",
         ghost:

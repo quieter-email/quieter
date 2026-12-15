@@ -34,11 +34,13 @@ const CLICK_SUPPRESSION_MS = 400;
  * open until it is tapped or dismissed, and a full swipe commits.
  */
 export const useMessageRowSwipe = ({
+  allowMouse = false,
   enabled,
   onCommit,
 }: {
+  allowMouse?: boolean;
   enabled: boolean;
-  onCommit: () => Promise<void>;
+  onCommit: () => Promise<void> | void;
 }) => {
   const [phase, setPhase] = useState<MessageRowSwipePhase>("closed");
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -120,7 +122,8 @@ export const useMessageRowSwipe = ({
     if (
       !enabled ||
       phase === "committing" ||
-      event.pointerType !== "touch" ||
+      (event.pointerType !== "touch" &&
+        !(allowMouse && event.pointerType === "mouse" && event.button === 0)) ||
       !(event.target instanceof Element)
     ) {
       return;

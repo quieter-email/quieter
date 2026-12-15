@@ -36,7 +36,7 @@ export const ComposerActionBar = ({
 }: ComponentPropsWithoutRef<"div">) => (
   <div
     className={cn(
-      "flex min-w-0 flex-wrap items-center gap-1 rounded-lg bg-section p-1 shadow-sm",
+      "flex min-w-0 flex-wrap items-center gap-1 rounded-lg bg-section p-1 shadow-sm tray-controls",
       className
     )}
     {...props}
@@ -95,6 +95,7 @@ export const ComposerContextChip = ({
       <IconButtonTooltip label={removeLabel}>
         <Button
           aria-label={removeLabel}
+          className="relative m-0.5 size-5 rounded-xs after:absolute after:-inset-0.5 hover:bg-control-hover active:scale-100"
           disabled={disabled}
           onClick={onRemove}
           size="icon-xs"
@@ -362,13 +363,14 @@ export const ComposerDictationControl = ({
 }) => (
   <div
     className={cn(
-      "inline-flex h-8 w-36 shrink-0 items-center gap-2 rounded-md bg-detail p-1",
+      "inline-flex h-8 w-36 shrink-0 items-center gap-2 rounded-md bg-detail p-1 on-control-fill",
       entranceMotionVariants({ effect: "pop" })
     )}
   >
     <IconButtonTooltip label="Cancel dictation">
       <Button
         aria-label="Cancel dictation"
+        className="rounded-xs"
         disabled={disabled}
         onClick={onCancel}
         size="icon-xs"
@@ -383,6 +385,7 @@ export const ComposerDictationControl = ({
         <IconButtonTooltip label="Finish dictation">
           <Button
             aria-label="Finish dictation"
+            className="rounded-xs"
             disabled={disabled}
             onClick={onFinish}
             size="icon-xs"

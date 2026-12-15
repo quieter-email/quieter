@@ -1316,15 +1316,15 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                       }}
                     >
                       <Button
+                        chrome="toolbar"
                         disabled={
                           !hotkeyLinkedDraftMessage && isBodyRefreshPending
                         }
-                        className="min-w-32 flex-1"
+                        className="min-w-32 flex-1 justify-start"
                         onClick={() => {
                           replyToMessage(hotkeyMessage);
                         }}
                         type="button"
-                        size="auto"
                         variant="ghost"
                       >
                         <Icon
@@ -1354,6 +1354,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                       {showReplyAll ? (
                         <IconButtonTooltip label="Reply all">
                           <Button
+                            chrome="toolbar"
                             aria-label="Reply all"
                             disabled={isBodyRefreshPending}
                             onClick={() => {
@@ -1373,7 +1374,6 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                                 })
                               );
                             }}
-                            size="sm"
                             type="button"
                             variant="ghost"
                           >
@@ -1393,11 +1393,11 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                       composeDemoMode !== true &&
                       composeManagedDemoMode !== true ? (
                         <Button
+                          chrome="toolbar"
                           disabled={
                             suggestReply.isPending || isBodyRefreshPending
                           }
                           onClick={requestSuggestedReply}
-                          size="sm"
                           type="button"
                           variant="ghost"
                         >
@@ -1427,6 +1427,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                         }
                       >
                         <Button
+                          chrome="toolbar"
                           aria-label={
                             forwardDraftMessage
                               ? "Continue forward draft"
@@ -1445,7 +1446,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                               })
                             );
                           }}
-                          size="icon-sm"
+                          size="icon"
                           type="button"
                           variant="ghost"
                         >

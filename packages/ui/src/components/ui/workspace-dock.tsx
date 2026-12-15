@@ -36,8 +36,10 @@ export const WorkspaceDock = ({
       {sidebar === null ? null : (
         <div
           aria-hidden={!expanded}
+          // On wide screens the panel follows the content's animated width in normal flow.
+          // A separate translate runs on the compositor and opens a gap ahead of the content.
           className={cn(
-            "absolute inset-y-0 right-0 z-20 w-full transition-[translate,opacity] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:translate-x-0 motion-reduce:transition-opacity xl:w-(--workspace-dock-width)",
+            "absolute inset-y-0 right-0 z-20 w-full transition-[translate,opacity] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:translate-x-0 motion-reduce:transition-opacity xl:relative xl:w-(--workspace-dock-width) xl:shrink-0 xl:translate-none",
             {
               "pointer-events-none invisible translate-x-full opacity-0 transition-[translate,opacity,visibility]":
                 !expanded,

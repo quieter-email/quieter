@@ -15,6 +15,7 @@ import {
   PillsShowcase,
 } from "./sections/actions-sections";
 import {
+  ActivityChartShowcase,
   CompositionChartShowcase,
   ScheduleShowcase,
   UsageSummaryShowcase,
@@ -65,6 +66,7 @@ export const DesignSystemShowcase = ({
   const { colorMode, setColorMode } = useColorMode();
 
   const sections: Record<CatalogSectionId, ReactNode> = {
+    "activity-chart": <ActivityChartShowcase />,
     buttons: <ButtonsShowcase publicCatalog={publicCatalog} />,
     "choice-controls": <ChoiceControlsShowcase />,
     "command-menu": <CommandMenuShowcase />,
@@ -108,11 +110,6 @@ export const DesignSystemShowcase = ({
           <Text as="h1" size="title" truncate weight="medium">
             Design system
           </Text>
-          <p className="mt-2 max-w-prose text-body-sm text-muted-fg">
-            Every control the product composes from. If a view needs something
-            that is not here, extend a shared component rather than building one
-            locally.
-          </p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button
               onClick={() => {

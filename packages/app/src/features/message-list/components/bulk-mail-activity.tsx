@@ -6,7 +6,7 @@ import {
   Loading03Icon,
   PauseIcon,
   TaskDaily01Icon,
-  Tick01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import type { BulkMailJob } from "@quieter/mail/bulk-jobs";
 import {
@@ -261,7 +261,7 @@ const BulkMailReviewDialog = ({
                     <Icon
                       aria-hidden
                       className="mt-0.5 shrink-0"
-                      icon={Tick01Icon}
+                      icon={Tick02Icon}
                       size={13}
                     />
                     <span>
@@ -273,7 +273,7 @@ const BulkMailReviewDialog = ({
                     <Icon
                       aria-hidden
                       className="mt-0.5 shrink-0"
-                      icon={Tick01Icon}
+                      icon={Tick02Icon}
                       size={13}
                     />
                     <span>Drafts stay out of this job.</span>
@@ -282,7 +282,7 @@ const BulkMailReviewDialog = ({
                     <Icon
                       aria-hidden
                       className="mt-0.5 shrink-0"
-                      icon={Tick01Icon}
+                      icon={Tick02Icon}
                       size={13}
                     />
                     <span>

@@ -6,6 +6,7 @@ import {
   Delete02Icon,
   Mail01Icon,
   Search01Icon,
+  Refresh01Icon,
 } from "@hugeicons/core-free-icons";
 import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { ReminderEditor } from "@quieter/app/features/reminders/reminder-editor";
@@ -28,6 +29,7 @@ import {
   AlertDialogTrigger,
 } from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
+import { cn } from "@quieter/ui/cn";
 import {
   Collapsible,
   CollapsiblePanel,
@@ -67,10 +69,19 @@ import {
 } from "@quieter/ui/popover";
 import { FlowProgress } from "@quieter/ui/progress";
 import { Skeleton } from "@quieter/ui/skeleton";
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderThumb,
+  SliderTrack,
+  SliderValue,
+} from "@quieter/ui/slider";
 import { SpinnerIcon } from "@quieter/ui/spinner-icon";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useState } from "react";
+import type { CSSProperties } from "react";
 
 import { ShowcaseRow } from "../showcase-layout";
 
@@ -106,14 +117,11 @@ export const DialogsShowcase = () => {
           <DrawerContent>
             <DrawerHeader>
               <DrawerTitle>Bulk activity</DrawerTitle>
-              <DrawerDescription>
-                Recent and active bulk actions for this mailbox.
-              </DrawerDescription>
+              <DrawerDescription>Today</DrawerDescription>
             </DrawerHeader>
             <DrawerBody spacing="3">
               <Text size="sm" tone="muted">
-                Narrow screens open overviews as a bottom drawer. Drag the
-                handle down or press Escape to close it.
+                Archived 28 conversations from Newsletters.
               </Text>
             </DrawerBody>
             <DrawerFooter>
@@ -381,7 +389,7 @@ export const DisclosuresShowcase = () => (
       </Accordion>
     </ShowcaseRow>
     <ShowcaseRow label="Text disclosure">
-      <Collapsible>
+      <Collapsible className="mt-1 self-start">
         <CollapsibleTrigger variant="text">Show quoted text</CollapsibleTrigger>
         <CollapsiblePanel>
           <div className="min-h-0 overflow-hidden">
@@ -393,7 +401,7 @@ export const DisclosuresShowcase = () => (
       </Collapsible>
     </ShowcaseRow>
     <ShowcaseRow label="Activity transcript">
-      <Collapsible className="w-80 max-w-full">
+      <Collapsible className="mt-1 w-80 max-w-full self-start">
         <CollapsibleTrigger className="max-w-full" variant="text">
           <Icon aria-hidden icon={Search01Icon} />
           <span className="truncate">Searched mail, read an email</span>
@@ -421,36 +429,94 @@ export const DisclosuresShowcase = () => (
 
 export const MotionShowcase = () => {
   const [replay, setReplay] = useState(0);
+  const [duration, setDuration] = useState(1200);
+  const [reveal, setReveal] = useState(false);
 
   return (
     <>
       <ShowcaseRow label="Entrances">
-        <div className="flex items-center gap-3" key={replay}>
-          <div className={entranceMotionVariants()}>
-            <Pill>Fade</Pill>
+        <div className="flex w-full max-w-md flex-col gap-3">
+          <div
+            className="flex min-h-24 items-center justify-evenly rounded-panel bg-canvas"
+            key={replay}
+          >
+            {(["fade", "pop", "slide"] as const).map((effect, index) => (
+              <div
+                className={cn(
+                  entranceMotionVariants({ effect }),
+                  "delay-(--preview-delay) motion-reduce:transition-none"
+                )}
+                data-instant
+                key={effect}
+                style={
+                  {
+                    "--app-motion-duration-enter": `${duration}ms`,
+                    "--preview-delay": `${(index * duration) / 4}ms`,
+                  } as CSSProperties & Record<`--${string}`, string>
+                }
+              >
+                <Pill>{effect.charAt(0).toUpperCase() + effect.slice(1)}</Pill>
+              </div>
+            ))}
           </div>
-          <div className={entranceMotionVariants({ effect: "pop" })}>
-            <Pill>Pop</Pill>
-          </div>
-          <div className={entranceMotionVariants({ effect: "slide" })}>
-            <Pill>Slide</Pill>
+          <div className="flex items-center gap-5">
+            <Button
+              onClick={() => {
+                setReplay((current) => current + 1);
+              }}
+              size="sm"
+            >
+              <Icon icon={Refresh01Icon} />
+              Replay
+            </Button>
+            <Slider
+              min={150}
+              max={2400}
+              step={150}
+              value={duration}
+              onValueChange={(value) => {
+                if (typeof value === "number") {
+                  setDuration(value);
+                }
+              }}
+              onValueCommitted={() => {
+                setReplay((current) => current + 1);
+              }}
+            >
+              <SliderControl>
+                <SliderTrack>
+                  <SliderIndicator />
+                </SliderTrack>
+                <SliderThumb aria-label="Animation duration in milliseconds" />
+              </SliderControl>
+              <SliderValue>{() => `${duration} ms`}</SliderValue>
+            </Slider>
           </div>
         </div>
-        <Button
-          onClick={() => {
-            setReplay((current) => current + 1);
-          }}
-          size="sm"
-          variant="secondary"
-        >
-          Replay
-        </Button>
       </ShowcaseRow>
       <ShowcaseRow label="Revealed field">
-        <Field className="w-64 max-w-full" key={replay} reveal>
-          <FieldLabel htmlFor="showcase-revealed-field">Location</FieldLabel>
-          <Input id="showcase-revealed-field" placeholder="Add a location" />
-        </Field>
+        <Collapsible
+          className="mt-1 w-full max-w-xs self-start"
+          open={reveal}
+          onOpenChange={setReveal}
+        >
+          <CollapsibleTrigger variant="text">
+            {reveal ? "Hide location" : "Add location"}
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="px-1 pt-3 pb-1">
+              <Field reveal>
+                <FieldLabel htmlFor="showcase-revealed-field">
+                  Location
+                </FieldLabel>
+                <Input
+                  id="showcase-revealed-field"
+                  placeholder="Add a location"
+                />
+              </Field>
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
       </ShowcaseRow>
     </>
   );

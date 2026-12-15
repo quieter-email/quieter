@@ -170,7 +170,7 @@ export const ThreadRailShowcase = () => {
   const interactionRef = useRef<HTMLDivElement | null>(null);
   const items = examples[example];
   const selectedIndex = items.findIndex((item) => item.id === selectedId);
-  const selected = items[selectedIndex];
+  const selected = items[selectedIndex] ?? items[0];
   const highlightedStart = Math.max(0, selectedIndex);
   const highlightedIds = items
     .slice(highlightedStart, highlightedStart + 3)
@@ -207,11 +207,11 @@ export const ThreadRailShowcase = () => {
       </div>
       <Surface chrome="inset" padding="none">
         <div
-          className="relative flex min-h-88 items-center py-10 pl-8 sm:pl-16 pointer-coarse:pb-24"
+          className="relative flex min-h-64 items-center py-10 pl-8 sm:pl-16 pointer-coarse:pb-24"
           ref={interactionRef}
         >
           <ThreadRail
-            activeId={selectedId}
+            activeId={selected.id}
             aria-label={
               example === "mail"
                 ? "Messages in the mail thread"
@@ -224,43 +224,21 @@ export const ThreadRailShowcase = () => {
             maxHeight={144}
             onSelect={setSelectedId}
           />
-          <div className="pointer-events-none absolute right-6 bottom-6 left-6 text-right">
-            <Text size="sm" tone="muted">
-              Move closer. Follow the conversation.
-            </Text>
-            <Text className="mt-1" size="caption" tone="muted">
-              Click a mark or preview to choose a message.
-            </Text>
-          </div>
         </div>
       </Surface>
       <div
         aria-live="polite"
         className="flex min-h-28 flex-col justify-center gap-1 p-4"
       >
-        {selected === undefined ? (
-          <>
-            <Text size="sm" weight="medium">
-              A small map of a long conversation.
-            </Text>
-            <Text size="sm" tone="muted">
-              Approach to preview. Use the arrow keys to explore, then Enter to
-              select.
-            </Text>
-          </>
-        ) : (
-          <>
-            <Text size="micro" tone="muted">
-              {selected.meta}
-            </Text>
-            <Text size="sm" weight="medium">
-              {selected.label}
-            </Text>
-            <Text size="sm" tone="muted">
-              {selected.description}
-            </Text>
-          </>
-        )}
+        <Text size="micro" tone="muted">
+          {selected.meta}
+        </Text>
+        <Text size="sm" weight="medium">
+          {selected.label}
+        </Text>
+        <Text size="sm" tone="muted">
+          {selected.description}
+        </Text>
       </div>
     </div>
   );

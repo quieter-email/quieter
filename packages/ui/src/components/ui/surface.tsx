@@ -11,7 +11,7 @@ export const surfaceVariants = cva("", {
   compoundVariants: [
     {
       chrome: "bubble",
-      className: "rounded-section",
+      className: "rounded-2xl",
     },
     // Consecutive end-aligned bubbles tighten the corners where they meet.
     { bubbleStack: "first", chrome: "bubble", className: "rounded-br-sm" },

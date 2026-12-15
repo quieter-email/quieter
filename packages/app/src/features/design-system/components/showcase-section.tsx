@@ -16,10 +16,10 @@ export const ShowcaseSection = ({
 }) => (
   <section
     aria-labelledby={`${section.id}-title`}
-    className="scroll-mt-6 border-t border-border pt-8"
+    className="scroll-mt-6 border-t border-border pt-6"
     id={section.id}
   >
-    <div className="flex items-start gap-3">
+    <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <Text
           as={heading}
@@ -30,10 +30,9 @@ export const ShowcaseSection = ({
         >
           {section.title}
         </Text>
-        <p className="mt-1 text-body-sm text-muted-fg">{section.description}</p>
       </div>
       {action}
     </div>
-    <div className="mt-5">{children}</div>
+    <div className="mt-3">{children}</div>
   </section>
 );

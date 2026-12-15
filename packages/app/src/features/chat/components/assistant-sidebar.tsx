@@ -7,7 +7,7 @@ import {
   Edit01Icon,
   LayoutRightIcon,
   Search01Icon,
-  Tick01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { CHAT_RENAME_MAX_LENGTH } from "@quieter/ai/chat-context";
 import { reminderListOptions } from "@quieter/app/features/reminders/reminder-query";
@@ -471,7 +471,7 @@ export const AssistantSidebar = ({
                                 type="submit"
                                 variant="ghost"
                               >
-                                <Icon aria-hidden size={14} icon={Tick01Icon} />
+                                <Icon aria-hidden size={14} icon={Tick02Icon} />
                               </Button>
                             </IconButtonTooltip>
                           </form>

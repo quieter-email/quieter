@@ -4,7 +4,6 @@ import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion";
 import type { ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
-import { measurePressScale, pressScaleClassName } from "../../lib/press-scale";
 import { ChevronDownIcon } from "./icons";
 
 export const Accordion = AccordionPrimitive.Root;
@@ -32,28 +31,13 @@ export const AccordionHeader = ({
 export const AccordionTrigger = ({
   children,
   className,
-  onKeyDown,
-  onPointerDown,
   ...props
 }: ComponentPropsWithoutRef<typeof AccordionPrimitive.Trigger>) => (
   <AccordionPrimitive.Trigger
     className={cn(
-      "group/accordion-trigger flex w-full items-center justify-between gap-3 rounded-section px-4 py-3 text-left text-body font-medium text-fg transition-transform duration-100 ease-out hover:bg-muted focus-visible:bg-muted focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden motion-reduce:transition-none",
-      pressScaleClassName,
+      "group/accordion-trigger flex w-full items-center justify-between gap-3 rounded-section px-4 py-3 text-left text-body font-medium text-fg transition-colors duration-(--app-motion-duration-feedback) ease-out hover:bg-muted focus-visible:bg-muted focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:bg-control-active motion-reduce:transition-none",
       className
     )}
-    onKeyDown={(event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        measurePressScale(event.currentTarget);
-      }
-      onKeyDown?.(event);
-    }}
-    onPointerDown={(event) => {
-      if (event.button === 0) {
-        measurePressScale(event.currentTarget);
-      }
-      onPointerDown?.(event);
-    }}
     {...props}
   >
     <span className="min-w-0 flex-1">{children}</span>

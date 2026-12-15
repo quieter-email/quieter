@@ -2,7 +2,7 @@
 
 import {
   Add01Icon,
-  CheckmarkCircle01Icon,
+  CheckmarkCircle02Icon,
   Copy01Icon,
   Delete02Icon,
   Key02Icon,
@@ -303,7 +303,7 @@ const RevealedAppPassword = ({
               <Icon
                 aria-hidden
                 icon={
-                  copyState === "copied" ? CheckmarkCircle01Icon : Copy01Icon
+                  copyState === "copied" ? CheckmarkCircle02Icon : Copy01Icon
                 }
                 tone={copyState === "copied" ? "success" : "muted"}
               />

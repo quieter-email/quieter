@@ -14,6 +14,7 @@
     "./bar-chart": "./src/components/ui/bar-chart.tsx",
     "./brand": "./src/components/ui/brand.tsx",
     "./breadcrumbs": "./src/components/ui/breadcrumbs.tsx",
+    "./brand-icon.svg": "./src/assets/brand-icon.svg",
     "./brand-geometry": "./src/lib/brand-geometry.ts",
     "./button": "./src/components/ui/button.tsx",
     "./calendar": "./src/components/ui/calendar.tsx",

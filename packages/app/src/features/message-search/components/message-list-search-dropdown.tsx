@@ -8,7 +8,7 @@ import {
   Mail01Icon,
   MailSearch01Icon,
   MinusSignCircleIcon,
-  Tick01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { MailboxLabelSwatch } from "@quieter/app/features/message-labels/components/mailbox-label-swatch";
 import {
@@ -103,7 +103,7 @@ const FilterMenuRow = ({
           {hint}
         </span>
       )}
-      {pressed === true && <Icon aria-hidden icon={Tick01Icon} size={14} />}
+      {pressed === true && <Icon aria-hidden icon={Tick02Icon} size={14} />}
       {expanded !== undefined && (
         <m.span
           animate={{ rotate: expanded ? 90 : 0 }}

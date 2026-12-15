@@ -84,8 +84,8 @@ const toolbarButtonVariants = cva(
     variants: {
       chrome: { default: null, inset: null, plain: null },
       segment: {
-        end: "relative rounded-s-none shadow-none before:absolute before:start-0 before:h-4 before:w-px before:bg-current/20",
-        start: "rounded-e-none shadow-none",
+        end: "relative rounded-s-none active:scale-100 shadow-none before:absolute before:start-0 before:h-4 before:w-px before:bg-current/20",
+        start: "rounded-e-none shadow-none active:scale-100",
       },
       size: {
         default: "",

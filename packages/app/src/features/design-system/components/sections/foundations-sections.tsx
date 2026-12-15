@@ -4,7 +4,7 @@ import {
   Mail01Icon,
   Refresh01Icon,
   Search01Icon,
-  Tick01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { ChatMessage } from "@quieter/app/features/chat/components/chat-message";
 import { Button } from "@quieter/ui/button";
@@ -150,7 +150,7 @@ const WorkspaceExample = () => {
           </InputGroup>
         </div>
       </WorkspaceHeader>
-      <div className="px-2 pb-2">
+      <div className="flex flex-col gap-0.5 px-2 pb-2">
         {matches.map((subject) => (
           <Button
             aria-current={selected === subject}
@@ -364,7 +364,7 @@ const iconSet = [
   ["mail", Mail01Icon],
   ["search", Search01Icon],
   ["refresh", Refresh01Icon],
-  ["tick", Tick01Icon],
+  ["tick", Tick02Icon],
 ] as const;
 
 export const IconsShowcase = () => (
@@ -384,7 +384,7 @@ export const IconsShowcase = () => (
     <ShowcaseRow label="Tones">
       {(["default", "muted", "success", "destructive"] as const).map((tone) => (
         <div className="flex items-center gap-2 pe-5" key={tone}>
-          <Icon aria-hidden icon={Tick01Icon} tone={tone} />
+          <Icon aria-hidden icon={Tick02Icon} tone={tone} />
           <Text as="span" size="caption" tone="muted">
             {tone.charAt(0).toUpperCase() + tone.slice(1)}
           </Text>

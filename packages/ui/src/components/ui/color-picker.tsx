@@ -231,7 +231,7 @@ export const ColorPicker = ({
       aria-label={label}
       className={
         trigger === "swatch"
-          ? "inline-flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-hidden disabled:pointer-events-none data-popup-open:bg-accent"
+          ? "relative inline-flex size-5 shrink-0 items-center justify-center rounded-sm before:absolute before:-inset-1 hover:bg-accent focus-visible:bg-accent focus-visible:outline-hidden disabled:pointer-events-none data-popup-open:bg-accent"
           : undefined
       }
       disabled={disabled}
