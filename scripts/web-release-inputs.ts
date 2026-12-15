@@ -29,6 +29,7 @@ const webConfigurationFiles = new Set([
   "packages/cloudflare/src/compatibility-date.ts",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
+  "scripts/native-web-build.ts",
   "scripts/native-web-release.ts",
   "scripts/prepared-web-build.ts",
   "sst.config.ts",
