@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { MailWebhookFields } from "@quieter/database/schema";
 import { formatAttachmentSize } from "@quieter/mail/messages";
+import { detectMailWebhookProvider } from "@quieter/mail/webhook";
 
 type Provider = "discord" | "slack";
 
@@ -12,15 +13,8 @@ export type WebhookMessage = {
   subject: string;
 };
 
-const webhookUrls = {
-  discord:
-    /^https:\/\/discord\.com\/api\/(?:v(?:9|10)\/)?webhooks\/[1-9]\d{0,19}\/[\w-]+$/u,
-  slack:
-    /^https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[\w-]+$/u,
-};
-
 export const checkedWebhookUrl = (provider: Provider, url: string): string => {
-  if (url.length > 512 || !webhookUrls[provider].test(url)) {
+  if (detectMailWebhookProvider(url) !== provider) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Enter a valid incoming webhook URL for this service.",
     });

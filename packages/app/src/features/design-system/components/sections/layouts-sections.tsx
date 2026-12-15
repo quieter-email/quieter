@@ -195,7 +195,21 @@ export const SettingsLayoutsShowcase = () => {
             </SettingsRowLayout>
           </SettingsCard>
         </SettingsSectionLayout>
-        <SettingsSectionLayout title="Notifications">
+        <SettingsSectionLayout
+          title="Notifications"
+          action={
+            <Button
+              size="text"
+              variant="ghost"
+              disabled={!updates}
+              onClick={() => {
+                setUpdates(false);
+              }}
+            >
+              Reset
+            </Button>
+          }
+        >
           <SettingsCard>
             <SettingsInsetRows density="compact">
               <SettingsInsetRow>

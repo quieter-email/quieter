@@ -56,25 +56,36 @@ export const SettingsPageHeader = ({
 );
 
 export const SettingsSectionLayout = ({
+  action,
   anchorRef,
   children,
   description,
   title,
 }: {
+  action?: ReactNode;
   anchorRef?: Ref<HTMLDivElement>;
   children: ReactNode;
   description?: ReactNode;
   title?: string;
 }) => (
   <section ref={anchorRef} className="space-y-3">
-    {((title ?? "") !== "" ||
+    {((action !== undefined && action !== null) ||
+      (title ?? "") !== "" ||
       (description !== undefined && description !== null)) && (
       <div>
-        {(title ?? "") === "" ? null : (
-          <Text as="h2" size="body" weight="medium">
-            {title}
-          </Text>
-        )}
+        <div
+          className={cn({
+            "flex items-center justify-between gap-2":
+              action !== undefined && action !== null,
+          })}
+        >
+          {(title ?? "") === "" ? null : (
+            <Text as="h2" size="body" weight="medium">
+              {title}
+            </Text>
+          )}
+          {action}
+        </div>
         {description !== undefined && description !== null ? (
           <div className="mt-1 max-w-3xl text-caption/5 text-muted-fg">
             {description}
