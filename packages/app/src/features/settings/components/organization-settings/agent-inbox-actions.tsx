@@ -167,6 +167,7 @@ export const AgentInboxActions = ({
               onSelect={() => {
                 void openMailbox();
               }}
+              variant="subtle-link"
             >
               Open mailbox
             </DropdownMenuItem>

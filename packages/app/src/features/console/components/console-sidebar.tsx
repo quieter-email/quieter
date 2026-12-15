@@ -256,6 +256,7 @@ export const ConsoleSidebar = ({
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             render={<Link to="/" search={{ open: "mail" }} />}
+                            variant="subtle-link"
                           >
                             <span className="ml-auto">Open Mail</span>
                             <Icon icon={ArrowRight01Icon} tone="muted" />

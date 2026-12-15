@@ -58,7 +58,7 @@ export const CalendarEventLocation = ({
               />
             }
             size="sm"
-            variant="ghost"
+            variant="subtle-link"
           >
             View in Maps
           </Button>

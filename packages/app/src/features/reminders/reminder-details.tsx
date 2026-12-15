@@ -80,7 +80,7 @@ export const ReminderDetails = ({
             mailboxId={reminder.mailboxId}
             target={reminder.target}
           />
-          <Button onClick={onOpenMail} size="sm" variant="ghost">
+          <Button onClick={onOpenMail} size="sm" variant="subtle-link">
             Open conversation <Icon icon={ArrowUpRight01Icon} />
           </Button>
         </div>

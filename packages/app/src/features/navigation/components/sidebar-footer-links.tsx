@@ -106,24 +106,28 @@ const SidebarHelpMenu = ({
           <DropdownMenuItem
             onSelect={onRequestClose}
             render={<PublicSiteLink href="/privacy" />}
+            variant="subtle-link"
           >
             Privacy
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={onRequestClose}
             render={<PublicSiteLink href="/cookies" />}
+            variant="subtle-link"
           >
             Cookies
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={onRequestClose}
             render={<PublicSiteLink href="/terms" />}
+            variant="subtle-link"
           >
             Terms
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={onRequestClose}
             render={<PublicSiteLink href="/imprint" />}
+            variant="subtle-link"
           >
             Imprint
           </DropdownMenuItem>
@@ -132,6 +136,7 @@ const SidebarHelpMenu = ({
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem
+            variant="subtle-link"
             render={
               <a href="https://logo.dev" rel="noreferrer" target="_blank">
                 Logos by logo.dev

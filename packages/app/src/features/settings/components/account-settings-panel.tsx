@@ -978,7 +978,7 @@ export const AccountSettingsPanel = ({
                     void handleManagePasskeys();
                   }}
                   size="sm"
-                  variant="outline"
+                  variant="subtle-link"
                 >
                   Manage in browser
                 </Button>

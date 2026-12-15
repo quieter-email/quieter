@@ -513,7 +513,7 @@ export const DomainCatchAllSection = ({
                       />
                     }
                     size="sm"
-                    variant="outline"
+                    variant="subtle-link"
                   >
                     View usage and limits
                   </Button>

@@ -1253,7 +1253,10 @@ export const ComposeEditorToolbar = ({
                 </DropdownMenuItem>
               ) : null}
               {onManageSnippets ? (
-                <DropdownMenuItem onSelect={onManageSnippets}>
+                <DropdownMenuItem
+                  onSelect={onManageSnippets}
+                  variant="subtle-link"
+                >
                   Manage snippets
                 </DropdownMenuItem>
               ) : null}

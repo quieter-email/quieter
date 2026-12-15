@@ -496,7 +496,7 @@ const SendingChecklist = (props: SetupProps) => {
           />
         }
         size="sm"
-        variant="ghost"
+        variant="subtle-link"
       >
         <Icon icon={BookOpen01Icon} />
         Open the API reference
@@ -529,7 +529,7 @@ export const ConsoleSetup = ({
                   onNavigate("start");
                 }}
                 size="sm"
-                variant="ghost"
+                variant="subtle-link"
               >
                 Get started
               </Button>
