@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { MotionConfig } from "motion/react";
+import { domAnimation, LazyMotion, MotionConfig } from "motion/react";
 import { createRoot } from "react-dom/client";
 
 import { ShaderStudio } from "./shader-studio";
@@ -33,7 +33,9 @@ createRoot(root).render(
   <ColorModeProvider forcedTheme="dark">
     <FocusIndicators />
     <MotionConfig reducedMotion="user">
-      <RouterProvider router={router} />
+      <LazyMotion features={domAnimation}>
+        <RouterProvider router={router} />
+      </LazyMotion>
       <Toaster />
     </MotionConfig>
   </ColorModeProvider>

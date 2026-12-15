@@ -1,3 +1,4 @@
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { HomePage } from "@quieter/landing/components/home-page";
 import {
   LightField,
@@ -14,6 +15,7 @@ import type {
   LightFieldSection,
   LightFieldSettings,
 } from "@quieter/landing/light-field/settings";
+import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import {
   Select,
@@ -24,6 +26,7 @@ import {
 } from "@quieter/ui/select";
 import { Tabs, TabsList, TabsTab } from "@quieter/ui/tabs";
 import { toast } from "@quieter/ui/toast";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
 
@@ -247,58 +250,74 @@ const StudioControls = ({
           </section>
         ))}
       </div>
-      <div className="flex flex-col gap-2 border-t border-border p-4">
-        {view === "wallpaper" && (
-          <>
-            <Select
-              items={wallpaperSizes.map(({ label }, index) => ({
-                label,
-                value: index,
-              }))}
-              onValueChange={(index) => {
-                setWallpaper(index ?? 0);
-              }}
-              value={wallpaper}
-            >
-              <SelectTrigger aria-label="Wallpaper size" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {wallpaperSizes.map(({ label }, index) => (
-                  <SelectItem key={label} value={index}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+      <div className="border-t border-border p-3">
+        <AnimatePresence initial={false}>
+          {view === "wallpaper" && (
+            <MailLayoutRegion key="size">
+              <div className="p-1">
+                <Select
+                  items={wallpaperSizes.map(({ label }, index) => ({
+                    label,
+                    value: index,
+                  }))}
+                  onValueChange={(index) => {
+                    setWallpaper(index ?? 0);
+                  }}
+                  value={wallpaper}
+                >
+                  <SelectTrigger aria-label="Wallpaper size" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {wallpaperSizes.map(({ label }, index) => (
+                      <SelectItem key={label} value={index}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </MailLayoutRegion>
+          )}
+        </AnimatePresence>
+        <div className="p-1">
+          <ActionFooter>
             <Button
-              disabled={exporting}
               onClick={() => {
-                void handleExport();
+                void copySettings();
               }}
+              variant="secondary"
             >
-              {exporting ? "Exporting" : "Export PNG"}
+              Copy settings
             </Button>
-          </>
-        )}
-        <div className="grid grid-cols-2 gap-2">
-          <Button
-            onClick={() => {
-              onChange({ ...initialState, seed });
-            }}
-            variant="destructive"
-          >
-            Reset
-          </Button>
-          <Button
-            onClick={() => {
-              void copySettings();
-            }}
-            variant="secondary"
-          >
-            Copy settings
-          </Button>
+            <Button
+              onClick={() => {
+                onChange({ ...initialState, seed });
+              }}
+              variant="destructive"
+            >
+              Reset
+            </Button>
+          </ActionFooter>
         </div>
+        <AnimatePresence initial={false}>
+          {view === "wallpaper" && (
+            <MailLayoutRegion key="export">
+              <div className="p-1">
+                <ActionFooter>
+                  <Button
+                    disabled={exporting}
+                    onClick={() => {
+                      void handleExport();
+                    }}
+                  >
+                    {exporting ? "Exporting" : "Export PNG"}
+                  </Button>
+                </ActionFooter>
+              </div>
+            </MailLayoutRegion>
+          )}
+        </AnimatePresence>
       </div>
     </aside>
   );
