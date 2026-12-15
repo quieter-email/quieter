@@ -255,7 +255,7 @@ export type MailboxRouteState = {
   calendarView?: CalendarView;
   chatId?: string;
   compose?: "mailto";
-  mailbox: MailboxRouteCategory;
+  mailbox?: MailboxRouteCategory;
   mailboxId?: string;
   mailto?: string;
   messageId?: string;
@@ -298,7 +298,7 @@ export const applyMailboxSearchPatch = (
       patch.compose === undefined
         ? state.compose
         : (patch.compose ?? undefined),
-    mailbox: patch.mailbox ?? state.mailbox,
+    mailbox: patch.mailbox ?? state.mailbox ?? "inbox",
     mailboxId:
       patch.mailboxId === undefined
         ? state.mailboxId
@@ -585,7 +585,7 @@ export const useMailWorkspaceRouteSearch = () => {
   const activeMailbox =
     routeMailbox === "snippets" || routeMailbox === "compose"
       ? "inbox"
-      : routeMailbox;
+      : (routeMailbox ?? "inbox");
   const chatId = inboxRouteApi.useSearch({
     select: (search) => search.chatId,
   });

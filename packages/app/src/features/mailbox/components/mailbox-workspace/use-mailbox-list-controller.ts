@@ -246,7 +246,7 @@ export const useMailboxListController = ({
           )
         : null);
     return retainSelectedMessageInList({
-      activeMailbox,
+      activeMailbox: scope,
       messageId,
       pages: rawPages,
       retainedMessage: snapshot,
@@ -255,13 +255,13 @@ export const useMailboxListController = ({
       selectedThreadMessages: data.selectedThreadMessages,
     });
   }, [
-    activeMailbox,
     data.selectedMessage,
     data.selectedThreadMessages,
     filteredPages,
     messageId,
     rawPages,
     retainsFilteredRows,
+    scope,
     scopeKey,
     selection,
   ]);

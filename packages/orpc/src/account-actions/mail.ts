@@ -381,6 +381,7 @@ export const withMailLinks = (
           }
         : {}),
       webUrl: getMessageWebUrl(webOrigin, {
+        mailbox: "sent",
         mailboxId,
         messageId: id,
         threadId,

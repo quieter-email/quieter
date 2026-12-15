@@ -288,7 +288,7 @@ export const warmInboxDestination = async ({
       tasks.push(queryClient.query(managedLabelCountsQueryOptions(mailbox.id)));
     }
     const category = mailbox.provider === "api" ? "sent" : activeCategory;
-    if (route.query === "") {
+    if (route.query === "" && category !== undefined) {
       const listOptions = messagesQueryOptions(mailbox.id, category);
       if (queryClient.getQueryData(listOptions.queryKey) === undefined) {
         tasks.push(queryClient.infiniteQuery(listOptions));
