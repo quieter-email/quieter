@@ -68,6 +68,7 @@ export const ColorControls = ({
           <span className="flex items-center text-body-sm text-muted-fg">
             <SliderInput
               className="w-8"
+              key={stopIndex}
               label="Position in percent"
               max={100}
               min={0}
