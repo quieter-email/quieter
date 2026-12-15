@@ -16,6 +16,11 @@ import { getDocumentAsync } from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import type { ImageManipulatorContext, ImageRef } from "expo-image-manipulator";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import {
+  launchImageLibraryAsync,
+  UIImagePickerPreferredAssetRepresentationMode,
+} from "expo-image-picker";
+import { decode, encode } from "fast-png";
 import { useEffect, useRef } from "react";
 import { Alert, Image } from "react-native";
 
@@ -29,16 +34,65 @@ import {
 } from "./settings-components";
 
 type PictureTarget = RouterInputs["profilePictures"]["set"]["target"];
+type PictureSource = "photos" | "files";
 
 class PictureError extends Error {
   override name = "PictureError";
 }
 
-const pickPicture = async () => {
-  const picked = await getDocumentAsync({
-    copyToCacheDirectory: true,
-    type: PROFILE_PICTURE_TYPES,
-  });
+// Native JPEG encoders can flatten transparency against black. Work only on
+// the small, native-rendered thumbnail so full-size pixels stay off the JS heap.
+const fillWhite = async (thumbnail: File) => {
+  const { channels, data, depth, width, height } = decode(
+    await thumbnail.bytes()
+  );
+  if (channels !== 2 && channels !== 4) {
+    return;
+  }
+  const white = 2 ** depth - 1;
+  for (let index = channels - 1; index < data.length; index += channels) {
+    const alpha = data[index] / white;
+    for (let color = index - channels + 1; color < index; color += 1) {
+      data[color] = Math.round(data[color] * alpha + white * (1 - alpha));
+    }
+    data[index] = white;
+  }
+  await thumbnail.write(encode({ channels, data, depth, height, width }));
+};
+
+const encodePicture = async (image: ImageRef) => {
+  for (const compress of [0.92, 0.8]) {
+    const saved = await image.saveAsync({ compress, format: SaveFormat.JPEG });
+    const output = new File(saved.uri);
+    try {
+      const { size } = output;
+      if (size > 0 && size <= PROFILE_PICTURE_MAX_BYTES) {
+        return await output.base64();
+      }
+    } finally {
+      if (output.exists) {
+        output.delete();
+      }
+    }
+  }
+  throw new PictureError(
+    "Could not compress this image. Choose a different picture."
+  );
+};
+
+const pickPicture = async (from: PictureSource) => {
+  const picked =
+    from === "photos"
+      ? await launchImageLibraryAsync({
+          mediaTypes: ["images"],
+          preferredAssetRepresentationMode:
+            UIImagePickerPreferredAssetRepresentationMode.Compatible,
+          quality: 1,
+        })
+      : await getDocumentAsync({
+          copyToCacheDirectory: true,
+          type: [...PROFILE_PICTURE_TYPES, "image/jpg"],
+        });
   if (picked.canceled) {
     return null;
   }
@@ -49,15 +103,25 @@ const pickPicture = async () => {
   const source = new File(asset.uri);
   let context: ImageManipulatorContext | undefined;
   let image: ImageRef | undefined;
-  let output: File | undefined;
+  let opaqueContext: ImageManipulatorContext | undefined;
+  let opaqueImage: ImageRef | undefined;
+  let thumbnail: File | undefined;
   try {
-    if (!PROFILE_PICTURE_TYPES.includes(asset.mimeType ?? source.type)) {
+    const mimeType = (asset.mimeType || source.type)
+      .split(";")[0]
+      .trim()
+      .toLowerCase()
+      .replace(/^image\/jpg$/u, "image/jpeg");
+    if (!PROFILE_PICTURE_TYPES.includes(mimeType)) {
       throw new PictureError("Choose a JPG, PNG or WebP image.");
     }
     if (source.size > PROFILE_PICTURE_MAX_INPUT_BYTES) {
       throw new PictureError("Choose a picture up to 20 MB.");
     }
-    const size = await Image.getSize(source.uri);
+    const size =
+      "width" in asset && asset.width > 0 && asset.height > 0
+        ? asset
+        : await Image.getSize(source.uri);
     if (size.width * size.height > PROFILE_PICTURE_MAX_PIXELS) {
       throw new PictureError("Choose a picture of 50 megapixels or less.");
     }
@@ -79,22 +143,22 @@ const pickPicture = async () => {
       })
       .resize({ height: PROFILE_PICTURE_SIZE, width: PROFILE_PICTURE_SIZE })
       .renderAsync();
-    const saved = await image.saveAsync({
-      compress: 0.92,
-      format: SaveFormat.JPEG,
-    });
-    output = new File(saved.uri);
-    if (!output.size || output.size > PROFILE_PICTURE_MAX_BYTES) {
-      throw new PictureError(
-        "Could not compress this image. Choose a different picture."
-      );
+    if (mimeType === "image/jpeg") {
+      return await encodePicture(image);
     }
-    return await output.base64();
+    const saved = await image.saveAsync({ format: SaveFormat.PNG });
+    thumbnail = new File(saved.uri);
+    await fillWhite(thumbnail);
+    opaqueContext = ImageManipulator.manipulate(thumbnail.uri);
+    opaqueImage = await opaqueContext.renderAsync();
+    return await encodePicture(opaqueImage);
   } finally {
+    opaqueImage?.release();
+    opaqueContext?.release();
     image?.release();
     context?.release();
-    if (output?.exists === true) {
-      output.delete();
+    if (thumbnail?.exists === true) {
+      thumbnail.delete();
     }
     if (source.exists) {
       source.delete();
@@ -154,9 +218,9 @@ export const PictureSettings = ({
   const mutationKey = ["profile-picture", target];
   const saving = useIsMutating({ mutationKey }) > 0;
   const update = useMutation({
-    mutationFn: async (action: "pick" | "remove") => {
-      const jpeg = action === "pick" ? await pickPicture() : null;
-      if ((jpeg === null && action === "pick") || !active.current) {
+    mutationFn: async (action: PictureSource | "remove") => {
+      const jpeg = action === "remove" ? null : await pickPicture(action);
+      if ((jpeg === null && action !== "remove") || !active.current) {
         return null;
       }
       return await client.rpc.profilePictures.set({ jpeg, target });
@@ -228,7 +292,21 @@ export const PictureSettings = ({
         subtitle={subtitle}
         disabled={saving}
         onPress={() => {
-          update.mutate("pick");
+          Alert.alert(changeLabel, "Choose a picture from Photos or Files.", [
+            { style: "cancel", text: "Cancel" },
+            {
+              onPress: () => {
+                update.mutate("files");
+              },
+              text: "Files",
+            },
+            {
+              onPress: () => {
+                update.mutate("photos");
+              },
+              text: "Photos",
+            },
+          ]);
         }}
       />
       {pictureId && (

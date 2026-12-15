@@ -2,6 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import { useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
+import { clearAttachments } from "./attachment-cache";
 import { createMobileDataClient } from "./data";
 import type { MobileSessionUser } from "./session-transport";
 import {
@@ -54,6 +55,7 @@ const publish = (next: SessionState) => {
 const forgetSession = async (session: ActiveSession, error?: string) => {
   publish({ kind: "clearing" });
   session.client.queryClient.clear();
+  clearAttachments("all");
   try {
     await SecureStore.deleteItemAsync(storageKey);
     publish({ error, kind: "signed-out" });
@@ -137,6 +139,7 @@ const restoreSession = async () => {
       activateSession(cookie, user);
       return;
     }
+    clearAttachments("all");
     if (stored !== null) {
       await SecureStore.deleteItemAsync(storageKey);
     }

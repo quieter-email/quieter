@@ -253,7 +253,7 @@ export const ReminderEditor = ({
     original?.status === "active"
       ? ([
           { delay: "hour", label: "+1 hour" },
-          { delay: 1, label: "Next morning" },
+          { delay: 1, label: "Next AM" },
           { delay: 7, label: "+1 week" },
         ] as const)
       : ([
@@ -327,7 +327,7 @@ export const ReminderEditor = ({
         />
         {editor.timeZone !== calendarTimeZone() && (
           <Text style={[styles.caption, { color: colors.muted }]}>
-            Times shown in {editor.timeZone}.
+            Times shown in {editor.timeZone.replaceAll("_", " ")}.
           </Text>
         )}
         {linked.kind === "thread" && (
@@ -445,6 +445,7 @@ export const Reminders = ({
   const [view, setView] = useState<"active" | "history">("active");
   const [editor, setEditor] = useState<Reminder | "new">();
   const { clock } = useCalendarFormat(client);
+  const local = clock.resolvedOptions();
   const list = useReminderList(client, mailboxId, view);
   const save = useReminderSave(client, mailboxId);
   const change = (reminder: Reminder, kind: "complete" | "reactivate") => {
@@ -534,6 +535,19 @@ export const Reminders = ({
           const date = new Date(item.dueAt);
           const active = item.status === "active";
           const overdue = active && date.getTime() <= list.dataUpdatedAt;
+          const due =
+            item.timeZone === local.timeZone
+              ? `${dayLabel(date, list.dataUpdatedAt)}, ${clock.format(date)}`
+              : date.toLocaleString(undefined, {
+                  day: "numeric",
+                  hour: "numeric",
+                  hour12: local.hour12,
+                  minute: "2-digit",
+                  month: "short",
+                  timeZone: item.timeZone,
+                  timeZoneName: "short",
+                  year: "numeric",
+                });
           return (
             <View style={styles.itemRow}>
               <IconButton
@@ -566,7 +580,7 @@ export const Reminders = ({
                     ]}
                   >
                     {overdue ? "Due now, " : ""}
-                    {dayLabel(date, list.dataUpdatedAt)}, {clock.format(date)}
+                    {due}
                     {item.status === "cancelled" ? ", cancelled" : ""}
                     {item.status === "suspended" ? ", paused" : ""}
                   </Text>

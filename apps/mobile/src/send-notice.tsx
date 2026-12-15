@@ -10,6 +10,7 @@ import { mailErrorMessage } from "./reader-error";
 export const SendNotice = ({
   client,
   delivery,
+  mailboxAddress,
   visible,
   bottom,
   close,
@@ -17,6 +18,7 @@ export const SendNotice = ({
 }: {
   client: MobileClient;
   delivery: ComposeDelivery;
+  mailboxAddress: string;
   visible: boolean;
   bottom: number;
   close: () => void;
@@ -120,7 +122,7 @@ export const SendNotice = ({
       Alert.alert(
         "Delivery unconfirmed",
         errorMessage ||
-          "This message may still be sent. Check Sent on the web before trying again."
+          "This message may still be sent. Check Sent before trying again."
       );
     }
     void refresh();
@@ -180,12 +182,22 @@ export const SendNotice = ({
         },
       ]}
     >
-      <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>
-        {status === "accepted" ? "Message sent" : pendingText}
-      </Text>
+      <View style={styles.description}>
+        <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>
+          {status === "accepted" ? "Message sent" : pendingText}
+        </Text>
+        <Text
+          numberOfLines={1}
+          ellipsizeMode="middle"
+          style={[styles.address, { color: colors.muted }]}
+        >
+          {mailboxAddress}
+        </Text>
+      </View>
       {canUndo && !undo.isPending ? (
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={`Undo send from ${mailboxAddress}`}
           onPress={undoSend}
           style={styles.button}
         >
@@ -196,7 +208,9 @@ export const SendNotice = ({
   );
 };
 const styles = StyleSheet.create({
+  address: { fontSize: 13 },
   button: { justifyContent: "center", minHeight: 50, paddingHorizontal: 12 },
+  description: { flex: 1, paddingVertical: 8 },
   label: { fontSize: 15, fontWeight: "500" },
   notice: {
     alignItems: "center",

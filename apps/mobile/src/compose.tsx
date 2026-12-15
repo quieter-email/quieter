@@ -41,6 +41,7 @@ import {
   usePanGesture,
 } from "react-native-gesture-handler";
 import Animated, {
+  SlideInDown,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -70,6 +71,7 @@ import {
 import { ComposeOptions } from "./compose-options";
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
+import { openWeb } from "./settings-links";
 import type { Mailbox } from "./sidebar";
 
 type Props = {
@@ -102,6 +104,43 @@ export const Composer = (props: Props) => {
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
+  const content = (
+    <GestureHandlerRootView style={styles.overlay}>
+      {target.kind === "draft" && !saved.data ? (
+        <View style={[styles.loading, { backgroundColor: colors.background }]}>
+          {saved.isError ? (
+            <>
+              <Text style={{ color: colors.text }}>
+                {mailErrorMessage(saved.error, "Could not open this draft.")}
+              </Text>
+              <Action label="Try again" onPress={() => void saved.refetch()} />
+            </>
+          ) : (
+            <ActivityIndicator color={colors.primary} />
+          )}
+          <Action label="Close" secondary onPress={onClose} />
+        </View>
+      ) : (
+        <Editor
+          {...props}
+          initial={target.kind === "draft" ? saved.data : undefined}
+          close={close}
+        />
+      )}
+    </GestureHandlerRootView>
+  );
+  // Leave UIKit's presentation slot free for the native menu and option sheets.
+  if (Platform.OS === "ios") {
+    return (
+      <Animated.View
+        accessibilityViewIsModal
+        entering={SlideInDown.duration(250)}
+        style={StyleSheet.absoluteFill}
+      >
+        {content}
+      </Animated.View>
+    );
+  }
   return (
     <Modal
       animationType="slide"
@@ -113,34 +152,7 @@ export const Composer = (props: Props) => {
         close.current();
       }}
     >
-      <GestureHandlerRootView style={styles.overlay}>
-        {target.kind === "draft" && !saved.data ? (
-          <View
-            style={[styles.loading, { backgroundColor: colors.background }]}
-          >
-            {saved.isError ? (
-              <>
-                <Text style={{ color: colors.text }}>
-                  {mailErrorMessage(saved.error, "Could not open this draft.")}
-                </Text>
-                <Action
-                  label="Try again"
-                  onPress={() => void saved.refetch()}
-                />
-              </>
-            ) : (
-              <ActivityIndicator color={colors.primary} />
-            )}
-            <Action label="Close" secondary onPress={onClose} />
-          </View>
-        ) : (
-          <Editor
-            {...props}
-            initial={target.kind === "draft" ? saved.data : undefined}
-            close={close}
-          />
-        )}
-      </GestureHandlerRootView>
+      {content}
     </Modal>
   );
 };
@@ -184,7 +196,10 @@ const Editor = ({
   const [uncertain, setUncertain] = useState<"send" | "schedule">();
   const selection = useRef<{ start: number; end: number } | null>(null);
   const messageInput = useRef<ComponentRef<typeof TextInput>>(null);
-  const { canSend } = mailbox.capabilities;
+  const reconnect = mailbox.connectionStatus === "needs_reconnect";
+  const canSend = !reconnect && mailbox.capabilities.canSend;
+  const [plainText, setPlainText] = useState(false);
+  const protectFormatting = original.richText === true && !plainText;
   const [picking, setPicking] = useState(false);
   const locked = useRef(false);
   const dirty = draft.saveStatus === "dirty";
@@ -273,6 +288,7 @@ const Editor = ({
   const resumeEditing = (message: string, restored?: typeof original) => {
     if (restored) {
       setOriginal(restored);
+      setPlainText(false);
       setCopy(
         Boolean(restored.draft.recipients.cc || restored.draft.recipients.bcc)
       );
@@ -723,7 +739,7 @@ const Editor = ({
       onClose();
       return;
     }
-    if (invalidSender) {
+    if (canSend && invalidSender) {
       setError("Correct or clear the From address to save your draft.");
       return;
     }
@@ -895,10 +911,7 @@ const Editor = ({
     ? (["to", "cc", "bcc"] as const)
     : (["to"] as const);
   return (
-    <KeyboardAvoidingView
-      style={styles.fill}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <KeyboardAvoidingView style={styles.fill} behavior="padding">
       <Pressable
         style={StyleSheet.absoluteFill}
         accessibilityRole="button"
@@ -1026,6 +1039,16 @@ const Editor = ({
               </Text>
             )}
           </View>
+          {original.recipientsUnavailable === true &&
+            !draft.recipients.to.trim() && (
+              <Text
+                accessibilityRole="alert"
+                style={[styles.error, { color: colors.danger }]}
+              >
+                The addresses could not be restored. Re-enter them before
+                sending.
+              </Text>
+            )}
           {recipientFields.map((field) => (
             <View key={field} style={styles.row}>
               <Text style={[styles.recipient, { color: colors.muted }]}>
@@ -1082,11 +1105,26 @@ const Editor = ({
               edit({ subject });
             }}
           />
+          {protectFormatting && editable && (
+            <View>
+              <Text style={{ color: colors.muted }}>
+                Editing this message will remove formatting, links and inline
+                image placement from the saved draft.
+              </Text>
+              <Action
+                secondary
+                label="Edit as plain text"
+                onPress={() => {
+                  setPlainText(true);
+                }}
+              />
+            </View>
+          )}
           <TextInput
             accessibilityLabel="Message"
             ref={messageInput}
             multiline
-            editable={editable}
+            editable={editable && !protectFormatting}
             placeholder="Write a message"
             placeholderTextColor={colors.muted}
             scrollEnabled={false}
@@ -1145,6 +1183,18 @@ const Editor = ({
             </View>
           ))}
         </ScrollView>
+        {reconnect && (
+          <Action
+            label="Reconnect to keep editing"
+            onPress={() => {
+              openWeb({
+                mailboxId,
+                organizationId: mailbox.organizationId ?? undefined,
+                tab: "mailboxes",
+              });
+            }}
+          />
+        )}
         {conflict || error ? (
           <Text
             accessibilityRole="alert"
@@ -1202,11 +1252,29 @@ const Editor = ({
                   disabled={busy}
                   edit={edit}
                   schedule={submit}
-                  insert={(text) => {
+                  insert={(template) => {
+                    if (protectFormatting) {
+                      setError(
+                        "Choose Edit as plain text before inserting a snippet."
+                      );
+                      return;
+                    }
                     const { bodyText } = draft;
+                    // Legacy replies may include the sender's own markers. Resolve only the new text.
+                    const legacy = Boolean(
+                      draft.draftAnchor && !original.quote
+                    );
+                    const snippet = legacy
+                      ? resolveSnippetVariables(
+                          template,
+                          getSnippetContext(mailbox, draft)
+                        )
+                      : undefined;
+                    const text = snippet?.text ?? template;
+                    const position = legacy ? 0 : bodyText.length;
                     const { start: from, end: to } = selection.current ?? {
-                      end: bodyText.length,
-                      start: bodyText.length,
+                      end: position,
+                      start: position,
                     };
                     edit({
                       bodyText:
@@ -1216,6 +1284,11 @@ const Editor = ({
                       end: from + text.length,
                       start: from + text.length,
                     };
+                    if (snippet && snippet.fields.length > 0) {
+                      setError(
+                        `Fill in ${snippet.fields.map(getSnippetFieldLabel).join(", ")} before sending.`
+                      );
+                    }
                   }}
                 />
               )}

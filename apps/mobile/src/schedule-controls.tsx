@@ -2,7 +2,8 @@ import { Text, IconButton, useColors } from "@quieter/ui-native";
 import DateTimePicker, {
   DateTimePickerAndroid,
 } from "@react-native-community/datetimepicker";
-import type { ReactNode } from "react";
+import { createContext, useContext, useImperativeHandle, useRef } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -64,53 +65,76 @@ const styles = StyleSheet.create({
   text: { fontSize: 15, lineHeight: 22 },
   title: { flex: 1, fontSize: 20, fontWeight: "500", lineHeight: 26 },
 });
-export const Sheet = ({ children, close, title, busy = false }: SheetProps) => {
-  const colors = useColors();
-  const insets = useSafeAreaInsets();
+const SheetClose = createContext<RefObject<(() => void) | null> | null>(null);
+
+// UIKit needs a single presentation while a picker, details and editor swap.
+export const SheetFlow = ({ children }: { children: ReactNode }) => {
+  const close = useRef<() => void>(null);
   return (
     <Modal
       transparent
       animationType="slide"
       onRequestClose={() => {
-        if (!busy) {
-          close();
-        }
+        close.current?.();
       }}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={[styles.backdrop, { paddingTop: insets.top }]}
+      <SheetClose.Provider value={close}>{children}</SheetClose.Provider>
+    </Modal>
+  );
+};
+
+export const Sheet = ({ children, close, title, busy = false }: SheetProps) => {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const flow = useContext(SheetClose);
+  const dismiss = () => {
+    if (!busy) {
+      close();
+    }
+  };
+  useImperativeHandle(flow, () => dismiss);
+  const content = (
+    <KeyboardAvoidingView
+      behavior="padding"
+      style={[styles.backdrop, { paddingTop: insets.top }]}
+    >
+      <View
+        accessibilityViewIsModal
+        style={[
+          styles.sheet,
+          {
+            backgroundColor: colors.background,
+            paddingBottom: Math.max(16, insets.bottom),
+          },
+        ]}
       >
-        <View
-          accessibilityViewIsModal
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.background,
-              paddingBottom: Math.max(16, insets.bottom),
-            },
-          ]}
-        >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-          <View style={styles.header}>
-            <Text
-              accessibilityRole="header"
-              style={[styles.title, { color: colors.text }]}
-              numberOfLines={3}
-            >
-              {title}
-            </Text>
-            <IconButton
-              name="X"
-              color={colors.muted}
-              label="Close"
-              disabled={busy}
-              onPress={close}
-            />
-          </View>
-          {children}
+        <View style={[styles.handle, { backgroundColor: colors.border }]} />
+        <View style={styles.header}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.title, { color: colors.text }]}
+            numberOfLines={3}
+          >
+            {title}
+          </Text>
+          <IconButton
+            name="X"
+            color={colors.muted}
+            label="Close"
+            disabled={busy}
+            onPress={close}
+          />
         </View>
-      </KeyboardAvoidingView>
+        {children}
+      </View>
+    </KeyboardAvoidingView>
+  );
+  if (flow) {
+    return content;
+  }
+  return (
+    <Modal transparent animationType="slide" onRequestClose={dismiss}>
+      {content}
     </Modal>
   );
 };

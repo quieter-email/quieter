@@ -13,7 +13,18 @@
       "predictiveBackGestureEnabled": true
     },
     "scheme": "com.quieter.mobile",
-    "plugins": ["expo-secure-store", "expo-web-browser"],
+    "plugins": [
+      "expo-secure-store",
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": false,
+          "microphonePermission": false,
+          "photosPermission": false
+        }
+      ]
+    ],
     "icon": "../../logo/01-obsidian/profile-mark.png"
   }
 }

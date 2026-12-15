@@ -9,6 +9,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -21,11 +22,18 @@ import {
   View,
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { Path, Svg } from "react-native-svg";
 
+import { clearAttachments } from "./attachment-cache";
+import { Composer } from "./compose";
+import type { ComposeDelivery, ComposeTarget } from "./compose-model";
 import type { MobileClient } from "./data";
-import { clearExpiredAttachments } from "./reader-attachment";
+import { SendNotice } from "./send-notice";
 import { mobileAPIOrigin, useMobileSession } from "./session";
 import { openWeb } from "./settings-links";
 import { Workspace } from "./workspace";
@@ -113,11 +121,28 @@ const Account = ({
   session: Session;
 }) => {
   const colors = useColors();
-  const [selectedId, setSelectedId] = useState<string>();
+  const insets = useSafeAreaInsets();
+  const [selection, setSelection] = useState<{
+    id: string;
+    unified: boolean;
+  }>();
+  const [compose, setCompose] = useState<{
+    mailboxId: string;
+    target: ComposeTarget;
+  }>();
+  const [deliveries, setDeliveries] = useState<ComposeDelivery[]>([]);
   const manifest = useQuery(
     client.orpc.mail.listMailboxes.queryOptions({
       input: undefined,
       ...mailboxRefreshOptions,
+      refetchOnWindowFocus: ({ state }) =>
+        (state.data?.groups ?? []).some((group) =>
+          group.mailboxes.some(
+            (item) => item.connectionStatus === "needs_reconnect"
+          )
+        )
+          ? "always"
+          : mailboxRefreshOptions.refetchOnWindowFocus,
     })
   );
   const accounts =
@@ -126,14 +151,31 @@ const Account = ({
     (item) => item.provider !== "api" && !item.archived
   );
   const transactionAccount = accounts.find((item) => item.provider === "api");
+  const owners = new Map(mailboxes.map((mailbox) => [mailbox.id, mailbox]));
+  const composeMailbox = compose && owners.get(compose.mailboxId);
+  if (compose && !composeMailbox) {
+    setCompose(undefined);
+  }
+  const pending = deliveries.flatMap((delivery) => {
+    const mailbox = owners.get(delivery.mailboxId);
+    return mailbox ? [{ delivery, mailbox }] : [];
+  });
+  if (pending.length !== deliveries.length) {
+    setDeliveries(pending.map(({ delivery }) => delivery));
+  }
   const active =
-    mailboxes.find((item) => item.id === selectedId) ??
+    (selection && owners.get(selection.id)) ??
     mailboxes.find((item) => item.id === manifest.data?.defaultMailboxId) ??
     mailboxes.find((item) => item.connectionStatus === "connected") ??
     mailboxes.at(0);
-  if (active && active.id !== selectedId) {
-    setSelectedId(active.id);
+  if (active && active.id !== selection?.id) {
+    setSelection({
+      id: active.id,
+      unified:
+        selection === undefined && manifest.data?.defaultMailboxId === null,
+    });
   }
+  let content: ReactNode;
   if (!active || active.connectionStatus === "needs_reconnect") {
     const needsSetup = !manifest.isError && !manifest.isPending;
     const consoleOnly = !active && !!transactionAccount;
@@ -141,7 +183,7 @@ const Account = ({
       ? "Transactional email is in Console"
       : "Connect a mailbox";
     const setupTitle = active ? "Reconnect your mailbox" : connectTitle;
-    return (
+    content = (
       <SafeAreaView style={styles.center}>
         {manifest.isPending ? (
           <ActivityIndicator color={colors.primary} />
@@ -187,7 +229,7 @@ const Account = ({
                   label={item.emailAddress}
                   secondary
                   onPress={() => {
-                    setSelectedId(item.id);
+                    setSelection({ id: item.id, unified: false });
                   }}
                 />
               ))}
@@ -205,16 +247,71 @@ const Account = ({
         )}
       </SafeAreaView>
     );
+  } else {
+    content = (
+      <Workspace
+        key={active.id}
+        client={client}
+        composing={!!compose}
+        initialAllInboxes={selection?.unified === true}
+        mailbox={active}
+        mailboxes={mailboxes}
+        onCompose={(mailboxId, target) => {
+          setCompose({ mailboxId, target });
+        }}
+        selectMailbox={(id) => {
+          setSelection({ id, unified: false });
+        }}
+        signOut={session.signOut}
+      />
+    );
   }
   return (
-    <Workspace
-      key={active.id}
-      client={client}
-      mailbox={active}
-      mailboxes={mailboxes}
-      selectMailbox={setSelectedId}
-      signOut={session.signOut}
-    />
+    <>
+      {content}
+      {compose && composeMailbox && (
+        <Composer
+          key={`composer-${composeMailbox.id}`}
+          client={client}
+          mailbox={composeMailbox}
+          target={compose.target}
+          onClose={() => {
+            setCompose((current) =>
+              current === compose ? undefined : current
+            );
+          }}
+          onSent={(delivery) => {
+            if (delivery.mailboxId === compose.mailboxId) {
+              setDeliveries((current) => [...current, delivery]);
+            }
+          }}
+        />
+      )}
+      {pending.map(({ delivery, mailbox }, position) => (
+        <SendNotice
+          key={JSON.stringify([delivery.mailboxId, delivery.sendOperationId])}
+          client={client}
+          mailboxAddress={mailbox.emailAddress}
+          delivery={delivery}
+          visible={!compose && position === pending.length - 1}
+          bottom={Math.max(insets.bottom, 12) + 76}
+          restore={(draftId) => {
+            setCompose(
+              (current) =>
+                current ?? {
+                  mailboxId: delivery.mailboxId,
+                  target: { draftId, kind: "draft" },
+                }
+            );
+          }}
+          close={() => {
+            setDeliveries((current) =>
+              current.filter((entry) => entry !== delivery)
+            );
+          }}
+        />
+      ))}
+    </>
   );
 };
 
@@ -228,7 +325,7 @@ export const App = () => {
     }
   }, [session.client, session.error]);
   useEffect(() => {
-    clearExpiredAttachments();
+    clearAttachments("expired");
     const subscription = AppState.addEventListener("change", (state) => {
       focusManager.setFocused(state === "active");
     });

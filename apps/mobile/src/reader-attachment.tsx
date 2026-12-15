@@ -21,29 +21,12 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { clearAttachments } from "./attachment-cache";
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
 import { ReaderInvitation } from "./reader-invitation";
 import { PdfPreview, pdfRenderer } from "./reader-pdf";
 import { readBlobBytes } from "./reader-response";
-
-// Shared files and Quick Look previews can outlive the presenting screen.
-export const clearExpiredAttachments = () => {
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  try {
-    for (const entry of Paths.cache.list()) {
-      if (
-        entry instanceof Directory &&
-        /^quieter-attachment-[a-f0-9-]{36}$/iu.test(entry.name) &&
-        (entry.info().modificationTime ?? Infinity) < cutoff
-      ) {
-        entry.delete();
-      }
-    }
-  } catch {
-    // The OS may evict cache entries during cleanup.
-  }
-};
 
 export const AttachmentRow = ({
   attachment,
@@ -136,7 +119,7 @@ export const AttachmentRow = ({
         Paths.cache,
         `quieter-attachment-${randomUUID()}`
       );
-      clearExpiredAttachments();
+      clearAttachments("expired");
       directory.create();
       let keep = false;
       try {

@@ -38,11 +38,8 @@ import {
   useCalendarData,
 } from "./calendar-data";
 import type { CalendarEvent, CalendarView } from "./calendar-data";
-import {
-  CalendarAccess,
-  CalendarEditor,
-  CalendarEventSheet,
-} from "./calendar-events";
+import { CalendarAccess, CalendarEventSheet } from "./calendar-events";
+import type { CalendarEventMode } from "./calendar-events";
 import { ViewMenu } from "./calendar-menu";
 import {
   CalendarAgenda,
@@ -62,10 +59,8 @@ type CalendarProps = {
 };
 
 type CalendarScreen =
-  | { kind: "event"; event: CalendarEvent }
+  | CalendarEventMode
   | { kind: "overlap"; events: CalendarEvent[] }
-  | { kind: "edit"; event: CalendarEvent }
-  | { kind: "create"; start: Date }
   | { kind: "calendars" };
 
 const CalendarWorkspace = ({
@@ -507,58 +502,26 @@ const CalendarWorkspace = ({
           </ScrollView>
         </Sheet>
       )}
-      {sheet?.kind === "overlap" && (
-        <Sheet
-          title={`${sheet.events.length} events`}
-          close={() => {
-            setSheet(undefined);
-          }}
-        >
-          <CalendarAgenda
-            days={[
-              {
-                date,
-                events: sheet.events,
-                key: calendarDateKey(date),
-              },
-            ]}
-            today={today}
-            open={openEvents}
-          />
-        </Sheet>
-      )}
-      {sheet?.kind === "event" && (
+      {sheet && sheet.kind !== "calendars" && (
         <CalendarEventSheet
           client={client}
           mailboxId={mailboxId}
-          event={sheet.event}
-          calendarName={
-            data.available.find(
-              (calendar) => calendarKey(calendar) === calendarKey(sheet.event)
-            )?.name
+          mode={
+            sheet.kind === "overlap"
+              ? { kind: "choose", title: `${sheet.events.length} events` }
+              : sheet
           }
           online={online}
-          close={() => {
-            setSheet(undefined);
-          }}
-          edit={(event) => {
-            setSheet({ event, kind: "edit" });
-          }}
-        />
-      )}
-      {(sheet?.kind === "create" || sheet?.kind === "edit") && (
-        <CalendarEditor
-          client={client}
-          mailboxId={mailboxId}
-          mode={sheet}
-          online={online}
-          calendars={data.writable}
+          sources={data}
           close={() => {
             setSheet(
               sheet.kind === "edit"
                 ? { event: sheet.event, kind: "event" }
                 : undefined
             );
+          }}
+          edit={(event) => {
+            setSheet({ event, kind: "edit" });
           }}
           saved={(event, eventDate) => {
             if (event) {
@@ -572,7 +535,21 @@ const CalendarWorkspace = ({
             setSearchDraft("");
             setSearchOpen(false);
           }}
-        />
+        >
+          {sheet.kind === "overlap" && (
+            <CalendarAgenda
+              days={[
+                {
+                  date,
+                  events: sheet.events,
+                  key: calendarDateKey(date),
+                },
+              ]}
+              today={today}
+              open={openEvents}
+            />
+          )}
+        </CalendarEventSheet>
       )}
     </View>
   );

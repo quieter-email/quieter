@@ -14,15 +14,11 @@ import {
   calendarQueryKey,
   useCalendarSources,
 } from "./calendar-data";
-import type { CalendarEvent, CalendarSummary } from "./calendar-data";
-import {
-  CalendarAccess,
-  CalendarEditor,
-  CalendarEventSheet,
-} from "./calendar-events";
+import type { CalendarSummary } from "./calendar-data";
+import { CalendarAccess, CalendarEventSheet } from "./calendar-events";
+import type { CalendarEventMode } from "./calendar-events";
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
-import { Sheet } from "./schedule-controls";
 import { SettingsRow } from "./settings-components";
 
 const styles = StyleSheet.create({
@@ -52,7 +48,7 @@ export const ReaderInvitation = ({
     forInvitation: true,
     mailboxId,
   });
-  const [editing, setEditing] = useState<CalendarEvent>();
+  const [mode, setMode] = useState<CalendarEventMode>();
   const format = useCalendarFormat(client);
   const add = useMutation({
     mutationFn: async ({ calendarId, connectionId }: CalendarSummary) =>
@@ -75,110 +71,102 @@ export const ReaderInvitation = ({
         result.event
       );
       void client.queryClient.invalidateQueries(calendarEventQueries(result));
+      let notice = "Added to your calendar.";
+      if (result.outcome === "already-present") {
+        notice = "This event is already in your calendar.";
+      } else if (result.outcome === "update-available") {
+        notice =
+          "This invitation differs from your saved event. Your calendar hasn’t changed.";
+      }
+      setMode({ event: result.event, kind: "event", notice });
     },
   });
-  if (editing) {
-    return (
-      <CalendarFormat value={format}>
-        <CalendarEditor
-          calendars={sources.writable}
-          client={client}
-          close={() => {
-            setEditing(undefined);
-          }}
-          mailboxId={mailboxId}
-          mode={{ event: editing, kind: "edit" }}
-          online={online}
-          saved={close}
-        />
-      </CalendarFormat>
-    );
-  }
-  if (add.isSuccess) {
-    const { event, outcome } = add.data;
-    let notice = "Added to your calendar.";
-    if (outcome === "already-present") {
-      notice = "This event is already in your calendar.";
-    } else if (outcome === "update-available") {
-      notice =
-        "This invitation differs from your saved event. Your calendar hasn’t changed.";
-    }
-    return (
-      <CalendarFormat value={format}>
-        <CalendarEventSheet
-          calendarName={add.variables.name}
-          client={client}
-          close={close}
-          edit={setEditing}
-          event={event}
-          mailboxId={mailboxId}
-          notice={notice}
-          online={online}
-        />
-      </CalendarFormat>
-    );
-  }
   return (
-    <Sheet title="Add to calendar" close={close} busy={add.isPending}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.message, { color: colors.muted }]}>
-          {attachment.fileName}
-        </Text>
-        {!online && (
-          <Text style={{ color: colors.muted }}>
-            Reconnect to add this invitation.
+    <CalendarFormat value={format}>
+      <CalendarEventSheet
+        client={client}
+        mailboxId={mailboxId}
+        mode={mode ?? { kind: "choose", title: "Add to calendar" }}
+        online={online}
+        sources={sources}
+        edit={(event) => {
+          setMode({ event, kind: "edit" });
+        }}
+        close={() => {
+          if (mode?.kind === "edit") {
+            setMode({ event: mode.event, kind: "event" });
+          } else {
+            close();
+          }
+        }}
+        saved={(event) => {
+          if (event) {
+            setMode({ event, kind: "event" });
+          } else {
+            close();
+          }
+        }}
+      >
+        <ScrollView contentContainerStyle={styles.content}>
+          <Text style={[styles.message, { color: colors.muted }]}>
+            {attachment.fileName}
           </Text>
-        )}
-        {online && sources.loading && (
-          <ActivityIndicator
-            color={colors.muted}
-            accessibilityLabel="Loading calendars"
-          />
-        )}
-        {sources.writable.map((calendar) => (
-          <SettingsRow
-            key={calendarKey(calendar)}
-            icon="CalendarDays"
-            disabled={!online || add.isPending}
-            label={calendar.name}
-            subtitle={
-              add.isPending &&
-              calendarKey(add.variables) === calendarKey(calendar)
-                ? "Adding invitation…"
-                : calendar.accountLabel
-            }
-            onPress={() => {
-              add.mutate(calendar);
-            }}
-          />
-        ))}
-        {add.isError && (
-          <Text accessibilityRole="alert" style={{ color: colors.danger }}>
-            {mailErrorMessage(
-              add.error,
-              "Couldn’t add the invitation. Please try again."
-            )}
-          </Text>
-        )}
-        {online && sources.problem && (
-          <Action
-            secondary
-            label="Retry loading calendars"
-            disabled={add.isPending}
-            onPress={() => {
-              sources.retry();
-            }}
-          />
-        )}
-        {online && !sources.loading && !add.isPending && (
-          <CalendarAccess
-            client={client}
-            mailboxId={mailboxId}
-            issues={sources.accessIssues}
-            showConnect={!sources.problem && sources.writable.length === 0}
-          />
-        )}
-      </ScrollView>
-    </Sheet>
+          {!online && (
+            <Text style={{ color: colors.muted }}>
+              Reconnect to add this invitation.
+            </Text>
+          )}
+          {online && sources.loading && (
+            <ActivityIndicator
+              color={colors.muted}
+              accessibilityLabel="Loading calendars"
+            />
+          )}
+          {sources.writable.map((calendar) => (
+            <SettingsRow
+              key={calendarKey(calendar)}
+              icon="CalendarDays"
+              disabled={!online || add.isPending}
+              label={calendar.name}
+              subtitle={
+                add.isPending &&
+                calendarKey(add.variables) === calendarKey(calendar)
+                  ? "Adding invitation…"
+                  : calendar.accountLabel
+              }
+              onPress={() => {
+                add.mutate(calendar);
+              }}
+            />
+          ))}
+          {add.isError && (
+            <Text accessibilityRole="alert" style={{ color: colors.danger }}>
+              {mailErrorMessage(
+                add.error,
+                "Couldn’t add the invitation. Please try again."
+              )}
+            </Text>
+          )}
+          {online && sources.problem && (
+            <Action
+              secondary
+              label="Retry loading calendars"
+              disabled={add.isPending}
+              onPress={() => {
+                sources.retry();
+              }}
+            />
+          )}
+          {online && !sources.loading && !add.isPending && (
+            <CalendarAccess
+              client={client}
+              mailboxId={mailboxId}
+              issues={sources.accessIssues}
+              showConnect={!sources.problem && sources.writable.length === 0}
+            />
+          )}
+        </ScrollView>
+      </CalendarEventSheet>
+    </CalendarFormat>
   );
 };

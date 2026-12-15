@@ -2,7 +2,13 @@ import { IconButton, Text, useColors } from "@quieter/ui-native";
 import { requireOptionalNativeModule } from "expo";
 import { File } from "expo-file-system";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Image, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  Image,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 
 type RenderedPage = { count: number; uri: string; thumbnail?: string };
 export const pdfRenderer = requireOptionalNativeModule<{
@@ -17,6 +23,8 @@ export const PdfPreview = ({
   onThumbnail: (thumbnail: string) => void;
 }) => {
   const colors = useColors();
+  const [zoom, setZoom] = useState(false);
+  const [frame, setFrame] = useState({ height: 0, width: 0 });
   const [index, setIndex] = useState(0);
   const [page, setPage] = useState<
     (RenderedPage & { index: number }) | "failed"
@@ -70,21 +78,55 @@ export const PdfPreview = ({
   const label = `Page ${page.index + 1} of ${page.count}`;
   return (
     <>
-      {loading ? (
-        <ActivityIndicator style={styles.page} color={colors.muted} />
-      ) : (
-        <Image
-          accessibilityLabel={label}
-          resizeMode="contain"
-          source={{ uri: page.uri }}
-          style={styles.page}
-          onError={() => {
-            setPage("failed");
+      <View
+        style={styles.page}
+        onLayout={({ nativeEvent }) => {
+          const { height, width } = nativeEvent.layout;
+          setFrame({ height, width });
+        }}
+      >
+        {loading ? (
+          <ActivityIndicator style={styles.page} color={colors.muted} />
+        ) : (
+          <ScrollView
+            key={page.index}
+            horizontal
+            nestedScrollEnabled
+            scrollEnabled={zoom}
+            contentContainerStyle={styles.center}
+          >
+            <ScrollView
+              nestedScrollEnabled
+              scrollEnabled={zoom}
+              contentContainerStyle={styles.center}
+            >
+              <Image
+                accessibilityLabel={label}
+                resizeMode="contain"
+                source={{ uri: page.uri }}
+                style={
+                  zoom
+                    ? { height: frame.height * 2.5, width: frame.width * 2.5 }
+                    : frame
+                }
+                onError={() => {
+                  setPage("failed");
+                }}
+              />
+            </ScrollView>
+          </ScrollView>
+        )}
+      </View>
+      <View style={styles.pager}>
+        <IconButton
+          label={zoom ? "Fit page" : "Zoom in"}
+          name={zoom ? "Minimize2" : "Maximize2"}
+          disabled={loading}
+          onPress={() => {
+            setZoom(!zoom);
           }}
         />
-      )}
-      {page.count > 1 && (
-        <View style={styles.pager}>
+        {page.count > 1 && (
           <IconButton
             label="Previous page"
             name="ChevronLeft"
@@ -93,9 +135,11 @@ export const PdfPreview = ({
               setIndex(index - 1);
             }}
           />
-          <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>
-            {label}
-          </Text>
+        )}
+        <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>
+          {label}
+        </Text>
+        {page.count > 1 && (
           <IconButton
             label="Next page"
             name="ChevronRight"
@@ -104,13 +148,14 @@ export const PdfPreview = ({
               setIndex(index + 1);
             }}
           />
-        </View>
-      )}
+        )}
+      </View>
     </>
   );
 };
 
 const styles = StyleSheet.create({
+  center: { flexGrow: 1, justifyContent: "center" },
   page: { flex: 1 },
   pager: {
     alignItems: "center",

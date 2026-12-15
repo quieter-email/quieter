@@ -17,7 +17,9 @@ class PdfPageService : Service() {
       ParcelFileDescriptor.AutoCloseOutputStream(destination).use { output ->
         source.use {
           PdfRenderer(source).use { document ->
-            val result = Bundle().apply { putInt("count", document.pageCount) }
+            val count = document.pageCount
+            require(index in 0 until count) { "Invalid PDF page" }
+            val result = Bundle().apply { putInt("count", count) }
             document.openPage(index).use { page ->
               require(page.width > 0 && page.height > 0)
               // Bound the uncompressed ARGB surface to 16 MiB, even for poster-sized pages.

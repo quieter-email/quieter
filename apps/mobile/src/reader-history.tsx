@@ -9,6 +9,7 @@ import {
 import type { RouterInputs, RouterOutputs } from "@quieter/orpc-client";
 import { Action, Text, TextInput, useColors } from "@quieter/ui-native";
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
+import type { ComponentProps } from "react";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -23,7 +24,7 @@ import { ProfileAvatar } from "./profile-avatar";
 import { mailErrorMessage } from "./reader-error";
 import { ReaderPanel } from "./reader-panel";
 import { ReminderEditor } from "./reminders";
-import { Sheet } from "./schedule-controls";
+import { Sheet, SheetFlow } from "./schedule-controls";
 import { SettingsRow } from "./settings-components";
 
 type HistoryPage = RouterOutputs["correspondentHistory"]["list"];
@@ -141,7 +142,10 @@ const EditNote = ({
   );
 };
 
+type HistoryEdit = { note: Note } | { reminder: Reminder };
+
 const HistoryRows = ({
+  setEditing,
   client,
   close,
   mailboxId,
@@ -150,13 +154,12 @@ const HistoryRows = ({
   correspondentEmail,
   section,
 }: HistoryProps & {
+  setEditing: (next: HistoryEdit) => void;
   correspondentEmail: string;
   section: HistoryPage["section"];
 }) => {
   const colors = useColors();
-  const [editing, setEditing] = useState<
-    { note: Note } | { reminder: Reminder }
-  >();
+
   const history = useInfiniteQuery({
     gcTime: 0,
     getNextPageParam: (last: HistoryPage, _pages, _lastParam, params) =>
@@ -253,10 +256,6 @@ const HistoryRows = ({
   const commitments = pages.flatMap((page) =>
     page.section === "commitments" ? page.items : []
   );
-  const finishEdit = () => {
-    setEditing(undefined);
-    void history.refetch();
-  };
   return (
     <ScrollView contentContainerStyle={styles.content}>
       {history.isFetching && (
@@ -380,28 +379,11 @@ const HistoryRows = ({
           onPress={() => void history.fetchNextPage()}
         />
       )}
-      {history.data &&
-        editing &&
-        ("note" in editing ? (
-          <EditNote
-            note={editing.note}
-            mailboxId={mailboxId}
-            client={client}
-            close={finishEdit}
-          />
-        ) : (
-          <ReminderEditor
-            mailboxId={mailboxId}
-            client={client}
-            reminder={editing.reminder}
-            close={finishEdit}
-          />
-        ))}
     </ScrollView>
   );
 };
 
-export const ReaderHistory = ({
+const HistoryFlow = ({
   contacts,
   messages,
   ...props
@@ -409,6 +391,7 @@ export const ReaderHistory = ({
   contacts: ReturnType<typeof getHistoryCorrespondents>;
   messages: MessageListItem[];
 }) => {
+  const [editing, setEditing] = useState<HistoryEdit>();
   const [email, setEmail] = useState(
     contacts.length === 1 ? contacts[0].email : undefined
   );
@@ -452,6 +435,26 @@ export const ReaderHistory = ({
       </Sheet>
     );
   }
+  if (editing) {
+    const finish = () => {
+      setEditing(undefined);
+    };
+    return "note" in editing ? (
+      <EditNote
+        note={editing.note}
+        mailboxId={props.mailboxId}
+        client={props.client}
+        close={finish}
+      />
+    ) : (
+      <ReminderEditor
+        mailboxId={props.mailboxId}
+        client={props.client}
+        reminder={editing.reminder}
+        close={finish}
+      />
+    );
+  }
   return (
     <ReaderPanel
       title="Contact history"
@@ -473,6 +476,7 @@ export const ReaderHistory = ({
       }
     >
       <HistoryRows
+        setEditing={setEditing}
         key={section}
         {...props}
         section={section}
@@ -481,6 +485,12 @@ export const ReaderHistory = ({
     </ReaderPanel>
   );
 };
+
+export const ReaderHistory = (props: ComponentProps<typeof HistoryFlow>) => (
+  <SheetFlow>
+    <HistoryFlow {...props} />
+  </SheetFlow>
+);
 
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 12 },

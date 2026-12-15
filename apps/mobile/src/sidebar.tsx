@@ -129,7 +129,6 @@ export const Sidebar = ({
     (label) => label.visible && label.type === "user"
   );
   const current = location.view === "mail" ? location : undefined;
-  const combined = mailboxes.length > 1;
   const preferences = useQuery(
     client.orpc.accountPreferences.get.queryOptions({ enabled: visible })
   );
@@ -212,16 +211,14 @@ export const Sidebar = ({
                 <Action label="Compose" icon="SquarePen" onPress={compose} />
               </View>
             )}
-            {combined && (
-              <Row
-                icon="Mails"
-                label="All inboxes"
-                selected={location.view === "unified"}
-                onPress={() => {
-                  navigate({ view: "unified" });
-                }}
-              />
-            )}
+            <Row
+              icon="Mails"
+              label="All inboxes"
+              selected={location.view === "unified"}
+              onPress={() => {
+                navigate({ view: "unified" });
+              }}
+            />
             {folders.map(({ id, title, icon }, index) => {
               if (
                 (index >= 5 && !expanded && id !== current?.folder) ||

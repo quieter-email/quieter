@@ -336,6 +336,8 @@ export const useCalendarSources = ({
   };
 };
 
+export type CalendarSources = ReturnType<typeof useCalendarSources>;
+
 export const useCalendarData = ({
   client,
   mailboxId,

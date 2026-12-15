@@ -37,6 +37,8 @@ export type ComposeTarget =
   | { kind: ComposeAction; message: MessageListItem };
 
 type ComposeModel = {
+  richText?: boolean;
+  recipientsUnavailable?: boolean;
   draft: ComposeDraft;
   quote?: { html: string; text: string };
 };
@@ -217,6 +219,13 @@ export const restoreComposeModel = (
       updatedAt: Date.now(),
     },
     quote: split?.quote,
+    recipientsUnavailable:
+      "recipientsUnavailable" in saved && saved.recipientsUnavailable,
+    richText: Boolean(
+      (split?.bodyHtml ?? saved.bodyHtml) &&
+      (split?.bodyHtml ?? saved.bodyHtml) !==
+        textToComposeBodyHtml(split?.bodyText ?? bodyText)
+    ),
   };
 };
 

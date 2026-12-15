@@ -19,8 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AllInboxes } from "./all-inboxes";
 import { Assistant } from "./assistant";
 import { Calendar } from "./calendar";
-import { Composer } from "./compose";
-import type { ComposeDelivery, ComposeTarget } from "./compose-model";
+import type { ComposeTarget } from "./compose-model";
 import type { MobileClient } from "./data";
 import { Files } from "./files";
 import { Mail } from "./mail";
@@ -30,7 +29,6 @@ import type { SearchState } from "./mail-search";
 import { MailTools } from "./mail-tools";
 import { ConversationReader } from "./reader";
 import { Reminders } from "./reminders";
-import { SendNotice } from "./send-notice";
 import { Settings } from "./settings";
 import { Sidebar } from "./sidebar";
 import type { Location, Mailbox } from "./sidebar";
@@ -55,12 +53,18 @@ const enter = FadeInRight.duration(180).reduceMotion(ReduceMotion.System);
 
 export const Workspace = ({
   client,
+  composing,
+  initialAllInboxes,
+  onCompose,
   mailbox,
   mailboxes,
   selectMailbox,
   signOut,
 }: {
   client: MobileClient;
+  composing: boolean;
+  initialAllInboxes: boolean;
+  onCompose: (mailboxId: string, target: ComposeTarget) => void;
   mailbox: Mailbox;
   mailboxes: Mailbox[];
   selectMailbox: (id: string) => void;
@@ -75,12 +79,16 @@ export const Workspace = ({
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(
     () => new Set(["Mail"])
   );
-  const [location, setLocation] = useState<Location>({
-    folder: mailbox.capabilities.categories.includes("inbox")
-      ? "inbox"
-      : (mailbox.capabilities.categories[0] ?? "all"),
-    view: "mail",
-  });
+  const [location, setLocation] = useState<Location>(
+    initialAllInboxes
+      ? { view: "unified" }
+      : {
+          folder: mailbox.capabilities.categories.includes("inbox")
+            ? "inbox"
+            : (mailbox.capabilities.categories[0] ?? "all"),
+          view: "mail",
+        }
+  );
   const [page, setPage] = useState<
     "settings" | "billing" | "reminders" | "tools"
   >();
@@ -104,11 +112,6 @@ export const Workspace = ({
       setBaseReading(next);
     }
   };
-  const [compose, setCompose] = useState<{
-    mailboxId: string;
-    target: ComposeTarget;
-  }>();
-  const [deliveries, setDeliveries] = useState<ComposeDelivery[]>([]);
   const [keyboard, setKeyboard] = useState(false);
   const mailboxId = mailbox.id;
   const mailboxName = mailbox.displayName || mailbox.emailAddress;
@@ -117,18 +120,14 @@ export const Workspace = ({
       (item) => item.id === id && item.connectionStatus === "connected"
     );
   const readerMailbox = owner(reading?.mailboxId);
-  const composeMailbox = owner(compose?.mailboxId);
   const lookupMailbox = owner(lookup?.mailboxId);
   if (reading && !readerMailbox) {
     setReading(undefined);
   }
-  if (compose && !composeMailbox) {
-    setCompose(undefined);
-  }
   if (lookup && !lookupMailbox) {
     setLookups([]);
   }
-  const blocked = !!page || !!reading || !!compose || !!lookup || searching;
+  const blocked = !!page || !!reading || composing || !!lookup || searching;
   const bottomInset =
     keyboard || searching
       ? 0
@@ -295,10 +294,10 @@ export const Workspace = ({
         openThread(id, queue, folder, source.id);
       }}
       onCompose={(draftId) => {
-        setCompose({
-          mailboxId: source.id,
-          target: draftId ? { draftId, kind: "draft" } : { kind: "new" },
-        });
+        onCompose(
+          source.id,
+          draftId ? { draftId, kind: "draft" } : { kind: "new" }
+        );
       }}
     />
   );
@@ -356,12 +355,16 @@ export const Workspace = ({
             visible={drawerOpen}
             navigate={navigate}
             selectMailbox={(id) => {
-              closeDrawer();
+              if (id === mailboxId && location.view === "unified") {
+                navigate({ folder: "inbox", view: "mail" });
+              } else {
+                closeDrawer();
+              }
               selectMailbox(id);
             }}
             compose={() => {
               closeDrawer();
-              setCompose({ mailboxId, target: { kind: "new" } });
+              onCompose(mailboxId, { kind: "new" });
             }}
             openSettings={() => {
               closeDrawer();
@@ -501,10 +504,7 @@ export const Workspace = ({
               linkedMessageId={reading.linkedMessageId}
               onOpenThread={openMessage}
               onCompose={(target) => {
-                setCompose({
-                  mailboxId: readerMailbox.id,
-                  target,
-                });
+                onCompose(readerMailbox.id, target);
               }}
               onSearch={(query) => {
                 openLookup({
@@ -533,47 +533,6 @@ export const Workspace = ({
             />
           </Animated.View>
         )}
-        {compose && composeMailbox && (
-          <Composer
-            key={composeMailbox.id}
-            client={client}
-            mailbox={composeMailbox}
-            target={compose.target}
-            onClose={() => {
-              setCompose(undefined);
-            }}
-            onSent={(delivery) => {
-              setDeliveries((current) => [...current, delivery]);
-            }}
-          />
-        )}
-        {deliveries.map((delivery, position) => (
-          <SendNotice
-            key={JSON.stringify([delivery.mailboxId, delivery.sendOperationId])}
-            client={client}
-            delivery={delivery}
-            visible={position === deliveries.length - 1}
-            bottom={Math.max(insets.bottom, 12) + 76}
-            restore={(draftId) => {
-              setCompose(
-                (current) =>
-                  current ?? {
-                    mailboxId: delivery.mailboxId,
-                    target: { draftId, kind: "draft" },
-                  }
-              );
-            }}
-            close={() => {
-              setDeliveries((current) =>
-                current.filter(
-                  (entry) =>
-                    entry.mailboxId !== delivery.mailboxId ||
-                    entry.sendOperationId !== delivery.sendOperationId
-                )
-              );
-            }}
-          />
-        ))}
       </DrawerLayout>
     </MailLabelProvider>
   );

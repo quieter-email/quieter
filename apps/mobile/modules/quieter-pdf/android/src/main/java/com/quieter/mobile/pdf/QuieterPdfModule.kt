@@ -28,10 +28,17 @@ class QuieterPdfModule : Module() {
         val directory = requireNotNull(source.parentFile)
         require(directory.parentFile == appContext.cacheDirectory.canonicalFile)
         require(directory.name.startsWith("quieter-attachment-"))
+        require(index >= 0 && source.isFile && source.length() > 0)
         val destination = File.createTempFile("page-", ".jpg", directory)
         try {
           val context = requireNotNull(appContext.reactContext)
-          val result = renderPage(context, source, index, destination)
+          // A late binder call must never reopen a deleted file after a timeout.
+          val result = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { input ->
+            ParcelFileDescriptor.open(destination, ParcelFileDescriptor.MODE_WRITE_ONLY).use { output ->
+              renderPage(context, input, index, output)
+            }
+          }
+          check(result.getInt("count") > index && destination.length() > 0)
           mapOf(
             "uri" to Uri.fromFile(destination).toString(),
             "count" to result.getInt("count"),
@@ -46,27 +53,39 @@ class QuieterPdfModule : Module() {
   }
 }
 
-private fun renderPage(context: Context, source: File, index: Int, destination: File): Bundle {
+private fun renderPage(
+  context: Context,
+  input: ParcelFileDescriptor,
+  index: Int,
+  output: ParcelFileDescriptor
+): Bundle {
   val renderer = CompletableFuture<IPdfPage>()
+  val page = renderer.thenApplyAsync { service -> service.render(input, index, output) }
   val connection = object : ServiceConnection {
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
       renderer.complete(IPdfPage.Stub.asInterface(binder))
     }
+
     override fun onServiceDisconnected(name: ComponentName) {
-      renderer.completeExceptionally(IllegalStateException("PDF preview stopped"))
+      page.completeExceptionally(IllegalStateException("PDF preview stopped"))
+    }
+
+    override fun onBindingDied(name: ComponentName) {
+      page.completeExceptionally(IllegalStateException("PDF preview connection lost"))
+    }
+
+    override fun onNullBinding(name: ComponentName) {
+      page.completeExceptionally(IllegalStateException("PDF preview unavailable"))
     }
   }
   val intent = Intent(context, PdfPageService::class.java)
-  check(context.bindService(intent, connection, Context.BIND_AUTO_CREATE))
+  val bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
   try {
-    return renderer.thenApplyAsync { service ->
-      ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { input ->
-        ParcelFileDescriptor.open(destination, ParcelFileDescriptor.MODE_WRITE_ONLY).use { output ->
-          service.render(input, index, output)
-        }
-      }
-    }.get(30, TimeUnit.SECONDS)
+    check(bound)
+    return page.get(30, TimeUnit.SECONDS)
   } finally {
+    page.cancel(false)
+    renderer.cancel(false)
     context.unbindService(connection)
   }
 }

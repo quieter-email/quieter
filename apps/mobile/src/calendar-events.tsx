@@ -6,9 +6,16 @@ import {
   Icon,
   useColors,
 } from "@quieter/ui-native";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useIsMutating,
+} from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useContext, useRef, useState } from "react";
+import { useContext, useImperativeHandle, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   Alert,
   Linking,
@@ -38,6 +45,7 @@ import type {
   CalendarEvent,
   CalendarResponse,
   CalendarSummary,
+  CalendarSources,
   CalendarTime,
 } from "./calendar-data";
 import type { MobileClient } from "./data";
@@ -156,30 +164,115 @@ export const CalendarAccess = ({
   );
 };
 
+export type CalendarEventMode =
+  | EditorMode
+  | { kind: "event"; event: CalendarEvent; notice?: string };
+type CalendarSaved = (event: CalendarEvent | undefined, date: Date) => void;
+
 export const CalendarEventSheet = ({
+  client,
+  mailboxId,
+  online,
+  close,
+  mode,
+  sources,
+  edit,
+  saved,
+  children,
+}: EventProps & {
+  mode: CalendarEventMode | { kind: "choose"; title: string };
+  sources: CalendarSources;
+  edit: (event: CalendarEvent) => void;
+  saved: CalendarSaved;
+  children?: ReactNode;
+}) => {
+  const cancelEditor = useRef<() => void>(null);
+  const busy = useIsMutating({ mutationKey: calendarQueryKey(mailboxId) }) > 0;
+  const event = mode.kind === "event" ? mode.event : undefined;
+  const detail = useQuery({
+    placeholderData: event,
+    queryFn: event
+      ? async ({ signal }) =>
+          await client.rpc.calendar.event(eventRef(event), { signal })
+      : skipToken,
+    queryKey: event
+      ? calendarEventQueryKey(mailboxId, event)
+      : [...calendarQueryKey(mailboxId), "event", null],
+  });
+  let title: string;
+  let content: ReactNode;
+  if (mode.kind === "choose") {
+    ({ title } = mode);
+    content = children;
+  } else if (mode.kind === "event") {
+    const current = detail.data ?? mode.event;
+    title = current.title || "Untitled event";
+    content = (
+      <CalendarDetails
+        calendarName={
+          sources.available.find(
+            (calendar) => calendarKey(calendar) === calendarKey(current)
+          )?.name
+        }
+        client={client}
+        mailboxId={mailboxId}
+        current={current}
+        detail={detail}
+        edit={edit}
+        notice={mode.notice}
+        online={online}
+      />
+    );
+  } else {
+    title = mode.kind === "edit" ? "Edit event" : "New event";
+    content = (
+      <CalendarEditor
+        calendars={sources.writable}
+        cancelRef={cancelEditor}
+        client={client}
+        close={close}
+        mailboxId={mailboxId}
+        mode={mode}
+        online={online}
+        saved={saved}
+      />
+    );
+  }
+  return (
+    <Sheet
+      title={title}
+      busy={busy}
+      close={() => {
+        if (cancelEditor.current) {
+          cancelEditor.current();
+        } else {
+          close();
+        }
+      }}
+    >
+      {content}
+    </Sheet>
+  );
+};
+
+const CalendarDetails = ({
   calendarName,
   client,
   mailboxId,
-  event,
+  current,
+  detail,
   online,
-  close,
   edit,
   notice,
-}: EventProps & {
+}: Omit<EventProps, "close"> & {
   calendarName?: string;
   notice?: string;
-  event: CalendarEvent;
+  current: CalendarEvent;
+  detail: UseQueryResult<CalendarEvent>;
   edit: (event: CalendarEvent) => void;
 }) => {
   const colors = useColors();
-  const queryKey = calendarEventQueryKey(mailboxId, event);
-  const detail = useQuery({
-    placeholderData: event,
-    queryFn: async ({ signal }) =>
-      await client.rpc.calendar.event(eventRef(event), { signal }),
-    queryKey,
-  });
-  const current = detail.data ?? event;
+  const queryKey = calendarEventQueryKey(mailboxId, current);
   const response = useMutation({
     mutationFn: async (answer: CalendarResponse) =>
       await client.rpc.calendar.respond({
@@ -217,11 +310,7 @@ export const CalendarEventSheet = ({
     }
   };
   return (
-    <Sheet
-      title={current.title || "Untitled event"}
-      close={close}
-      busy={response.isPending}
-    >
+    <>
       <ScrollView contentContainerStyle={styles.content}>
         {notice && (
           <Text
@@ -406,11 +495,12 @@ export const CalendarEventSheet = ({
           </View>
         ) : null}
       </View>
-    </Sheet>
+    </>
   );
 };
 
-export const CalendarEditor = ({
+const CalendarEditor = ({
+  cancelRef,
   client,
   mailboxId,
   mode,
@@ -421,7 +511,8 @@ export const CalendarEditor = ({
 }: EventProps & {
   mode: EditorMode;
   calendars: CalendarSummary[];
-  saved: (event: CalendarEvent | undefined, date: Date) => void;
+  saved: CalendarSaved;
+  cancelRef: Ref<() => void>;
 }) => {
   const colors = useColors();
   const original = mode.kind === "edit" ? mode.event : undefined;
@@ -562,12 +653,9 @@ export const CalendarEditor = ({
       { onPress: close, style: "destructive", text: "Discard" },
     ]);
   };
+  useImperativeHandle(cancelRef, () => cancel);
   return (
-    <Sheet
-      title={original ? "Edit event" : "New event"}
-      busy={submit.isPending}
-      close={cancel}
-    >
+    <>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
@@ -824,6 +912,6 @@ export const CalendarEditor = ({
           />
         </View>
       </View>
-    </Sheet>
+    </>
   );
 };
