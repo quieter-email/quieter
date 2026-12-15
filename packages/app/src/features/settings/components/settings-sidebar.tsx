@@ -304,6 +304,7 @@ export const SettingsSidebar = ({
                 <DropdownMenuItem
                   nativeButton={false}
                   onSelect={onRequestClose}
+                  variant="subtle-link"
                   render={
                     <Link
                       search={(previous) => ({

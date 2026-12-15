@@ -219,7 +219,7 @@ export const ThreadActionResults = ({
                       size="sm"
                       target="_blank"
                       to={effect.url}
-                      variant="secondary"
+                      variant="subtle-link"
                     >
                       Open result
                     </LinkButton>
@@ -249,7 +249,7 @@ export const ThreadActionResults = ({
                 }}
                 size="sm"
                 type="button"
-                variant="secondary"
+                variant="subtle-link"
               >
                 Open draft
               </Button>

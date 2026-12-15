@@ -1809,7 +1809,7 @@ const ChatSession = ({
               />
             }
             size="text"
-            variant="link"
+            variant="subtle-link"
           >
             View plans
           </Button>

@@ -483,7 +483,7 @@ export const RemindersPanel = ({
               leaveEditor({ kind: "list" });
             }}
             size="sm"
-            variant="ghost"
+            variant="subtle-link"
           >
             <Icon icon={ArrowLeft01Icon} />
             Reminders
