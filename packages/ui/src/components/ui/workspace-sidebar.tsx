@@ -15,6 +15,9 @@ export type DesktopSidebarMode = "expanded" | "rail";
 export const sidebarLabelMotionClassName =
   "transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) motion-reduce:transition-none motion-safe:starting:opacity-0";
 
+export const resizeHandleLineClassName =
+  "pointer-events-none relative my-6 w-px bg-linear-to-b from-transparent via-fg/45 to-transparent opacity-0 transition-opacity duration-(--app-motion-duration-feedback) group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100 group-data-popup-open/resize:opacity-100 before:absolute before:inset-y-1/4 before:right-0 before:w-1 before:bg-linear-to-b before:from-transparent before:via-fg/20 before:to-transparent before:blur-xs motion-reduce:transition-none";
+
 export const WorkspaceSidebarButton = ({
   treatment,
   mode,
@@ -294,10 +297,7 @@ const ResizableSidebar = ({
               role="separator"
               tabIndex={0}
             >
-              <span
-                aria-hidden
-                className="pointer-events-none relative my-6 w-px bg-linear-to-b from-transparent via-fg/45 to-transparent opacity-0 transition-opacity duration-(--app-motion-duration-feedback) group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100 group-data-popup-open/resize:opacity-100 before:absolute before:inset-y-1/4 before:right-0 before:w-1 before:bg-linear-to-b before:from-transparent before:via-fg/20 before:to-transparent before:blur-xs motion-reduce:transition-none"
-              />
+              <span aria-hidden className={resizeHandleLineClassName} />
             </div>
           }
         />

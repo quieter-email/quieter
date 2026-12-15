@@ -2,10 +2,7 @@
 
 import { buildComposeDraftFromSavedDraftMessage } from "@quieter/app/features/compose/domain/compose-actions";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
-import {
-  MailboxMessagesPanel,
-  messagePanelsClassName,
-} from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
+import { MailboxMessagesPanel } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
 import {
   getLabelSearchPatch,
   useMailboxMessageId,
@@ -16,9 +13,10 @@ import {
 import { UnifiedInboxPanel } from "@quieter/app/features/mailbox/components/unified-inbox-panel";
 import type { useMailLayout } from "@quieter/app/features/settings/domain/mail-layout-setting";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
-import { cn } from "@quieter/ui/cn";
 import { useRef, useState } from "react";
 import type { ComponentProps } from "react";
+
+import { ResizableMailPanels } from "./resizable-mail-panels";
 
 export const CombinedMailPanels = ({
   reader,
@@ -80,11 +78,7 @@ export const CombinedMailPanels = ({
   } | null>(null);
   const pendingKeyboardOpenRef = useRef(false);
   return (
-    <div
-      className={cn(messagePanelsClassName, {
-        "lg:grid-cols-1": onePanelDesktop,
-      })}
-    >
+    <ResizableMailPanels onePanelDesktop={onePanelDesktop} userId={userId}>
       <UnifiedInboxPanel
         searchHandle={searchHandle}
         wideCompactRows={onePanelDesktop}
@@ -179,6 +173,6 @@ export const CombinedMailPanels = ({
         searchQuery={searchQuery}
         userId={userId}
       />
-    </div>
+    </ResizableMailPanels>
   );
 };
