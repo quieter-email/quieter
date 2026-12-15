@@ -23,7 +23,7 @@ export const NumberFieldGroup = ({
 }: ComponentPropsWithoutRef<typeof NumberFieldPrimitive.Group>) => (
   <NumberFieldPrimitive.Group
     className={cn(
-      "focus-field flex items-center rounded-md border border-transparent bg-input shadow-sm has-aria-invalid:border-destructive",
+      "focus-field flex items-center rounded-md bg-input shadow-sm has-aria-invalid:ring-1 has-aria-invalid:ring-destructive",
       className
     )}
     {...props}
@@ -44,7 +44,7 @@ export const NumberFieldInput = ({
 );
 
 const numberFieldButtonVariants = cva(
-  "flex size-8 shrink-0 items-center justify-center bg-control text-muted-fg transition-transform duration-100 ease-out hover:bg-control-hover hover:text-fg focus-visible:bg-control-hover focus-visible:text-fg focus-visible:outline-hidden active:scale-[0.97] active:bg-control-active disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100",
+  "flex size-8 shrink-0 items-center justify-center bg-control text-muted-fg hover:bg-control-hover hover:text-fg focus-visible:bg-control-hover focus-visible:text-fg focus-visible:outline-hidden active:bg-control-active disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       side: {

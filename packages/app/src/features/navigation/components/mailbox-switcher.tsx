@@ -26,7 +26,7 @@ import {
   Loading03Icon,
   Mail01Icon,
   Settings01Icon,
-  Tick01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { loadCombinedMailPanels } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import {
@@ -481,7 +481,7 @@ const MailboxMenuItem = ({
       }}
     >
       <span aria-hidden className="flex size-4 shrink-0 items-center">
-        {isActive && <Icon icon={Tick01Icon} size={14} />}
+        {isActive && <Icon icon={Tick02Icon} size={14} />}
       </span>
       {children}
     </DropdownMenuItem>
@@ -1213,7 +1213,7 @@ export const MailboxSwitcherDropdown = ({
                     >
                       <Icon
                         aria-hidden
-                        icon={allInboxesActive ? Tick01Icon : Mail01Icon}
+                        icon={allInboxesActive ? Tick02Icon : Mail01Icon}
                       />
                       All inboxes
                     </DropdownMenuItem>

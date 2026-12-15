@@ -16,7 +16,7 @@ export const pillVariants = cva(
       {
         chrome: "dot",
         className:
-          "gap-1.5 bg-transparent px-0 py-1 font-normal text-muted-fg before:size-1.5 before:shrink-0 before:rounded-full before:bg-(--selected-color) @3xl:px-0 dark:bg-transparent",
+          "gap-1.5 bg-transparent px-1.5 py-1 font-normal text-muted-fg before:size-1.5 before:shrink-0 before:rounded-full before:bg-(--selected-color) @3xl:px-1.5 dark:bg-transparent",
       },
       { chrome: "none", className: "bg-transparent dark:bg-transparent" },
       {

@@ -1,7 +1,12 @@
 "use client";
 
 import {
+  AlarmClockIcon,
+  Calendar03Icon,
   Cancel01Icon,
+  LayoutRightIcon,
+  Mic01Icon,
+  Refresh01Icon,
   Link01Icon,
   Moon02Icon,
   Sun03Icon,
@@ -30,6 +35,14 @@ import {
 } from "../domain/showcase-catalog";
 import type { CatalogSectionId } from "../domain/showcase-catalog";
 import { ShowcaseSection } from "./showcase-section";
+
+const highlights = [
+  ["reminder-stack", "Reminders", AlarmClockIcon],
+  ["workspace-dock", "Side panel", LayoutRightIcon],
+  ["composer-fields", "Composer", Mic01Icon],
+  ["schedule", "Calendar", Calendar03Icon],
+  ["motion", "Motion", Refresh01Icon],
+] as const;
 
 const catalogOrder = CATALOG_INDEX.flatMap((group) =>
   group.sections.map((section) => section.id)
@@ -207,7 +220,7 @@ export const PublicCatalog = ({
                 </p>
               ) : null}
               {results.map((group) => (
-                <div key={group.id}>
+                <div className="flex flex-col gap-0.5" key={group.id}>
                   <p className="mb-1 px-3 text-caption font-medium text-muted-fg">
                     {group.title}
                   </p>
@@ -282,29 +295,26 @@ export const PublicCatalog = ({
             <div className="mx-auto w-full max-w-4xl px-5 py-8 md:px-8 md:py-14">
               <header>
                 <Text as="h1" size="title" weight="medium">
-                  Quieter UI
+                  Playground
                 </Text>
-                <p className="mt-2 max-w-prose text-body-sm text-muted-fg">
-                  Try the components behind Quieter’s mail, calendar and chat.
-                  Every example runs on sample data and works across themes.
-                </p>
                 <nav
-                  aria-label="Component groups"
-                  className="mt-6 grid gap-2 @sm:grid-cols-2 @2xl:grid-cols-4"
+                  aria-label="Featured examples"
+                  className="mt-4 flex flex-wrap gap-2"
                 >
-                  {CATALOG_INDEX.map((group) => (
+                  {highlights.map(([id, title, icon]) => (
                     <Button
-                      key={group.id}
+                      key={id}
                       nativeButton={false}
-                      onClick={onAnchorClick(group.id)}
+                      onClick={onAnchorClick(id)}
                       // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- The shared Button gives the anchor its visible text.
-                      render={<a href={`#${group.id}`} />}
+                      render={<a href={`#${id}`} />}
                       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
                       role="link"
                       size="sm"
                       variant="secondary"
                     >
-                      {group.title}
+                      <Icon icon={icon} />
+                      {title}
                     </Button>
                   ))}
                 </nav>
@@ -312,7 +322,7 @@ export const PublicCatalog = ({
               {CATALOG_INDEX.map((group) => (
                 <section
                   aria-labelledby={`${group.id}-title`}
-                  className="mt-14 scroll-mt-6"
+                  className="mt-10 scroll-mt-6"
                   id={group.id}
                   key={group.id}
                 >

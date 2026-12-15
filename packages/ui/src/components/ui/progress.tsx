@@ -51,12 +51,7 @@ export const FlowProgress = ({
   max: number;
   value: number;
 }) => (
-  <Progress
-    aria-label={label}
-    className="hidden w-16 gap-0 sm:grid"
-    max={max}
-    value={value}
-  >
+  <Progress aria-label={label} className="w-16 gap-0" max={max} value={value}>
     <ProgressTrack className="h-1 bg-control-hover">
       <ProgressIndicator className="bg-fg" />
     </ProgressTrack>

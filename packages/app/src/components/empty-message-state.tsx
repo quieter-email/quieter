@@ -10,16 +10,22 @@ const waveDots = Array.from({ length: 20 }, (_, index) => ({
 
 export const EmptyMessageState = ({
   action,
+  animationKey,
   description = "Choose a conversation to begin.",
   title = "No conversation open",
 }: {
   action?: ReactNode;
+  animationKey?: string;
   description?: string | null;
   title?: string | null;
 }) => (
   <div className="flex flex-1 items-center justify-center">
     <div className="max-w-sm p-8 text-center">
-      <div aria-hidden className="mx-auto mb-6 grid w-max grid-cols-10 gap-1.5">
+      <div
+        aria-hidden
+        key={animationKey}
+        className="mx-auto mb-6 grid w-max grid-cols-10 gap-1.5"
+      >
         {waveDots.map(({ column, id }) => (
           <span
             className="empty-message-dot inline-block size-1.5 bg-muted-fg opacity-30"

@@ -52,6 +52,7 @@ const rowTriggerClassName =
   "absolute inset-0 z-10 rounded-xl text-left outline-none before:pointer-events-none before:absolute before:inset-x-2 before:rounded-lg focus-row";
 
 export const mailListRowParts = {
+  defaultInset: "ps-3 pe-5 @sm:ps-4 @sm:pe-6",
   listOverlay: `${rowOverlayClassName} inset-y-0 lg:rounded-sm lg:bg-primary/10 lg:shadow-surface lg:dark:bg-selection @3xl:inset-x-3`,
   listTrigger: `${rowTriggerClassName} before:inset-y-0`,
   overlay: `${rowOverlayClassName} inset-y-1`,
@@ -208,7 +209,7 @@ export const MailListRowDetails = ({
     className={cn(
       "pointer-events-none relative z-10 flex h-full min-w-0 flex-1 items-center gap-2 @sm:gap-3",
       {
-        "ps-3 pe-5 @sm:ps-4 @sm:pe-6": inset === "default",
+        [mailListRowParts.defaultInset]: inset === "default",
         "py-2 ps-2 pe-4": inset === "balanced",
         "py-2 ps-2 pe-4 lg:ps-1 lg:pe-5 lg:@3xl:ps-2 lg:@3xl:pe-6":
           inset === "list",
@@ -219,7 +220,7 @@ export const MailListRowDetails = ({
       className={cn(
         "flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-x-clip",
         {
-          "@3xl:grid @3xl:grid-cols-[clamp(calc(var(--spacing)*32),17%,calc(var(--spacing)*46))_minmax(0,1fr)_minmax(0,14%)_minmax(0,11%)_calc(var(--spacing)*14)] @3xl:items-center @3xl:gap-3":
+          "@3xl:grid @3xl:grid-cols-[clamp(calc(var(--spacing)*32),17%,calc(var(--spacing)*46))_minmax(0,1fr)_minmax(0,14%)_fit-content(30%)_calc(var(--spacing)*14)] @3xl:items-center @3xl:gap-3":
             layout === "adaptive",
           "lg:gap-1": inset === "list",
         }

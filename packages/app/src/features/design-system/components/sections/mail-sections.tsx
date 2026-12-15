@@ -4,7 +4,10 @@ import {
   CheckmarkCircle02Icon,
   Clock01Icon,
   MoreVerticalIcon,
+  Refresh01Icon,
 } from "@hugeicons/core-free-icons";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
+import brandIcon from "@quieter/ui/brand-icon.svg?raw";
 import { Button } from "@quieter/ui/button";
 import { CardStack } from "@quieter/ui/card-stack";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
@@ -25,291 +28,455 @@ import {
 } from "@quieter/ui/mail-list-row";
 import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
+import { Separator } from "@quieter/ui/separator";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
+import { Toggle, ToggleGroup } from "@quieter/ui/toggle";
+import { WorkspaceSection } from "@quieter/ui/workspace-section";
+import { AnimatePresence, LazyMotion, domAnimation } from "motion/react";
 import { useState } from "react";
 
+import { useMessageRowSwipe } from "../../../message-list/components/use-message-row-swipe";
 import { ShowcaseRow } from "../showcase-layout";
 
-export const MailListRowsShowcase = () => (
-  <div className="@container space-y-px">
-    <div
-      className={mailListRowFrameVariants({
-        layout: "stacked",
-      })}
+const groups = [
+  {
+    day: "Today",
+    rows: [
+      {
+        attachments: 2,
+        count: 4,
+        important: true,
+        label: "Work",
+        sender: "Nora Patel",
+        subject: "The new proofs are ready for review",
+        time: "10:42",
+        tone: "blue",
+      },
+      {
+        attachments: 0,
+        count: 2,
+        important: false,
+        label: "Projects",
+        sender: "Alex Morgan",
+        subject: "Studio booking for Friday",
+        time: "9:15",
+        tone: "purple",
+      },
+    ],
+  },
+  {
+    day: "Yesterday",
+    rows: [
+      {
+        attachments: 1,
+        count: 1,
+        important: false,
+        label: "Clients",
+        sender: "Mira Holt",
+        subject: "Print estimate and paper samples",
+        time: "4:12 PM",
+        tone: "purple",
+      },
+      {
+        attachments: 0,
+        count: 1,
+        important: false,
+        label: "Finance",
+        sender: "Harbor Press",
+        subject: "Receipt for the first print run",
+        time: "1:04 PM",
+        tone: "orange",
+      },
+    ],
+  },
+] as const;
+
+type SampleMessage = (typeof groups)[number]["rows"][number];
+
+const SampleRow = ({
+  layout,
+  message,
+  onDone,
+  tile,
+}: {
+  layout: "adaptive" | "stacked";
+  message: SampleMessage;
+  onDone: () => void;
+  tile: boolean;
+}) => {
+  const [unread, setUnread] = useState(message.important);
+  const swipe = useMessageRowSwipe({
+    allowMouse: true,
+    enabled: !tile,
+    onCommit: () => {
+      onDone();
+      return "removed";
+    },
+  });
+  const doneLabel = `Mark ${message.subject} Done`;
+  const done = (
+    <Button
+      aria-label={doneLabel}
+      focusRing="inset"
+      onClick={onDone}
+      size={tile ? "default" : "xs"}
+      variant={tile ? "row-tile" : "row-action"}
     >
-      <MailListRowDetails
-        important
-        inset="list"
-        layout="stacked"
-        labels={
-          <Pill chrome="dot" shape="round" size="xs" tone="blue">
-            Work
-          </Pill>
-        }
-        messageCount={2}
-        sender="Nora Patel"
-        senderSuffix="to Studio"
-        senderEmail="nora@example.test"
-        subject="The updated project files are ready for your review"
-        timestamp="10:42"
-        unread
-      />
-    </div>
-    <div
-      className={mailListRowFrameVariants({
-        layout: "adaptive",
-      })}
-    >
-      <MailListRowDetails
-        important
-        actions={
-          <IconButtonTooltip label="Mark conversation Done">
-            <Button
-              aria-label="Mark conversation Done"
-              focusRing="inset"
-              size="xs"
-              variant="row-action"
-            >
-              <Icon aria-hidden icon={CheckmarkCircle02Icon} />
-              Done
-            </Button>
-          </IconButtonTooltip>
-        }
-        touchActions={
-          <IconButtonTooltip label="Mark conversation Done">
-            <Button
-              aria-label="Mark conversation Done"
-              size="field"
-              variant="ghost"
-            >
-              <Icon aria-hidden icon={CheckmarkCircle02Icon} />
-              Done
-            </Button>
-          </IconButtonTooltip>
-        }
-        active
-        badge={
-          <Pill shape="round" size="xs" tone="purple">
-            Team
-          </Pill>
-        }
-        inset="list"
-        layout="adaptive"
-        preview="The draft and estimate are attached."
-        labels={
-          <Pill chrome="dot" shape="round" size="xs" tone="purple">
-            Projects
-          </Pill>
-        }
-        metadata={
-          <MailListRowMetadata
-            attachmentCount={2}
-            messageCount={4}
-            title="Project brief.pdf, Budget.xlsx"
-          />
-        }
-        sender="Alex Morgan"
-        senderEmail="alex@example.test"
-        senderPrefix="To "
-        subject="A longer subject stays on one line and truncates when the list gets narrower"
-        subjectTrailing={
-          <>
-            <Pill chrome="outline" shape="round" size="adaptive" tone="blue">
-              Work
-            </Pill>
-            <Pill chrome="outline" shape="round" size="adaptive" tone="purple">
-              Projects
-            </Pill>
-            <Pill chrome="none" shape="round" size="adaptive" tone="neutral">
-              +1
-            </Pill>
-          </>
-        }
-        timestamp="Yesterday"
-      />
-    </div>
-    <div className={mailListRowFrameVariants({ layout: "adaptive" })}>
-      <MailListRowDetails
-        layout="adaptive"
-        sender="Nora Patel"
-        senderEmail="nora@example.test"
-        subject="Optional labels and counts keep the same column positions"
-        subjectTrailing={
-          <Pill chrome="outline" shape="round" size="xs" tone="blue">
-            Work
-          </Pill>
-        }
-        timestamp="10:42"
-      />
-    </div>
-    <div className={mailListRowFrameVariants()}>
-      <MailListRowDetails
-        inset="balanced"
-        metadata={<MailListRowMetadata attachmentCount={1} messageCount={2} />}
-        sender="Harbor Freight Co."
-        subject="Phones can keep a captioned Done tile on every row"
-        subjectTrailing={
-          <Pill chrome="outline" shape="round" size="xs" tone="orange">
-            Finance
-          </Pill>
-        }
-        timestamp="Nov 18"
-        touchActions={null}
-        trailing={
-          <Button aria-label="Mark conversation Done" variant="row-tile">
-            <Icon aria-hidden icon={CheckmarkCircle02Icon} />
-            Done
-          </Button>
-        }
-      />
-    </div>
-    {/* Held open as after a short swipe. */}
-    <div
-      className={cn(
-        mailListRowParts.swipeViewport,
-        "[--row-swipe-offset:-104px]"
-      )}
-    >
+      <Icon aria-hidden icon={CheckmarkCircle02Icon} />
+      Done
+    </Button>
+  );
+
+  return (
+    <div {...swipe.viewportProps} className={mailListRowParts.swipeViewport}>
       <div
-        className={cn(mailListRowFrameVariants(), mailListRowParts.swipeFrame)}
+        className={cn(
+          mailListRowFrameVariants({ layout }),
+          { [mailListRowParts.swipeFrame]: !tile },
+          // oxlint-disable-next-line shadcn/no-arbitrary-values -- The row layout toggle changes height independently of the swipe offset.
+          "transition-[height,translate] duration-(--app-motion-duration-layout) select-none motion-reduce:transition-none"
+        )}
       >
+        {/* The product row uses an overlay trigger so its sibling actions stay independently focusable. */}
+        <button
+          aria-label={`Mark ${message.subject} as ${unread ? "read" : "unread"}`}
+          className={mailListRowParts.listTrigger}
+          data-message-row-trigger
+          onClick={() => {
+            setUnread((current) => !current);
+          }}
+          type="button"
+        />
         <MailListRowDetails
-          inset="balanced"
-          metadata={
-            <MailListRowMetadata attachmentCount={2} messageCount={4} />
-          }
-          sender="Mira Holt"
-          subject="Swiping left holds Done open until it is tapped"
-          subjectTrailing={
-            <Pill chrome="outline" shape="round" size="xs" tone="purple">
-              Clients
+          actions={tile || swipe.isOpen ? undefined : done}
+          important={message.important}
+          layout={layout}
+          labels={
+            <Pill chrome="dot" shape="round" size="xs" tone={message.tone}>
+              {message.label}
             </Pill>
           }
-          timestamp="4:12 PM"
+          metadata={
+            <MailListRowMetadata
+              attachmentCount={message.attachments}
+              messageCount={message.count}
+            />
+          }
+          sender={message.sender}
+          subject={message.subject}
+          timestamp={message.time}
           touchActions={null}
-          unread
+          trailing={tile ? done : undefined}
+          unread={unread}
         />
       </div>
-      <button
-        aria-label="Mark conversation Done"
-        className={mailListRowParts.swipeAction}
-        type="button"
-      >
-        <span className={mailListRowParts.swipeActionLabel}>
-          <Icon aria-hidden icon={CheckmarkCircle02Icon} />
-          Done
-        </span>
-      </button>
+      {!tile && (
+        <button
+          aria-label={doneLabel}
+          aria-hidden={!swipe.isOpen}
+          className={mailListRowParts.swipeAction}
+          data-row-swipe-action
+          onClick={() => {
+            void swipe.commit();
+          }}
+          tabIndex={swipe.isOpen ? 0 : -1}
+          type="button"
+        >
+          <span className={mailListRowParts.swipeActionLabel}>
+            <Icon aria-hidden icon={CheckmarkCircle02Icon} />
+            Done
+          </span>
+        </button>
+      )}
     </div>
-    <div className={mailListRowFrameVariants({ lines: "three" })}>
-      <MailListRowDetails
-        footer={
-          <>
-            <Icon aria-hidden icon={Clock01Icon} size={12} tone="muted" />
-            <span className="truncate">Dec 4, 2026, 9:00 AM</span>
-          </>
-        }
-        sender="Alex Morgan"
-        senderEmail="alex@example.test"
-        senderPrefix="To "
-        subject="Scheduled rows add a compact send time line"
-        timestamp="Dec 4"
-      />
+  );
+};
+
+export const MailListRowsShowcase = () => {
+  const [adaptive, setAdaptive] = useState(false);
+  const [tile, setTile] = useState(false);
+  const [done, setDone] = useState<string[]>([]);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="hidden @4xl:block">
+          <ToggleGroup
+            aria-label="Row layout"
+            value={[adaptive ? "adaptive" : "stacked"]}
+            onValueChange={([value]) => {
+              if (value) {
+                setAdaptive(value === "adaptive");
+              }
+            }}
+            variant="plain"
+          >
+            <Toggle value="stacked">Stacked</Toggle>
+            <Toggle value="adaptive">Adaptive</Toggle>
+          </ToggleGroup>
+        </div>
+        <ToggleGroup
+          aria-label="Done action"
+          value={[tile ? "tile" : "swipe"]}
+          onValueChange={([value]) => {
+            if (value) {
+              setTile(value === "tile");
+            }
+          }}
+          variant="plain"
+        >
+          <Toggle value="swipe">Swipe</Toggle>
+          <Toggle value="tile">Tile</Toggle>
+        </ToggleGroup>
+        <div className="ms-auto">
+          <IconButtonTooltip label="Restore messages">
+            <Button
+              aria-label="Restore messages"
+              disabled={done.length === 0}
+              onClick={() => {
+                setDone([]);
+              }}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon icon={Refresh01Icon} />
+            </Button>
+          </IconButtonTooltip>
+        </div>
+      </div>
+      <div className="rounded-panel bg-canvas p-2">
+        <WorkspaceSection layout="inset">
+          <LazyMotion features={domAnimation}>
+            <div className="@container p-2">
+              {groups.map(({ day, rows }) => (
+                <div key={day}>
+                  <div className={cn(mailListRowParts.defaultInset, "py-2")}>
+                    <Text size="caption" tone="muted">
+                      {day}
+                    </Text>
+                  </div>
+                  <AnimatePresence initial={false}>
+                    {rows
+                      .filter((message) => !done.includes(message.subject))
+                      .map((message) => (
+                        <MailLayoutRegion key={message.subject}>
+                          <SampleRow
+                            message={message}
+                            tile={tile}
+                            layout={adaptive ? "adaptive" : "stacked"}
+                            onDone={() => {
+                              setDone((current) => [
+                                ...current,
+                                message.subject,
+                              ]);
+                              toast.success("Marked as Done", {
+                                action: {
+                                  label: "Undo",
+                                  onClick: () => {
+                                    setDone((current) =>
+                                      current.filter(
+                                        (subject) => subject !== message.subject
+                                      )
+                                    );
+                                  },
+                                },
+                              });
+                            }}
+                          />
+                        </MailLayoutRegion>
+                      ))}
+                    {rows.every((message) =>
+                      done.includes(message.subject)
+                    ) && (
+                      <MailLayoutRegion key="empty">
+                        <div
+                          className={cn(mailListRowParts.defaultInset, "py-3")}
+                        >
+                          <Text size="sm" tone="muted">
+                            All done
+                          </Text>
+                        </div>
+                      </MailLayoutRegion>
+                    )}
+                  </AnimatePresence>
+                  <div className="mx-2 my-2">
+                    <Separator />
+                  </div>
+                </div>
+              ))}
+              <div className={cn(mailListRowParts.defaultInset, "py-2")}>
+                <Text size="caption" tone="muted">
+                  Scheduled
+                </Text>
+              </div>
+              <div className={mailListRowFrameVariants({ lines: "three" })}>
+                <MailListRowDetails
+                  footer={
+                    <>
+                      <Icon
+                        aria-hidden
+                        icon={Clock01Icon}
+                        size={12}
+                        tone="muted"
+                      />
+                      <span className="truncate">Tomorrow, 9:00 AM</span>
+                    </>
+                  }
+                  sender="Alex Morgan"
+                  senderPrefix="To "
+                  subject="Final files for the studio"
+                  timestamp="Tomorrow"
+                />
+              </div>
+            </div>
+          </LazyMotion>
+        </WorkspaceSection>
+      </div>
     </div>
-  </div>
-);
+  );
+};
+
+const logo = `data:image/svg+xml,${encodeURIComponent(brandIcon)}`;
 
 export const SenderAvatarsShowcase = () => (
-  <ShowcaseRow label="Sizes">
-    {(
-      [
-        ["xs", "S", "Mail rows"],
-        ["rail", "M", "Collapsed mailbox"],
-        ["sm", "N", "Message headers"],
-        ["default", "A", "References"],
-      ] as const
-    ).map(([size, letter, use]) => (
-      <div className="flex items-center gap-2 pe-4" key={size}>
-        <SenderAvatar fallbackLabel={letter} size={size} />
-        <Text as="span" size="caption" tone="muted">
-          {use}
-        </Text>
+  <>
+    <ShowcaseRow label="Sizes">
+      <div className="grid w-full grid-cols-2 items-center gap-3 @xl:grid-cols-4">
+        {(
+          [
+            ["xs", "Mail rows"],
+            ["rail", "Collapsed mailbox"],
+            ["sm", "Message headers"],
+            ["default", "References"],
+          ] as const
+        ).map(([size, use]) => (
+          <div className="flex min-w-0 items-center gap-2" key={size}>
+            <SenderAvatar avatarUrlLight={logo} fallbackLabel="Q" size={size} />
+            <Text as="span" size="caption" tone="muted">
+              {use}
+            </Text>
+          </div>
+        ))}
       </div>
-    ))}
-  </ShowcaseRow>
+    </ShowcaseRow>
+    <ShowcaseRow label="Fallback">
+      {["N", "A", "M", "H"].map((letter) => (
+        <SenderAvatar fallbackLabel={letter} key={letter} size="sm" />
+      ))}
+    </ShowcaseRow>
+  </>
 );
 
 const reminderCards = [
-  { id: "proposal", time: "Due now", title: "Follow up on the proposal" },
-  { id: "renewal", time: "In 20 minutes", title: "Review the renewal" },
-  { id: "application", time: "In 30 minutes", title: "Submit the application" },
+  { id: "proposal", time: "Due now", title: "Reply to Nora" },
+  { id: "renewal", time: "10:30", title: "Review the renewal" },
+  { id: "application", time: "11:00", title: "Submit the application" },
+  { id: "travel", time: "14:15", title: "Book the train to Berlin" },
 ];
 
 export const ReminderStackShowcase = () => {
   const [pinned, setPinned] = useState(false);
+  const [cleared, setCleared] = useState<readonly string[]>([]);
+  const due = reminderCards.filter((card) => !cleared.includes(card.id));
+  const clear = (card: (typeof reminderCards)[number], outcome: string) => {
+    setCleared((current) => [...current, card.id]);
+    toast(`${card.title} ${outcome}`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          setCleared((current) => current.filter((id) => id !== card.id));
+        },
+      },
+    });
+  };
 
   return (
-    <div className="w-80 max-w-full rounded-panel bg-canvas p-3">
-      <CardStack
-        items={reminderCards.map((card) => ({
-          content: (
-            <>
-              <Checkbox aria-label={`Complete ${card.title}`}>
-                <CheckboxIndicator />
-              </Checkbox>
-              <Button
-                className="min-w-0 flex-1 justify-start"
-                onClick={() => {
-                  toast(card.title);
-                }}
-                size="text"
-                variant="ghost"
-              >
-                <Text as="span" size="sm" truncate weight="normal">
+    <div className="w-96 max-w-full space-y-3">
+      {due.length === 0 ? (
+        <Text className="flex h-8 items-center" size="sm" tone="muted">
+          Nothing due today
+        </Text>
+      ) : (
+        <CardStack
+          footer={
+            <Text className="my-1" size="caption" tone="muted">
+              {due.length} reminders due today
+            </Text>
+          }
+          items={due.map((card) => ({
+            content: (
+              <>
+                <Checkbox
+                  aria-label={`Complete ${card.title}`}
+                  checked={false}
+                  onCheckedChange={() => {
+                    clear(card, "completed");
+                  }}
+                >
+                  <CheckboxIndicator />
+                </Checkbox>
+                <Text
+                  as="span"
+                  className="min-w-0 flex-1"
+                  size="sm"
+                  truncate
+                  weight="normal"
+                >
                   {card.title}
                 </Text>
-              </Button>
-              <span className="shrink-0 text-caption text-muted-fg">
-                {card.time}
-              </span>
-              <div className="shrink-0" data-card-stack-actions>
-                <DropdownMenu>
-                  <IconButtonTooltip label="Reminder actions">
-                    <DropdownMenuTrigger
-                      aria-label="Reminder actions"
-                      render={<Button size="icon-xs" variant="ghost" />}
-                    >
-                      <Icon icon={MoreVerticalIcon} size={14} />
-                    </DropdownMenuTrigger>
-                  </IconButtonTooltip>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        toast("Reminder snoozed");
-                      }}
-                    >
-                      Snooze
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        toast("Edit reminder");
-                      }}
-                    >
-                      Edit reminder
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            </>
-          ),
-          id: card.id,
-        }))}
-        label="Due reminders"
-        onPinnedChange={setPinned}
-        pinned={pinned}
-        totalCount={reminderCards.length}
-      />
+                <span className="shrink-0 text-caption text-muted-fg">
+                  {card.time}
+                </span>
+                <div className="shrink-0" data-card-stack-actions>
+                  <DropdownMenu>
+                    <IconButtonTooltip label="Reminder actions">
+                      <DropdownMenuTrigger
+                        aria-label={`Actions for ${card.title}`}
+                        render={<Button size="icon-xs" variant="ghost" />}
+                      >
+                        <Icon icon={MoreVerticalIcon} size={14} />
+                      </DropdownMenuTrigger>
+                    </IconButtonTooltip>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          clear(card, "snoozed until tomorrow");
+                        }}
+                      >
+                        Snooze until tomorrow
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          clear(card, "completed");
+                        }}
+                      >
+                        Mark as complete
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </>
+            ),
+            id: card.id,
+          }))}
+          label="Due reminders"
+          onPinnedChange={setPinned}
+          pinned={pinned}
+          totalCount={due.length}
+        />
+      )}
+      <Button
+        disabled={cleared.length === 0}
+        onClick={() => {
+          setPinned(false);
+          setCleared([]);
+        }}
+        size="sm"
+        variant="secondary"
+      >
+        Restore reminders
+      </Button>
     </div>
   );
 };

@@ -3,7 +3,7 @@
 import {
   Add01Icon,
   ArrowLeft01Icon,
-  CheckmarkCircle01Icon,
+  CheckmarkCircle02Icon,
   Globe02Icon,
   Loading03Icon,
   Mail01Icon,
@@ -139,7 +139,7 @@ const FirstRunSetupNavigation = ({
           <Icon
             aria-hidden
 
-            icon={stepStatus[step.id] ? CheckmarkCircle01Icon : step.icon}
+            icon={stepStatus[step.id] ? CheckmarkCircle02Icon : step.icon}
           />
           <span>{step.label}</span>
         </div>
@@ -189,7 +189,7 @@ const FirstRunBillingStep = ({
   if (hasManagedAccess) {
     accessContent = (
       <p className="inline-flex items-center gap-2 text-body text-success">
-        <Icon aria-hidden icon={CheckmarkCircle01Icon} />
+        <Icon aria-hidden icon={CheckmarkCircle02Icon} />
         Managed mail is active for this team.
       </p>
     );
@@ -337,7 +337,7 @@ const FirstRunMailboxStep = ({
     </div>
     {hasManagedMailbox ? (
       <p className="inline-flex items-center gap-2 text-body text-success">
-        <Icon aria-hidden icon={CheckmarkCircle01Icon} />
+        <Icon aria-hidden icon={CheckmarkCircle02Icon} />
         This organization already has a managed mailbox.
       </p>
     ) : (

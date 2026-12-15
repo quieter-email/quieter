@@ -274,7 +274,7 @@ const UsageBreakdown = ({
         </div>
       </div>
 
-      <div className="mt-4 grid gap-x-5 gap-y-2 @sm:grid-cols-2 @md:grid-cols-3">
+      <div className="mt-4 grid gap-x-5 gap-y-2 @md:grid-cols-2 @2xl:grid-cols-3">
         {categories.map((category) => (
           <div
             className="flex min-w-0 items-center gap-2 text-caption"
@@ -404,11 +404,11 @@ export const ManagedUsageSummary = ({
   return (
     <Surface
       // oxlint-disable-next-line shadcn/no-restyle -- Flow and gap arrange the groups without changing the shared surface appearance.
-      className="flex flex-col gap-2"
+      className="@container flex flex-col gap-2"
       padding="compact"
     >
       <Surface chrome="inset" variant="detail">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-3 @md:flex-row @md:items-end @md:justify-between">
           <div>
             <Text size="title" weight="medium">
               <span className="tabular-nums">
@@ -420,12 +420,12 @@ export const ManagedUsageSummary = ({
             </p>
           </div>
           {includedUsageCents === null ? (
-            <div className="space-y-2 text-right">
+            <div className="space-y-2 @md:text-right">
               <Pill tone="green">Unlimited</Pill>
               <p className="text-caption text-muted-fg">No usage charges</p>
             </div>
           ) : (
-            <p className="text-right text-caption text-muted-fg">
+            <p className="text-caption text-muted-fg @md:text-right">
               {formatMoney(includedUsageCents)} monthly usage balance
               <br />
               {formatMoney(usage.billableCostCents)} recorded overage
@@ -523,7 +523,7 @@ export const ManagedUsageSummary = ({
       )}
       {rates && (
         <Surface chrome="inset" variant="detail">
-          <div className="grid gap-4 @md:grid-cols-3">
+          <div className="grid items-end gap-4 @2xl:grid-cols-3">
             <Price
               label="Outgoing recipients and incoming messages"
               suffix="/ 1K"
