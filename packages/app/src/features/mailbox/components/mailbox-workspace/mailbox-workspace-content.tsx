@@ -519,7 +519,7 @@ const NoMailboxWorkspace = ({
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-1">
               <Text tone="muted">Setting up email for a team or app?</Text>
-              <LinkButton to="/console" size="sm" variant="ghost">
+              <LinkButton to="/console" size="sm" variant="subtle-link">
                 Open Console
                 <Icon aria-hidden icon={ArrowRight02Icon} />
               </LinkButton>

@@ -97,7 +97,7 @@ export const buttonVariants = cva(
       {
         className: "p-0 text-body-sm",
         size: "text",
-        variant: "link",
+        variant: ["link", "subtle-link"],
       },
     ],
     defaultVariants: {
@@ -165,6 +165,8 @@ export const buttonVariants = cva(
         // Quiet secondary action, e.g. the stop-response button.
         secondary:
           "bg-secondary-control text-secondary-fg shadow-sm hover:bg-secondary-control-hover aria-expanded:bg-secondary-control-active",
+        "subtle-link":
+          "rounded-sm border-0 bg-transparent text-left text-fg underline-offset-2 hover:underline",
       },
     },
   }

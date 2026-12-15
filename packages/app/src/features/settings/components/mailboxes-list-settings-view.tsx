@@ -283,7 +283,7 @@ export const MailboxesListSettingsView = ({
                 search={{ organizationId: teamId }}
                 size="sm"
                 to="/console"
-                variant="secondary"
+                variant="subtle-link"
               >
                 Open Console
                 <Icon aria-hidden icon={ArrowRight02Icon} />

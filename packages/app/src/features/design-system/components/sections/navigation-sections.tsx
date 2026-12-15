@@ -30,6 +30,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuSubmenu,
   DropdownMenuSubmenuContent,
   DropdownMenuSubmenuTrigger,
@@ -234,6 +235,10 @@ export const MenusShowcase = () => (
             </DropdownMenuSubmenuContent>
           </DropdownMenuSubmenu>
           <DropdownMenuItem tone="destructive">Delete forever</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="subtle-link">
+            Open Console
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </ShowcaseRow>
