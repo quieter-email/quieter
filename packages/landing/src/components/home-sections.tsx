@@ -13,7 +13,8 @@ import type { ReactNode } from "react";
 import { HomeLightField } from "./lazy-light-field";
 import {
   DeliveryPreview,
-  KeyValueListPreview,
+  DomainRecordsPreview,
+  MailboxAccessPreview,
   SendCodePreview,
 } from "./product-preview/managed-previews";
 import { ProductPreview } from "./product-preview/product-preview";
@@ -541,23 +542,12 @@ const ManagedChapter = () => (
           <div className="home-list-heading">
             <h3>Shared inboxes on your domain</h3>
             <p>
-              <ResponsiveCopy
-                narrow="support@, billing@, hello@. Hosted by us, answered by your team."
-                wide="support@, billing@, hello@. Hosted by us, answered by your team, with access you grant per mailbox."
-              />
+              Give your team access to support@acme.com. Choose who can view
+              messages, reply or manage the inbox.
             </p>
           </div>
           <div aria-hidden inert>
-            <KeyValueListPreview
-              rows={[
-                { key: "support@acme.com", value: "6 members" },
-                {
-                  key: "billing@acme.com",
-                  value: { narrow: "Finance", wide: "Finance division" },
-                },
-                { key: "hello@acme.com", value: "Everyone" },
-              ]}
-            />
+            <MailboxAccessPreview />
           </div>
         </RevealChild>
         <RevealChild className="home-tile home-list-tile">
@@ -571,14 +561,7 @@ const ManagedChapter = () => (
             </p>
           </div>
           <div aria-hidden inert>
-            <KeyValueListPreview
-              mono
-              rows={[
-                { key: "MX acme.com", tone: "green", value: "Verified" },
-                { key: "TXT SPF", tone: "green", value: "Verified" },
-                { key: "CNAME DKIM", tone: "green", value: "Verified" },
-              ]}
-            />
+            <DomainRecordsPreview />
           </div>
         </RevealChild>
       </Reveal>
