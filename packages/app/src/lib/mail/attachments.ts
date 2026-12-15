@@ -32,17 +32,7 @@ export const describeMailAttachments = <T extends MessageAttachment | string>(
   return items;
 };
 
-export const formatAttachmentSize = (size: number) => {
-  if (size < 1024) {
-    return `${size} B`;
-  }
-  if (size < 1024 * 1024) {
-    return `${Math.max(1, Math.round(size / 1024))} KB`;
-  }
-
-  const megabytes = size / (1024 * 1024);
-  return `${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`;
-};
+export { formatAttachmentSize } from "@quieter/mail/messages";
 
 type DraggedMessageAttachment = {
   attachment: MessageAttachment;

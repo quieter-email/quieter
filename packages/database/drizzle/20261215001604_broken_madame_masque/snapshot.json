@@ -1,0 +1,550 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "cb04c1f2-319a-40da-bf87-e5ef9a4011ae",
+  "prevIds": ["0611176c-0bad-4081-a5bd-96c24b26ac4b"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mailWebhook"],
+      "writes": [
+        "s|tbl|public.mailWebhook",
+        "n|tbl|public.mailWebhook",
+        "e|tbl|public.mailWebhook",
+        "n|rel|public.mailWebhook",
+        "n|type|public.mailWebhook",
+        "n|rel|public.mailWebhook_pkey",
+        "n|rel|public.mail_webhook_destination"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mailWebhookDelivery"],
+      "writes": [
+        "s|tbl|public.mailWebhookDelivery",
+        "n|tbl|public.mailWebhookDelivery",
+        "e|tbl|public.mailWebhookDelivery",
+        "n|rel|public.mailWebhookDelivery",
+        "n|type|public.mailWebhookDelivery",
+        "n|rel|public.mailWebhookDelivery_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailWebhook",
+        "mail_webhook_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.mail_webhook_user_idx",
+        "n|idx|public.mail_webhook_user_idx",
+        "e|idx|public.mail_webhook_user_idx",
+        "n|rel|public.mail_webhook_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailWebhook",
+        "n|sch|public",
+        "n|col|public.mailWebhook.userId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailWebhookDelivery",
+        "mail_webhook_pending_idx"
+      ],
+      "writes": [
+        "s|idx|public.mail_webhook_pending_idx",
+        "n|idx|public.mail_webhook_pending_idx",
+        "e|idx|public.mail_webhook_pending_idx",
+        "n|rel|public.mail_webhook_pending_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailWebhookDelivery",
+        "n|sch|public",
+        "n|col|public.mailWebhookDelivery.webhookId",
+        "n|col|public.mailWebhookDelivery.dueAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailWebhookDelivery",
+        "mail_webhook_retention_idx"
+      ],
+      "writes": [
+        "s|idx|public.mail_webhook_retention_idx",
+        "n|idx|public.mail_webhook_retention_idx",
+        "e|idx|public.mail_webhook_retention_idx",
+        "n|rel|public.mail_webhook_retention_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailWebhookDelivery",
+        "n|sch|public",
+        "n|col|public.mailWebhookDelivery.createdAt"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mailWebhook"],
+      "writes": [
+        "s|fk|public.mailWebhook.mailWebhook_mailboxId_mailbox_id_fkey",
+        "n|fk|public.mailWebhook.mailWebhook_mailboxId_mailbox_id_fkey",
+        "e|fk|public.mailWebhook.mailWebhook_mailboxId_mailbox_id_fkey",
+        "n|con|public.mailWebhook.mailWebhook_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mailWebhook",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.mailWebhook.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mailWebhook"],
+      "writes": [
+        "s|fk|public.mailWebhook.mailWebhook_userId_user_id_fkey",
+        "n|fk|public.mailWebhook.mailWebhook_userId_user_id_fkey",
+        "e|fk|public.mailWebhook.mailWebhook_userId_user_id_fkey",
+        "n|con|public.mailWebhook.mailWebhook_userId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mailWebhook",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.mailWebhook.userId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mailWebhookDelivery"],
+      "writes": [
+        "s|fk|public.mailWebhookDelivery.mailWebhookDelivery_webhookId_mailWebhook_id_fkey",
+        "n|fk|public.mailWebhookDelivery.mailWebhookDelivery_webhookId_mailWebhook_id_fkey",
+        "e|fk|public.mailWebhookDelivery.mailWebhookDelivery_webhookId_mailWebhook_id_fkey",
+        "n|con|public.mailWebhookDelivery.mailWebhookDelivery_webhookId_mailWebhook_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mailWebhookDelivery",
+        "n|sch|public",
+        "n|tbl|public.mailWebhook",
+        "n|sch|public",
+        "n|col|public.mailWebhookDelivery.webhookId",
+        "n|col|public.mailWebhook.id",
+        "e|uniqueness|public.mailWebhook.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mailWebhook",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mailWebhookDelivery",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "createdAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "encryptedUrl",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "failed",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "fields",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "provider",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "userId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhookDelivery",
+        "name": "attempts",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhookDelivery",
+        "name": "createdAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhookDelivery",
+        "name": "dueAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhookDelivery",
+        "name": "messageId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhookDelivery",
+        "name": "webhookId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "mail_webhook_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhookDelivery",
+        "name": "mail_webhook_pending_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "webhookId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "dueAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"dueAt\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhookDelivery",
+        "name": "mail_webhook_retention_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "createdAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "mailWebhook_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "mailWebhook_userId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["userId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhookDelivery",
+        "name": "mailWebhookDelivery_webhookId_mailWebhook_id_fkey",
+        "nameExplicit": false,
+        "columns": ["webhookId"],
+        "schemaTo": "public",
+        "tableTo": "mailWebhook",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhookDelivery",
+        "name": "mailWebhookDelivery_pkey",
+        "columns": ["webhookId", "messageId"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "mailWebhook_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "mail_webhook_destination",
+        "nameExplicit": true,
+        "columns": ["mailboxId", "provider"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailWebhook",
+        "name": "mail_webhook_provider_check",
+        "value": "\"provider\" in ('slack', 'discord')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}
