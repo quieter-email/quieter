@@ -12,6 +12,7 @@ import { Sheet } from "./schedule-controls";
 
 export const ReaderPanel = <Tab extends string>({
   children,
+  covered,
   close,
   header,
   onChange,
@@ -20,6 +21,7 @@ export const ReaderPanel = <Tab extends string>({
   value,
 }: {
   children: ReactNode;
+  covered?: boolean;
   close: () => void;
   header?: ReactNode;
   onChange: (tab: Tab) => void;
@@ -30,7 +32,7 @@ export const ReaderPanel = <Tab extends string>({
   const colors = useColors();
   const { height } = useWindowDimensions();
   return (
-    <Sheet title={title} close={close}>
+    <Sheet covered={covered} title={title} close={close}>
       <View style={{ flexShrink: 1, height: height * 0.75 }}>
         {header}
         <ScrollView

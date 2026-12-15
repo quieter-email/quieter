@@ -3,8 +3,14 @@ import { Directory, Paths } from "expo-file-system";
 // Shared files and Quick Look previews can outlive the presenting screen.
 export const clearAttachments = (scope: "expired" | "all") => {
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  let entries: ReturnType<typeof Paths.cache.list>;
   try {
-    for (const entry of Paths.cache.list()) {
+    entries = Paths.cache.list();
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    try {
       if (
         entry instanceof Directory &&
         /^quieter-attachment-[a-f0-9-]{36}$/iu.test(entry.name) &&
@@ -13,8 +19,8 @@ export const clearAttachments = (scope: "expired" | "all") => {
       ) {
         entry.delete();
       }
+    } catch {
+      // A file open in another app must not block cleanup of other attachments.
     }
-  } catch {
-    // The OS may evict cache entries during cleanup.
   }
 };

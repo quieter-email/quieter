@@ -79,10 +79,7 @@ const ConversationHistory = ({
   );
   return (
     <Modal animationType="slide" onRequestClose={close} transparent>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.modal}
-      >
+      <KeyboardAvoidingView behavior="padding" style={styles.modal}>
         <Pressable accessible={false} onPress={close} style={styles.backdrop} />
         <View
           accessibilityViewIsModal
@@ -382,7 +379,7 @@ const MailboxAssistant = ({
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior="padding"
       style={[
         styles.screen,
         { backgroundColor: colors.background, paddingTop: insets.top },

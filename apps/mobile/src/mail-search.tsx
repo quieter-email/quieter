@@ -27,7 +27,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -241,10 +240,7 @@ const Filters = ({
       <SafeAreaView
         style={[styles.grow, { backgroundColor: colors.background }]}
       >
-        <KeyboardAvoidingView
-          style={styles.grow}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <KeyboardAvoidingView style={styles.grow} behavior="padding">
           <View style={styles.toolbar}>
             <IconButton
               label="Back to search"

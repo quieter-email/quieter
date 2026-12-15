@@ -69,21 +69,30 @@ export const SendNotice = ({
           mailErrorMessage(error, "Checking whether the message was sent.")
         );
       },
-      onSuccess: (result) => {
-        if (result.draftId) {
-          restore(result.draftId);
-        } else {
-          Alert.alert(
-            "Send undone",
-            result.status === "abandoned"
-              ? "Check Drafts for your message."
-              : "Your message hasn’t returned to Drafts yet."
-          );
-        }
-        close();
-      },
     });
   };
+  const completeUndo = useEffectEvent(() => {
+    const result = undo.data;
+    if (!result) {
+      return;
+    }
+    if (result.draftId) {
+      restore(result.draftId);
+    } else {
+      Alert.alert(
+        "Send undone",
+        result.status === "abandoned"
+          ? "Check Drafts for your message."
+          : "Your message hasn’t returned to Drafts yet."
+      );
+    }
+    close();
+  });
+  useEffect(() => {
+    if (undo.isSuccess) {
+      completeUndo();
+    }
+  }, [undo.isSuccess]);
   const undoActive = undo.isPending || undo.isSuccess;
   const held = useQuery(
     client.orpc.mail.getHeldSend.queryOptions({

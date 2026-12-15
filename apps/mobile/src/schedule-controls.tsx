@@ -33,6 +33,7 @@ type SheetProps = {
   close: () => void;
   title: string;
   busy?: boolean;
+  covered?: boolean;
 };
 const styles = StyleSheet.create({
   backdrop: {
@@ -40,6 +41,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "flex-end",
   },
+  covered: { display: "none" },
   handle: {
     alignSelf: "center",
     borderRadius: 4,
@@ -83,7 +85,13 @@ export const SheetFlow = ({ children }: { children: ReactNode }) => {
   );
 };
 
-export const Sheet = ({ children, close, title, busy = false }: SheetProps) => {
+export const Sheet = ({
+  children,
+  close,
+  title,
+  busy = false,
+  covered = false,
+}: SheetProps) => {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const flow = useContext(SheetClose);
@@ -92,11 +100,15 @@ export const Sheet = ({ children, close, title, busy = false }: SheetProps) => {
       close();
     }
   };
-  useImperativeHandle(flow, () => dismiss);
+  useImperativeHandle(covered ? null : flow, () => dismiss);
   const content = (
     <KeyboardAvoidingView
       behavior="padding"
-      style={[styles.backdrop, { paddingTop: insets.top }]}
+      style={[
+        styles.backdrop,
+        { paddingTop: insets.top },
+        covered && styles.covered,
+      ]}
     >
       <View
         accessibilityViewIsModal

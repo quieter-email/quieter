@@ -296,6 +296,13 @@ const Account = ({
           visible={!compose && position === pending.length - 1}
           bottom={Math.max(insets.bottom, 12) + 76}
           restore={(draftId) => {
+            if (compose) {
+              Alert.alert(
+                "Send undone",
+                `Your message is back in Drafts for ${mailbox.emailAddress}.`
+              );
+              return;
+            }
             setCompose(
               (current) =>
                 current ?? {

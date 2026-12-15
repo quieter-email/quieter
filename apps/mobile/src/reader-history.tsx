@@ -435,54 +435,65 @@ const HistoryFlow = ({
       </Sheet>
     );
   }
-  if (editing) {
-    const finish = () => {
-      setEditing(undefined);
-    };
-    return "note" in editing ? (
-      <EditNote
-        note={editing.note}
-        mailboxId={props.mailboxId}
-        client={props.client}
-        close={finish}
-      />
-    ) : (
-      <ReminderEditor
-        mailboxId={props.mailboxId}
-        client={props.client}
-        reminder={editing.reminder}
-        close={finish}
-      />
-    );
-  }
+  const finish = () => {
+    setEditing(undefined);
+    void props.client.queryClient.invalidateQueries({
+      queryKey: [
+        "correspondent-history",
+        props.mailboxId,
+        props.threadId,
+        person.email,
+        section,
+      ],
+    });
+  };
   return (
-    <ReaderPanel
-      title="Contact history"
-      close={props.close}
-      tabs={sections}
-      value={section}
-      onChange={setSection}
-      header={
-        <View style={styles.contact}>
-          {contact(
-            person,
-            contacts.length > 1
-              ? () => {
-                  setEmail(undefined);
-                }
-              : undefined
-          )}
-        </View>
-      }
-    >
-      <HistoryRows
-        setEditing={setEditing}
-        key={section}
-        {...props}
-        section={section}
-        correspondentEmail={person.email}
-      />
-    </ReaderPanel>
+    <>
+      <ReaderPanel
+        covered={!!editing}
+        title="Contact history"
+        close={props.close}
+        tabs={sections}
+        value={section}
+        onChange={setSection}
+        header={
+          <View style={styles.contact}>
+            {contact(
+              person,
+              contacts.length > 1
+                ? () => {
+                    setEmail(undefined);
+                  }
+                : undefined
+            )}
+          </View>
+        }
+      >
+        <HistoryRows
+          setEditing={setEditing}
+          key={section}
+          {...props}
+          section={section}
+          correspondentEmail={person.email}
+        />
+      </ReaderPanel>
+      {editing &&
+        ("note" in editing ? (
+          <EditNote
+            note={editing.note}
+            mailboxId={props.mailboxId}
+            client={props.client}
+            close={finish}
+          />
+        ) : (
+          <ReminderEditor
+            mailboxId={props.mailboxId}
+            client={props.client}
+            reminder={editing.reminder}
+            close={finish}
+          />
+        ))}
+    </>
   );
 };
 
