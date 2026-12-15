@@ -221,25 +221,25 @@ export const profilePicturesRouter = {
         target: pictureTarget,
       })
     )
-    .handler(async ({ context, input }) => {
-      const image =
-        input.pixels === null ? null : await encodePicture(input.pixels);
-      return await context.db.transaction(async (tx) => {
-        const { key, id } = await authorizeTarget(
-          tx,
-          input.target,
-          context.userId
-        );
-        if (image === null) {
-          await tx.delete(profilePicture).where(eq(profilePicture[key], id));
-          return { pictureId: null };
-        }
-        const [picture] = await tx
-          .insert(profilePicture)
-          .values({ id: randomUUID(), image, [key]: id })
-          .onConflictDoUpdate({ set: { image }, target: profilePicture[key] })
-          .returning({ id: profilePicture.id });
-        return { pictureId: picture.id };
-      });
-    }),
+    .handler(
+      async ({ context, input }) =>
+        await context.db.transaction(async (tx) => {
+          const { key, id } = await authorizeTarget(
+            tx,
+            input.target,
+            context.userId
+          );
+          if (input.pixels === null) {
+            await tx.delete(profilePicture).where(eq(profilePicture[key], id));
+            return { pictureId: null };
+          }
+          const image = await encodePicture(input.pixels);
+          const [picture] = await tx
+            .insert(profilePicture)
+            .values({ id: randomUUID(), image, [key]: id })
+            .onConflictDoUpdate({ set: { image }, target: profilePicture[key] })
+            .returning({ id: profilePicture.id });
+          return { pictureId: picture.id };
+        })
+    ),
 };

@@ -303,6 +303,7 @@ const eligibleAgentRecipient = (acceptedAt?: Date) => {
 
 const ingestManagedMessageForMailbox = async (input: {
   acceptedAt?: Date;
+  dmarcPassed: boolean;
   agentInboxId?: string;
   parsed: ParsedRawMailMessage;
   referenceIds: string[];
@@ -361,7 +362,11 @@ const ingestManagedMessageForMailbox = async (input: {
         from: input.parsed.from,
         fromNormalized: normalizeManagedSearchValue(input.parsed.from),
         headers: [
-          ...input.parsed.headers,
+          ...input.parsed.headers.map((header) =>
+            input.dmarcPassed && header.name.toLowerCase() === "from"
+              ? { ...header, dmarcPassed: true as const }
+              : header
+          ),
           ...input.recipients.map((value) => ({
             name: MANAGED_ENVELOPE_TO_HEADER,
             source: "envelope" as const,
@@ -778,6 +783,7 @@ const resolveInboundManagedTargets = async (
 
 export const recordInboundManagedMessage = async (input: {
   acceptedReceipt?: boolean;
+  dmarcPassed?: boolean;
   providerMessageId: string;
   rawMessage: Buffer | Uint8Array;
   rawObjectBucket?: string;
@@ -839,6 +845,8 @@ export const recordInboundManagedMessage = async (input: {
         await ingestManagedMessageForMailbox({
           acceptedAt,
           agentInboxId: target.agentInboxId,
+          dmarcPassed:
+            input.acceptedReceipt === true && input.dmarcPassed === true,
           parsed,
           providerMessageId: input.providerMessageId,
           rawObjectBucket,

@@ -6,6 +6,7 @@ import {
   listCorrespondentHistory,
   openCorrespondentSource,
 } from "../correspondent-history/service";
+import { attachSenderPictures } from "../sender-pictures";
 import { protectedProcedure } from "./base";
 
 export const correspondentHistoryRouter = {
@@ -13,12 +14,20 @@ export const correspondentHistoryRouter = {
     .input(correspondentHistoryInputSchema)
     .handler(async ({ context, input }) => {
       context.resHeaders?.set("Cache-Control", "private, no-store");
-      return await listCorrespondentHistory({ context, input });
+      const page = await listCorrespondentHistory({ context, input });
+      if (context.mcpUser === undefined && page.section === "mail") {
+        await attachSenderPictures(page.items.map(({ message }) => message));
+      }
+      return page;
     }),
   openSource: protectedProcedure
     .input(openCorrespondentSourceSchema)
     .handler(async ({ context, input }) => {
       context.resHeaders?.set("Cache-Control", "private, no-store");
-      return await openCorrespondentSource({ context, input });
+      const source = await openCorrespondentSource({ context, input });
+      if (context.mcpUser === undefined) {
+        await attachSenderPictures(source.thread.messages);
+      }
+      return source;
     }),
 };

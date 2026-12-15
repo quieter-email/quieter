@@ -190,6 +190,7 @@ export type ManagedMailRuleBackfillStatus =
   | "running";
 export type ManagedMailRuleMatchMode = "all" | "any";
 export type ManagedMailHeader = {
+  dmarcPassed?: true;
   name: string;
   source?: "envelope";
   value: string;

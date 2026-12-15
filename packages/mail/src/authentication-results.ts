@@ -1,5 +1,6 @@
 import { getMailAddressKey } from "./compose/schema";
 import type { MessageHeader } from "./messages";
+import { parseSendSender } from "./send";
 
 export const readAuthenticationResults = (
   headers: readonly MessageHeader[],
@@ -46,19 +47,32 @@ export const readAuthenticationResults = (
   return server.trim().toLowerCase() === serverName ? results : [];
 };
 
+export const getSingleFromAddress = (
+  from: string | undefined,
+  headers: readonly MessageHeader[]
+): string | undefined => {
+  const senders = headers.filter(({ name }) => name.toLowerCase() === "from");
+  if (!from || senders.length !== 1) {
+    return undefined;
+  }
+  const sender = parseSendSender(
+    senders[0].value.replaceAll(/\r?\n[ \t]+/gu, " ")
+  );
+  return sender && sender.address === getMailAddressKey(from)
+    ? sender.address
+    : undefined;
+};
+
 export const hasAuthenticatedFrom = (
   from: string | undefined,
   headers: readonly MessageHeader[],
   serverName: string
 ): boolean => {
-  if (
-    !from ||
-    headers.filter(({ name }) => name.toLowerCase() === "from").length !== 1
-  ) {
+  const address = getSingleFromAddress(from, headers);
+  if (!address) {
     return false;
   }
-  const address = getMailAddressKey(from);
-  const domain = address.split("@").at(-1);
+  const domain = address.slice(address.lastIndexOf("@") + 1);
   const results = readAuthenticationResults(headers, serverName);
   const result = results.find((entry) => /^\s*dmarc=/iu.test(entry));
   if (!result || !/^\s*dmarc=pass\s/iu.test(result)) {

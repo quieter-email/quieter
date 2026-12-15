@@ -10,10 +10,10 @@ import type { MailboxListItem } from "./mailbox/types";
 
 const accountPicture = alias(profilePicture, "accountPicture");
 
-const mailboxPictures = (addresses: string[]) =>
+const mailboxPictures = (key: "emailAddress" | "id", values: string[]) =>
   db
     .select({
-      address: mailbox.emailAddress,
+      key: mailbox[key],
       pictureId: sql<
         string | null
       >`coalesce(${profilePicture.id}, ${accountPicture.id})`,
@@ -27,21 +27,20 @@ const mailboxPictures = (addresses: string[]) =>
         sql`coalesce(${mailbox.ownerUserId}, ${mailbox.managedOwnerUserId})`
       )
     )
-    .where(inArray(mailbox.emailAddress, addresses));
+    .where(inArray(mailbox[key], values));
 
 export const attachMailboxPictures = async (mailboxes: MailboxListItem[]) => {
-  const addresses = mailboxes.flatMap((item) =>
-    item.provider === "api" ? [] : [item.emailAddress]
-  );
-  if (!addresses.length) {
+  const persisted = mailboxes.filter((item) => item.provider !== "api");
+  if (!persisted.length) {
     return;
   }
-  const pictures = await mailboxPictures(addresses);
-  const byAddress = new Map(
-    pictures.map(({ address, pictureId }) => [address, pictureId])
+  const pictures = await mailboxPictures(
+    "id",
+    persisted.map((item) => item.id)
   );
-  for (const item of mailboxes) {
-    const pictureId = byAddress.get(item.emailAddress);
+  const byId = new Map(pictures.map(({ key, pictureId }) => [key, pictureId]));
+  for (const item of persisted) {
+    const pictureId = byId.get(item.id);
     if (pictureId) {
       item.pictureId = pictureId;
     }
@@ -68,9 +67,9 @@ export const attachSenderPictures = async (
     return;
   }
   const addresses = [...new Set(senders.values())];
-  const pictures = await mailboxPictures(addresses).unionAll(
+  const pictures = await mailboxPictures("emailAddress", addresses).unionAll(
     db
-      .select({ address: user.email, pictureId: profilePicture.id })
+      .select({ key: user.email, pictureId: profilePicture.id })
       .from(user)
       .innerJoin(profilePicture, eq(profilePicture.userId, user.id))
       .leftJoin(mailbox, eq(mailbox.emailAddress, user.email))
@@ -83,7 +82,7 @@ export const attachSenderPictures = async (
       )
   );
   const byAddress = new Map(
-    pictures.map(({ address, pictureId }) => [address, pictureId])
+    pictures.map(({ key, pictureId }) => [key, pictureId])
   );
   for (const [message, address] of senders) {
     const pictureId = byAddress.get(address);

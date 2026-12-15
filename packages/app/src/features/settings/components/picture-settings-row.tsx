@@ -2,14 +2,16 @@
 
 import { convertUint8ArrayToBase64 } from "@ai-sdk/provider-utils";
 import { ORPCError } from "@orpc/client";
-import { getAppPresenceMotion } from "@quieter/app/features/motion/app-motion";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import { PROFILE_PICTURE_SIZE as pictureSize } from "@quieter/mail/sender-avatar";
 import type { RouterInputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
-import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
+import {
+  reorderLayoutTransition,
+  reorderTransition,
+} from "@quieter/ui/reorder-motion";
 import {
   skipToken,
   useMutation,
@@ -97,7 +99,6 @@ export const PictureSettingsRow = ({
   const upload = useRef<HTMLButtonElement>(null);
   const remove = useRef<HTMLButtonElement>(null);
   const reducedMotion = useReducedMotion();
-  const presence = getAppPresenceMotion({ reducedMotion });
   const queryClient = useQueryClient();
   const profiles = useQuery(
     orpc.profilePictures.list.queryOptions({
@@ -159,12 +160,9 @@ export const PictureSettingsRow = ({
         });
       }
       await Promise.all([
-        pictureId &&
-          queryClient.invalidateQueries({
-            queryKey: orpc.profilePictures.read.queryKey({
-              input: { id: pictureId },
-            }),
-          }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.profilePictures.read.key(),
+        }),
         queryClient.invalidateQueries({
           queryKey: orpc.profilePictures.list.key(),
         }),
@@ -195,7 +193,7 @@ export const PictureSettingsRow = ({
                 {query.isError ? "Couldn’t load the picture." : description}
               </SettingsRowText>
             </m.div>
-            <div className="relative flex shrink-0 flex-wrap gap-2">
+            <div className="flex shrink-0 items-center">
               <input
                 accept={pictureTypes.join(",")}
                 aria-label={title}
@@ -210,47 +208,55 @@ export const PictureSettingsRow = ({
                 ref={input}
                 type="file"
               />
-              <m.div
-                layout={reducedMotion === true ? false : "position"}
-                transition={reorderLayoutTransition}
-              >
-                {query.isError ? (
-                  <Button
-                    onClick={() => void query.refetch()}
-                    variant="secondary"
-                  >
-                    Try again
-                  </Button>
-                ) : (
-                  <Button
-                    disabled={query.isPending || update.isPending}
-                    focusableWhenDisabled
-                    onClick={() => {
-                      input.current?.click();
-                    }}
-                    pending={update.isPending && update.variables !== null}
-                    ref={upload}
-                    variant="secondary"
-                  >
-                    {pictureId ? "Change" : "Upload picture"}
-                  </Button>
-                )}
-              </m.div>
-              <AnimatePresence initial={false} mode="popLayout">
+              {query.isError ? (
+                <Button
+                  onClick={() => void query.refetch()}
+                  variant="secondary"
+                >
+                  Try again
+                </Button>
+              ) : (
+                <Button
+                  disabled={query.isPending || update.isPending}
+                  focusableWhenDisabled
+                  onClick={() => {
+                    input.current?.click();
+                  }}
+                  pending={update.isPending && update.variables !== null}
+                  ref={upload}
+                  variant="secondary"
+                >
+                  {pictureId ? "Change picture" : "Upload picture"}
+                </Button>
+              )}
+              <AnimatePresence initial={false}>
                 {!query.isError && pictureId && (
-                  <m.div key="remove" {...presence}>
-                    <Button
-                      disabled={update.isPending}
-                      focusableWhenDisabled
-                      onClick={() => {
-                        update.mutate(null);
-                      }}
-                      pending={update.isPending && update.variables === null}
-                      ref={remove}
-                      variant="destructive"
-                    >
-                      Remove
-                    </Button>
+                  <m.div
+                    key="remove"
+                    className="overflow-clip focus-within:overflow-visible"
+                    initial={{ opacity: 0, width: 0 }}
+                    animate={{ opacity: 1, width: "auto" }}
+                    exit={{ opacity: 0, width: 0 }}
+                    transition={
+                      reducedMotion === true
+                        ? { duration: 0 }
+                        : reorderTransition
+                    }
+                  >
+                    <div className="flex w-max ps-2">
+                      <Button
+                        disabled={update.isPending}
+                        focusableWhenDisabled
+                        onClick={() => {
+                          update.mutate(null);
+                        }}
+                        pending={update.isPending && update.variables === null}
+                        ref={remove}
+                        variant="destructive"
+                      >
+                        Remove
+                      </Button>
+                    </div>
                   </m.div>
                 )}
               </AnimatePresence>
