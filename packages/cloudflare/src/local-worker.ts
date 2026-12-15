@@ -61,7 +61,10 @@ export default {
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
-    if (url.pathname === "/__dev/agent-webhook") {
+    if (
+      url.pathname === "/__dev/agent-webhook" ||
+      url.pathname === "/__dev/mail-webhooks"
+    ) {
       try {
         const input = z
           .strictObject({
@@ -75,6 +78,19 @@ export default {
         ) {
           return new Response(null, { status: 400 });
         }
+        if (url.pathname === "/__dev/mail-webhooks") {
+          const { runLocalMailWebhooks } =
+            await import("@quieter/orpc/mail-webhooks");
+          return Response.json(
+            await withRequestDatabaseClient(
+              async () =>
+                await runLocalMailWebhooks(
+                  input.data.mailboxId,
+                  input.data.status
+                )
+            )
+          );
+        }
         const { runLocalAgentWebhook } =
           await import("@quieter/orpc/agent-inboxes/local-webhook");
         return Response.json(
@@ -87,7 +103,7 @@ export default {
           )
         );
       } catch (error) {
-        return requestErrorResponse(error, "local-agent-webhook");
+        return requestErrorResponse(error, "local-webhook");
       }
     }
     if (url.pathname === "/__dev/mail-dispatch") {

@@ -42,6 +42,7 @@ import {
   processPendingMailImportance,
 } from "../../mail-importance";
 import { runReceiveStage } from "../../mail-receive";
+import { enqueueMailWebhooks } from "../../mail-webhooks/enqueue";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { currentAgentReservation } from "../../mailbox/agent-restrictions";
 import { observeReminderMail } from "../../reminders/service";
@@ -131,6 +132,8 @@ const processManagedVerificationCode = async (input: {
   });
 
 const runPostIngestionProcessing = async (input: {
+  agentInboxId?: string;
+  receivedAt: Date;
   mailboxId: string;
   messageId: string;
 }) => {
@@ -147,6 +150,13 @@ const runPostIngestionProcessing = async (input: {
     }),
   ]);
   const results = await Promise.allSettled([
+    input.agentInboxId === undefined &&
+    rules[0].status === "fulfilled" &&
+    rules[0].value.status === "complete"
+      ? db.transaction(async (tx) => {
+          await enqueueMailWebhooks(tx, input);
+        })
+      : undefined,
     processManagedVerificationCode(input),
     processPendingMailImportance({ limit: 1, mailboxId: input.mailboxId }),
     processManagedMailAutomation({
@@ -230,6 +240,7 @@ export const retryPendingManagedVerificationCodes = async () => {
 };
 
 const finishIngestion = async (input: {
+  agentInboxId?: string;
   mailboxId: string;
   messageId: string;
   providerMessageId: string;
@@ -514,6 +525,7 @@ const ingestManagedMessageForMailbox = async (input: {
   const inserted = result?.message;
   if (inserted !== undefined) {
     await finishIngestion({
+      agentInboxId: input.agentInboxId,
       mailboxId: inserted.mailboxId,
       messageId: inserted.id,
       providerMessageId: input.providerMessageId,
@@ -539,6 +551,7 @@ const ingestManagedMessageForMailbox = async (input: {
     .limit(1);
   if (existing !== undefined) {
     await finishIngestion({
+      agentInboxId: input.agentInboxId,
       mailboxId: input.targetMailboxId,
       messageId: existing.id,
       providerMessageId: input.providerMessageId,

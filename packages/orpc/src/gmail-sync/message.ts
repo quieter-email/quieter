@@ -811,32 +811,36 @@ export const processGmailMessage = async ({
             return;
           }
           const snapshot = capturedSnapshot;
+          const receivedAt = Number(message?.internalDate);
+          const incoming =
+            message !== null &&
+            !message.draftId &&
+            message.labelIds?.some((label) =>
+              AUTO_LABEL_EXCLUDED_LABELS.has(label)
+            ) !== true &&
+            Number.isFinite(receivedAt) &&
+            receivedAt > 0;
+          const trigger =
+            triggerActions &&
+            (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS);
           await writeGmailCapturedMessage({
             mailboxId,
+            notify: incoming && trigger,
             snapshot,
             source: "history",
           });
-          const receivedAt = Number(message?.internalDate);
           await Promise.all([
             handleSnoozeInbound({
               mailboxId,
               messageId: snapshot.id,
               threadId: snapshot.threadId,
             }),
-            message &&
-            !message.draftId &&
-            message.labelIds?.some((label) =>
-              AUTO_LABEL_EXCLUDED_LABELS.has(label)
-            ) !== true &&
-            Number.isFinite(receivedAt) &&
-            receivedAt > 0
+            incoming
               ? observeReminderMail({
                   mailboxId,
                   messageId: message.id,
                   receivedAt: new Date(receivedAt),
-                  suggest:
-                    triggerActions &&
-                    (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS),
+                  suggest: trigger,
                   threadId: message.threadId,
                 })
               : undefined,

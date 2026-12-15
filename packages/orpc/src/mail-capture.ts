@@ -44,6 +44,7 @@ import {
   stageGmailCapturedBody,
 } from "./gmail-captured-body";
 import { ensureMailImportanceWork } from "./mail-importance";
+import { enqueueMailWebhooks } from "./mail-webhooks/enqueue";
 import { deferBulkMailboxRefresh } from "./mail/bulk-mail-refresh";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
 import { assertAccessibleMailbox } from "./mailbox/service";
@@ -102,6 +103,7 @@ const recordCaptureChange = async (
 export const writeGmailCapturedMessage = async (input: {
   bulkRefresh?: CaptureBulkRefresh;
   mailboxId: string;
+  notify?: boolean;
   snapshot: CapturedMailSnapshot;
   source: typeof gmailCapturedMessage.$inferInsert.source;
   leaseId?: string;
@@ -209,6 +211,13 @@ export const writeGmailCapturedMessage = async (input: {
         messageId: snapshot.id,
         receivedAt: new Date(Number(snapshot.internalDate) || now.getTime()),
         threadId: snapshot.threadId,
+      });
+    }
+    if (input.notify === true) {
+      await enqueueMailWebhooks(tx, {
+        mailboxId: input.mailboxId,
+        messageId: snapshot.id,
+        receivedAt: new Date(Number(snapshot.internalDate)),
       });
     }
     if (accepted.length === 0) {
