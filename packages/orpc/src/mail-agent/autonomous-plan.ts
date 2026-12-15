@@ -50,7 +50,6 @@ export const planAutonomousAction = async (input: {
         ? AbortSignal.any([input.signal, timeout])
         : timeout,
       instructions: planInstructions,
-      maxOutputTokens: 1024,
       maxRetries: 0,
       model: createChatModel(model, { billing }),
       onEnd: ({ steps }) => {
@@ -61,7 +60,7 @@ export const planAutonomousAction = async (input: {
           forwardTo: z.array(z.string()).max(5),
           includeAttachments: z.boolean(),
           sendTo: z.array(z.string()).max(5),
-          tools: z.array(z.enum(Object.keys(capabilities))).max(16),
+          tools: z.array(z.enum(Object.keys(capabilities))),
           transactionalFrom: z.string().nullable(),
         }),
       }),

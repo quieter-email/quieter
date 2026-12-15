@@ -240,7 +240,7 @@ export const reviewedActionSpecificationSchema = z
 
 const automationSchema = z
   .strictObject({
-    connectionIds: z.array(nonEmptyTextSchema.max(128)).max(16),
+    connectionIds: z.array(nonEmptyTextSchema.max(128)),
     forwardTo: z.array(z.email().max(254)).max(5),
     includeAttachments: z.boolean(),
     organizationId: nonEmptyTextSchema.max(128).optional(),
@@ -256,8 +256,7 @@ const automationSchema = z
             .optional(),
         })
       )
-      .min(1)
-      .max(16),
+      .min(1),
     transactionalFrom: z.email().max(254).optional(),
   })
   .superRefine((automation, context) => {

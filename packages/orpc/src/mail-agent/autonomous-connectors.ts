@@ -649,6 +649,7 @@ export const createAutonomousConnectorTools = async (
               const [call] = await runLinearMcpToolCallsForUser({
                 ...account,
                 calls: [{ arguments: args, toolName: tool.providerToolName }],
+                maxOutputBytes: Number.POSITIVE_INFINITY,
                 scope: linearScope,
                 writeCatalogAlreadyReviewed: true,
               });
