@@ -49,7 +49,7 @@ type ComposeBridge = {
     providerDraftId?: string;
     messageId?: string;
     inlineImages?: ComposeDraftState["inlineImages"];
-  }) => null | (() => void);
+  }) => void;
   read: () => {
     attachments: ComposeDraftState["attachments"];
     baseRevision?: string;

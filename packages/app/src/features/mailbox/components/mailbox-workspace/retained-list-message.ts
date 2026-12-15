@@ -1,5 +1,6 @@
+import type { MixedMailScope } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { getThreadLabelIds } from "@quieter/app/lib/gmail/thread-list";
-import { isMessageExcludedFromMailbox } from "@quieter/app/lib/mail";
+import { isMessageInMailbox, MAILBOX_LABELS } from "@quieter/app/lib/mail";
 import type {
   ListMessagesPageResult,
   MailboxCategory,
@@ -53,7 +54,7 @@ export const retainSelectedMessageInList = ({
   selectedMessage,
   selectedThreadMessages,
 }: {
-  activeMailbox: MailboxCategory;
+  activeMailbox: MailboxCategory | MixedMailScope;
   pages: ListMessagesPageResult[];
   retainedMessage: RetainedListMessage | null;
   scopeKey: string;
@@ -80,7 +81,24 @@ export const retainSelectedMessageInList = ({
         selectedMessage
       )
     : retainedMessage.message;
-  if (isMessageExcludedFromMailbox(message, activeMailbox)) {
+  const matchesScope =
+    activeMailbox === "inbox-and-sent"
+      ? isMessageInMailbox(message, "inbox") ||
+        isMessageInMailbox(message, "sent")
+      : isMessageInMailbox(message, activeMailbox);
+  if (!matchesScope) {
+    return pages;
+  }
+  const threadLabelIds = selectedThreadMessages
+    ? getThreadLabelIds(selectedThreadMessages)
+    : message.threadLabelIds;
+  if (
+    activeMailbox === "done" &&
+    (threadLabelIds?.includes(MAILBOX_LABELS.inbox) === true ||
+      (selectedThreadMessages ?? [message]).some((member) =>
+        isMessageInMailbox(member, "later")
+      ))
+  ) {
     return pages;
   }
   const followingMessage = captureListMessage(
@@ -106,9 +124,7 @@ export const retainSelectedMessageInList = ({
       : Math.min(retainedMessage.messageIndex, messages.length));
   messages.splice(messageIndex, 0, {
     ...message,
-    threadLabelIds: selectedThreadMessages
-      ? getThreadLabelIds(selectedThreadMessages)
-      : message.threadLabelIds,
+    threadLabelIds,
   });
   const nextPages = [...pages];
   nextPages[pageIndex] = { ...page, messages };

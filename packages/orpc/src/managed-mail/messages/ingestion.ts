@@ -4,12 +4,14 @@ import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import { activeMailDomainReceiptRoute } from "@quieter/database/mail-domain-state";
 import {
+  agentInbox,
   mailbox,
   mailDomain,
   managedMailAttachment,
   managedMailMessage,
   mailboxVerificationCode,
 } from "@quieter/database/schema";
+import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import {
   analyzeMailMessage,
   createRenderedMailBodyText,
@@ -31,6 +33,8 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { activeInbox } from "../../agent-inboxes/access";
+import { enqueueAgentWebhook } from "../../agent-inboxes/enqueue";
 import { captureManagedMessageMemory } from "../../ai-memory-capture";
 import { enqueueMailAgentMessage } from "../../mail-agent/inbox";
 import {
@@ -38,7 +42,10 @@ import {
   processPendingMailImportance,
 } from "../../mail-importance";
 import { runReceiveStage } from "../../mail-receive";
+import { enqueueMailWebhooks } from "../../mail-webhooks/enqueue";
 import { publishMailboxChange } from "../../mailbox-changes";
+import { currentAgentReservation } from "../../mailbox/agent-restrictions";
+import { enqueueMcpNewMail } from "../../mcp-events/enqueue";
 import { observeReminderMail } from "../../reminders/service";
 import { handleSnoozeInbound } from "../../snooze/service";
 import {
@@ -126,6 +133,8 @@ const processManagedVerificationCode = async (input: {
   });
 
 const runPostIngestionProcessing = async (input: {
+  agentInboxId?: string;
+  receivedAt: Date;
   mailboxId: string;
   messageId: string;
 }) => {
@@ -142,6 +151,13 @@ const runPostIngestionProcessing = async (input: {
     }),
   ]);
   const results = await Promise.allSettled([
+    input.agentInboxId === undefined &&
+    rules[0].status === "fulfilled" &&
+    rules[0].value.status === "complete"
+      ? db.transaction(async (tx) => {
+          await enqueueMailWebhooks(tx, input);
+        })
+      : undefined,
     processManagedVerificationCode(input),
     processPendingMailImportance({ limit: 1, mailboxId: input.mailboxId }),
     processManagedMailAutomation({
@@ -225,6 +241,7 @@ export const retryPendingManagedVerificationCodes = async () => {
 };
 
 const finishIngestion = async (input: {
+  agentInboxId?: string;
   mailboxId: string;
   messageId: string;
   providerMessageId: string;
@@ -284,7 +301,21 @@ const finishIngestion = async (input: {
   }
 };
 
+const eligibleAgentRecipient = (acceptedAt?: Date) => {
+  if (acceptedAt === undefined) {
+    return activeInbox;
+  }
+  return and(
+    lte(agentInbox.createdAt, acceptedAt),
+    or(isNull(agentInbox.expiresAt), gt(agentInbox.expiresAt, acceptedAt)),
+    or(isNull(agentInbox.retiredAt), gt(agentInbox.retiredAt, acceptedAt))
+  );
+};
+
 const ingestManagedMessageForMailbox = async (input: {
+  acceptedAt?: Date;
+  dmarcPassed: boolean;
+  agentInboxId?: string;
   parsed: ParsedRawMailMessage;
   referenceIds: string[];
   providerMessageId: string;
@@ -305,6 +336,22 @@ const ingestManagedMessageForMailbox = async (input: {
     ? createRenderedMailBodyText(input.parsed.bodyHtml)
     : "";
   const result = await db.transaction(async (tx) => {
+    if (input.agentInboxId !== undefined) {
+      const [active] = await tx
+        .select({ id: agentInbox.id })
+        .from(agentInbox)
+        .where(
+          and(
+            eq(agentInbox.id, input.agentInboxId),
+            eq(agentInbox.mailboxId, input.targetMailboxId),
+            eligibleAgentRecipient(input.acceptedAt)
+          )
+        )
+        .for("share");
+      if (active === undefined) {
+        return null;
+      }
+    }
     const threadId = await resolveManagedThreadId(
       tx,
       input.targetMailboxId,
@@ -326,7 +373,11 @@ const ingestManagedMessageForMailbox = async (input: {
         from: input.parsed.from,
         fromNormalized: normalizeManagedSearchValue(input.parsed.from),
         headers: [
-          ...input.parsed.headers,
+          ...input.parsed.headers.map((header) =>
+            input.dmarcPassed && header.name.toLowerCase() === "from"
+              ? { ...header, dmarcPassed: true as const }
+              : header
+          ),
           ...input.recipients.map((value) => ({
             name: MANAGED_ENVELOPE_TO_HEADER,
             source: "envelope" as const,
@@ -399,6 +450,18 @@ const ingestManagedMessageForMailbox = async (input: {
     }
 
     if (message !== undefined) {
+      if (input.agentInboxId !== undefined) {
+        await enqueueAgentWebhook(tx, {
+          mailboxId: message.mailboxId,
+          messageId: message.id,
+        });
+      }
+      await enqueueMcpNewMail(tx, {
+        mailboxId: message.mailboxId,
+        messageId: message.id,
+        receivedAt: input.receivedAt,
+        threadId: message.threadId,
+      });
       await inheritManagedThreadLabels({
         createdAt: input.receivedAt,
         database: tx,
@@ -474,6 +537,7 @@ const ingestManagedMessageForMailbox = async (input: {
   const inserted = result?.message;
   if (inserted !== undefined) {
     await finishIngestion({
+      agentInboxId: input.agentInboxId,
       mailboxId: inserted.mailboxId,
       messageId: inserted.id,
       providerMessageId: input.providerMessageId,
@@ -499,6 +563,7 @@ const ingestManagedMessageForMailbox = async (input: {
     .limit(1);
   if (existing !== undefined) {
     await finishIngestion({
+      agentInboxId: input.agentInboxId,
       mailboxId: input.targetMailboxId,
       messageId: existing.id,
       providerMessageId: input.providerMessageId,
@@ -522,7 +587,7 @@ const isValidInboundRecipient = (recipient: string) => {
 
 const resolveInboundManagedTargets = async (
   database: Pick<DatabaseExecutor, "select">,
-  recipients: string[],
+  envelope: string[],
   acceptedAt?: Date
 ) => {
   const activeReceiptRoute = and(
@@ -541,6 +606,81 @@ const resolveInboundManagedTargets = async (
           )
         )
   );
+  const reservations = await database
+    .select({
+      domainId: agentInbox.domainId,
+      emailAddress: agentInbox.emailAddress,
+      id: agentInbox.id,
+      mailboxId: mailbox.id,
+      routeId: mailDomain.id,
+    })
+    .from(agentInbox)
+    .leftJoin(
+      mailbox,
+      and(
+        eq(mailbox.id, agentInbox.mailboxId),
+        eq(mailbox.organizationId, agentInbox.organizationId),
+        eq(mailbox.emailAddress, agentInbox.emailAddress),
+        eq(mailbox.provider, "managed"),
+        eq(mailbox.status, "connected"),
+        eligibleAgentRecipient(acceptedAt),
+        acceptedAt === undefined
+          ? undefined
+          : lte(mailbox.createdAt, acceptedAt)
+      )
+    )
+    .leftJoin(
+      mailDomain,
+      and(
+        eq(mailDomain.id, agentInbox.domainId),
+        eq(mailDomain.organizationId, agentInbox.organizationId),
+        eq(
+          mailDomain.domain,
+          sql`split_part(${agentInbox.emailAddress}, '@', 2)`
+        ),
+        activeReceiptRoute
+      )
+    )
+    .where(
+      and(
+        inArray(agentInbox.emailAddress, envelope),
+        currentAgentReservation,
+        // A later custom reservation must not suppress the original route check.
+        acceptedAt === undefined
+          ? undefined
+          : or(
+              isNull(agentInbox.domainId),
+              lte(agentInbox.createdAt, acceptedAt)
+            )
+      )
+    );
+  const reserved = new Set(reservations.map((entry) => entry.emailAddress));
+  const recipients = envelope.filter(
+    (address) =>
+      !reserved.has(address) && !address.endsWith(`@${AGENT_INBOX_DOMAIN}`)
+  );
+  const targets = new Map<
+    string,
+    { agentInboxId?: string; recipients: string[] }
+  >();
+  let unresolved = false;
+  for (const entry of reservations) {
+    if (entry.mailboxId === null || entry.emailAddress === null) {
+      continue;
+    }
+    const hosted = entry.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`);
+    if (hosted ? entry.domainId !== null : entry.routeId === null) {
+      unresolved = acceptedAt !== undefined;
+      continue;
+    }
+    targets.set(entry.mailboxId, {
+      agentInboxId: entry.id,
+      recipients: [entry.emailAddress],
+    });
+  }
+  if (recipients.length === 0) {
+    return { targets, unresolved };
+  }
   const exactTargets = await database
     .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
     .from(mailbox)
@@ -566,9 +706,9 @@ const resolveInboundManagedTargets = async (
       )
     );
 
-  const targets = new Map(
-    exactTargets.map((target) => [target.id, [target.emailAddress]])
-  );
+  for (const target of exactTargets) {
+    targets.set(target.id, { recipients: [target.emailAddress] });
+  }
   const exactlyMatchedRecipients = new Set(
     exactTargets.map((target) => normalizeEmailAddress(target.emailAddress))
   );
@@ -584,7 +724,7 @@ const resolveInboundManagedTargets = async (
     ),
   ];
   if (catchAllDomains.length === 0) {
-    return { targets, unresolved: false };
+    return { targets, unresolved };
   }
 
   const catchAllTargets = await database
@@ -622,17 +762,17 @@ const resolveInboundManagedTargets = async (
       recipient.split("@")[1] ?? ""
     );
     if (catchAllMailboxId !== undefined) {
-      const addresses = targets.get(catchAllMailboxId) ?? [];
-      addresses.push(recipient);
-      targets.set(catchAllMailboxId, addresses);
+      const target = targets.get(catchAllMailboxId) ?? { recipients: [] };
+      target.recipients.push(recipient);
+      targets.set(catchAllMailboxId, target);
     }
   }
 
   const unmatchedDomains = catchAllDomains.filter(
     (domain) => !catchAllMailboxIdByDomain.has(domain)
   );
-  if (acceptedAt === undefined || unmatchedDomains.length === 0) {
-    return { targets, unresolved: false };
+  if (unresolved || acceptedAt === undefined || unmatchedDomains.length === 0) {
+    return { targets, unresolved };
   }
   const stableRoutes = await database
     .select({ domain: mailDomain.domain })
@@ -656,6 +796,7 @@ const resolveInboundManagedTargets = async (
 
 export const recordInboundManagedMessage = async (input: {
   acceptedReceipt?: boolean;
+  dmarcPassed?: boolean;
   providerMessageId: string;
   rawMessage: Buffer | Uint8Array;
   rawObjectBucket?: string;
@@ -681,18 +822,16 @@ export const recordInboundManagedMessage = async (input: {
     return [];
   }
 
+  const acceptedAt =
+    input.acceptedReceipt === true ? input.receivedAt : undefined;
   const { targets, unresolved } =
-    input.acceptedReceipt === true
-      ? await db.transaction(
+    acceptedAt === undefined
+      ? await resolveInboundManagedTargets(db, recipients)
+      : await db.transaction(
           async (tx) =>
-            await resolveInboundManagedTargets(
-              tx,
-              recipients,
-              input.receivedAt
-            ),
+            await resolveInboundManagedTargets(tx, recipients, acceptedAt),
           { accessMode: "read only", isolationLevel: "repeatable read" }
-        )
-      : await resolveInboundManagedTargets(db, recipients);
+        );
   if (targets.size === 0) {
     if (unresolved) {
       throw new Error(
@@ -715,8 +854,12 @@ export const recordInboundManagedMessage = async (input: {
 
   const ingestResults = await Promise.allSettled(
     [...targets].map(
-      async ([targetMailboxId, targetRecipients]) =>
+      async ([targetMailboxId, target]) =>
         await ingestManagedMessageForMailbox({
+          acceptedAt,
+          agentInboxId: target.agentInboxId,
+          dmarcPassed:
+            input.acceptedReceipt === true && input.dmarcPassed === true,
           parsed,
           providerMessageId: input.providerMessageId,
           rawObjectBucket,
@@ -724,7 +867,7 @@ export const recordInboundManagedMessage = async (input: {
           rawObjectProvider,
           rawSizeBytes: input.rawSizeBytes,
           receivedAt: input.receivedAt,
-          recipients: targetRecipients,
+          recipients: target.recipients,
           referenceIds,
           s3Bucket: input.s3Bucket,
           s3Key: input.s3Key,

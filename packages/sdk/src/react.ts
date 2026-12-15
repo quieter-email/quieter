@@ -11,6 +11,9 @@ import type {
 export { QuieterApiError, QuieterTransportError } from "./index";
 export type {
   QuieterAddress,
+  QuieterAgentInbox,
+  QuieterAgentMessage,
+  QuieterAgentMessageSummary,
   QuieterAttachment,
   QuieterDeliveryEvent,
   QuieterDeliveryStatus,
@@ -29,6 +32,7 @@ export type {
   QuieterSuppressionPage,
   QuieterSuppressionPageOptions,
   QuieterTag,
+  QuieterWaitForMessageOptions,
 } from "./index";
 export type QuieterSendInput =
   | CoreSendInput

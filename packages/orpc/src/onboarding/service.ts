@@ -154,6 +154,7 @@ export const getOnboardingState = async (
 };
 
 export const completeOnboarding = async (input: {
+  defaultWorkspace?: "mail" | "console";
   name: string;
   starterActions?: StarterMailActionSelection;
   team?: { id: string; name: string };
@@ -197,6 +198,7 @@ export const completeOnboarding = async (input: {
     await transaction
       .update(user)
       .set({
+        defaultWorkspace: input.defaultWorkspace,
         name: trimmedName,
         onboardingCompletedAt: now,
         termsAcceptedAt: currentUser.termsAcceptedAt ?? now,

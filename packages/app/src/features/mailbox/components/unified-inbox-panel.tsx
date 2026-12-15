@@ -8,24 +8,22 @@ import { MailboxIdleState } from "@quieter/app/features/mailbox/components/mailb
 import { useMailboxListController } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-list-controller";
 import { useMailListScope } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { createUnifiedInboxActions } from "@quieter/app/features/mailbox/components/unified-inbox-actions";
+import { UnifiedInboxHeader } from "@quieter/app/features/mailbox/components/unified-inbox-header";
 import {
   buildUnifiedInboxEntries,
   getMailPageBoundary,
   isUnifiedMailboxIncluded,
-  defaultMailboxColor,
+  assignMailboxColors,
   useUnifiedInboxPreferences,
   writeUnifiedInboxPreferences,
 } from "@quieter/app/features/mailbox/domain/unified-inbox";
-import type {
-  UnifiedInboxMailbox,
-  UnifiedInboxPreferences,
-} from "@quieter/app/features/mailbox/domain/unified-inbox";
-import { MailboxColorPicker } from "@quieter/app/features/message-labels/components/mailbox-color-picker";
+import type { UnifiedInboxMailbox } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { MessageList } from "@quieter/app/features/message-list/components/message-list";
 import type {
   MessageListMailboxContext,
   MessageListProps,
 } from "@quieter/app/features/message-list/components/message-list-types";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { ReminderDueStrip } from "@quieter/app/features/reminders/reminder-due-strip";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { buildThreadListEntries } from "@quieter/app/lib/gmail/thread-list";
@@ -35,16 +33,12 @@ import {
   isGmailSandboxMailboxId,
   isManagedSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
-import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
 import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { Button } from "@quieter/ui/button";
-import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
-import { ColorSwatch } from "@quieter/ui/color-swatch";
-import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import { Popover, PopoverContent, PopoverTrigger } from "@quieter/ui/popover";
 import { toast } from "@quieter/ui/toast";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
+import { AnimatePresence } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type SourceState = {
@@ -215,7 +209,7 @@ export const UnifiedInboxPanel = ({
   );
   const {
     accessibleIds,
-    accessibleMailboxes,
+    availableMailboxes,
     connectedMailboxes,
     searchIssue,
     queryMailboxes,
@@ -227,8 +221,11 @@ export const UnifiedInboxPanel = ({
       (mailbox): mailbox is ConnectedMailbox => mailbox.provider !== "api"
     );
     const ids = accessible.map((mailbox) => mailbox.id);
-    const selected = accessible.filter((mailbox) =>
-      isUnifiedMailboxIncluded(mailbox, preferences.excludedIds, activeMailbox)
+    const available = accessible.filter((mailbox) =>
+      isUnifiedMailboxIncluded(mailbox, [], activeMailbox)
+    );
+    const selected = available.filter(
+      (mailbox) => !preferences.excludedIds.includes(mailbox.id)
     );
     const connected = selected.filter(
       (mailbox) => mailbox.connectionStatus === "connected"
@@ -244,7 +241,7 @@ export const UnifiedInboxPanel = ({
     );
     return {
       accessibleIds: ids,
-      accessibleMailboxes: accessible,
+      availableMailboxes: available,
       connectedMailboxes: connected,
       queryMailboxes: issue === null ? connected : [],
       reconnectMailboxes: reconnect,
@@ -407,16 +404,7 @@ export const UnifiedInboxPanel = ({
             message.id
           );
         }
-        const color =
-          preferences.colors[mailbox.id] ?? defaultMailboxColor(mailbox.id);
         nextRealContexts.set(uiThreadId, {
-          badge: (
-            <ColorSwatch
-              color={color.startsWith("#") ? color : `var(--q-${color})`}
-              shape="square"
-              size="sm"
-            />
-          ),
           displayName: mailbox.displayName,
           emailAddress: mailbox.emailAddress,
           mailboxActions: state.mailboxActions,
@@ -494,7 +482,6 @@ export const UnifiedInboxPanel = ({
     activeMailbox,
     listCategory,
     normalizedSearch,
-    preferences.colors,
     queryMailboxes,
     seenThreads,
     sourceStates,
@@ -510,32 +497,27 @@ export const UnifiedInboxPanel = ({
   }
   const { mailboxContextsByThreadId } = adapter;
 
-  const updatePreferences = (next: UnifiedInboxPreferences) => {
-    writeUnifiedInboxPreferences(userId, next, accessibleIds);
-  };
-  const toggleMailbox = (mailboxId: string) => {
+  const changeSelection = (excludedIds: string[]) => {
     for (const { state } of connectedStates) {
       state?.resetSelection();
     }
-    const isExcluded = preferences.excludedIds.includes(mailboxId);
     if (
-      !isExcluded &&
-      mailboxId === activeMailboxId &&
-      activeMessageId !== null
+      activeMailboxId !== null &&
+      activeMessageId !== null &&
+      excludedIds.includes(activeMailboxId)
     ) {
       onDeactivateActiveMessage();
     }
-    const excludedIds = isExcluded
-      ? preferences.excludedIds.filter((id) => id !== mailboxId)
-      : [...preferences.excludedIds, mailboxId];
-    updatePreferences({ ...preferences, excludedIds });
+    writeUnifiedInboxPreferences(
+      userId,
+      { ...preferences, excludedIds },
+      accessibleIds
+    );
   };
-  const setColor = (mailboxId: string, color: MailboxLabelColor) => {
-    updatePreferences({
-      ...preferences,
-      colors: { ...preferences.colors, [mailboxId]: color },
-    });
-  };
+  const colors = useMemo(
+    () => assignMailboxColors(accessibleIds, preferences.colors),
+    [accessibleIds, preferences.colors]
+  );
   const refresh = async () => {
     if (isRefreshing || refreshableSources.length === 0) {
       return;
@@ -667,11 +649,15 @@ export const UnifiedInboxPanel = ({
           </Button>
         </div>
       )}
-      {selectedMailboxes.length === 0 && (
-        <p className="rounded-md bg-muted px-3 py-3 text-body-sm text-muted-fg">
-          Choose an inbox to show its messages.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {selectedMailboxes.length === 0 && (
+          <MailLayoutRegion>
+            <p className="rounded-md bg-muted px-3 py-3 text-body-sm text-muted-fg">
+              Choose an inbox to show its messages.
+            </p>
+          </MailLayoutRegion>
+        )}
+      </AnimatePresence>
       {reconnectMailboxes.map((mailbox) => (
         <div
           className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2 text-body-sm"
@@ -694,16 +680,20 @@ export const UnifiedInboxPanel = ({
           )}
         </div>
       ))}
-      {pendingSources.length > 0 && syntheticMessages.length > 0 && (
-        <p
-          aria-live="polite"
-          className="rounded-md bg-muted px-3 py-2 text-caption text-muted-fg"
-        >
-          {pendingSources.length === 1
-            ? `Loading ${pendingSources[0]?.mailbox.displayName?.trim() || pendingSources[0]?.mailbox.emailAddress}…`
-            : `Loading ${pendingSources.length} more inboxes…`}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {pendingSources.length > 0 && syntheticMessages.length > 0 && (
+          <MailLayoutRegion>
+            <p
+              aria-live="polite"
+              className="rounded-md bg-muted px-3 py-2 text-caption text-muted-fg"
+            >
+              {pendingSources.length === 1
+                ? `Loading ${pendingSources[0]?.mailbox.displayName?.trim() || pendingSources[0]?.mailbox.emailAddress}…`
+                : `Loading ${pendingSources.length} more inboxes…`}
+            </p>
+          </MailLayoutRegion>
+        )}
+      </AnimatePresence>
       {failedSources.map(({ mailbox }) => (
         <div
           className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2 text-body-sm"
@@ -746,107 +736,6 @@ export const UnifiedInboxPanel = ({
       ))}
     </>
   );
-  const headerAddon = (
-    <div className="flex items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-3 overflow-hidden">
-        {selectedMailboxes.slice(0, 3).map((mailbox) => {
-          const color =
-            preferences.colors[mailbox.id] ?? defaultMailboxColor(mailbox.id);
-          return (
-            <IconButtonTooltip
-              key={mailbox.id}
-              label={`${mailbox.displayName?.trim() || mailbox.emailAddress}, ${mailbox.emailAddress}`}
-            >
-              <span className="inline-flex min-w-0 items-center gap-1.5 text-caption text-muted-fg">
-                <ColorSwatch
-                  color={color.startsWith("#") ? color : `var(--q-${color})`}
-                  shape="square"
-                  size="sm"
-                />
-                <span className="truncate">
-                  {mailbox.displayName?.trim() || mailbox.emailAddress}
-                </span>
-              </span>
-            </IconButtonTooltip>
-          );
-        })}
-        {selectedMailboxes.length > 3 && (
-          <span className="text-micro text-muted-fg">
-            +{selectedMailboxes.length - 3}
-          </span>
-        )}
-        {selectedMailboxes.length === 0 && (
-          <span className="text-caption text-muted-fg">All inboxes</span>
-        )}
-      </div>
-      <Popover>
-        <PopoverTrigger
-          aria-label="Choose inboxes"
-          render={<Button size="sm" variant="ghost" />}
-        >
-          Inboxes ({selectedMailboxes.length})
-        </PopoverTrigger>
-        <PopoverContent
-          align="end"
-          // oxlint-disable-next-line shadcn/no-restyle -- Keep mailbox choices readable at compact width.
-          className="w-72 p-2"
-        >
-          <p className="px-2 py-1 text-caption font-medium text-muted-fg">
-            Show inboxes
-          </p>
-          <div className="max-h-80 space-y-1 overflow-y-auto">
-            {accessibleMailboxes.map((mailbox) => (
-              <div
-                className="rounded-md px-2 py-2 hover:bg-control-hover"
-                key={mailbox.id}
-              >
-                <label
-                  className="flex cursor-default items-start gap-2"
-                  htmlFor={`unified-inbox-${mailbox.id}`}
-                >
-                  <Checkbox
-                    id={`unified-inbox-${mailbox.id}`}
-                    aria-label={`Show ${mailbox.displayName?.trim() || mailbox.emailAddress}`}
-                    checked={!preferences.excludedIds.includes(mailbox.id)}
-                    className="mt-1"
-                    onCheckedChange={() => {
-                      toggleMailbox(mailbox.id);
-                    }}
-                  >
-                    <CheckboxIndicator />
-                  </Checkbox>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body-sm font-medium text-fg">
-                      {mailbox.displayName?.trim() || mailbox.emailAddress}
-                    </span>
-                    <span
-                      className="block truncate text-caption text-muted-fg"
-                      title={mailbox.emailAddress}
-                    >
-                      {mailbox.emailAddress}
-                    </span>
-                  </span>
-                </label>
-                <MailboxColorPicker
-                  className="mt-2 ml-5"
-                  label={`Color for ${mailbox.displayName?.trim() || mailbox.emailAddress}`}
-                  onChange={(color) => {
-                    setColor(mailbox.id, color);
-                  }}
-                  showPresets
-                  value={
-                    preferences.colors[mailbox.id] ??
-                    defaultMailboxColor(mailbox.id)
-                  }
-                />
-              </div>
-            ))}
-          </div>
-        </PopoverContent>
-      </Popover>
-    </div>
-  );
-
   return (
     <>
       {queryMailboxes.map((mailbox) => {
@@ -905,7 +794,15 @@ export const UnifiedInboxPanel = ({
           reconnectMailboxes.length > 0 ||
           connectedStates.some(({ state }) => state?.isPlaceholderData)
         }
-        headerAddon={headerAddon}
+        headerAddon={
+          <UnifiedInboxHeader
+            mailboxes={availableMailboxes}
+            onChangeSelection={changeSelection}
+            colors={colors}
+            excludedIds={preferences.excludedIds}
+            selectedCount={selectedMailboxes.length}
+          />
+        }
         suppressInboxZero={
           reconnectMailboxes.length > 0 || connectedMailboxes.length === 0
         }
@@ -921,27 +818,15 @@ export const UnifiedInboxPanel = ({
         }
         scheduledSentSources={
           activeMailbox === "sent" && searchIssue === null
-            ? connectedMailboxes.map((mailbox) => {
-                const color =
-                  preferences.colors[mailbox.id] ??
-                  defaultMailboxColor(mailbox.id);
-                return {
-                  badge: (
-                    <ColorSwatch
-                      color={
-                        color.startsWith("#") ? color : `var(--q-${color})`
-                      }
-                      shape="square"
-                      size="sm"
-                    />
-                  ),
-                  demo:
-                    isGmailSandboxMailboxId(mailbox.id) ||
-                    isManagedSandboxMailboxId(mailbox.id),
-                  emailAddress: mailbox.emailAddress,
-                  mailboxId: mailbox.id,
-                };
-              })
+            ? connectedMailboxes.map((mailbox) => ({
+                demo:
+                  isGmailSandboxMailboxId(mailbox.id) ||
+                  isManagedSandboxMailboxId(mailbox.id),
+                emailAddress: mailbox.emailAddress,
+                mailboxId: mailbox.id,
+                mailboxName:
+                  mailbox.displayName?.trim() || mailbox.emailAddress,
+              }))
             : undefined
         }
         listNotices={listNotices}

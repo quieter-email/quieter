@@ -90,6 +90,7 @@ export type ScheduleProps = {
     minute: number;
   }) => void;
   selectedDate?: string;
+  selectedDayHeaderRef?: (header: HTMLElement | null) => void;
   selectedId?: string;
   timeZoneLabel?: string;
   today: string;
@@ -281,6 +282,7 @@ export const Schedule = ({
   onEventResize,
   onSlotCreate,
   selectedDate,
+  selectedDayHeaderRef,
   selectedId,
   timeZoneLabel,
   today,
@@ -660,6 +662,7 @@ export const Schedule = ({
     presentation: "timed" | "compact" | "agenda" = "timed"
   ) => {
     const compact = presentation !== "timed";
+    const selected = selectedId === item.id;
     const duration = item.endMinute - item.startMinute;
     const clocks = item.allDay
       ? undefined
@@ -693,24 +696,30 @@ export const Schedule = ({
       // Shared Button sizes cannot express this timed positioning or month-row interaction.
       <button
         aria-label={`${item.title}, ${timeLabel}. ${actionLabel}`}
-        aria-pressed={item.preview ? undefined : selectedId === item.id}
+        aria-pressed={item.preview ? undefined : selected}
         className={cn(
           // Keep calendar colors in the marker and wash. Arbitrary provider colors cannot guarantee readable text.
-          "group/event focus-inset @container/event-card relative z-10 flex w-full min-w-0 flex-col overflow-hidden rounded-sm px-2 py-1 text-left text-body-sm leading-4 text-fg transition-colors duration-150 ease-out before:absolute before:inset-y-1 before:start-0.5 before:w-0.5 before:rounded-full before:bg-(--schedule-event-color) focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset data-dragging:opacity-35 data-selected:bg-[color-mix(in_oklab,var(--schedule-event-color)_24%,var(--panel))] data-selected:shadow-surface motion-reduce:transition-none",
+          "group/event focus-inset @container/event-card relative z-10 flex w-full min-w-0 flex-col overflow-hidden rounded-sm px-2 py-1 text-left text-body-sm leading-4 text-fg transition-colors duration-150 ease-out before:absolute before:inset-y-0 before:start-0 before:w-0.5 before:bg-(--schedule-event-color) focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset data-dragging:opacity-35 motion-reduce:transition-none",
           !externalColor && toneClasses[item.tone ?? "primary"],
           {
             "bg-[color-mix(in_oklab,var(--schedule-event-color)_13%,var(--panel))] enabled:hover:bg-[color-mix(in_oklab,var(--schedule-event-color)_19%,var(--panel))]":
-              presentation !== "agenda",
+              !selected && !item.preview && presentation !== "agenda",
+            "bg-[color-mix(in_oklab,var(--schedule-event-color)_24%,var(--panel))] shadow-surface":
+              selected && !item.preview,
+            "enabled:hover:bg-control-hover":
+              !selected && presentation === "agenda",
             "h-full": !compact,
-            "min-h-7 justify-center ps-3 hover:bg-control-hover":
-              presentation === "agenda",
+            "min-h-7 justify-center ps-3": presentation === "agenda",
+            "outline-2 -outline-offset-2 outline-[color-mix(in_oklab,var(--schedule-event-color)_65%,var(--fg))] before:hidden":
+              selected || item.preview,
+            "outline-dotted": item.preview,
             "py-0.5": !compact && !item.allDay && duration < 60,
             "py-1 text-caption": presentation === "compact",
             "transition-[opacity,scale] duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out) motion-reduce:transition-opacity starting:scale-[0.98] starting:opacity-0 motion-reduce:starting:scale-100":
               item.preview,
           }
         )}
-        data-selected={selectedId === item.id || undefined}
+        data-selected={selected || undefined}
         data-schedule-event=""
         data-schedule-event-date={item.date}
         data-schedule-event-id={item.id}
@@ -778,6 +787,7 @@ export const Schedule = ({
     >
       {view === "agenda" ? (
         <h3
+          ref={date === selectedDate ? selectedDayHeaderRef : undefined}
           className={cn("text-body-sm font-medium", {
             "text-primary": date === today,
           })}
@@ -1035,7 +1045,7 @@ export const Schedule = ({
         style={columnStyle}
       >
         <div className="grid grid-cols-[var(--schedule-columns)] border-b border-border/60">
-          <div className="flex items-center justify-end truncate pr-2 text-micro text-muted-fg">
+          <div className="sticky left-0 z-20 flex items-center justify-end truncate bg-panel pr-2 text-micro text-muted-fg">
             {sharedAxis?.hasClockChange === true || transitionDays.length > 0
               ? "Time"
               : timeZoneLabel}
@@ -1044,7 +1054,7 @@ export const Schedule = ({
             <div
               aria-current={date === today ? "date" : undefined}
               className={cn(
-                "flex h-10 min-w-0 items-center justify-center gap-1.5 px-2 text-body-sm",
+                "flex h-10 min-w-0 scroll-ml-[var(--schedule-ruler-width)] items-center justify-center gap-1.5 px-2 text-body-sm",
                 {
                   "font-medium text-fg": date === today,
                   "text-muted-fg": date !== today,
@@ -1052,6 +1062,7 @@ export const Schedule = ({
               )}
               data-selected-date={date === selectedDate || undefined}
               key={date}
+              ref={date === selectedDate ? selectedDayHeaderRef : undefined}
             >
               <span className="truncate">
                 {weekdayFormatter.format(new Date(`${date}T12:00:00Z`))}
@@ -1069,7 +1080,7 @@ export const Schedule = ({
               </span>
             </div>
           ))}
-          <div className="flex items-center justify-end border-t border-border/60 pr-2 text-micro whitespace-nowrap text-muted-fg">
+          <div className="sticky left-0 z-20 flex items-center justify-end border-t border-border/60 bg-panel pr-2 text-micro whitespace-nowrap text-muted-fg">
             All day
           </div>
           {dates.map((date) => (
@@ -1104,6 +1115,7 @@ export const Schedule = ({
       >
         <ScheduleTimeRuler
           axis={sharedAxis}
+          className="sticky left-0 z-20 bg-panel"
           currentMinute={
             showCurrentTime &&
             (view === "day" || todayAxis?.hasClockChange !== true)

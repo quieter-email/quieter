@@ -1,4 +1,7 @@
-import { readUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import {
+  isUnifiedMailboxIncluded,
+  readUnifiedInboxPreferences,
+} from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
@@ -223,13 +226,18 @@ export const warmInboxDestination = async ({
     await chunkPromise;
     return;
   }
-  const mailboxes = mailboxesData.groups.flatMap((group) => group.mailboxes);
+  const mailboxes = mailboxesData.groups.flatMap((group) =>
+    group.mailboxes.filter(
+      (mailbox) => mailbox.provider !== "api" || mailbox.id === route.mailboxId
+    )
+  );
   const hasGmail = mailboxes.some((mailbox) => mailbox.provider === "gmail");
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === route.mailboxId) ??
     mailboxes.find(
       (mailbox) => mailbox.id === mailboxesData.defaultMailboxId
     ) ??
+    mailboxes.find((mailbox) => !mailbox.archived) ??
     mailboxes[0];
   const opensDefaultMailbox =
     route.view === undefined &&
@@ -245,11 +253,11 @@ export const warmInboxDestination = async ({
     route.view === "all-inboxes" ||
     (opensDefaultMailbox &&
       mailboxesData.defaultMailboxId === null &&
-      mailboxes.some((mailbox) => mailbox.provider !== "api"));
+      mailboxes.some((mailbox) =>
+        isUnifiedMailboxIncluded(mailbox, [], "inbox")
+      ));
   const excludedIds =
-    allInboxes && userId
-      ? new Set(readUnifiedInboxPreferences(userId).excludedIds)
-      : new Set<string>();
+    allInboxes && userId ? readUnifiedInboxPreferences(userId).excludedIds : [];
   const singleMailboxTargets =
     selectedMailbox?.connectionStatus === "connected" ? [selectedMailbox] : [];
   const targets = allInboxes
@@ -257,8 +265,7 @@ export const warmInboxDestination = async ({
         .filter(
           (mailbox) =>
             mailbox.connectionStatus === "connected" &&
-            mailbox.provider !== "api" &&
-            !excludedIds.has(mailbox.id)
+            isUnifiedMailboxIncluded(mailbox, excludedIds, "inbox")
         )
         .slice(0, WARM_INBOX_MAILBOX_LIMIT)
     : singleMailboxTargets;
@@ -281,7 +288,7 @@ export const warmInboxDestination = async ({
       tasks.push(queryClient.query(managedLabelCountsQueryOptions(mailbox.id)));
     }
     const category = mailbox.provider === "api" ? "sent" : activeCategory;
-    if (route.query === "") {
+    if (route.query === "" && category !== undefined) {
       const listOptions = messagesQueryOptions(mailbox.id, category);
       if (queryClient.getQueryData(listOptions.queryKey) === undefined) {
         tasks.push(queryClient.infiniteQuery(listOptions));

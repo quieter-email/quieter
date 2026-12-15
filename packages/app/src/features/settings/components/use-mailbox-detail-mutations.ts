@@ -1,4 +1,3 @@
-import { getSettingsReturnTo } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import { getManagedMailboxSettingsQueryKey as getManagedDetailsQueryKey } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import { getOrganizationMailDomainsQueryKey } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { authClient } from "@quieter/app/lib/auth";
@@ -10,13 +9,15 @@ import { invalidateMailboxMessageQueries } from "@quieter/app/lib/mail/inbox-que
 import {
   getGmailUnreadCountsQueryKey,
   getMailboxesQueryKey,
+  optimisticallyUpdateMailbox,
 } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
 import type { RouterOutputs } from "@quieter/orpc";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+
+import { useMailboxRoute } from "./use-mailbox-route";
 
 type MailboxesQueryData = RouterOutputs["mail"]["listMailboxes"];
 type ManagedDetailsQueryData =
@@ -39,26 +40,23 @@ type MailboxFlagPatch = {
  * while the mutation is in flight, or the optimistic move is invisible.
  */
 const patchMailboxFlag = (
-  data: MailboxesQueryData | undefined,
+  data: MailboxesQueryData,
   mailboxId: string,
   patch: MailboxFlagPatch
-) =>
-  data === undefined
-    ? data
-    : {
-        ...data,
-        groups: data.groups.map((group) => ({
-          ...group,
-          mailboxes: group.mailboxes.map((mailbox) =>
-            mailbox.id === mailboxId ? { ...mailbox, ...patch } : mailbox
-          ),
-        })),
-      };
+) => ({
+  ...data,
+  groups: data.groups.map((group) => ({
+    ...group,
+    mailboxes: group.mailboxes.map((mailbox) =>
+      mailbox.id === mailboxId ? { ...mailbox, ...patch } : mailbox
+    ),
+  })),
+});
 
 export const useMailboxDetailMutations = (
   selectedMailboxId: string | undefined
 ) => {
-  const navigate = useNavigate({ from: "/settings" });
+  const { backToMailboxes, gmailReturnTo } = useMailboxRoute();
   const queryClient = useQueryClient();
   const userId = authClient.useSession().data?.user.id;
   const [startingGmailMailboxId, setStartingGmailMailboxId] = useState<
@@ -73,21 +71,8 @@ export const useMailboxDetailMutations = (
     toPatch: (input: TInput) => MailboxFlagPatch,
     failureMessage: string
   ) => ({
-    onError: (
-      error: unknown,
-      input: TInput,
-      context:
-        | {
-            previousDetails: ManagedDetailsQueryData | undefined;
-            previousList: MailboxesQueryData | undefined;
-          }
-        | undefined
-    ) => {
-      queryClient.setQueryData(getMailboxesQueryKey(), context?.previousList);
-      queryClient.setQueryData(
-        getManagedDetailsQueryKey(input.mailboxId),
-        context?.previousDetails
-      );
+    onError: (error: unknown, _input: TInput, rollback?: () => void) => {
+      rollback?.();
       toastError(error, {
         boundary: "mailbox-settings",
         fallback: failureMessage,
@@ -99,24 +84,26 @@ export const useMailboxDetailMutations = (
         queryClient.cancelQueries({ queryKey: getMailboxesQueryKey() }),
         queryClient.cancelQueries({ queryKey: detailsKey }),
       ]);
-      const previousList = queryClient.getQueryData<MailboxesQueryData>(
-        getMailboxesQueryKey()
-      );
-      const previousDetails =
-        queryClient.getQueryData<ManagedDetailsQueryData>(detailsKey);
       const patch = toPatch(input);
-
-      queryClient.setQueryData<MailboxesQueryData>(
+      const restoreList = optimisticallyUpdateMailbox<MailboxesQueryData>(
+        queryClient,
         getMailboxesQueryKey(),
         (current) => patchMailboxFlag(current, input.mailboxId, patch)
       );
-      queryClient.setQueryData<ManagedDetailsQueryData>(detailsKey, (current) =>
-        current === undefined
-          ? current
-          : { ...current, mailbox: { ...current.mailbox, ...patch } }
-      );
+      const restoreDetails =
+        optimisticallyUpdateMailbox<ManagedDetailsQueryData>(
+          queryClient,
+          detailsKey,
+          (current) => ({
+            ...current,
+            mailbox: { ...current.mailbox, ...patch },
+          })
+        );
 
-      return { previousDetails, previousList };
+      return () => {
+        restoreList?.();
+        restoreDetails?.();
+      };
     },
   });
 
@@ -185,11 +172,7 @@ export const useMailboxDetailMutations = (
       queryClient.invalidateQueries({
         queryKey: getGmailUnreadCountsQueryKey(),
       }),
-      navigate({
-        replace: true,
-        search: (previous) => ({ ...previous, mailboxId: "", section: "" }),
-        to: ".",
-      }),
+      backToMailboxes(),
     ]);
   };
   const deleteManagedMailboxMutation = useMutation({
@@ -311,7 +294,7 @@ export const useMailboxDetailMutations = (
         organizationId:
           input?.organizationId ?? input?.organizations[0]?.id ?? "",
         queryClient,
-        returnTo: getSettingsReturnTo(input?.mailboxId),
+        returnTo: gmailReturnTo(input?.mailboxId),
       });
     } catch (error) {
       toastError(error, {

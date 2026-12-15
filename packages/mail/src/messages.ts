@@ -1,6 +1,7 @@
 import type { ComposeDraftAnchor } from "./compose/schema";
 import type { MailCategory, MailListCategory } from "./data-plane";
 import type { OtpToken } from "./otp-token";
+import type { SenderAvatarUrls } from "./sender-avatar";
 import { isMailSnoozeLiveStatus } from "./snooze";
 import type { MailSnoozeState } from "./snooze";
 
@@ -64,10 +65,10 @@ export const getConversationPlacementCategory = (
   hasIncoming: boolean,
   threadLabelIds: readonly string[]
 ): "done" | "inbox" | "sent" => {
-  if (!hasIncoming) {
-    return "sent";
+  if (threadLabelIds.includes(MAILBOX_LABELS.inbox)) {
+    return "inbox";
   }
-  return threadLabelIds.includes(MAILBOX_LABELS.inbox) ? "inbox" : "done";
+  return hasIncoming ? "done" : "sent";
 };
 
 export type MessageHeader = { name: string; value: string };
@@ -133,8 +134,10 @@ export type MessageListItem = {
   unsubscribeKey?: string;
   unsubscribeStatus?: "requested" | "confirming";
   unsubscribeMailto?: string;
+  unsubscribeOneClick?: boolean;
   unsubscribeUrl?: string;
-  senderAvatarUrls?: { light: string; dark: string };
+  senderAvatarUrls?: SenderAvatarUrls;
+  senderDomainAuthenticated?: boolean;
   labelIds?: string[];
   isUnread?: boolean;
 };
@@ -465,4 +468,53 @@ export const isMessageExcludedFromMailbox = (
   }
 
   return inSpam || inTrash;
+};
+
+export const getMessageWebUrl = (
+  webOrigin: string,
+  reference: {
+    mailbox?: MailCategory;
+    mailboxId: string;
+    messageId: string;
+    threadId: string;
+  }
+): string => {
+  const url = new URL("/", webOrigin);
+  url.search = new URLSearchParams(reference).toString();
+  return url.href;
+};
+
+export const describeMailAttachments = <T extends MessageAttachment | string>(
+  attachments: readonly T[]
+): { attachment: T; invitation: boolean; title: string }[] => {
+  const items = attachments.map((attachment) => {
+    const { fileName, mimeType } =
+      typeof attachment === "string"
+        ? { fileName: attachment, mimeType: "" }
+        : attachment;
+    const mime = mimeType.split(";")[0]?.trim().toLowerCase();
+    const invitation =
+      mime === "text/calendar" ||
+      fileName.trim().toLowerCase().endsWith(".ics");
+    return {
+      attachment,
+      invitation,
+      title: invitation ? "Calendar invitation" : fileName,
+    };
+  });
+  const invitations = items.filter((item) => item.invitation);
+  if (invitations.length > 1) {
+    for (const [index, item] of invitations.entries()) {
+      item.title = `Calendar invitation ${index + 1}`;
+    }
+  }
+  return items;
+};
+
+export const isPdfAttachment = (
+  mimeType: string,
+  fileName: string
+): boolean => {
+  const mime = mimeType.split(";")[0]?.trim().toLowerCase();
+  return mime === "application/pdf" || /\.pdf$/iu.test(fileName.trim());
 };

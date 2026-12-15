@@ -25,6 +25,7 @@ import {
   SettingsInsetRows,
   SettingsNavigationRow,
   SettingsPageHeader,
+  SettingsRowLayout,
   SettingsSectionLayout,
 } from "@quieter/ui/settings-layout";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
@@ -171,7 +172,44 @@ export const SettingsLayoutsShowcase = () => {
             />
           </SettingsCard>
         </SettingsSectionLayout>
-        <SettingsSectionLayout title="Notifications">
+        <SettingsSectionLayout title="Getting started">
+          <SettingsCard>
+            <SettingsNavigationRow
+              variant="choice"
+              icon={<Icon icon={LayoutRightIcon} />}
+              description="Choose who can read and send email."
+              onClick={() => {
+                setDialogOpen(true);
+              }}
+              title="Set up a shared inbox"
+            />
+          </SettingsCard>
+          <SettingsCard>
+            <SettingsRowLayout
+              variant="step"
+              muted
+              title="Invite teammates"
+              icon={<Icon icon={LayoutRightIcon} />}
+            >
+              Create the inbox before inviting people.
+            </SettingsRowLayout>
+          </SettingsCard>
+        </SettingsSectionLayout>
+        <SettingsSectionLayout
+          title="Notifications"
+          action={
+            <Button
+              size="text"
+              variant="ghost"
+              disabled={!updates}
+              onClick={() => {
+                setUpdates(false);
+              }}
+            >
+              Reset
+            </Button>
+          }
+        >
           <SettingsCard>
             <SettingsInsetRows density="compact">
               <SettingsInsetRow>

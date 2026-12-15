@@ -20,6 +20,7 @@ import {
 } from "@dnd-kit/react";
 import type { DragDropEventHandlers } from "@dnd-kit/react";
 import {
+  Add01Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
   Loading03Icon,
@@ -28,7 +29,10 @@ import {
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { loadCombinedMailPanels } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
-import { appEaseOut } from "@quieter/app/features/motion/app-motion";
+import {
+  appEaseOut,
+  appMotionDuration,
+} from "@quieter/app/features/motion/app-motion";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { Button, LinkButton } from "@quieter/ui/button";
@@ -48,13 +52,17 @@ import {
   reorderAnimation,
   reorderTransition,
 } from "@quieter/ui/reorder-motion";
-import {
-  sidebarLabelMotionClassName,
-  WorkspaceSidebarButton,
-} from "@quieter/ui/workspace-sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
+import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useRouter } from "@tanstack/react-router";
-import { animate, m, useMotionValue, useReducedMotion } from "motion/react";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import {
+  animate,
+  AnimatePresence,
+  m,
+  useMotionValue,
+  useReducedMotion,
+} from "motion/react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -64,15 +72,18 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { ProfileAvatar } from "../../../components/profile-avatar";
 import { SidebarMode } from "./sidebar-nav-item";
 
 type MailboxSwitcherMailbox = {
+  archived?: boolean;
   connectionStatus: "connected" | "needs_reconnect";
   displayName: string | null;
   divisionName?: string | null;
   emailAddress: string;
   groupName: string;
   id: string;
+  pictureId?: string;
   provider: "api" | "gmail" | "managed";
   grantRole?: "manager" | "reader" | "responder" | null;
   unreadNonSpamCount: number;
@@ -97,6 +108,7 @@ type MailboxSummaryProps = {
 
 type MailboxSwitcherDropdownProps = {
   accountLabel?: string;
+  organizationId?: string;
   allInboxesActive?: boolean;
   onSelectAllInboxes?: () => void;
   embedded?: boolean;
@@ -119,13 +131,13 @@ const getMailboxSwitcherSummary = (
 ) => {
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === selectedMailboxId) ??
-    mailboxes[0] ??
+    mailboxes.find((mailbox) => mailbox.provider !== "api") ??
     null;
   const selectedDisplayName = selectedMailbox?.displayName?.trim();
   const primaryLabel =
     selectedDisplayName || (selectedMailbox?.emailAddress ?? "no mailbox");
   const secondaryLabel =
-    (selectedDisplayName
+    (selectedDisplayName && selectedMailbox?.provider !== "api"
       ? selectedMailbox?.emailAddress
       : selectedMailbox?.groupName) ?? "No team";
 
@@ -156,6 +168,24 @@ const filterMailboxGroups = (
       ? [{ ...group, mailboxes: matchingMailboxes }]
       : [];
   });
+
+const limitSwitcherArchives = (
+  group: MailboxSwitcherGroup,
+  selectedMailboxId: string | null
+) => {
+  const mailboxes = [];
+  let archives = 0;
+  for (const mailbox of group.mailboxes) {
+    if (mailbox.archived === true && mailbox.id !== selectedMailboxId) {
+      archives += 1;
+      if (archives > 20) {
+        continue;
+      }
+    }
+    mailboxes.push(mailbox);
+  }
+  return { ...group, mailboxes };
+};
 
 type SwitcherDragData = {
   groupId: string;
@@ -470,12 +500,6 @@ const MailboxInboxStatus = ({
     return null;
   }
 
-  if (mailbox.provider === "api") {
-    return (
-      <span className="shrink-0 text-caption text-muted-fg">Send only</span>
-    );
-  }
-
   if (!hasUnreadMail(mailbox)) {
     return null;
   }
@@ -536,6 +560,7 @@ const MailboxTeam = ({
 }) => {
   const reducedMotion = useReducedMotion();
   const closed = collapsed || sortingTeams;
+  const from = useLocation({ select: (location) => location.href });
   const dragManager = useDragDropManager<SwitcherDragData>();
   return (
     <section data-mailbox-switcher-team={group.id}>
@@ -596,7 +621,7 @@ const MailboxTeam = ({
                   className="mr-0.5"
                   data-mailbox-switcher-navigation-action
                   search={{
-                    from: "/",
+                    from,
                     organizationId: group.id,
                     organizationView: "overview",
                     tab: "organization",
@@ -661,10 +686,11 @@ const getFocusedNavigationItem = (
 
 export const MailboxSwitcherDropdown = ({
   accountLabel,
+  organizationId,
   allInboxesActive = false,
   onSelectAllInboxes,
   embedded = false,
-  groups,
+  groups: allGroups,
   isLoading = false,
   onReorderMailboxSwitcher,
   onReconnectMailbox,
@@ -678,9 +704,32 @@ export const MailboxSwitcherDropdown = ({
   const rail = mode === "rail";
   const queryClient = useQueryClient();
   const router = useRouter();
-  const mailboxes = groups.flatMap((group) => group.mailboxes);
+  const returnTo = useLocation({ select: (location) => location.href });
+  const mailGroups = allGroups.flatMap((group) => {
+    const mailboxes = group.mailboxes.filter(
+      (mailbox) => mailbox.provider !== "api"
+    );
+    return mailboxes.length ? [{ ...group, mailboxes }] : [];
+  });
+  const mailboxes = mailGroups.flatMap((group) => group.mailboxes);
+  const [searchQuery, setSearchQuery] = useState("");
+  const normalizedSearchQuery = searchQuery.trim().toLowerCase();
+  const isFiltering = normalizedSearchQuery.length > 0;
+  const matchingGroups = isFiltering
+    ? filterMailboxGroups(mailGroups, normalizedSearchQuery)
+    : mailGroups;
+  const groups = matchingGroups.map((group) =>
+    limitSwitcherArchives(group, selectedMailboxId)
+  );
+  const hiddenArchives = groups.some(
+    (group, index) =>
+      group.mailboxes.length < matchingGroups[index].mailboxes.length
+  );
   const { primaryLabel, secondaryLabel, selectedMailbox } =
-    getMailboxSwitcherSummary(mailboxes, selectedMailboxId);
+    getMailboxSwitcherSummary(
+      allGroups.flatMap((group) => group.mailboxes),
+      selectedMailboxId
+    );
   const loadingEmpty = isLoading && mailboxes.length === 0;
   const selectionLabel = allInboxesActive ? "All inboxes" : primaryLabel;
   const selectionDescription = allInboxesActive
@@ -770,7 +819,14 @@ export const MailboxSwitcherDropdown = ({
           ])
       ),
     };
-    onReorderMailboxSwitcher(nextOrder);
+    const visibleIds = new Set(nextOrder.groupIds);
+    const reorderedIds = nextOrder.groupIds.values();
+    onReorderMailboxSwitcher({
+      groupIds: allGroups.map(({ id }) =>
+        visibleIds.has(id) ? (reorderedIds.next().value ?? id) : id
+      ),
+      mailboxIdsByGroupId: nextOrder.mailboxIdsByGroupId,
+    });
   };
   const dragManagerRef = useRef<DragDropManager<SwitcherDragData> | null>(null);
   const handleEscapeCapture = (event: ReactKeyboardEvent<HTMLElement>) => {
@@ -786,9 +842,6 @@ export const MailboxSwitcherDropdown = ({
   };
   const [orderAnnouncement, setOrderAnnouncement] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const normalizedSearchQuery = searchQuery.trim().toLowerCase();
-  const isFiltering = normalizedSearchQuery.length > 0;
   const canReorderGroups = !isFiltering && groups.length > 1;
   const handleArrowNavigation = (event: ReactKeyboardEvent<HTMLElement>) => {
     const list = listRef.current;
@@ -934,7 +987,6 @@ export const MailboxSwitcherDropdown = ({
     }
     items[nextIndex]?.focus();
   };
-  const filteredGroups = filterMailboxGroups(groups, normalizedSearchQuery);
   const toggleGroup = (groupId: string) => {
     setCollapsedGroupIds((current) => {
       const next = new Set(current);
@@ -998,6 +1050,16 @@ export const MailboxSwitcherDropdown = ({
     setOrderAnnouncement(`${from.label} moved to position ${to.index + 1}.`);
   };
 
+  const reducedMotion = useReducedMotion();
+  const switcherMotion = {
+    animate: { opacity: 1 },
+    exit: { opacity: 0 },
+    initial: { opacity: 0 },
+    transition: {
+      duration: reducedMotion === true ? 0 : appMotionDuration.feedback,
+      ease: appEaseOut,
+    },
+  };
   const trigger = (
     <DropdownMenuTrigger
       disabled={loadingEmpty}
@@ -1006,40 +1068,44 @@ export const MailboxSwitcherDropdown = ({
       nativeButton
     >
       <span className="sr-only">
-        Switch mailbox, {rail ? currentLabel : null}
+        Switch mailbox, {currentLabel}
+        {!rail && `, ${currentSecondaryLabel}`}
       </span>
-      {rail ? (
-        <span
-          aria-hidden
-          className="flex size-7.5 items-center justify-center rounded-md bg-fg text-body-lg font-semibold text-bg"
-        >
-          {new Intl.Segmenter()
-            .segment(currentLabel)
-            .containing(0)
-            ?.segment.toUpperCase()}
-        </span>
-      ) : (
-        <div className={cn("min-w-0 flex-1", sidebarLabelMotionClassName)}>
-          <div className="flex items-center gap-1.5">
-            <p
-              className={cn("truncate text-body-sm/5 font-medium text-fg", {
-                "leading-4": mode === "preview",
-              })}
-            >
-              {currentLabel}
-            </p>
-            <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
-          </div>
-          <p
-            className={cn("truncate text-caption text-muted-fg", {
-              "leading-3.5": mode === "preview",
-              "mt-1": mode !== "preview",
-            })}
+      <AnimatePresence initial={false} mode="popLayout">
+        {rail ? (
+          <m.span key="avatar" {...switcherMotion} aria-hidden>
+            <ProfileAvatar
+              size="rail"
+              pictureId={
+                allInboxesActive ? undefined : selectedMailbox?.pictureId
+              }
+              fallbackLabel={
+                new Intl.Segmenter()
+                  .segment(currentLabel)
+                  .containing(0)
+                  ?.segment.toUpperCase() ?? "?"
+              }
+            />
+          </m.span>
+        ) : (
+          <m.div
+            key="summary"
+            {...switcherMotion}
+            aria-hidden
+            className="min-w-0 flex-1 text-left"
           >
-            {currentSecondaryLabel}
-          </p>
-        </div>
-      )}
+            <div className="flex items-center gap-1.5">
+              <p className="truncate text-body-sm/5 font-medium text-fg">
+                {currentLabel}
+              </p>
+              <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
+            </div>
+            <p className="mt-1 truncate text-caption text-muted-fg">
+              {currentSecondaryLabel}
+            </p>
+          </m.div>
+        )}
+      </AnimatePresence>
       {hasOtherUnread && (
         <span className="sr-only">, unread mail in other mailboxes</span>
       )}
@@ -1073,18 +1139,17 @@ export const MailboxSwitcherDropdown = ({
       open={isOpen}
     >
       <div className="relative min-w-0 flex-1 rounded-md hover:bg-control-hover">
-        {rail ? (
-          <IconButtonTooltip label={currentLabel}>{trigger}</IconButtonTooltip>
-        ) : (
-          trigger
-        )}
+        <Tooltip disabled={!rail}>
+          <TooltipTrigger render={<div />}>{trigger}</TooltipTrigger>
+          <TooltipContent>{currentLabel}</TooltipContent>
+        </Tooltip>
       </div>
 
       <DropdownMenuContent
         onKeyDownCapture={handleEscapeCapture}
         align="start"
         // oxlint-disable-next-line shadcn/no-restyle -- Bound the search field and mailbox list together.
-        className="max-h-[min(26rem,calc(100dvh-1rem))] w-[min(20rem,calc(100vw-2rem))]"
+        className="max-h-[min(26rem,calc(100dvh-1rem))] w-67 max-w-[calc(100vw-2rem)]"
         scroll="viewport"
         side={side}
       >
@@ -1112,7 +1177,7 @@ export const MailboxSwitcherDropdown = ({
             setDraggingTeam(event.operation.source?.type === "teams");
           }}
         >
-          {groups.length > 0 && (mailboxes.length >= 8 || isFiltering) && (
+          {mailGroups.length > 0 && (mailboxes.length >= 8 || isFiltering) && (
             <div className="shrink-0 px-1.5 pt-1.5 pb-1">
               <Input
                 aria-label="Search mailboxes"
@@ -1134,10 +1199,10 @@ export const MailboxSwitcherDropdown = ({
             style={{ minHeight: dragPanelHeight }}
           >
             <div className="flex flex-col gap-2.5">
-              {groups.length > 0 ? (
+              {mailGroups.length > 0 ? (
                 <>
                   {onSelectAllInboxes &&
-                  mailboxes.some((mailbox) => mailbox.provider !== "api") ? (
+                  mailboxes.some((mailbox) => mailbox.archived !== true) ? (
                     <DropdownMenuItem
                       aria-current={allInboxesActive ? "page" : undefined}
                       data-mailbox-switcher-navigation-item
@@ -1153,117 +1218,119 @@ export const MailboxSwitcherDropdown = ({
                       All inboxes
                     </DropdownMenuItem>
                   ) : null}
-                  {(isFiltering ? filteredGroups : groups).map(
-                    (group, groupIndex) => {
-                      const isCollapsed =
-                        !isFiltering && collapsedGroupIds.has(group.id);
-                      const canReorderMailboxes =
-                        !isFiltering && group.mailboxes.length > 1;
+                  {groups.map((group, groupIndex) => {
+                    const isCollapsed =
+                      !isFiltering && collapsedGroupIds.has(group.id);
+                    const canReorderMailboxes =
+                      !isFiltering && group.mailboxes.length > 1;
 
-                      return (
-                        <MailboxTeam
-                          collapsed={isCollapsed}
-                          disabled={!canReorderGroups}
-                          embedded={embedded}
-                          group={group}
-                          index={groupIndex}
-                          key={group.id}
-                          onRestored={() => {
-                            setDragPanelHeight(undefined);
-                          }}
-                          onToggle={toggleGroup}
-                          settle={settle}
-                          sortingTeams={draggingTeam}
-                        >
-                          {group.mailboxes.length > 0 ? (
-                            group.mailboxes.map((mailbox, mailboxIndex) => {
-                              const isActive =
-                                !allInboxesActive &&
-                                mailbox.id === selectedMailboxId;
-                              const needsReconnect =
-                                mailbox.connectionStatus === "needs_reconnect";
-                              const isReconnecting =
-                                reconnectingMailboxId === mailbox.id;
+                    return (
+                      <MailboxTeam
+                        collapsed={isCollapsed}
+                        disabled={!canReorderGroups}
+                        embedded={embedded}
+                        group={group}
+                        index={groupIndex}
+                        key={group.id}
+                        onRestored={() => {
+                          setDragPanelHeight(undefined);
+                        }}
+                        onToggle={toggleGroup}
+                        settle={settle}
+                        sortingTeams={draggingTeam}
+                      >
+                        {group.mailboxes.length > 0 ? (
+                          group.mailboxes.map((mailbox, mailboxIndex) => {
+                            const isActive =
+                              !allInboxesActive &&
+                              mailbox.id === selectedMailboxId;
+                            const needsReconnect =
+                              mailbox.connectionStatus === "needs_reconnect";
+                            const isReconnecting =
+                              reconnectingMailboxId === mailbox.id;
 
-                              return (
-                                <ReorderRow
-                                  disabled={
-                                    !canReorderMailboxes ||
-                                    isCollapsed ||
-                                    draggingTeam
-                                  }
-                                  data={{
-                                    groupId: group.id,
-                                    index: mailboxIndex,
-                                    label:
-                                      mailbox.displayName ??
-                                      mailbox.emailAddress,
-                                    mailboxId: mailbox.id,
-                                  }}
-                                  key={mailbox.id}
-                                  settle={settle}
-                                >
-                                  {(handleRef) => (
-                                    <MailboxMenuItem
-                                      handleRef={handleRef}
-                                      action={
-                                        needsReconnect ? (
-                                          <Button
-                                            aria-label={`Reconnect ${mailbox.emailAddress} through Google`}
-                                            data-mailbox-switcher-navigation-action
-                                            disabled={isReconnecting}
-                                            onClick={(event) => {
-                                              event.stopPropagation();
-                                              onReconnectMailbox(mailbox);
-                                            }}
-                                            size="xs"
-                                            variant="destructive"
-                                          >
-                                            <Icon
-                                              aria-hidden
-                                              size={14}
-                                              animation={
-                                                isReconnecting
-                                                  ? "spin"
-                                                  : undefined
-                                              }
-                                              icon={
-                                                isReconnecting
-                                                  ? Loading03Icon
-                                                  : Mail01Icon
-                                              }
-                                            />
-                                            Reconnect
-                                          </Button>
-                                        ) : undefined
-                                      }
-                                      isActive={isActive}
-                                      onSelect={() => {
-                                        onSelectMailboxId(mailbox.id);
-                                      }}
-                                    >
-                                      <MailboxSummary
-                                        className="w-full"
-                                        mailbox={mailbox}
-                                      />
-                                    </MailboxMenuItem>
-                                  )}
-                                </ReorderRow>
-                              );
-                            })
-                          ) : (
-                            <p className="py-1 ps-8.5 text-caption text-muted-fg">
-                              No Mailbox
-                            </p>
-                          )}
-                        </MailboxTeam>
-                      );
-                    }
-                  )}
+                            return (
+                              <ReorderRow
+                                disabled={
+                                  !canReorderMailboxes ||
+                                  isCollapsed ||
+                                  draggingTeam
+                                }
+                                data={{
+                                  groupId: group.id,
+                                  index: mailboxIndex,
+                                  label:
+                                    mailbox.displayName ?? mailbox.emailAddress,
+                                  mailboxId: mailbox.id,
+                                }}
+                                key={mailbox.id}
+                                settle={settle}
+                              >
+                                {(handleRef) => (
+                                  <MailboxMenuItem
+                                    handleRef={handleRef}
+                                    action={
+                                      needsReconnect ? (
+                                        <Button
+                                          aria-label={`Reconnect ${mailbox.emailAddress} through Google`}
+                                          data-mailbox-switcher-navigation-action
+                                          disabled={isReconnecting}
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            onReconnectMailbox(mailbox);
+                                          }}
+                                          size="xs"
+                                          variant="destructive"
+                                        >
+                                          <Icon
+                                            aria-hidden
+                                            size={14}
+                                            animation={
+                                              isReconnecting
+                                                ? "spin"
+                                                : undefined
+                                            }
+                                            icon={
+                                              isReconnecting
+                                                ? Loading03Icon
+                                                : Mail01Icon
+                                            }
+                                          />
+                                          Reconnect
+                                        </Button>
+                                      ) : undefined
+                                    }
+                                    isActive={isActive}
+                                    onSelect={() => {
+                                      onSelectMailboxId(mailbox.id);
+                                    }}
+                                  >
+                                    <MailboxSummary
+                                      className="w-full"
+                                      mailbox={mailbox}
+                                    />
+                                  </MailboxMenuItem>
+                                )}
+                              </ReorderRow>
+                            );
+                          })
+                        ) : (
+                          <p className="py-1 ps-8.5 text-caption text-muted-fg">
+                            No Mailbox
+                          </p>
+                        )}
+                      </MailboxTeam>
+                    );
+                  })}
                   <p className="sr-only" id="mailbox-order-help">
                     Alt + Up or Down to reorder the focused team or mailbox.
                   </p>
-                  {isFiltering && filteredGroups.length === 0 && (
+                  {hiddenArchives && (
+                    <p className="px-2 py-3 text-body-sm text-muted-fg">
+                      Search by address to find more archived inboxes.
+                    </p>
+                  )}
+                  {isFiltering && groups.length === 0 && (
                     <p className="px-2 py-3 text-body-sm text-muted-fg">
                       No matching mailboxes
                     </p>
@@ -1279,32 +1346,54 @@ export const MailboxSwitcherDropdown = ({
               )}
             </div>
           </DropdownMenuViewport>
-          {groups.length > 0 && !embedded && (
+          {!embedded && (
             <div
               className="shrink-0 px-1.5 pb-1.5"
               onKeyDown={handleArrowNavigation}
               ref={footerRef}
             >
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onFocus={warmMailboxSettings}
-                onMouseEnter={warmMailboxSettings}
-                onPointerDown={warmMailboxSettings}
-                render={
-                  <Link
-                    search={{
-                      from: "/",
-                      mailboxId: "",
-                      tab: "mailboxes",
-                    }}
-                    to="/settings"
-                  />
-                }
-                data-mailbox-switcher-navigation-item
+              <div
+                className="grid grid-cols-2"
+                data-mailbox-switcher-navigation-row
               >
-                <Icon aria-hidden icon={Settings01Icon} tone="muted" />
-                <span className="text-muted-fg">Mailbox settings</span>
-              </DropdownMenuItem>
+                <DropdownMenuItem
+                  nativeButton={false}
+                  onFocus={warmMailboxSettings}
+                  onMouseEnter={warmMailboxSettings}
+                  onPointerDown={warmMailboxSettings}
+                  render={
+                    <Link
+                      search={{
+                        from: returnTo,
+                        mailboxView: "add",
+                        organizationId,
+                        tab: "mailboxes",
+                      }}
+                      to="/settings"
+                    />
+                  }
+                  data-mailbox-switcher-navigation-item
+                >
+                  <Icon aria-hidden icon={Add01Icon} />
+                  Add mailbox
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-mailbox-switcher-navigation-action
+                  data-mailbox-switcher-navigation-item
+                  nativeButton={false}
+                  render={<Link search={{ organizationId }} to="/console" />}
+                  variant="subtle-link"
+                >
+                  <span className="ml-auto">Open Console</span>
+                  <Icon
+                    aria-hidden
+                    icon={ArrowRight01Icon}
+                    size={12}
+                    tone="muted"
+                  />
+                </DropdownMenuItem>
+              </div>
             </div>
           )}
           {isOpen &&

@@ -109,7 +109,7 @@ export const fetchMessagesPage = async ({
       category: mailbox,
       maxResults,
       pageToken,
-      query: normalizeSearchQuery(searchQuery),
+      query: normalizeSearchQuery(searchQuery, mailboxId),
     });
   }
 
@@ -119,7 +119,7 @@ export const fetchMessagesPage = async ({
       mailboxId,
       maxResults,
       pageToken,
-      query: normalizeSearchQuery(searchQuery),
+      query: normalizeSearchQuery(searchQuery, mailboxId),
     });
   }
 
@@ -129,7 +129,7 @@ export const fetchMessagesPage = async ({
       mailboxId,
       maxResults,
       pageToken,
-      query: normalizeSearchQuery(searchQuery),
+      query: normalizeSearchQuery(searchQuery, mailboxId),
     },
     { signal }
   );
@@ -231,8 +231,10 @@ const refreshMessagesPages = async (
     options.preserveHistoryId ?? currentMessages?.pages[0]?.historyId;
   const oldChangeVersion = currentMessages?.pages[0]?.changeVersion;
   const preserveUnrefreshedPages = options.preserveUnrefreshedPages !== false;
-  // Sandbox lists return individual messages; every other list returns one row per thread.
-  const rowScope = isSandboxMailboxId(mailboxId) ? "message" : "thread";
+  const rowScope =
+    mailbox === "drafts" || isSandboxMailboxId(mailboxId)
+      ? "message"
+      : "thread";
   let pageToken: string | undefined;
   // Intermediate publications hide the tail continuation until the refresh settles.
   let withheldContinuation:
@@ -666,7 +668,7 @@ const syncOwnedMessages = async (
     mailbox === "all" ||
     mailbox === "drafts" ||
     mailbox === "later" ||
-    normalizeSearchQuery(searchQuery)
+    normalizeSearchQuery(searchQuery, mailboxId)
   ) {
     return await refreshMessagesPages(
       queryClient,
@@ -902,12 +904,12 @@ export const messagesQueryOptions = (
               category: mailbox,
               mailboxId,
               maxResults: 50,
-              query: normalizeSearchQuery(searchQuery),
+              query: normalizeSearchQuery(searchQuery, mailboxId),
             }),
           ],
         }
       : undefined;
-  const isSearch = normalizeSearchQuery(searchQuery) !== undefined;
+  const isSearch = normalizeSearchQuery(searchQuery, mailboxId) !== undefined;
   const persister = isSearch ? undefined : messagesQueryPersister;
   const refreshVolatileMailbox =
     mailbox === "drafts" || mailbox === "later" ? "always" : false;
@@ -955,8 +957,12 @@ export const messagesQueryOptions = (
       return page;
     },
     queryKey: getMessagesQueryKey(mailboxId, mailbox, searchQuery),
-    refetchOnMount: (query) =>
-      isSearch ? query.getObserversCount() <= 1 : refreshVolatileMailbox,
+    refetchOnMount: (query) => {
+      if (isSearch) {
+        return query.getObserversCount() <= 1;
+      }
+      return query.state.isInvalidated ? true : refreshVolatileMailbox;
+    },
     refetchOnReconnect: refreshVolatileMailbox,
     refetchOnWindowFocus: refreshVolatileMailbox,
     retry: shouldRetryOrpcError,

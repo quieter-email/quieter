@@ -1,5 +1,8 @@
 import { retireChatRecovery } from "@quieter/app/features/chat/domain/chat-recovery";
-import { readUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import {
+  readUnifiedInboxPreferences,
+  isUnifiedMailboxIncluded,
+} from "@quieter/app/features/mailbox/domain/unified-inbox";
 import {
   readDefaultView,
   resolveDefaultViewSearch,
@@ -12,6 +15,7 @@ import {
   pendingMailMutations,
 } from "@quieter/app/lib/mail-mutation-state";
 import { isMessagesQueryData } from "@quieter/app/lib/mail/inbox-query/data";
+import { clearPreviewSession } from "@quieter/app/lib/preview-session";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
 import { experimental_createQueryPersister } from "@tanstack/query-persist-client-core";
@@ -47,6 +51,7 @@ const restoredMailboxesSchema = z.object({
     z.object({
       mailboxes: z.array(
         z.object({
+          archived: z.boolean().optional(),
           connectionStatus: z.string(),
           id: z.string(),
           provider: z.enum(["api", "gmail", "managed"]),
@@ -124,6 +129,17 @@ export const getMailboxCacheRevocations = (client: QueryClient) => {
 };
 let persistenceInitialized = false;
 let persistenceClient: QueryClient | undefined;
+const deniedManifests = new WeakSet<QueryClient>();
+
+export const revokePersistedMailboxManifest = (
+  client: QueryClient,
+  queryHash: string
+) => {
+  deniedManifests.add(client);
+  if (client === persistenceClient) {
+    void mailCache.removeItem(`${CACHE_PREFIX}-${queryHash}`);
+  }
+};
 
 const bodyCacheSchema = z.object({
   bodyHtml: z.string().optional(),
@@ -186,6 +202,13 @@ const createPersister = (generation: number) => {
     deserialize: async (value) => {
       const parsed = deserializePersistedQuery(value);
       if (
+        parsed.queryKey[0] === "mailboxes" &&
+        ownerClient &&
+        deniedManifests.has(ownerClient)
+      ) {
+        throw new Error("Mailbox access requires a fresh response.");
+      }
+      if (
         parsed.queryKey[0] === "calendar" &&
         parsed.queryKey[1] !== persistenceUser
       ) {
@@ -234,6 +257,9 @@ const createPersister = (generation: number) => {
           ? query.queryKey[2]
           : query.queryKey[1];
       if (
+        (query.queryKey[0] === "mailboxes" &&
+          ownerClient &&
+          deniedManifests.has(ownerClient)) ||
         (query.queryKey[0] === "messages" &&
           isMessagesQueryData(query.state.data) &&
           query.state.data.pages[0]?.refreshing === true) ||
@@ -356,7 +382,11 @@ export const queryPersister: ReturnType<
     const data = await delegate.persisterFn(
       async (fetchContext) => {
         restored = false;
-        return await queryFn(fetchContext);
+        const result = await queryFn(fetchContext);
+        if (query.queryKey[0] === "mailboxes" && !fetchContext.signal.aborted) {
+          deniedManifests.delete(context.client);
+        }
+        return result;
       },
       context,
       query
@@ -430,6 +460,9 @@ const updatePersistenceOwner = (
   persistenceInitialized = true;
   clearRegisteredMailHtmlCaches();
   if (persistenceClient) {
+    if (persistenceSession !== sessionId) {
+      clearPreviewSession(persistenceClient);
+    }
     invalidateQuerySession(persistenceClient);
     mailMutationCoordinators.get(persistenceClient)?.dispose();
     deferredMailPersistence.delete(persistenceClient);
@@ -694,6 +727,7 @@ const hydrateWarmBatch = (
         continue;
       }
       if (
+        (stored.queryKey[0] === "mailboxes" && deniedManifests.has(client)) ||
         stored.buster !== CACHE_BUSTER ||
         stored.state.status !== "success" ||
         stored.state.dataUpdatedAt <= 0 ||
@@ -841,8 +875,10 @@ export const restoreWarmWorkspaceQueries = async (
   if (!parsedMailboxes.success) {
     return;
   }
-  const mailboxes = parsedMailboxes.data.groups.flatMap(
-    (group) => group.mailboxes
+  const mailboxes = parsedMailboxes.data.groups.flatMap((group) =>
+    group.mailboxes.filter(
+      (mailbox) => mailbox.provider !== "api" || mailbox.id === urlMailboxId
+    )
   );
   if (mailboxes.length === 0) {
     return;
@@ -863,15 +899,18 @@ export const restoreWarmWorkspaceQueries = async (
     urlView === "all-inboxes" ||
     (opensDefaultMailbox &&
       (parsedMailboxes.data.defaultMailboxId ?? null) === null &&
-      mailboxes.some((mailbox) => mailbox.provider !== "api"));
+      mailboxes.some((mailbox) =>
+        isUnifiedMailboxIncluded(mailbox, [], "inbox")
+      ));
   const excludedIds = allInboxes
-    ? new Set(readUnifiedInboxPreferences(userId).excludedIds)
-    : new Set<string>();
+    ? readUnifiedInboxPreferences(userId).excludedIds
+    : [];
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === urlMailboxId) ??
     mailboxes.find(
       (mailbox) => mailbox.id === parsedMailboxes.data.defaultMailboxId
     ) ??
+    mailboxes.find((mailbox) => mailbox.archived !== true) ??
     mailboxes[0];
   const singleMailboxTargets =
     selectedMailbox?.connectionStatus === "connected" ? [selectedMailbox] : [];
@@ -880,8 +919,7 @@ export const restoreWarmWorkspaceQueries = async (
         .filter(
           (mailbox) =>
             mailbox.connectionStatus === "connected" &&
-            mailbox.provider !== "api" &&
-            !excludedIds.has(mailbox.id)
+            isUnifiedMailboxIncluded(mailbox, excludedIds, "inbox")
         )
         .slice(0, WARM_MAILBOX_LIMIT)
     : singleMailboxTargets;

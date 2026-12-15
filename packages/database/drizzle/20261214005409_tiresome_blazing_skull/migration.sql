@@ -1,0 +1,1 @@
+CREATE INDEX "agent_webhook_delivery_head_idx" ON "agentWebhookDelivery" ("webhookId","dueAt","id");

@@ -1,3 +1,52 @@
+import { useEffect, useState } from "react";
+
+export type WorkspaceModuleResource<Module> = (() => Promise<Module>) & {
+  getModule: () => Module | undefined;
+};
+
+// Keep module loading in state so Suspense cannot postpone a ready workspace.
+export const useWorkspaceModule = <Module>(
+  resource: WorkspaceModuleResource<Module>
+) => {
+  const [loadState, setLoadState] = useState<
+    { module: Module } | { error: unknown } | null
+  >(() => {
+    const module = resource.getModule();
+    return module === undefined ? null : { module };
+  });
+
+  useEffect((): (() => void) | undefined => {
+    if (loadState !== null) {
+      return undefined;
+    }
+    let active = true;
+    const load = async () => {
+      try {
+        const module = await resource();
+        if (active) {
+          setLoadState({ module });
+        }
+      } catch (error) {
+        if (active) {
+          setLoadState({ error });
+        }
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [loadState, resource]);
+
+  if (loadState === null) {
+    return null;
+  }
+  if ("error" in loadState) {
+    throw loadState.error;
+  }
+  return loadState.module;
+};
+
 const createPreloadableWorkspaceLoader = <Module>(
   load: () => Promise<Module>
 ) => {
@@ -28,9 +77,9 @@ const createPreloadableWorkspaceLoader = <Module>(
 
 export const loadComposeWorkspace = createPreloadableWorkspaceLoader(
   async () => {
-    const { ComposeWorkspace: Component } =
+    const { ComposeWorkspace: Component, ComposeSurface } =
       await import("@quieter/app/features/compose/components/compose-workspace");
-    return { default: Component };
+    return { ComposeSurface, default: Component };
   }
 );
 
@@ -94,9 +143,3 @@ export const loadAssistantSidebar = createPreloadableWorkspaceLoader(
     return { default: Component };
   }
 );
-
-export const loadTodayAgenda = createPreloadableWorkspaceLoader(async () => {
-  const { TodayAgenda: Component } =
-    await import("../../../agenda/today-agenda");
-  return { default: Component };
-});

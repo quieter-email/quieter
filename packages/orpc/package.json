@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./agent-inboxes": "./src/agent-inboxes/service.ts",
+    "./agent-inboxes/local-webhook": "./src/agent-inboxes/local-webhook.ts",
+    "./agent-inboxes/webhooks": "./src/agent-inboxes/webhooks.ts",
     "./account-actions": "./src/account-actions/index.ts",
     "./control/authority": "./src/control/authority.ts",
     "./control/contracts": "./src/control/contracts.ts",
@@ -67,9 +70,13 @@
     "./gmail-pubsub": "./src/gmail-sync/service.ts",
     "./waitlist": "./src/waitlist.ts",
     "./mail-updates": "./src/mail-updates.ts",
+    "./mcp-events": "./src/mcp-events/subscriptions.ts",
+    "./mcp-events/delivery": "./src/mcp-events/delivery.ts",
+    "./mcp-events/local": "./src/mcp-events/local.ts",
     "./mail-dispatch": "./src/mail-dispatch.ts",
     "./mail-bulk-jobs": "./src/mail/bulk-job-worker.ts",
     "./verification-codes": "./src/verification-codes.ts",
+    "./mail-webhooks": "./src/mail-webhooks/delivery.ts",
     "./mail-importance": "./src/mail-importance.ts",
     "./mail-command-retention": "./src/mail-command-retention.ts",
     "./scheduled-send/service": "./src/scheduled-send/service.ts",
@@ -95,7 +102,8 @@
     "@quieter/orpc-client": "workspace:*",
     "ai": "catalog:",
     "html-to-text": "10.0.1",
-    "ical.js": "^2.2.1"
+    "ical.js": "^2.2.1",
+    "jpeg-js": "0.4.4"
   },
   "devDependencies": {
     "@orpc/client": "catalog:",

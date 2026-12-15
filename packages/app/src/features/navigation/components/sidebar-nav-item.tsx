@@ -1,9 +1,6 @@
 "use client";
 
-import { applyMailboxSearchPatch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
-import type { MailboxSearchPatch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { SidebarActiveSurface } from "@quieter/app/features/navigation/components/sidebar-surfaces";
-import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { ButtonProps } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
@@ -14,7 +11,6 @@ import {
   sidebarLabelMotionClassName,
   WorkspaceSidebarButton,
 } from "@quieter/ui/workspace-sidebar";
-import { Link } from "@tanstack/react-router";
 import { createContext, use } from "react";
 import type { MouseEventHandler, ReactNode } from "react";
 
@@ -79,7 +75,6 @@ export const SidebarNavItem = ({
       className={cn("group relative flex w-full items-center", {
         "hover:bg-control-hover [[data-popover-popup]_&]:hover:bg-popover-highlight":
           active !== true,
-        "my-0.5 rounded-sm": mode === "preview",
         "my-px rounded-sm": mode === "expanded",
         "rounded-md py-px": mode === "standard",
       })}
@@ -126,35 +121,3 @@ export const SidebarNavItem = ({
     </div>
   );
 };
-
-export const SidebarMailboxNavItem = ({
-  mailboxSearch,
-  replace = true,
-  ...props
-}: SidebarNavItemProps & {
-  mailboxSearch?: MailboxSearchPatch;
-  replace?: boolean;
-}) => (
-  <SidebarNavItem
-    {...props}
-    {...(mailboxSearch === undefined
-      ? {}
-      : {
-          nativeButton: false,
-          render: (
-            <Link
-              replace={replace}
-              resetScroll={false}
-              search={(previous) =>
-                applyMailboxSearchPatch(
-                  mailboxSearchSchema.parse(previous),
-                  mailboxSearch
-                )
-              }
-              to="/"
-            />
-          ),
-          role: "link",
-        })}
-  />
-);

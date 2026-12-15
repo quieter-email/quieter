@@ -1,0 +1,36 @@
+{
+  "name": "@quieter/docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vp build",
+    "dev": "vp dev --host 127.0.0.1 --strictPort --port 3002"
+  },
+  "dependencies": {
+    "@hugeicons/core-free-icons": "catalog:",
+    "@quieter/app": "workspace:*",
+    "@quieter/env": "workspace:*",
+    "@quieter/ui": "workspace:*",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-to-string": "^4.0.0",
+    "motion": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-markdown": "^10.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "catalog:",
+    "@quieter/cloudflare": "workspace:*",
+    "@quieter/config": "workspace:*",
+    "@tailwindcss/vite": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "cf": "1.0.0-rc.2",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

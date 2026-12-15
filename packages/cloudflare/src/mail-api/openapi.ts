@@ -6,6 +6,7 @@ import {
   sendOperationSchema,
 } from "@quieter/mail/delivery";
 import {
+  AGENT_INBOXES_API_PATH,
   API_COMPATIBILITY_DATE,
   API_VERSION_HEADER,
   MESSAGES_API_PATH,
@@ -19,6 +20,8 @@ import { sendMessageInputSchema } from "@quieter/mail/send";
 import { createAccountOpenApiComponents } from "@quieter/orpc/control/openapi";
 import { controlReadOperationIdSchema } from "@quieter/orpc/control/registry";
 import { z } from "zod";
+
+import { agentInboxOperations } from "../public-http/agent-inbox-operations";
 
 const versionSchema = { const: API_COMPATIBILITY_DATE, type: "string" };
 const compatibility = { $ref: "#/components/parameters/QuieterVersion" };
@@ -76,6 +79,44 @@ const accountApi = createAccountOpenApiComponents({
   operations: controlReadOperationIdSchema.options,
 });
 
+const agentInboxPaths = Object.fromEntries(
+  agentInboxOperations.map(
+    ({ action, description, inputSchema, name, outputSchema }) => [
+      `${AGENT_INBOXES_API_PATH}/${action}`,
+      {
+        post: {
+          description,
+          operationId: name,
+          parameters: [compatibility],
+          requestBody: {
+            content: {
+              "application/json": {
+                schema: z.toJSONSchema(inputSchema, { io: "input" }),
+              },
+            },
+            required: true,
+          },
+          responses: {
+            "200": {
+              content: {
+                "application/json": { schema: z.toJSONSchema(outputSchema) },
+              },
+              description: "Authorized agent inbox result.",
+              headers: versionHeader,
+            },
+            default: jsonResponse(
+              "Agent inbox request failed.",
+              "AgentInboxError"
+            ),
+          },
+          security: [{ agentKey: [] }],
+          tags: ["Agent inboxes"],
+        },
+      },
+    ]
+  )
+);
+
 export const openApiDocument = {
   components: {
     parameters: {
@@ -89,6 +130,9 @@ export const openApiDocument = {
     },
     schemas: {
       ...accountApi.components.schemas,
+      AgentInboxError: z.toJSONSchema(
+        z.object({ code: z.string(), error: z.string() })
+      ),
       ErrorResponse: z.toJSONSchema(publicMailApiErrorSchema),
       MessageDeliveryResponse: z.toJSONSchema(messageDeliverySchema),
       SendMessageRequest: z.toJSONSchema(sendMessageInputSchema, {
@@ -100,6 +144,13 @@ export const openApiDocument = {
     },
     securitySchemes: {
       ...accountApi.components.securitySchemes,
+      agentKey: {
+        bearerFormat: "Quieter agent key",
+        description:
+          "An agent key grants access to its own inboxes. HTTP and MCP share a limit of 120 requests per minute per key.",
+        scheme: "bearer",
+        type: "http",
+      },
       organizationApiKey: {
         bearerFormat: "quieter team API key",
         scheme: "bearer",
@@ -115,6 +166,7 @@ export const openApiDocument = {
   openapi: "3.1.0",
   paths: {
     ...accountApi.paths,
+    ...agentInboxPaths,
     [`${MESSAGES_API_PATH}/{messageId}`]: {
       get: {
         description:

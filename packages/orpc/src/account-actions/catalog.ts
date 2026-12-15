@@ -13,7 +13,7 @@ export type ActionPolicy =
   | "bulk_delete"
   | "send"
   | "mail_change";
-type ActionSpec =
+export type ActionSpec =
   | readonly [policy: ActionPolicy, description: string]
   | "internal";
 
@@ -26,8 +26,46 @@ type Actions = {
 
 export const orpcActions = {
   accountPreferences: {
-    get: ["read", "Read account time and date preferences."],
-    update: ["write", "Set account time format or first day of the week."],
+    get: [
+      "read",
+      "Read workspace, undo send, time format and week start preferences.",
+    ],
+    update: [
+      "write",
+      "Change the default workspace, workspace shortcut, undo send, time format or first day of the week.",
+    ],
+  },
+  agentInboxes: {
+    claim: "internal",
+    create: [
+      "automation",
+      "Create a temporary or permanent agent inbox under a key you issued. Use its credentialId and a fresh operationId UUID. Omit domain for a generated address or choose an allowed domain for an exact name. Omit expiresIn for permanent.",
+    ],
+    issue: "internal",
+    overview: [
+      "read",
+      "List team agent keys, authorized domains, agent inboxes and usage. Owners can oversee other keys without reading their mail. Pages start at zero.",
+    ],
+    provision: [
+      "automation",
+      "Create a receive-only agent key. Use a fresh operationId UUID. Use the returned credentialId immediately to create inboxes. Share webUrl for the issuer to collect the secret once in Settings.",
+    ],
+    retire: [
+      "automation",
+      "Permanently retire an active agent inbox. Stop delivery and agent access while preserving existing mail.",
+    ],
+    revoke: [
+      "automation",
+      "Revoke an agent key permanently. Keep inboxes open unless retireInboxes is explicitly requested.",
+    ],
+    setSending: [
+      "automation",
+      "Enable or disable sending for an agent key. Only the issuer can enable sending.",
+    ],
+    update: [
+      "automation",
+      "Extend an active agent inbox from now or keep it permanently with expiresIn null.",
+    ],
   },
   ai: {
     deleteMemory: ["bulk_delete", "Delete all personal AI memory."],
@@ -186,7 +224,7 @@ export const orpcActions = {
     getComposeDelivery: "internal",
     getComposeSendStatus: [
       "read",
-      "Check whether a send is pending, sent, or rejected. A definitive rejection includes refusals, failures, and cancellations.",
+      "Check a send using mailboxId and sendOperationId. Pending or unknown sends may still complete. Rejected means a confirmed failure or cancellation.",
     ],
     getDraft: ["read", "Read a saved draft and attachment references."],
     getGmailMailboxPreferences: "internal",
@@ -214,7 +252,7 @@ export const orpcActions = {
     getMessageInspector: ["read", "Inspect a message's headers and metadata."],
     getThread: [
       "read",
-      "Read a conversation and its full message bodies. Use the mailboxId and threadId from listThreads.",
+      "Read a conversation and its full message bodies. Use mailboxId and threadId from listThreads. To reply, copy the parent message's replyContext.",
     ],
     listConversationRows: "internal",
     listDomainCatchAllTargets: [
@@ -229,6 +267,7 @@ export const orpcActions = {
     listGmailUsefulDetails: ["read", "List extracted details from Gmail."],
     listLabelSuggestions: "internal",
     listLabels: ["read", "List mailbox labels and their IDs."],
+    listMailWebhooks: "internal",
     listMailboxRowIds: "internal",
     listMailboxes: [
       "read",
@@ -251,7 +290,7 @@ export const orpcActions = {
     listRecipientSuggestions: "internal",
     listThreads: [
       "read",
-      "Search or browse one Gmail, managed, or transactional mailbox. Pass query, category, and optional pageToken.",
+      'Browse or search a mailbox with optional query and pageToken. Category defaults to inbox. Use category "all" for broader searches, "trash" for Trash or "spam" for Spam.',
     ],
     listVerificationCodes: [
       "read",
@@ -274,7 +313,7 @@ export const orpcActions = {
     previewManagedRuleBackfill: "internal",
     previewUnsubscribe: [
       "read",
-      "Read the exact unsubscribe email a mailing list requests.",
+      "Preview the unsubscribe email or the website that will receive the request.",
     ],
     pullMailboxChanges: [
       "read",
@@ -290,11 +329,11 @@ export const orpcActions = {
     ],
     sendDraft: [
       "send",
-      "Send a draft with the full message content and a new sendOperationId UUID.",
+      "Send the full draft with a new draft.sendOperationId UUID. Reuse it for retries.",
     ],
     sendMessage: [
       "send",
-      "Send a new mail message, reply, or forward with a new sendOperationId UUID.",
+      "Send a new message, reply, or forward with a new message.sendOperationId UUID. Reuse it for retries. For replies, copy message.replyContext from mail.getThread.",
     ],
     setDefaultMailbox: ["write", "Set the default mailbox."],
     setGmailAutoLabeling: ["write", "Change automatic labeling for Gmail."],
@@ -307,6 +346,7 @@ export const orpcActions = {
       "write",
       "Change automatic extraction of useful details from Gmail.",
     ],
+    setMailWebhook: "internal",
     setMailboxVerificationCodeExtraction: "internal",
     setManagedImapEnabled: "internal",
     setManagedMailboxPreference: "internal",
@@ -320,6 +360,7 @@ export const orpcActions = {
       "Apply a managed mailbox rule to existing mail.",
     ],
     syncMailbox: ["read", "Read mailbox changes since a specific revision."],
+    testMailWebhook: "internal",
     undoChanges: "internal",
     undoSend: ["write", "Undo a send during its hold period."],
     unsubscribeFromMessage: [
@@ -455,6 +496,7 @@ export const orpcActions = {
       "write",
       "Refresh a team's transactional delivery status.",
     ],
+    sendTestEmail: "internal",
     setDivisionMember: [
       "write",
       "Add or remove one member of a team division.",
@@ -474,6 +516,12 @@ export const orpcActions = {
   organizationMailUsage: {
     overview: ["read", "Read a team's mail usage and limits."],
     updateSettings: "internal",
+  },
+  profilePictures: {
+    list: "internal",
+    mailbox: "internal",
+    read: "internal",
+    set: "internal",
   },
   reminders: {
     acceptSuggestion: [
@@ -498,7 +546,7 @@ export const orpcActions = {
     count: "internal",
     create: [
       "send",
-      "Schedule a full message using a new sendOperationId UUID.",
+      "Schedule a full message using a new message.sendOperationId UUID. If interrupted, check scheduledSends.getByOperation with the same mailboxId and sendOperationId before retrying.",
     ],
     getByOperation: ["read", "Look up a scheduled send by operation ID."],
     list: ["read", "List queued and failed scheduled sends for a mailbox."],
@@ -540,11 +588,20 @@ export const resolveOrpcAction = async (name: string) => {
   };
 };
 
-export const parseActionInput = (schema: z.ZodType, input: unknown) => {
-  const parsed = schema.safeParse(input);
+export const parseActionInput = <Schema extends z.ZodType>(
+  schema: Schema,
+  input: unknown,
+  field?: string
+): z.output<Schema> => {
+  const parsed = z.safeParse(schema, input);
   if (!parsed.success) {
     throw new ORPCError("BAD_REQUEST", {
-      message: z.prettifyError(parsed.error),
+      message: z.prettifyError({
+        issues: parsed.error.issues.map(({ message, path }) => ({
+          message,
+          path: ["input", ...(field ? [field] : []), ...path],
+        })),
+      }),
     });
   }
   return parsed.data;

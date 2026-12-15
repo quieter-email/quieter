@@ -25,9 +25,15 @@ import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { Input } from "@quieter/ui/input";
 import { useQueries, useQuery } from "@tanstack/react-query";
+import type { HistoryState } from "@tanstack/react-router";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
+
+import {
+  consoleAccess,
+  isConsoleSetting,
+} from "../../console/domain/console-access";
 
 export const SettingsSearch = ({
   children,
@@ -40,7 +46,7 @@ export const SettingsSearch = ({
     results: ReactNode;
     searching: boolean;
   }) => ReactNode;
-  onSelect: () => void;
+  onSelect: (openResult: () => void) => void;
   scope: string;
 }) => {
   const { organizationView } = settingsRouteApi.useSearch();
@@ -79,16 +85,17 @@ export const SettingsSearch = ({
             : [entry];
         }
         if (entry.scope === "team") {
+          const requiresAdmin = isConsoleSetting(entry.organizationView)
+            ? consoleAccess[entry.organizationView] === "admin"
+            : !canAccessTeamSettingsView(entry.organizationView, false);
           return teams.flatMap((team, index) => {
             const details = teamDetails[index];
             const member = details?.data?.members.find(
               (item) => item.userId === userId
             );
             if (
-              !canAccessTeamSettingsView(
-                entry.organizationView,
-                details?.isSuccess && canUpdateSettingsTeam(member?.role)
-              )
+              requiresAdmin &&
+              !(details?.isSuccess && canUpdateSettingsTeam(member?.role))
             ) {
               return [];
             }
@@ -141,13 +148,28 @@ export const SettingsSearch = ({
   };
   const select = (entry: SettingsSearchEntry) => {
     clear();
-    onSelect();
-    void navigate({
-      search: (previous) => ({
-        ...previous,
-        ...settingsDestinationSearch(entry, teamId),
-      }),
-      to: ".",
+    onSelect(() => {
+      if (isConsoleSetting(entry.organizationView)) {
+        void navigate({
+          search: {
+            organizationId: entry.organizationId,
+            view: entry.organizationView,
+          },
+          to: "/console",
+        });
+        return;
+      }
+      const state: HistoryState & { settingsSearchId: string } = {
+        settingsSearchId: crypto.randomUUID(),
+      };
+      void navigate({
+        search: (previous) => ({
+          ...previous,
+          ...settingsDestinationSearch(entry, teamId),
+        }),
+        state,
+        to: ".",
+      });
     });
   };
   const input = (

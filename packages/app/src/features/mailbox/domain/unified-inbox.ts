@@ -5,13 +5,14 @@ import { useMemo, useSyncExternalStore } from "react";
 
 export {
   buildUnifiedInboxEntries,
-  defaultMailboxColor,
+  assignMailboxColors,
   getMailPageBoundary,
 } from "@quieter/mail/unified-inbox";
 
 export type MixedMailScope = "all" | "inbox-and-sent";
 
 export type UnifiedInboxMailbox = {
+  archived?: boolean;
   id: string;
   emailAddress: string;
   displayName: string | null;
@@ -24,11 +25,12 @@ export type UnifiedInboxMailbox = {
 export const isUnifiedMailboxIncluded = (
   mailbox: Pick<
     UnifiedInboxMailbox,
-    "id" | "importantMailEnabled" | "provider"
+    "archived" | "id" | "importantMailEnabled" | "provider"
   >,
   excludedIds: readonly string[],
   category: MailboxCategory
 ) =>
+  mailbox.archived !== true &&
   mailbox.provider !== "api" &&
   !excludedIds.includes(mailbox.id) &&
   (category !== "important" || mailbox.importantMailEnabled !== false);

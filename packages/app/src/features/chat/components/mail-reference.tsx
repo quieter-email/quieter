@@ -103,6 +103,7 @@ export const MailReference = ({
     >
       {inline ? null : (
         <MailSenderAvatar
+          pictureId={message?.senderAvatarUrls?.pictureId}
           avatarUrlDark={message?.senderAvatarUrls?.dark}
           avatarUrlLight={message?.senderAvatarUrls?.light}
           fallbackLabel={getSenderInitials(senderLabel)}

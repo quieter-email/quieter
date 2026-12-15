@@ -71,10 +71,9 @@ const getDomainConnectReturnTo = (organizationId: string, domainId: string) => {
   const search = new URLSearchParams({
     domainId,
     organizationId,
-    organizationView: "domains",
-    tab: "organization",
+    view: "domains",
   });
-  return `/settings?${search}`;
+  return `/console?${search}`;
 };
 
 const getDomainForConnect = async (input: {

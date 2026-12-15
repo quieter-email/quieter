@@ -33,7 +33,6 @@ import {
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { openExternalUrl } from "@quieter/app/runtime";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import { Button } from "@quieter/ui/button";
@@ -42,7 +41,7 @@ import { Icon } from "@quieter/ui/icon";
 import { Surface } from "@quieter/ui/surface";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 const dateFormatter = new Intl.DateTimeFormat("en", {
@@ -192,8 +191,11 @@ export const DomainDetailView = ({
   onBack: () => void;
   organization: FullOrganization;
 }) => {
-  const navigate = useNavigate({ from: "/settings" });
-  const { domainConnect } = settingsRouteApi.useSearch();
+  const navigate = useNavigate({ from: "/console" });
+  const domainConnect = useSearch({
+    from: "/_app/console",
+    select: (search) => search.domainConnect,
+  });
   const queryClient = useQueryClient();
   const [removeOpen, setRemoveOpen] = useState(false);
   const { data, error, isError, isPending } = useQuery(

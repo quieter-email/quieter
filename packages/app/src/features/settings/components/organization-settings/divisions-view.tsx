@@ -2,6 +2,7 @@
 
 import {
   Add01Icon,
+  ArrowLeft01Icon,
   Delete02Icon,
   Edit01Icon,
   Loading03Icon,
@@ -441,8 +442,9 @@ const DivisionDetailView = ({
   >(null);
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
-      <Button onClick={onBack} variant="ghost" size="sm">
-        ← Divisions
+      <Button onClick={onBack} variant="subtle-link" size="sm">
+        <Icon aria-hidden icon={ArrowLeft01Icon} />
+        Divisions
       </Button>
       <SettingsPageHeader title={division.name}>
         {formatCount(division.members.length, "Member")},{" "}
@@ -503,7 +505,10 @@ const DivisionDetailView = ({
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection description="Mailbox access" title="Members">
+      <SettingsSection
+        description="Members share this division’s access. To give the division access, open a mailbox in Mailboxes."
+        title="Members"
+      >
         <SettingsCard>
           {members.length > 0 ? (
             <SettingsInsetRows>

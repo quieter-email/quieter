@@ -10,7 +10,6 @@ import { MailboxRemovalSettings } from "@quieter/app/features/settings/component
 import {
   getMailboxDisplayTitle,
   hasTrimmedDisplayName,
-  runDetached,
 } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import {
   SettingsCard,
@@ -20,13 +19,14 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { canAccessMailboxSettingsSection } from "@quieter/app/features/settings/domain/settings-destination";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import type { RouterOutputs } from "@quieter/orpc";
-import { Button } from "@quieter/ui/button";
+import { LinkButton } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
-import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { MailboxSearchSettings } from "./mailbox-search-settings";
+import { MailboxWebhookSettings } from "./mailbox-webhook-settings";
 
 type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
@@ -62,7 +62,6 @@ export const MailboxDetailSettingsContent = ({
   organizations: { id: string; name: string }[];
   placementItems: { label: string; value: string }[];
 }) => {
-  const navigate = useNavigate({ from: "/settings" });
   const title = getMailboxDisplayTitle(
     mailbox.displayName,
     mailbox.emailAddress
@@ -146,6 +145,13 @@ export const MailboxDetailSettingsContent = ({
 
       {managedSettings}
 
+      {!isSandboxMailboxId(mailbox.id) && (isGmail || isManagedManager) && (
+        <MailboxWebhookSettings
+          key={`webhooks-${mailbox.id}`}
+          mailboxId={mailbox.id}
+        />
+      )}
+
       {canAccessMailboxSettingsSection(mailbox, "email-apps") && (
         <MailboxEmailAppsSettings
           isManager={isManagedManager}
@@ -189,32 +195,22 @@ export const MailboxDetailSettingsContent = ({
             <div className={settingsSurfaceVariants({ variant: "body" })}>
               <p className="text-body text-fg">Send-only mailbox</p>
               <p className="mt-1 max-w-2xl text-body/6 text-muted-fg">
-                This address sends through your team API. Its domain and access
-                are managed in team settings.
+                This address sends through your team API. Manage access in
+                Console.
               </p>
-              <Button
+              <LinkButton
                 className="mt-4"
-                onClick={() => {
-                  runDetached(async () => {
-                    await navigate({
-                      search: (previous) => ({
-                        ...previous,
-                        mailboxId: "",
-                        organizationId: mailbox.organizationId,
-                        organizationView: "api-keys",
-                        tab: "organization",
-                      }),
-                      to: ".",
-                    });
-                  });
+                search={{
+                  organizationId: mailbox.organizationId ?? undefined,
+                  view: "api-keys",
                 }}
+                to="/console"
                 size="sm"
-                type="button"
-                variant="outline"
+                variant="subtle-link"
               >
-                Open team settings
+                Open API keys
                 <Icon aria-hidden icon={ArrowRight01Icon} />
-              </Button>
+              </LinkButton>
             </div>
           </SettingsCard>
         </SettingsSection>

@@ -1,4 +1,4 @@
-import { getMailApiRoute, MCP_API_PATH } from "./public-api";
+import { getAgentApiRoute, getMailApiRoute } from "./public-api";
 
 type WorkerBinding = { fetch: (request: Request) => Promise<Response> };
 
@@ -12,11 +12,11 @@ export const fetchPublicApi = async (
   bindings: PublicApiBindings
 ): Promise<Response | null> => {
   const { pathname } = new URL(request.url);
-  const isMcp = pathname.replace(/\/+$/u, "") === MCP_API_PATH;
-  if (!isMcp && getMailApiRoute(pathname) === null) {
+  const useMcpWorker = getAgentApiRoute(pathname) !== null;
+  if (!useMcpWorker && getMailApiRoute(pathname) === null) {
     return null;
   }
-  const worker = isMcp ? bindings.Mcp : bindings.MailApi;
+  const worker = useMcpWorker ? bindings.Mcp : bindings.MailApi;
   if (worker === undefined) {
     return null;
   }
@@ -32,6 +32,6 @@ export const fetchPublicApi = async (
     new Request(request, { headers, redirect: "manual" })
   );
   const routed = new Response(response.body, response);
-  routed.headers.set("x-quieter-public-api", isMcp ? "mcp" : "mail");
+  routed.headers.set("x-quieter-public-api", useMcpWorker ? "mcp" : "mail");
   return routed;
 };

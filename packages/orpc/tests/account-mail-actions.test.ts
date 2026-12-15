@@ -143,7 +143,6 @@ describe(prepareMailInput, () => {
     ).toThrow(
       expect.objectContaining({
         code: "BAD_REQUEST",
-        message: "Provide bodyText, bodyHtml, or both.",
       })
     );
 
@@ -284,7 +283,7 @@ describe(withMailLinks, () => {
     expect(result).toMatchObject({
       status: "accepted",
       webUrl:
-        "https://mail.example.test/?mailboxId=mailbox%2Fowner&messageId=message%2Bid&threadId=thread%26reply",
+        "https://mail.example.test/?mailbox=sent&mailboxId=mailbox%2Fowner&messageId=message%2Bid&threadId=thread%26reply",
     });
   });
 

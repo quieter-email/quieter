@@ -37,6 +37,7 @@ const receiptNotification = z.object({
         .regex(/^(?:mail\/inbound\/|ses\/landing\/)\S+$/u),
       type: z.literal("S3"),
     }),
+    dmarcVerdict: z.object({ status: z.string() }).optional(),
     recipients: z.array(z.string()).optional(),
     timestamp: z.string().optional(),
   }),
@@ -115,6 +116,7 @@ const processReceiptRecord = async (message: string | undefined) => {
       await import("@quieter/orpc/managed-mail/ingestion");
     const acceptedReceipt = {
       acceptedReceipt: true as const,
+      dmarcPassed: notification.receipt.dmarcVerdict?.status === "PASS",
       providerMessageId,
       rawMessage,
       rawObjectBucket,

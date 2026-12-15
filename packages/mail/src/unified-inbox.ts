@@ -1,25 +1,41 @@
+import { mailboxLabelNamedColorSchema } from "./mailbox-organization";
 import type { MailboxLabelColor } from "./mailbox-organization";
 import { getMessageSortTimestamp } from "./messages";
 import type { MessageListItem } from "./messages";
 
-const DEFAULT_COLORS: MailboxLabelColor[] = [
-  "blue",
-  "cyan",
-  "green",
-  "orange",
-  "pink",
-  "purple",
-  "yellow",
-  "red",
-  "gray",
-];
-
-export const defaultMailboxColor = (mailboxId: string): MailboxLabelColor => {
-  let hash = 0;
-  for (const character of mailboxId) {
-    hash = (hash * 31 + (character.codePointAt(0) ?? 0)) % 2_147_483_647;
+export const assignMailboxColors = (
+  mailboxIds: readonly string[],
+  overrides: Record<string, MailboxLabelColor>
+): Map<string, MailboxLabelColor> => {
+  const palette = mailboxLabelNamedColorSchema.options.map((color) => ({
+    color,
+    count: 0,
+  }));
+  const colors = new Map<string, MailboxLabelColor>();
+  for (const id of mailboxIds) {
+    const override = overrides[id];
+    if (override) {
+      colors.set(id, override);
+      const entry = palette.find(({ color }) => color === override);
+      if (entry) {
+        entry.count += 1;
+      }
+    }
   }
-  return DEFAULT_COLORS[hash % DEFAULT_COLORS.length] ?? "gray";
+  // Sorting keeps the assignment independent of sidebar order and the active filter.
+  for (const id of mailboxIds.toSorted()) {
+    if (!colors.has(id)) {
+      let [entry] = palette;
+      for (const candidate of palette) {
+        if (candidate.count < entry.count) {
+          entry = candidate;
+        }
+      }
+      colors.set(id, entry.color);
+      entry.count += 1;
+    }
+  }
+  return colors;
 };
 
 export type UnifiedInboxEntry = {

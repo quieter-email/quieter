@@ -5,6 +5,8 @@ import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import {
+  consoleSearchSchema,
+  resolveWorkspace,
   mailboxSearchSchema,
   onboardingSearchSchema,
   settingsSearchSchema,
@@ -34,6 +36,7 @@ import { DesktopSetupEvents } from "./desktop-setup";
 import { DesktopErrorScreen, DesktopNotFoundScreen } from "./error-screen";
 
 const userSchema = z.object({
+  defaultWorkspace: z.enum(["mail", "console"]).nullish(),
   email: z.string(),
   emailVerified: z.boolean(),
   id: z.string(),
@@ -156,9 +159,40 @@ const inboxRoute = createRoute({
         to: "/onboarding",
       });
     }
+    if (
+      resolveWorkspace({
+        search: location.searchStr,
+        preference: user.defaultWorkspace,
+      }) === "console"
+    ) {
+      throw redirect({ to: "/console", replace: true });
+    }
     return { user };
   },
   path: "/",
+  pendingMs: 0,
+  pendingComponent: LoadingPage,
+});
+
+const consoleRoute = createRoute({
+  validateSearch: zodValidator(consoleSearchSchema),
+  component: lazyRouteComponent(
+    async () =>
+      await import("@quieter/app/features/console/components/console-route-component"),
+    "ConsoleRouteComponent"
+  ),
+  getParentRoute: () => appRoute,
+  loader: async ({ location }) => {
+    const user = await loadAuthorizedSessionUser(loadUser);
+    if (!user || user.needsOnboarding) {
+      throw redirect({
+        search: { returnTo: location.href },
+        to: user ? "/onboarding" : "/auth",
+      });
+    }
+    return { gmailError: null, user };
+  },
+  path: "/console",
   pendingMs: 0,
   pendingComponent: LoadingPage,
 });
@@ -259,6 +293,7 @@ export const router = createRouter({
     appRoute.addChildren([
       authRoute,
       inboxRoute,
+      consoleRoute,
       settingsRoute,
       onboardingRoute,
       designSystemRoute,

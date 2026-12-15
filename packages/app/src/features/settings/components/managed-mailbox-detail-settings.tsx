@@ -145,7 +145,7 @@ export const ManagedMailboxAccessSection = ({
     <SettingsSection
       description={
         canManageAccess && needsOwner
-          ? "Choose an owner to manage access to this mailbox."
+          ? "Choose a team member as the first manager. They’ll also own this mailbox."
           : undefined
       }
       title="Access"
@@ -318,7 +318,7 @@ export const ManagedMailboxDetailSettings = ({
                 {catchAllDomain === null ? "Off" : "On"}
               </Pill>
             </div>
-            {isContentManager && (
+            {isContentManager && !details.mailbox.agentMailbox && (
               <MailboxPreferenceOverrideRow
                 emailAddress={emailAddress}
                 hasAutomationAccess={hasAutomationAccess}

@@ -9,7 +9,8 @@ import { and, eq, inArray, lt, or } from "drizzle-orm";
 export const withMailComposeLock = async <Result>(
   mailboxId: string,
   identity: string,
-  run: () => Promise<Result>
+  run: () => Promise<Result>,
+  conflictMessage = "This draft is being saved or sent elsewhere. Try again in a moment."
 ): Promise<Result> => {
   const now = new Date();
   const owner = randomUUID();
@@ -44,8 +45,7 @@ export const withMailComposeLock = async <Result>(
     .returning({ id: gmailComposeOperation.id });
   if (lock === undefined) {
     throw new ORPCError("CONFLICT", {
-      message:
-        "This draft is being saved or sent elsewhere. Try again in a moment.",
+      message: conflictMessage,
     });
   }
   try {

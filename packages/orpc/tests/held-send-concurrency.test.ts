@@ -25,10 +25,8 @@ import {
   getScheduledSendByOperation,
   undoHeldSend,
 } from "../src/scheduled-send/service";
-import {
-  canRunHeldSendDatabase,
-  createHeldSendDatabase,
-} from "./held-send-database";
+import { heldSendSchema } from "./held-send-database";
+import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
 const fixture = vi.hoisted(() => ({
   access: vi.fn<typeof assertAccessibleMailbox>(),
@@ -86,7 +84,7 @@ vi.mock(import("@quieter/observability"), () => ({
   reportError: vi.fn<() => void>(),
 }));
 
-type Database = Awaited<ReturnType<typeof createHeldSendDatabase>>;
+type Database = Awaited<ReturnType<typeof createTestPostgres>>;
 let database: Database;
 let message: Parameters<typeof createHeldSend>[0]["message"];
 const scope = { mailboxId: "mailbox", userId: "owner" };
@@ -142,9 +140,9 @@ const resetMailbox = async (provider: "gmail" | "managed") => {
   });
 };
 
-describe.skipIf(!canRunHeldSendDatabase())("held-send concurrency", () => {
+describe.skipIf(!canRunTestPostgres())("held-send concurrency", () => {
   beforeAll(async () => {
-    database = await createHeldSendDatabase();
+    database = await createTestPostgres("held_send_test", heldSendSchema);
     fixture.database.mockReturnValue(database.database);
   }, 30_000);
 

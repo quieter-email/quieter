@@ -34,15 +34,16 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { appRuntime, getApiUrl, openExternalUrl } from "@quieter/app/runtime";
+import { isWorkspaceStart } from "@quieter/app/route-search";
+import { appRuntime, openExternalUrl } from "@quieter/app/runtime";
 import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
-import { TERMS_VERSION } from "@quieter/env/public";
+import { DOCS_ORIGIN, TERMS_VERSION } from "@quieter/env/public";
 import type { RouterOutputs } from "@quieter/orpc";
 import { starterMailActions } from "@quieter/orpc/mail-agent/contracts";
 import type { StarterMailActionId } from "@quieter/orpc/mail-agent/contracts";
 import { ActionFooter } from "@quieter/ui/action-footer";
-import { Button } from "@quieter/ui/button";
+import { Button, buttonVariants } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
 import { Field, FieldLabel } from "@quieter/ui/field";
@@ -61,9 +62,10 @@ import {
 import { TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useNavigate, useRouter } from "@tanstack/react-router";
+import type { HistoryState } from "@tanstack/react-router";
 import { domAnimation, LazyMotion, m, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   loadOnboardingDraft,
@@ -207,7 +209,7 @@ const PlaybookBillingAction = ({
   if (organizationId === null) {
     return (
       <p className="text-micro text-muted-fg">
-        Finish setup first, then add a domain from Settings.
+        Finish setup first, then add a domain in Console.
       </p>
     );
   }
@@ -368,7 +370,7 @@ const SendingPlaybook = ({
   domains,
   hasManagedBilling,
   isUpgrading,
-  onContinueInSettings,
+  onContinueInConsole,
   onUpgrade,
   organizationId,
 }: {
@@ -377,7 +379,7 @@ const SendingPlaybook = ({
   domains: OnboardingMailDomain[];
   hasManagedBilling: boolean;
   isUpgrading: boolean;
-  onContinueInSettings: (view: "domains" | "api-keys") => void;
+  onContinueInConsole: (view: "domains" | "api-keys") => void;
   onUpgrade: () => void;
   organizationId: string | null;
 }) => {
@@ -403,7 +405,7 @@ const SendingPlaybook = ({
               <Button
                 disabled={!canFinish}
                 onClick={() => {
-                  onContinueInSettings("api-keys");
+                  onContinueInConsole("api-keys");
                 }}
                 size="sm"
                 variant="secondary"
@@ -413,8 +415,10 @@ const SendingPlaybook = ({
             </li>
             <li>
               <a
-                className="rounded-sm text-fg underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-                href={getApiUrl("/api/openapi")}
+                className={cn(
+                  buttonVariants({ size: "text", variant: "subtle-link" })
+                )}
+                href={`${DOCS_ORIGIN}/send`}
                 rel="noreferrer"
                 target="_blank"
               >
@@ -432,7 +436,7 @@ const SendingPlaybook = ({
           canFinish={canFinish}
           count={pendingSending.length}
           onContinue={() => {
-            onContinueInSettings("domains");
+            onContinueInConsole("domains");
           }}
         />
       );
@@ -475,7 +479,7 @@ const CustomInboxPlaybook = ({
   isUpgrading,
   managedMailboxes,
   onCreateMailbox,
-  onContinueInSettings,
+  onContinueInConsole,
   onUpgrade,
   organizationId,
   isCreating,
@@ -487,7 +491,7 @@ const CustomInboxPlaybook = ({
   isUpgrading: boolean;
   managedMailboxes: OnboardingState["managedMailboxes"];
   onCreateMailbox: (emailAddress: string) => void;
-  onContinueInSettings: (view: "domains" | "api-keys") => void;
+  onContinueInConsole: (view: "domains" | "api-keys") => void;
   onUpgrade: () => void;
   organizationId: string | null;
   isCreating: boolean;
@@ -565,7 +569,7 @@ const CustomInboxPlaybook = ({
           canFinish={canFinish}
           count={pendingReceiving.length}
           onContinue={() => {
-            onContinueInSettings("domains");
+            onContinueInConsole("domains");
           }}
         />
       );
@@ -614,9 +618,10 @@ export const OnboardingScreen = () => {
     step: stepParam,
   } = onboardingRouteApi.useSearch();
   const navigate = useNavigate();
+  const router = useRouter();
   const routeNavigate = onboardingRouteApi.useNavigate();
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<OnboardingDraft>(() => {
+  const [savedDraft, setSavedDraft] = useState<OnboardingDraft>(() => {
     const saved = loadOnboardingDraft(user.id);
     let initialIntents = saved?.intents ?? [];
     if (saved === undefined && intents !== undefined) {
@@ -635,19 +640,27 @@ export const OnboardingScreen = () => {
       ...saved,
       intents: [...new Set(initialIntents)],
       returnTo: returnTo ?? saved?.returnTo,
-      step: stepParam ?? saved?.step ?? 1,
+      step: saved?.step ?? 1,
       teamName: saved?.teamName ?? "",
     };
   });
-  const originalDestination = returnTo ?? draft.returnTo;
+  const draft = useMemo(
+    () => ({
+      ...savedDraft,
+      returnTo: returnTo ?? savedDraft.returnTo,
+      step: stepParam ?? savedDraft.step,
+    }),
+    [returnTo, savedDraft, stepParam]
+  );
+  const originalDestination = draft.returnTo;
   const updateDraft = (patch: Partial<OnboardingDraft>) => {
-    const next = { ...draft, returnTo: originalDestination, ...patch };
-    setDraft(next);
+    const next = { ...draft, ...patch };
+    setSavedDraft(next);
     storeOnboardingDraft(user.id, next);
   };
   useEffect(() => {
-    storeOnboardingDraft(user.id, { ...draft, returnTo: originalDestination });
-  }, [draft, originalDestination, user.id]);
+    storeOnboardingDraft(user.id, draft);
+  }, [draft, user.id]);
 
   const reducedMotion = useReducedMotion();
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears only the captured session's queries.
@@ -697,8 +710,23 @@ export const OnboardingScreen = () => {
         : (steps.findLast((candidate) => candidate !== "actions") ?? "about");
   }
   const stepIndex = steps.indexOf(step);
+  const stepNumber = onboardingStepNumbers[step];
   const nextStep = steps[stepIndex + 1];
   const previousStep = steps[stepIndex - 1];
+  useEffect(() => {
+    if (
+      state &&
+      stepParam !== stepNumber &&
+      gmail === undefined &&
+      gmailLink === undefined
+    ) {
+      void routeNavigate({
+        replace: true,
+        search: (previous) => ({ ...previous, step: stepNumber }),
+        to: ".",
+      });
+    }
+  }, [gmail, gmailLink, routeNavigate, state, stepNumber, stepParam]);
   const setTermsAccepted = (accepted: boolean) => {
     updateDraft({ termsVersion: accepted ? TERMS_VERSION : undefined });
   };
@@ -711,6 +739,7 @@ export const OnboardingScreen = () => {
   const domainsQuery = useQuery({
     ...organizationMailDomainsQueryOptions(organizationId ?? ""),
     enabled:
+      canManageTeam &&
       organizationId !== null &&
       step === "setup" &&
       (selectedIntents.includes("api") || selectedIntents.includes("custom")),
@@ -724,7 +753,6 @@ export const OnboardingScreen = () => {
         ...previous,
         billing: undefined,
         checkoutId: undefined,
-        step: undefined,
       }),
       to: ".",
     });
@@ -870,9 +898,8 @@ export const OnboardingScreen = () => {
 
   const connectGmail = useCallback(async () => {
     setIsConnectingGmail(true);
-    const handoff = { ...draft, returnTo: originalDestination };
-    const saved = storeOnboardingDraft(user.id, handoff);
-    const search = new URLSearchParams({ step: String(handoff.step) });
+    const saved = storeOnboardingDraft(user.id, draft);
+    const search = new URLSearchParams({ step: String(draft.step) });
     if (!saved) {
       search.set("intents", selectedIntents.join(","));
       if (originalDestination !== undefined) {
@@ -974,6 +1001,14 @@ export const OnboardingScreen = () => {
       },
     });
   };
+  const prefersConsole =
+    selectedIntents.length === 1 && selectedIntents.includes("api");
+  let setupHint = "You can add more mailboxes later.";
+  if (prefersConsole) {
+    setupHint = canManageTeam
+      ? "You can finish setting up your domain and API key in Console."
+      : "You can view sent emails in Console.";
+  }
   const finishSetup = ({
     destination,
     withStarterActions = false,
@@ -981,9 +1016,30 @@ export const OnboardingScreen = () => {
     if (!canFinish) {
       return;
     }
-    finishDestination.current = destination;
+    const returnUrl = new URL(
+      originalDestination ?? "/",
+      "https://quieter.local"
+    );
+    const startInConsole =
+      prefersConsole &&
+      returnUrl.pathname === "/" &&
+      isWorkspaceStart(returnUrl.search);
+    finishDestination.current = destination ?? originalDestination;
+    if (destination === undefined && startInConsole) {
+      const params = new URLSearchParams();
+      if (organizationId) {
+        params.set("organizationId", organizationId);
+      }
+      if (canManageTeam) {
+        params.set("view", "setup");
+      }
+      finishDestination.current = params.size
+        ? `/console?${params}`
+        : "/console";
+    }
     completeMutation.mutate({
       acceptedTerms: true,
+      defaultWorkspace: prefersConsole ? "console" : "mail",
       name: name.trim(),
       starterActions:
         withStarterActions &&
@@ -998,10 +1054,10 @@ export const OnboardingScreen = () => {
       termsVersion: TERMS_VERSION,
     });
   };
-  const continueInTeamSettings = (view: "domains" | "api-keys") => {
+  const continueInConsole = (view: "domains" | "api-keys") => {
     if (organizationId !== null) {
       finishSetup({
-        destination: `/settings?${new URLSearchParams({ organizationId, organizationView: view, tab: "organization" })}`,
+        destination: `/console?${new URLSearchParams({ organizationId, view })}`,
       });
     }
   };
@@ -1072,7 +1128,7 @@ export const OnboardingScreen = () => {
             hasManagedBilling={hasManagedBilling}
             isUpgrading={checkoutMutation.isPending || portalMutation.isPending}
             key={option.id}
-            onContinueInSettings={continueInTeamSettings}
+            onContinueInConsole={continueInConsole}
             onUpgrade={startManagedUpgrade}
             organizationId={organizationId}
           />
@@ -1097,7 +1153,7 @@ export const OnboardingScreen = () => {
               });
             }
           }}
-          onContinueInSettings={continueInTeamSettings}
+          onContinueInConsole={continueInConsole}
           onUpgrade={startManagedUpgrade}
           organizationId={organizationId}
         />
@@ -1105,11 +1161,21 @@ export const OnboardingScreen = () => {
     });
 
   const goToStep = (target: OnboardingStepId) => {
-    const next = onboardingStepNumbers[target];
-    updateDraft({ step: next });
+    const back = target === previousStep;
+    const entry = router.history.location.state;
+    if (back && "onboardingFrom" in entry && entry.onboardingFrom === target) {
+      router.history.back();
+      return;
+    }
+    const historyState: HistoryState & { onboardingFrom?: OnboardingStepId } =
+      back ? {} : { onboardingFrom: step };
     void routeNavigate({
-      replace: true,
-      search: (previous) => ({ ...previous, step: next }),
+      replace: back,
+      search: (previous) => ({
+        ...previous,
+        step: onboardingStepNumbers[target],
+      }),
+      state: historyState,
       to: ".",
     });
   };
@@ -1396,7 +1462,7 @@ export const OnboardingScreen = () => {
                       invisible: hasAnySetup,
                     })}
                   >
-                    You can set up as many mailboxes as you want later on.
+                    {setupHint}
                   </p>
                 ) : null}
                 {nextStep === undefined ? null : (
@@ -1459,7 +1525,7 @@ export const OnboardingScreen = () => {
                         goToStep(previousStep);
                       }}
                       size="sm"
-                      variant="ghost"
+                      variant="subtle-link"
                     >
                       <Icon aria-hidden icon={ArrowLeft01Icon} />
                       {previousStep === "about" ? "About you" : "Your setup"}

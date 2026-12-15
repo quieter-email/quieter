@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const sessionUserSchema = z.object({
+  defaultWorkspace: z.enum(["mail", "console"]).nullish(),
   email: z.string(),
   emailVerified: z.boolean(),
   id: z.string(),
@@ -17,6 +18,7 @@ const isSessionUser = (value: unknown): value is SessionUser =>
 let cachedSessionUser: SessionUser | undefined;
 let pendingSessionLoad: Promise<SessionUser | null> | undefined;
 let sessionLoadGeneration = 0;
+let workspaceRevision = 0;
 let liveSessionId: string | undefined;
 let revocationVersion = 0;
 const revokedSessionIds = new Set<string>();
@@ -89,6 +91,17 @@ export const syncAuthorizedSessionUser = (live: {
   cachedSessionUser = undefined;
 };
 
+export const updateSessionWorkspace = (
+  sessionId: string,
+  defaultWorkspace: "mail" | "console" | null
+) => {
+  if (cachedSessionUser?.sessionId !== sessionId) {
+    return;
+  }
+  workspaceRevision += 1;
+  cachedSessionUser = { ...cachedSessionUser, defaultWorkspace };
+};
+
 export const purgeAuthorizedSessionUser = (sessionId?: string) => {
   if (typeof window === "undefined") {
     return;
@@ -141,6 +154,7 @@ export const loadFreshSessionUser = async (
     return await pendingSessionLoad;
   }
   const generation = sessionLoadGeneration;
+  const requestedWorkspaceRevision = workspaceRevision;
   const request = (async () => {
     const user = await fetcher();
     if (generation !== sessionLoadGeneration) {
@@ -158,8 +172,13 @@ export const loadFreshSessionUser = async (
     if (revokedSessionIds.has(user.sessionId)) {
       return null;
     }
-    cachedSessionUser = user.needsOnboarding ? undefined : user;
-    return user;
+    const current =
+      requestedWorkspaceRevision !== workspaceRevision &&
+      cachedSessionUser?.sessionId === user.sessionId
+        ? { ...user, defaultWorkspace: cachedSessionUser.defaultWorkspace }
+        : user;
+    cachedSessionUser = current.needsOnboarding ? undefined : current;
+    return current;
   })();
   pendingSessionLoad = request;
   try {

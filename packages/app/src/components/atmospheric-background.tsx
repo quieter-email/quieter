@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "@quieter/ui/cn";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { effect, frame, init, surface } from "vgpu";
 import type { Effect, Gpu, Surface } from "vgpu";
 
@@ -18,7 +18,6 @@ import atmosphericShaderSource from "./atmospheric-background.wgsl";
  * WebGPU init + RAF only while near the viewport.
  */
 
-const REVEAL_MS = 3000;
 /** Start compiling slightly before scroll-in so below-fold sections are ready. */
 const VISIBLE_ROOT_MARGIN = "120px 0px";
 
@@ -26,10 +25,13 @@ type AtmosphericBackgroundProps = {
   interactive?: boolean;
   dpr?: number;
   maxFps?: number;
+  /** Composite the light field over black instead of the parent surface. */
+  opaque?: boolean;
   className?: string;
   /** Texture in the light field. Default 1. */
   grain?: number;
-  variant?: "default" | "closing";
+  variant?: "default" | "closing" | "hero";
+  vignette?: boolean;
   /** Light-field strength. Default 1. */
   intensity?: number;
   /** When false, freezes motion (also auto for prefers-reduced-motion). Default true. */
@@ -155,6 +157,8 @@ type AtmosphericShaderParams = {
   fadeBottom: number;
   danger: number;
   closing: number;
+  hero: number;
+  vignette: number;
   mood: number;
   hardness: number;
   thick: number;
@@ -189,11 +193,12 @@ export const AtmosphericBackground = ({
   intensity = 1,
   interactive = false,
   maxFps,
+  opaque = false,
   danger,
   variant = "default",
+  vignette = true,
 }: AtmosphericBackgroundProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [ready, setReady] = useState(false);
   const [session] = useReducer(
     (current: AtmosphericSession) => current,
     undefined,
@@ -207,7 +212,7 @@ export const AtmosphericBackground = ({
     }
 
     let cancelled = false;
-    let revealed = false;
+    let firstFrameReady = false;
     let visible = false;
     let raf = 0;
     let lastDrawnAt = 0;
@@ -247,33 +252,28 @@ export const AtmosphericBackground = ({
       window.addEventListener("blur", handlePointerBlur);
     }
     const [sx, sy, sz] = session.seed;
-    const closing = variant === "closing";
+    const hero = variant === "hero";
+    const closing = variant === "closing" || hero;
     const motionSpeed = closing ? 0.7 : 1;
 
     const layoutX = f32(f32(sx - 0.5) * 0.55);
     const layoutY = f32(f32(sy - 0.5) * 0.55 - (closing ? 0.12 : 0));
-    const angA = f32((closing ? 0.34 : -0.22) + f32(sx - 0.5) * 0.55);
+    const angA = hero
+      ? 0.12 + sx * 0.16
+      : f32((closing ? 0.34 : -0.22) + f32(sx - 0.5) * 0.55);
     const angB = f32(0.48 + f32(sy - 0.5) * 0.7);
     const angC = f32(-0.61 + f32(sz - 0.5) * 0.65);
     const cosA: [number, number] = [f32(Math.cos(angA)), f32(Math.sin(angA))];
     const cosB: [number, number] = [f32(Math.cos(angB)), f32(Math.sin(angB))];
     const cosC: [number, number] = [f32(Math.cos(angC)), f32(Math.sin(angC))];
 
-    const reveal = () => {
-      if (cancelled || revealed) {
-        return;
+    // Compilation starts below the fold. Don't spend the fade while the canvas is offscreen.
+    const reveal = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting && !cancelled) {
+        canvas.dataset.ready = "";
+        reveal.disconnect();
       }
-      revealed = true;
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        setReady(true);
-        return;
-      }
-      requestAnimationFrame(() => {
-        if (!cancelled) {
-          setReady(true);
-        }
-      });
-    };
+    });
 
     const stopLoop = () => {
       cancelAnimationFrame(raf);
@@ -297,18 +297,23 @@ export const AtmosphericBackground = ({
       shaderParams.pointer[1] += (pointerY - shaderParams.pointer[1]) * 0.06;
       shaderParams.pointerStrength +=
         (pointerStrength - shaderParams.pointerStrength) * 0.05;
-      const currentGpu = gpuContext;
       const currentSurface = canvasSurface;
       const currentEffect = atmosphericEffect;
-      currentEffect.set({ params: shaderParams });
-      const submitted = frame(currentGpu, (currentFrame) => {
+      const params = shaderParams;
+      const submitted = frame(gpuContext, (currentFrame) => {
+        // The surface updates resolution at frame start, before this callback.
+        currentEffect.set({ params });
         currentFrame.pass(currentSurface, currentEffect);
       });
-      if (maxFps !== undefined) {
+      if (maxFps !== undefined || !firstFrameReady) {
         void (async () => {
           pendingFrames += 1;
           await submitted.done;
           pendingFrames -= 1;
+          if (!cancelled && !firstFrameReady) {
+            firstFrameReady = true;
+            reveal.observe(canvas);
+          }
         })();
       }
     };
@@ -317,7 +322,6 @@ export const AtmosphericBackground = ({
       if (pendingFrames === 0 && now - lastDrawnAt >= frameInterval - 2) {
         lastDrawnAt = now;
         draw((now - session.startedAt) * 0.001 + session.timeOffset);
-        reveal();
       }
       raf = requestAnimationFrame(render);
     };
@@ -373,7 +377,8 @@ export const AtmosphericBackground = ({
 
         gpuContext = nextGpu;
         const nextSurface = surface(nextGpu, canvas, {
-          clearColor: [0, 0, 0, 0],
+          alphaMode: opaque ? "opaque" : "premultiplied",
+          clearColor: [0, 0, 0, opaque ? 1 : 0],
           dpr: dpr ?? [1, 2],
           label: "atmospheric-background",
         });
@@ -395,8 +400,9 @@ export const AtmosphericBackground = ({
           fadeTop: fadeTop === true ? 1 : 0,
           grain,
           hardness: initialGlobals.hardness,
+          hero: hero ? 1 : 0,
           intensity,
-          layoutOffset: [layoutX, layoutY],
+          layoutOffset: [layoutX, hero ? 0 : layoutY],
           mood: initialGlobals.mood,
           phase: [
             initialGlobals.phaseA,
@@ -410,6 +416,7 @@ export const AtmosphericBackground = ({
           seed: session.seed,
           thick: initialGlobals.thick,
           time: session.timeOffset * motionSpeed,
+          vignette: vignette ? 1 : 0,
         };
         atmosphericEffect = effect(nextGpu, atmosphericShaderSource, {
           label: "atmospheric-background",
@@ -433,24 +440,16 @@ export const AtmosphericBackground = ({
           }
         });
         resizeObserver = new ResizeObserver(() => {
+          lastDrawnAt = performance.now();
           draw(
             shouldAnimate
-              ? (performance.now() - session.startedAt) * 0.001 +
-                  session.timeOffset
+              ? (lastDrawnAt - session.startedAt) * 0.001 + session.timeOffset
               : session.timeOffset
           );
-          reveal();
+          startLoop();
         });
         resizeObserver.observe(canvas);
         document.addEventListener("visibilitychange", handleVisibilityChange);
-        draw(
-          shouldAnimate
-            ? (performance.now() - session.startedAt) * 0.001 +
-                session.timeOffset
-            : session.timeOffset
-        );
-        reveal();
-        startLoop();
       } catch {
         teardownGpu();
       } finally {
@@ -475,6 +474,8 @@ export const AtmosphericBackground = ({
     return () => {
       cancelled = true;
       intersection.disconnect();
+      reveal.disconnect();
+      delete canvas.dataset.ready;
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("blur", handlePointerBlur);
       teardownGpu();
@@ -489,8 +490,10 @@ export const AtmosphericBackground = ({
     intensity,
     interactive,
     maxFps,
+    opaque,
     session,
     variant,
+    vignette,
   ]);
 
   return (
@@ -502,17 +505,8 @@ export const AtmosphericBackground = ({
       )}
     >
       <canvas
-        className={cn("absolute inset-0 size-full ease-out", {
-          "opacity-0": !ready,
-          "opacity-100": ready,
-        })}
+        className="atmospheric-background absolute inset-0 size-full"
         ref={canvasRef}
-        style={{
-          // oxlint-disable-next-line shadcn/no-inline-styles -- Reveal timing is computed from constants.
-          transitionDuration: `${REVEAL_MS}ms`,
-          // oxlint-disable-next-line shadcn/no-inline-styles -- Reveal timing is computed from constants.
-          transitionProperty: "opacity",
-        }}
       />
     </div>
   );

@@ -674,6 +674,26 @@ export const getTransactionalSendOperation = async (input: {
   }
 };
 
+export const transactionalRecipients = (
+  message: Pick<
+    typeof organizationApiMailMessage.$inferSelect,
+    "to" | "cc" | "bcc"
+  >
+) => {
+  const addresses = [message.to, message.cc, message.bcc].flatMap((value) =>
+    splitMailAddressList(value ?? "")
+  );
+  return getSendEnvelopeAddressList(addresses);
+};
+
+export const unobservedRecipients = (
+  recipients: string[],
+  feedback: readonly { recipient: string }[]
+) => {
+  const observed = new Set(feedback.map(({ recipient }) => recipient));
+  return recipients.filter((recipient) => !observed.has(recipient));
+};
+
 const getTransactionalDeliverySource = async (input: {
   organizationId: string;
   providerMessageId: string;
@@ -700,11 +720,7 @@ const getTransactionalDeliverySource = async (input: {
   if (message !== undefined) {
     return {
       metadata: message.metadata ?? undefined,
-      recipients: getSendEnvelopeAddressList(
-        [message.to, message.cc, message.bcc].flatMap((addresses) =>
-          splitMailAddressList(addresses ?? "")
-        )
-      ),
+      recipients: transactionalRecipients(message),
       sentAt: message.sentAt,
     };
   }
@@ -819,17 +835,13 @@ export const getOrganizationMailDelivery = async (input: {
       .limit(1),
   ]);
 
-  const observedRecipients = new Set(
-    recipients.map(({ recipient }) => recipient)
-  );
-  const queuedRecipients =
-    source?.recipients
-      .filter((recipient) => !observedRecipients.has(recipient))
-      .map((recipient) => ({
+  const queuedRecipients = source
+    ? unobservedRecipients(source.recipients, recipients).map((recipient) => ({
         lastEventAt: source.sentAt,
         recipient,
         status: "queued" as const,
-      })) ?? [];
+      }))
+    : [];
   return {
     deliveryTrackingAvailable: true,
     events,
@@ -1395,35 +1407,47 @@ export const getOrganizationMailDeliveryMetrics = async (input: {
   mailboxId?: string;
   organizationId: string;
   to?: Date;
+  transactionalOnly?: boolean;
 }): Promise<OrganizationMailDeliveryMetrics> => {
-  const conditions = [
-    eq(organizationMailDeliveryEvent.organizationId, input.organizationId),
-  ];
-  if (input.from !== undefined) {
-    conditions.push(gte(organizationMailDeliveryEvent.occurredAt, input.from));
-  }
-  if (input.to !== undefined) {
-    conditions.push(lte(organizationMailDeliveryEvent.occurredAt, input.to));
-  }
-  if (input.mailboxId !== undefined && input.mailboxId !== "") {
-    conditions.push(
-      exists(
+  const messageSource = (
+    providerMessageId:
+      | typeof organizationMailDeliveryEvent.providerMessageId
+      | typeof organizationMailOpenEvent.providerMessageId
+  ) => {
+    if (input.transactionalOnly === true) {
+      return exists(
         db
-          .select({ id: managedMailMessage.id })
-          .from(managedMailMessage)
+          .select({ id: organizationApiMailMessage.id })
+          .from(organizationApiMailMessage)
           .where(
             and(
               eq(
-                managedMailMessage.providerMessageId,
-                organizationMailDeliveryEvent.providerMessageId
+                organizationApiMailMessage.organizationId,
+                input.organizationId
               ),
-              eq(managedMailMessage.mailboxId, input.mailboxId),
-              eq(managedMailMessage.direction, "outbound")
+              eq(
+                organizationApiMailMessage.providerMessageId,
+                providerMessageId
+              )
             )
           )
-      )
-    );
-  }
+      );
+    }
+    return input.mailboxId
+      ? exists(
+          db
+            .select({ id: managedMailMessage.id })
+            .from(managedMailMessage)
+            .where(
+              and(
+                eq(managedMailMessage.providerMessageId, providerMessageId),
+                eq(managedMailMessage.mailboxId, input.mailboxId),
+                eq(managedMailMessage.direction, "outbound")
+              )
+            )
+        )
+      : undefined;
+  };
 
   const distinctEvents = db
     .select({
@@ -1433,7 +1457,14 @@ export const getOrganizationMailDeliveryMetrics = async (input: {
       ),
     })
     .from(organizationMailDeliveryEvent)
-    .where(and(...conditions))
+    .where(
+      and(
+        eq(organizationMailDeliveryEvent.organizationId, input.organizationId),
+        messageSource(organizationMailDeliveryEvent.providerMessageId),
+        input.from && gte(organizationMailDeliveryEvent.occurredAt, input.from),
+        input.to && lte(organizationMailDeliveryEvent.occurredAt, input.to)
+      )
+    )
     .groupBy(
       organizationMailDeliveryEvent.eventType,
       organizationMailDeliveryEvent.providerMessageId,
@@ -1459,31 +1490,10 @@ export const getOrganizationMailDeliveryMetrics = async (input: {
       .where(
         and(
           eq(organizationMailOpenEvent.organizationId, input.organizationId),
-          ...(input.mailboxId === undefined
-            ? []
-            : [
-                exists(
-                  db
-                    .select({ id: managedMailMessage.id })
-                    .from(managedMailMessage)
-                    .where(
-                      and(
-                        eq(
-                          managedMailMessage.providerMessageId,
-                          organizationMailOpenEvent.providerMessageId
-                        ),
-                        eq(managedMailMessage.mailboxId, input.mailboxId),
-                        eq(managedMailMessage.direction, "outbound")
-                      )
-                    )
-                ),
-              ]),
-          ...(input.from === undefined
-            ? []
-            : [gte(organizationMailOpenEvent.firstOpenedAt, input.from)]),
-          ...(input.to === undefined
-            ? []
-            : [lte(organizationMailOpenEvent.firstOpenedAt, input.to)])
+          messageSource(organizationMailOpenEvent.providerMessageId),
+          input.from &&
+            gte(organizationMailOpenEvent.firstOpenedAt, input.from),
+          input.to && lte(organizationMailOpenEvent.firstOpenedAt, input.to)
         )
       ),
   ]);

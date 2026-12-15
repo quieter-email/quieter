@@ -2,6 +2,8 @@ import { reconcileAiCreditReservations } from "@quieter/billing/ai-reservation";
 import { syncUnreportedBillingCreditUsage } from "@quieter/billing/credits";
 import { db } from "@quieter/database/client";
 import {
+  agentWebhookDelivery,
+  mailWebhookDelivery,
   mailbox,
   mailReminder,
   scheduledMailSend,
@@ -9,6 +11,10 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { mailMaintenanceScopeKeySchema } from "@quieter/mail/dispatch";
 import { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
+import {
+  deliverAgentWebhooks,
+  removeExpiredAgentWebhooks,
+} from "@quieter/orpc/agent-inboxes/webhooks";
 import { purgeExpiredAiGeneratedMailBodies } from "@quieter/orpc/ai-mail-authorship";
 import { processPendingAiMemoryEvents } from "@quieter/orpc/ai-memory";
 import {
@@ -32,6 +38,10 @@ import {
 } from "@quieter/orpc/mail-importance";
 import { recoverMailSends } from "@quieter/orpc/mail-send";
 import {
+  deliverMailWebhook,
+  expireMailWebhookDeliveries,
+} from "@quieter/orpc/mail-webhooks";
+import {
   cleanupExpiredImapSessions,
   readNextImapSessionRetentionWake,
 } from "@quieter/orpc/managed-mail/imap/retention";
@@ -39,6 +49,11 @@ import { retryPendingManagedVerificationCodes } from "@quieter/orpc/managed-mail
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { backfillManagedSearchProjection } from "@quieter/orpc/managed-mail/search-backfill";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
+import {
+  deliverMcpEvents,
+  listMcpEventWakes,
+  removeExpiredMcpEvents,
+} from "@quieter/orpc/mcp-events/delivery";
 import {
   processReminderJobs,
   reportPendingReminderUsage,
@@ -53,7 +68,7 @@ import {
   readNextSemanticIndexWake,
 } from "@quieter/orpc/semantic-index";
 import { cleanupMailboxVerificationCodes } from "@quieter/orpc/verification-codes";
-import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, min, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { withProjectGmailQuota } from "./gmail-project-quota";
@@ -69,6 +84,8 @@ const globalTasks = [
   "code-retention",
   "managed-rules",
   "managed-codes",
+  "agent-webhooks",
+  "mcp-events",
   "agent-runs",
   "agent-usage",
   "importance",
@@ -93,6 +110,7 @@ export const mailMaintenanceDispatchSchema = z
     scopeKey: mailMaintenanceScopeKeySchema,
     task: z.enum([
       ...globalTasks,
+      "mail-webhooks",
       "scheduled-send",
       "reminder-clock",
       "memory-enroll",
@@ -104,6 +122,9 @@ export const mailMaintenanceDispatchSchema = z
     task === "bulk-mail-jobs" || task === "importance-backfill"
       ? scopeKey !== "global"
       : task === "scheduled-send" ||
+        task === "agent-webhooks" ||
+        task === "mail-webhooks" ||
+        task === "mcp-events" ||
         task === "reminder-clock" ||
         task === "memory-enroll" ||
         task === "semantic-index-enroll" ||
@@ -118,13 +139,21 @@ export const mailMaintenanceBootstrap: MailMaintenanceDispatch[] =
 
 export const searchEnrollmentIntervalMs = 5 * 60_000;
 
+export const wakeMaintenance = async (
+  env: Pick<Env, "MailMaintenanceScheduler">,
+  dispatch: MailMaintenanceDispatch
+) => {
+  const identity = JSON.stringify([dispatch.task, dispatch.scopeKey]);
+  await env.MailMaintenanceScheduler.getByName(identity).wake(dispatch);
+};
+
 const managed = { provider: "managed" } as const;
 const wakePageSize = 20;
 
 export const runMailMaintenance = async (
   { scopeKey, task }: MailMaintenanceDispatch,
   cursor: string | null,
-  env: Pick<Env, "GmailProjectQuota">
+  env: Pick<Env, "GmailProjectQuota" | "MailMaintenanceScheduler">
 ): Promise<{ nextWakeAt: number | null; cursor?: string | null }> => {
   const mailboxLanes = serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
   const scope = mailboxLanes ? managed : {};
@@ -294,6 +323,74 @@ export const runMailMaintenance = async (
     case "managed-codes": {
       await retryPendingManagedVerificationCodes();
       break;
+    }
+    case "mail-webhooks":
+    case "agent-webhooks":
+    case "mcp-events": {
+      const channels = task === "mail-webhooks";
+      const mcp = task === "mcp-events";
+      if (mcp && !serverEnv.AGENT_WEBHOOK_ENCRYPTION_KEY) {
+        return { nextWakeAt: null };
+      }
+      if (scopeKey !== "global") {
+        if (mcp) {
+          return await deliverMcpEvents(scopeKey);
+        }
+        return channels
+          ? await deliverMailWebhook(scopeKey)
+          : await deliverAgentWebhooks(scopeKey);
+      }
+      if (cursor === null) {
+        if (channels) {
+          await expireMailWebhookDeliveries();
+        } else if (mcp) {
+          if (await removeExpiredMcpEvents()) {
+            return { nextWakeAt: Date.now() };
+          }
+        } else {
+          if (await removeExpiredAgentWebhooks()) {
+            return { nextWakeAt: Date.now() };
+          }
+          await wakeMaintenance(env, {
+            scopeKey: "global",
+            task: "mail-webhooks",
+          });
+        }
+      }
+      const deliveries = channels ? mailWebhookDelivery : agentWebhookDelivery;
+      const rows = mcp
+        ? await listMcpEventWakes(cursor, wakePageSize)
+        : await db
+            .select({
+              dueAt: min(deliveries.dueAt),
+              webhookId: deliveries.webhookId,
+            })
+            .from(deliveries)
+            .where(
+              and(
+                isNotNull(deliveries.dueAt),
+                cursor === null ? undefined : gt(deliveries.webhookId, cursor)
+              )
+            )
+            .groupBy(deliveries.webhookId)
+            .orderBy(deliveries.webhookId)
+            .limit(wakePageSize);
+      await Promise.all(
+        rows.map(async ({ dueAt, webhookId }) => {
+          await wakeMaintenance(env, {
+            dueAt: dueAt?.getTime(),
+            scopeKey: webhookId,
+            task,
+          });
+        })
+      );
+      const last = rows.at(-1);
+      return rows.length === wakePageSize && last
+        ? { cursor: last.webhookId, nextWakeAt: Date.now() }
+        : {
+            cursor: null,
+            nextWakeAt: local || channels ? null : Date.now() + 60 * 60_000,
+          };
     }
     case "agent-runs": {
       await drainMailAgentRuns({ concurrency: 2, limit: 8, ...scope });

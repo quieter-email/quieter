@@ -11,7 +11,6 @@ import { useSyncExternalStore } from "react";
 import { HomeSections } from "./home-sections";
 import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
 import { ProductPreview } from "./product-preview/product-preview";
-import { Reveal } from "./reveal";
 import { WaitlistForm } from "./waitlist-form";
 
 import "lenis/dist/lenis.css";
@@ -44,7 +43,7 @@ const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-hero">
     <div className="home-hero-card">
       <div aria-hidden className="home-shader">
-        <HomeAtmosphericBackground fadeBottom variant="closing" />
+        <HomeAtmosphericBackground variant="hero" />
       </div>
       <header className="home-navigation">
         <Link aria-label="quieter home" to="/home">
@@ -71,30 +70,28 @@ const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
       </header>
       <div className="home-hero-content">
         <h1 className="home-hero-heading">
-          <Reveal onMount as="span" className="block">
-            Email, <span className="home-muted">without the noise.</span>
-          </Reveal>
+          <span className="block">
+            <span className="home-muted">The full</span>
+            {" email "}
+            <span className="home-muted">stack</span>
+          </span>{" "}
+          <span className="block">for your every need</span>
         </h1>
-        <Reveal onMount as="p" className="home-hero-description" delay={0.06}>
+        <p className="home-hero-description">
           Bring your Gmail or share an inbox on your own domain. Send mail from
           your product with the API, SDK or MCP.
-        </Reveal>
-        <Reveal
-          onMount
-          className="home-waitlist-wrap"
-          delay={0.18}
-          id="waitlist"
-        >
+        </p>
+        <div className="home-waitlist-wrap" id="waitlist">
           <WaitlistForm
             className="home-waitlist"
             initialOutcome={outcome}
             source="hero"
           />
-        </Reveal>
+        </div>
       </div>
-      <Reveal className="home-hero-preview" delay={0.24} onMount>
+      <div className="home-hero-preview">
         <ProductPreview className="home-hero-preview-frame" name="hero" />
-      </Reveal>
+      </div>
     </div>
   </section>
 );

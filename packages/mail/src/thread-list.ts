@@ -1,13 +1,9 @@
-import {
-  getMessageSortTimestamp,
-  isIncomingConversationMessage,
-  isIncomingInboxMessage,
-  isMessageInMailbox,
-  isMessageUnread,
-} from "./messages";
+import { decodeHTMLStrict } from "entities";
+
+import { isMessageUnread } from "./messages";
 import type { MessageListItem } from "./messages";
-import type { ScheduledSendStatus } from "./scheduled-send";
 import { extractSenderEmail } from "./sender-avatar";
+import { createMailSnippet } from "./snippet";
 
 type MessageTimeFormat = "12h" | "24h";
 const messageTimeFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -65,12 +61,19 @@ export const getParsedMessageDate = (
 
 export const formatMessageDate = (
   message: MessageDateSource,
-  format: "compact" | "full",
+  format: "compact" | "full" | "relative",
   timeFormat?: MessageTimeFormat
 ): string => {
   const parsed = getParsedMessageDate(message);
   if (parsed === null) {
     return "";
+  }
+
+  if (
+    format === "relative" &&
+    parsed.toDateString() === new Date().toDateString()
+  ) {
+    return `Today at ${getMessageTimeFormatter(timeFormat).format(parsed)}`;
   }
 
   return getMessageTimeFormatter(
@@ -188,9 +191,20 @@ export const getThreadLabelIds = (
   ),
 ];
 
+const getThreadPreview = (snippet: string | undefined) => {
+  if (!snippet) {
+    return "";
+  }
+  const text = decodeHTMLStrict(snippet);
+  // Providers can truncate an HTML preview in the middle of a tag.
+  if (/<(?:!|\/?[a-z][\w-]*(?:\s|\/?>|$))/iu.test(text)) {
+    return createMailSnippet({ bodyHtml: text }) ?? "";
+  }
+  return text.replaceAll(/\s+/gu, " ").trim();
+};
+
 const createThreadEntry = (message: MessageListItem): ThreadListEntry => {
   const participant = buildParticipant(message);
-  const preview = message.snippet?.trim();
   const subject = message.subject?.trim();
 
   return {
@@ -205,7 +219,7 @@ const createThreadEntry = (message: MessageListItem): ThreadListEntry => {
     messageCount: Math.max(1, message.threadMessageCount ?? 0),
     messages: [message],
     participants: [participant],
-    preview: preview ?? "",
+    preview: getThreadPreview(message.snippet),
     subject: subject === undefined || subject === "" ? "(No subject)" : subject,
     threadId: message.threadId,
     threadLabelIds: getThreadLabelIds([message]),
@@ -249,13 +263,8 @@ const updateThreadEntry = (
         []
     );
 
-  const snippet = message.snippet?.trim();
-  if (
-    existingThread.preview === "" &&
-    snippet !== undefined &&
-    snippet !== ""
-  ) {
-    existingThread.preview = snippet;
+  if (existingThread.preview === "") {
+    existingThread.preview = getThreadPreview(message.snippet);
   }
 
   const subject = message.subject?.trim();
@@ -325,60 +334,3 @@ export const buildThreadListEntries = (
     return nextThread;
   });
 };
-
-export const getAgendaThreads = (
-  messages: readonly MessageListItem[],
-  canReply: boolean,
-  scheduledReplies: ReadonlySet<string>
-): { thread: ThreadListEntry; priority: boolean; timestamp: number }[] =>
-  buildThreadListEntries(messages).flatMap((thread) => {
-    const message = thread.anchorMessage;
-    if (
-      !isIncomingInboxMessage(message) ||
-      !isIncomingConversationMessage(message) ||
-      isMessageInMailbox(message, "later") ||
-      message.threadInboxIncomingMessageIds?.includes(message.id) === false
-    ) {
-      return [];
-    }
-    const recipient = message.replyTo
-      ? parseSender(message.replyTo).email
-      : thread.participants[0].email;
-    const priority =
-      canReply &&
-      message.threadLatestMessageId === message.id &&
-      !scheduledReplies.has(message.id) &&
-      !!recipient &&
-      !/^(?:(?:no|do[._-]?not)[._-]?reply|notifications?|alerts?)@/iu.test(
-        recipient
-      ) &&
-      (thread.isImportant || thread.unreadCount > 0) &&
-      !message.otpToken &&
-      message.unsubscribeKey?.startsWith("list:") !== true &&
-      !message.unsubscribeUrl &&
-      !message.unsubscribeMailto;
-    return [{ priority, thread, timestamp: getMessageSortTimestamp(message) }];
-  });
-
-export const getScheduledReplyIds = (
-  mailboxId: string | null,
-  rows:
-    | readonly {
-        mailboxId: string;
-        replySourceMessageId: string | null;
-        status: ScheduledSendStatus;
-      }[]
-    | undefined
-): ReadonlySet<string> =>
-  new Set(
-    rows?.flatMap((row) =>
-      row.mailboxId === mailboxId &&
-      row.replySourceMessageId &&
-      (row.status === "preparing" ||
-        row.status === "scheduled" ||
-        row.status === "sending" ||
-        row.status === "uncertain")
-        ? [row.replySourceMessageId]
-        : []
-    )
-  );

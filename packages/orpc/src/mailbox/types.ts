@@ -17,6 +17,7 @@ export type MailboxDivisionGrantSummary = {
 };
 
 export type MailboxListItem = MailboxGroupMetadata & {
+  archived: boolean;
   hasOtherAccess: boolean;
   capabilities: MailboxCapabilities;
   connectionStatus: "connected" | "needs_reconnect";
@@ -33,6 +34,7 @@ export type MailboxListItem = MailboxGroupMetadata & {
   includeApiSentMessages: boolean;
   organizationId: string;
   ownerUserId: string | null;
+  pictureId?: string;
   provider: "api" | PersistedMailboxProvider;
   senderDomain: string | null;
   unreadNonSpamCount: number;

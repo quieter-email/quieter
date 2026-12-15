@@ -12,6 +12,7 @@ import {
   tables,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import { notifyMailboxAccess } from "@quieter/mail/publish-update";
 import { reportError } from "@quieter/observability";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -272,6 +273,7 @@ export const auth = lazyAuth(
               .safeParse(ctx.context.returned);
             if (membership.success) {
               await detachGmailAfterTeamExit(membership.data);
+              await notifyMailboxAccess({}, [membership.data.userId]);
             }
             return;
           }
@@ -441,6 +443,19 @@ export const auth = lazyAuth(
             },
             afterRemoveMember: async ({ member: removedMember }) => {
               await detachGmailAfterTeamExit(removedMember);
+              await notifyMailboxAccess({}, [removedMember.userId]);
+            },
+            afterUpdateMemberRole: async ({
+              member: changed,
+              previousRole,
+            }) => {
+              const managers = new Set(["admin", "owner"]);
+              if (
+                previousRole.split(",").some((role) => managers.has(role)) !==
+                changed.role.split(",").some((role) => managers.has(role))
+              ) {
+                await notifyMailboxAccess({}, [changed.userId]);
+              }
             },
             beforeAcceptInvitation: async ({
               invitation: acceptedInvitation,

@@ -642,6 +642,7 @@ export const processGmailMessage = async ({
   extractCodes,
   gmailMessageId,
   mailboxId,
+  newMailLeaseToken,
   onAttemptComplete,
   onCriticalComplete,
   organizationId,
@@ -656,6 +657,7 @@ export const processGmailMessage = async ({
   extractCodes: boolean;
   gmailMessageId: string;
   mailboxId: string;
+  newMailLeaseToken?: string;
   onAttemptComplete?: (attempt: GmailMessageAttempt) => void;
   onCriticalComplete?: (
     timings: GmailMessageCriticalTimings
@@ -811,18 +813,8 @@ export const processGmailMessage = async ({
             return;
           }
           const snapshot = capturedSnapshot;
-          await writeGmailCapturedMessage({
-            mailboxId,
-            snapshot,
-            source: "history",
-          });
           const receivedAt = Number(message?.internalDate);
-          await Promise.all([
-            handleSnoozeInbound({
-              mailboxId,
-              messageId: snapshot.id,
-              threadId: snapshot.threadId,
-            }),
+          const incoming =
             message &&
             !message.draftId &&
             message.labelIds?.some((label) =>
@@ -830,14 +822,39 @@ export const processGmailMessage = async ({
             ) !== true &&
             Number.isFinite(receivedAt) &&
             receivedAt > 0
-              ? observeReminderMail({
-                  mailboxId,
+              ? {
                   messageId: message.id,
                   receivedAt: new Date(receivedAt),
-                  suggest:
-                    triggerActions &&
-                    (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS),
                   threadId: message.threadId,
+                }
+              : undefined;
+          const trigger =
+            triggerActions &&
+            (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS);
+          await writeGmailCapturedMessage({
+            mailboxId,
+            newMail:
+              incoming && newMailLeaseToken
+                ? {
+                    leaseToken: newMailLeaseToken,
+                    receivedAt: incoming.receivedAt,
+                  }
+                : undefined,
+            notify: incoming !== undefined && trigger,
+            snapshot,
+            source: "history",
+          });
+          await Promise.all([
+            handleSnoozeInbound({
+              mailboxId,
+              messageId: snapshot.id,
+              threadId: snapshot.threadId,
+            }),
+            incoming
+              ? observeReminderMail({
+                  ...incoming,
+                  mailboxId,
+                  suggest: trigger,
                 })
               : undefined,
           ]);

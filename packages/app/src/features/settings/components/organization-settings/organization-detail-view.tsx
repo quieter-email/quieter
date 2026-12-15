@@ -1,11 +1,13 @@
 "use client";
 
+import { AgentInboxesView } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes-view";
 import { ApiKeysView } from "@quieter/app/features/settings/components/organization-settings/api-keys-view";
 import { DivisionsView } from "@quieter/app/features/settings/components/organization-settings/divisions-view";
 import {
   fullOrganizationQueryOptions,
   canUpdateSettingsTeam,
   hasOrganizationPermission,
+  membershipRefreshOptions,
   normalizeOrganizationRole,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import type { OrganizationSummary } from "@quieter/app/features/settings/components/organization-settings/domain";
@@ -32,9 +34,13 @@ import {
   userBillingQueryOptions,
 } from "@quieter/app/features/settings/domain/billing";
 import type { OrganizationSettingsView } from "@quieter/app/features/settings/domain/organization-settings-view";
+import { getBlockingQueryError } from "@quieter/orpc-client/client-errors";
 import { useQuery } from "@tanstack/react-query";
 
+import { PictureSettingsRow } from "../picture-settings-row";
+
 export const OrganizationDetailView = ({
+  consoleMode = false,
   domainId,
   onBackToList,
   onBackToOrganization,
@@ -44,6 +50,7 @@ export const OrganizationDetailView = ({
   userId,
   view,
 }: {
+  consoleMode?: boolean;
   domainId: string;
   onBackToList: () => void;
   onBackToOrganization: () => void;
@@ -53,19 +60,15 @@ export const OrganizationDetailView = ({
   userId: string;
   view: OrganizationSettingsView;
 }) => {
-  const {
-    data: fullOrganization,
-    error: fullOrganizationError,
-    isError: isFullOrganizationError,
-    isPending: isFullOrganizationPending,
-    refetch: refetchFullOrganization,
-  } = useQuery(fullOrganizationQueryOptions(organization.id));
-  const {
-    data: billing,
-    isError: isBillingError,
-    isPending: isBillingPending,
-    isSuccess: isBillingSuccess,
-  } = useQuery(userBillingQueryOptions());
+  const details = useQuery({
+    ...fullOrganizationQueryOptions(organization.id),
+    ...(view === "members" ? membershipRefreshOptions : {}),
+  });
+  const fullOrganization = details.data;
+  const fullOrganizationError = getBlockingQueryError(details);
+  const billingQuery = useQuery(userBillingQueryOptions());
+  const { data: billing, isPending: isBillingPending } = billingQuery;
+  const { isError: isBillingError, isSuccess: isBillingSuccess } = billingQuery;
   const activeMember =
     fullOrganization?.members.find((member) => member.userId === userId) ??
     null;
@@ -93,16 +96,16 @@ export const OrganizationDetailView = ({
   const canUseTeamFeatures =
     isBillingSuccess && teamBilling?.hasAccess === true;
 
-  if (isFullOrganizationPending) {
+  if (details.isPending) {
     return <SettingsLoadingState className="min-h-64" label="Loading team" />;
   }
 
-  if (isFullOrganizationError) {
+  if (fullOrganizationError) {
     return (
       <SettingsErrorState
         message={fullOrganizationError.message ?? "Could not load team."}
         onRetry={() => {
-          void refetchFullOrganization();
+          void details.refetch();
         }}
       />
     );
@@ -179,6 +182,17 @@ export const OrganizationDetailView = ({
   }
 
   if (view === "api-keys") {
+    const billingError = getBlockingQueryError(billingQuery);
+    if (billingError) {
+      return (
+        <SettingsErrorState
+          message="Could not load billing access."
+          onRetry={() => {
+            void billingQuery.refetch();
+          }}
+        />
+      );
+    }
     return (
       <ApiKeysView
         billingAccessUnknown={billingAccessUnknown}
@@ -188,6 +202,19 @@ export const OrganizationDetailView = ({
         onBack={onBackToOrganization}
         organization={fullOrganization}
       />
+    );
+  }
+
+  if (view === "agent-inboxes") {
+    return canUpdateOrganization ? (
+      <AgentInboxesView
+        key={organization.id}
+        organizationId={organization.id}
+      />
+    ) : (
+      <p className="text-body text-muted-fg">
+        Only admins and owners can manage agent inboxes.
+      </p>
     );
   }
 
@@ -208,6 +235,7 @@ export const OrganizationDetailView = ({
         key={fullOrganization.id}
         onBack={onBackToOrganization}
         organization={fullOrganization}
+        transactionalOnly={consoleMode}
       />
     );
   }
@@ -238,6 +266,13 @@ export const OrganizationDetailView = ({
         title="General"
       />
       <SettingsCard>
+        {canUpdateOrganization && (
+          <PictureSettingsRow
+            key={fullOrganization.id}
+            name={fullOrganization.name}
+            target={{ kind: "team", organizationId: fullOrganization.id }}
+          />
+        )}
         <SettingsRow title="Team name">
           <div className="wrap-anywhere">{fullOrganization.name}</div>
         </SettingsRow>

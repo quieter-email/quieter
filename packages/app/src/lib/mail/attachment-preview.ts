@@ -1,7 +1,36 @@
 import { toastError } from "@quieter/app/lib/error-toast";
+import { isPdfAttachment } from "@quieter/mail/messages";
+
+import { createPdfSurface } from "./attachment-pdf";
 
 export const attachmentPreviewDocument =
   "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><body>Loading attachment…</body>";
+
+export { isPdfAttachment } from "@quieter/mail/messages";
+
+// Browsers can hide canvas pixels in frames that disallow scripts.
+export const attachmentPreviewImage = async (
+  canvas: HTMLCanvasElement,
+  signal: AbortSignal
+) => {
+  const { promise, resolve } = Promise.withResolvers<Blob | null>();
+  canvas.toBlob(resolve);
+  const blob = await promise;
+  signal.throwIfAborted();
+  if (!blob) {
+    throw new Error("Could not display this page.");
+  }
+  const image = canvas.ownerDocument.createElement("img");
+  const url = URL.createObjectURL(blob);
+  try {
+    image.src = url;
+    await image.decode();
+    signal.throwIfAborted();
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
 
 export const openAttachmentPdf = async (
   file: File,
@@ -98,7 +127,7 @@ export const renderAttachmentPreview = async ({
       image.style.maxWidth = "100%";
       image.style.marginTop = "1rem";
       previewDocument.body.append(image);
-    } else if (mime === "application/pdf") {
+    } else if (isPdfAttachment(mime, fileName)) {
       const pdf = await openAttachmentPdf(file, previewDocument, signal);
       if (signal.aborted) {
         return;
@@ -121,9 +150,9 @@ export const renderAttachmentPreview = async ({
       download.before(previous, status, next);
       header.style.flexWrap = "wrap";
       const canvas = previewDocument.createElement("canvas");
-      canvas.style.cssText = "display:block;max-width:100%;margin:1rem auto 0";
-      canvas.setAttribute("role", "img");
-      previewDocument.body.append(canvas);
+      const surface = createPdfSurface(previewDocument, signal);
+      surface.element.style.margin = "1rem auto 0";
+      previewDocument.body.append(surface.element);
       const renderPage = async () => {
         rendering = true;
         previous.disabled = true;
@@ -140,13 +169,6 @@ export const renderAttachmentPreview = async ({
           const pixelScale = Math.min(window.devicePixelRatio, 2);
           canvas.width = Math.floor(viewport.width * pixelScale);
           canvas.height = Math.floor(viewport.height * pixelScale);
-          canvas.style.width = `${viewport.width}px`;
-          canvas.style.height = `${viewport.height}px`;
-          canvas.setAttribute(
-            "aria-label",
-            `Page ${pageNumber} of ${pdf.numPages}`
-          );
-          status.textContent = `${pageNumber} / ${pdf.numPages}`;
           await page.render({
             canvas,
             // The originating app tab can be backgrounded while this preview is visible.
@@ -155,6 +177,11 @@ export const renderAttachmentPreview = async ({
             viewport,
           }).promise;
           page.cleanup();
+          const image = await attachmentPreviewImage(canvas, signal);
+          image.alt = `Page ${pageNumber} of ${pdf.numPages}`;
+          await surface.show(page, image, signal);
+          surface.element.style.width = `${viewport.width}px`;
+          status.textContent = `${pageNumber} / ${pdf.numPages}`;
         } finally {
           rendering = false;
           previous.disabled = pageNumber === 1;

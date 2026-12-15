@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "0611176c-0bad-4081-a5bd-96c24b26ac4b",
+  "prevIds": ["ba511d1f-b52d-4b90-b1f7-dd1aca3b4b20"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "user", "defaultWorkspace"],
+      "writes": [
+        "s|col|public.user.defaultWorkspace",
+        "n|col|public.user.defaultWorkspace",
+        "e|col|public.user.defaultWorkspace"
+      ],
+      "reads": ["n|tbl|public.user", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "user", "showWorkspaceShortcut"],
+      "writes": [
+        "s|col|public.user.showWorkspaceShortcut",
+        "n|col|public.user.showWorkspaceShortcut",
+        "e|col|public.user.showWorkspaceShortcut"
+      ],
+      "reads": ["n|tbl|public.user", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "defaultWorkspace",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "showWorkspaceShortcut",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

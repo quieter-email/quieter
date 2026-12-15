@@ -1,12 +1,16 @@
 "use client";
 
 import { Mic01Icon } from "@hugeicons/core-free-icons";
+import { UnsavedChangesGuard } from "@quieter/app/components/unsaved-changes-guard";
 import {
   ActionConditionRows,
   AddConditionMenu,
   splitConditions,
 } from "@quieter/app/features/mail-actions/components/action-restrictions-editor";
-import type { Condition } from "@quieter/app/features/mail-actions/components/action-restrictions-editor";
+import type {
+  Condition,
+  TermDrafts,
+} from "@quieter/app/features/mail-actions/components/action-restrictions-editor";
 import type { ActionRestrictions } from "@quieter/app/features/mail-actions/domain/action-restrictions";
 import { useDictation } from "@quieter/app/lib/use-dictation";
 import { extractMailAddress } from "@quieter/mail/compose/schema";
@@ -17,11 +21,21 @@ import {
 } from "@quieter/ui/composer-chrome";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { Text } from "@quieter/ui/text";
 import { Textarea } from "@quieter/ui/textarea";
 import { useId, useRef, useState } from "react";
 import { z } from "zod";
 
 const MAX_INSTRUCTION_LENGTH = 4000;
+const emptyDrafts: TermDrafts = { body: "", sender: "", subject: "" };
+
+const includeDraft = (terms: string[], input: string) => {
+  const term = input.trim();
+  return term &&
+    !terms.some((item) => item.toLowerCase() === term.toLowerCase())
+    ? [...terms, term]
+    : terms;
+};
 
 /**
  * The one field for adding or editing an action: the instruction, typed or
@@ -30,6 +44,7 @@ const MAX_INSTRUCTION_LENGTH = 4000;
  */
 export const ActionComposer = ({
   canDictate,
+  canSaveInstruction,
   focus = null,
   initialInstruction = "",
   initialRestrictions,
@@ -38,8 +53,10 @@ export const ActionComposer = ({
   onCancel,
   onSubmit,
   pending,
+  saveBlocked = false,
 }: {
   canDictate: boolean;
+  canSaveInstruction: boolean;
   /** Where focus goes when an inline editor opens. */
   focus?: "conditions" | "instruction" | null;
   initialInstruction?: string;
@@ -53,19 +70,22 @@ export const ActionComposer = ({
     restrictions: ActionRestrictions;
   }) => Promise<boolean>;
   pending: boolean;
+  saveBlocked?: boolean;
 }) => {
   const senderErrorId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [instruction, setInstruction] = useState(initialInstruction);
   const [restrictions, setRestrictions] = useState(initialRestrictions);
-  const [senderInput, setSenderInput] = useState("");
-  const [added, setAdded] = useState<ReadonlySet<Condition>>(() => new Set());
+  const [drafts, setDrafts] = useState(emptyDrafts);
+  const [selected, setSelected] = useState<ReadonlySet<Condition>>(
+    () =>
+      new Set(splitConditions(initialRestrictions).shown.map(({ id }) => id))
+  );
   // Focus follows the condition the reader just chose, or the first one when
   // an inline editor opens on the conditions.
   const [focusCondition, setFocusCondition] = useState<Condition | null>(() =>
     focus === "conditions"
-      ? (splitConditions(initialRestrictions, "", new Set()).shown[0]?.id ??
-        null)
+      ? (splitConditions(initialRestrictions).shown[0]?.id ?? null)
       : null
   );
   const dictation = useDictation({
@@ -87,33 +107,37 @@ export const ActionComposer = ({
   const trimmed = instruction.trim();
   const busy = pending || dictating;
   const submitLabel = mode === "add" ? "Add" : "Save";
-  const sender = extractMailAddress(senderInput).trim().toLowerCase();
+  const sender = extractMailAddress(drafts.sender).trim().toLowerCase();
   const invalidSender =
-    Boolean(senderInput.trim()) && !z.email().safeParse(sender).success;
-  const senderAddresses =
-    sender &&
-    !invalidSender &&
-    !restrictions.senderAddresses.some(
-      (address) => address.toLowerCase() === sender
-    )
-      ? [...restrictions.senderAddresses, sender]
-      : restrictions.senderAddresses;
+    Boolean(drafts.sender.trim()) && !z.email().safeParse(sender).success;
   const submittedRestrictions = {
     ...restrictions,
+    bodyIncludes: includeDraft(restrictions.bodyIncludes, drafts.body),
     semantic: restrictions.semantic.trim(),
-    senderAddresses,
+    senderAddresses: includeDraft(restrictions.senderAddresses, sender),
+    subjectIncludes: includeDraft(restrictions.subjectIncludes, drafts.subject),
   };
-  const { available, shown } = splitConditions(
-    restrictions,
-    senderInput,
-    added
+  const { available, incomplete, shown } = splitConditions(
+    submittedRestrictions,
+    selected
   );
+  const disabled =
+    saveBlocked ||
+    (!canSaveInstruction && mode === "add") ||
+    !trimmed ||
+    busy ||
+    invalidSender ||
+    incomplete;
+  const dirty =
+    instruction !== initialInstruction ||
+    Object.values(drafts).some(Boolean) ||
+    JSON.stringify(restrictions) !== JSON.stringify(initialRestrictions);
   const dictationLabel = dictation.isSupported
     ? "Dictate"
     : "Dictation is unavailable in this browser";
 
   const submit = async () => {
-    if (!trimmed || busy || invalidSender) {
+    if (disabled) {
       return;
     }
     const reset = await onSubmit({
@@ -123,9 +147,9 @@ export const ActionComposer = ({
     if (reset) {
       setInstruction(initialInstruction);
       setRestrictions(initialRestrictions);
-      setAdded(new Set());
+      setSelected(new Set());
       setFocusCondition(null);
-      setSenderInput("");
+      setDrafts(emptyDrafts);
     }
   };
 
@@ -137,12 +161,13 @@ export const ActionComposer = ({
         void submit();
       }}
     >
+      <UnsavedChangesGuard dirty={dirty} />
       <PromptComposerFrame>
         <Textarea
           aria-label="What should happen when mail arrives?"
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- Inline editing moves focus into the field the reader chose to edit.
           autoFocus={focus === "instruction"}
-          disabled={pending}
+          disabled={pending || (mode === "edit" && !canSaveInstruction)}
           maxLength={MAX_INSTRUCTION_LENGTH}
           onChange={(event) => {
             setInstruction(event.currentTarget.value);
@@ -169,14 +194,18 @@ export const ActionComposer = ({
           <div className="pt-1 pb-2">
             <ActionConditionRows
               disabled={pending}
+              drafts={drafts}
               focusCondition={focusCondition}
               mailboxId={mailboxId}
               onChange={setRestrictions}
+              onDraftChange={(id, value) => {
+                setDrafts((current) => ({ ...current, [id]: value }));
+              }}
               onRemove={(condition) => {
-                if (condition === "sender") {
-                  setSenderInput("");
+                if (condition !== "semantic") {
+                  setDrafts((current) => ({ ...current, [condition]: "" }));
                 }
-                setAdded((current) => {
+                setSelected((current) => {
                   const next = new Set(current);
                   next.delete(condition);
                   return next;
@@ -189,20 +218,28 @@ export const ActionComposer = ({
                   ...(condition === "subject" ? { subjectIncludes: [] } : {}),
                 }));
               }}
-              senderDraft={{
-                error: invalidSender
+              senderError={
+                invalidSender
                   ? {
                       id: senderErrorId,
                       message:
                         "Enter a full address, such as alice@example.com.",
                     }
-                  : undefined,
-                onChange: setSenderInput,
-                value: senderInput,
-              }}
+                  : undefined
+              }
               shown={shown}
               value={restrictions}
             />
+            {incomplete && !invalidSender ? (
+              <Text
+                aria-live="polite"
+                className="mt-2"
+                size="caption"
+                tone="muted"
+              >
+                Fill in each condition or remove the ones you don’t need.
+              </Text>
+            ) : null}
           </div>
         ) : null}
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pb-0.5">
@@ -213,7 +250,7 @@ export const ActionComposer = ({
               disabled={pending}
               hasConditions={shown.length > 0}
               onAdd={(condition) => {
-                setAdded((current) => new Set([...current, condition]));
+                setSelected((current) => new Set([...current, condition]));
                 setFocusCondition(condition);
               }}
             />
@@ -265,7 +302,7 @@ export const ActionComposer = ({
               </Button>
             ) : null}
             <Button
-              disabled={!trimmed || dictating || invalidSender}
+              disabled={disabled}
               pending={pending}
               pendingLabel={mode === "add" ? "Adding…" : "Saving…"}
               size="sm"

@@ -303,6 +303,7 @@ const sitePasswordMiddleware = createMiddleware().server(
 
     if (shouldRedirectToHomePage(request)) {
       if (
+        normalizedPath === "/console" ||
         normalizedPath === "/settings" ||
         normalizedPath.startsWith("/desktop/") ||
         normalizedPath.startsWith("/oauth/")

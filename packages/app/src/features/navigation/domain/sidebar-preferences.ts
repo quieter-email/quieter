@@ -12,9 +12,11 @@ export type SidebarEntry = {
   color?: string | null;
 };
 export type SidebarSection = SidebarEntry & {
-  orderKey: string;
-  layout: SidebarItemLayout;
-  items: readonly SidebarEntry[];
+  group?: {
+    orderKey: string;
+    layout: SidebarItemLayout;
+    items: readonly SidebarEntry[];
+  };
 };
 
 export const SIDEBAR_SECTIONS = "sections";
@@ -25,26 +27,25 @@ const defaultMore = { [SIDEBAR_MAIL]: ["trash", "spam", "later"] };
 
 const sidebarPreferencesSchema = z.object({
   collapsed: z.boolean().optional(),
+  collapsedLabelGroups: z.record(z.string(), z.array(z.string())).optional(),
   countEntries: z.array(z.string()),
   more: z.record(z.string(), z.array(z.string())).default(defaultMore),
   order: z.record(z.string(), z.array(z.string())).transform((order) => {
     const sections = order[SIDEBAR_SECTIONS];
-    if (sections?.includes("calendar")) {
-      order[SIDEBAR_SECTIONS] = sections.filter((id) => id !== "calendar");
+    if (sections !== undefined) {
+      if (!sections.includes("calendar")) {
+        sections.unshift("calendar");
+      }
+      if (!sections.includes("compose")) {
+        sections.unshift("compose");
+      }
     }
 
     const mail = order[SIDEBAR_MAIL];
-    if (mail === undefined || mail.includes("calendar")) {
+    if (mail === undefined) {
       return order;
     }
-    if (!mail.includes("today")) {
-      mail.unshift("today");
-    }
-    if (!mail.includes("files")) {
-      const anchor = mail.includes("inbox") ? "inbox" : "today";
-      mail.splice(mail.indexOf(anchor) + 1, 0, "files");
-    }
-    mail.splice(mail.indexOf("files") + 1, 0, "calendar");
+    order[SIDEBAR_MAIL] = mail.filter((id) => id !== "calendar");
     return order;
   }),
   width: z.number().optional(),
@@ -55,7 +56,6 @@ export type SidebarPreferences = z.infer<typeof sidebarPreferencesSchema>;
 export type SidebarItemLayout = {
   order?: readonly string[];
   more?: readonly string[];
-  separateAfter?: string;
 };
 
 const defaults: SidebarPreferences = {

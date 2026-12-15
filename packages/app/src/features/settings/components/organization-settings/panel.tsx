@@ -11,7 +11,6 @@ import { authClient } from "@quieter/app/lib/auth";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import { Button } from "@quieter/ui/button";
-import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { TooltipGroup } from "@quieter/ui/tooltip";
 import { useNavigate } from "@tanstack/react-router";
@@ -21,13 +20,8 @@ export const OrganizationSettingsPanel = () => {
   const navigate = useNavigate({
     from: "/settings",
   });
-  const {
-    domainConnect,
-    domainId,
-    invitationId,
-    organizationId,
-    organizationView,
-  } = settingsRouteApi.useSearch();
+  const { domainId, invitationId, organizationId, organizationView } =
+    settingsRouteApi.useSearch();
   const sessionState = authClient.useSession();
   const organizationsState = useOrderedOrganizations();
   const organizations = organizationsState.data ?? [];
@@ -64,25 +58,10 @@ export const OrganizationSettingsPanel = () => {
     });
   };
 
-  const navigateToDomains = () => {
+  const navigateToDomain = (nextDomainId?: string) => {
     void navigate({
-      search: (previous) => ({
-        ...previous,
-        domainId: "",
-        organizationView: "domains",
-      }),
-      to: ".",
-    });
-  };
-
-  const navigateToDomain = (nextDomainId: string) => {
-    void navigate({
-      search: (previous) => ({
-        ...previous,
-        domainId: nextDomainId,
-        organizationView: "domains",
-      }),
-      to: ".",
+      search: { domainId: nextDomainId, organizationId, view: "domains" },
+      to: "/console",
     });
   };
 
@@ -124,11 +103,11 @@ export const OrganizationSettingsPanel = () => {
   } else if (selectedOrganization) {
     panelContent = (
       <OrganizationDetailView
-        key={selectedOrganization.id}
+        key={`${selectedOrganization.id}:${organizationView}`}
         domainId={domainId}
         onBackToList={navigateToOrganizationsList}
         onBackToOrganization={navigateToOrganizationOverview}
-        onOpenDomains={navigateToDomains}
+        onOpenDomains={navigateToDomain}
         onOpenDomain={navigateToDomain}
         organization={selectedOrganization}
         userId={userId}
@@ -152,39 +131,5 @@ export const OrganizationSettingsPanel = () => {
     );
   }
 
-  return (
-    <TooltipGroup>
-      <div className="space-y-6">
-        {domainConnect === "error" &&
-        (!domainId ||
-          (!selectedOrganization && !organizationsState.isPending)) ? (
-          <Surface>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <Text tone="destructive">
-                One-click DNS setup could not be completed. Open the domain in
-                team settings to try again or add the records manually.
-              </Text>
-              <Button
-                onClick={() => {
-                  void navigate({
-                    replace: true,
-                    search: (previous) => ({
-                      ...previous,
-                      domainConnect: undefined,
-                    }),
-                    to: ".",
-                  });
-                }}
-                size="sm"
-                variant="secondary"
-              >
-                Dismiss
-              </Button>
-            </div>
-          </Surface>
-        ) : null}
-        {panelContent}
-      </div>
-    </TooltipGroup>
-  );
+  return <TooltipGroup>{panelContent}</TooltipGroup>;
 };

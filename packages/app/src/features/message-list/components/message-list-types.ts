@@ -24,7 +24,6 @@ export type ThreadPressGesture = {
 };
 
 export type MessageListMailboxContext = {
-  badge: ReactNode;
   emailAddress: string;
   displayName?: string | null;
   mailboxActions: MailboxActions;
@@ -43,7 +42,6 @@ export type ReaderNavigation = {
 };
 
 export type MessageListProps = {
-  queueNavigation?: ReaderNavigation;
   renderDetail: (navigation: ReaderNavigation) => ReactNode;
   searchHandle?: RefObject<(() => void) | null>;
   wideCompactRows?: boolean;

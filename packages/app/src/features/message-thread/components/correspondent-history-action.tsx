@@ -2,6 +2,7 @@
 
 import { Cancel01Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { authClient } from "@quieter/app/lib/auth";
+import { describeMailAttachments } from "@quieter/app/lib/mail/attachments";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { getHistoryCorrespondents } from "@quieter/mail/correspondent-history";
 import type { MessageListItem } from "@quieter/mail/messages";
@@ -22,6 +23,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
   DialogTrigger,
 } from "@quieter/ui/dialog";
@@ -41,6 +43,7 @@ import {
   SelectList,
   SelectTrigger,
 } from "@quieter/ui/select";
+import { Skeleton } from "@quieter/ui/skeleton";
 import { Surface } from "@quieter/ui/surface";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@quieter/ui/tabs";
 import { Text } from "@quieter/ui/text";
@@ -80,22 +83,25 @@ type Correspondent = ReturnType<typeof getHistoryCorrespondents>[number] & {
 const sections = {
   commitments: {
     empty: "No pending commitments with this person.",
+    heading: "Pending commitments",
     label: "Commitments",
-    noun: ["pending commitment", "pending commitments"],
+    noun: ["commitment", "commitments"],
   },
   mail: {
     empty: "No mail with this person in this mailbox.",
+    heading: "Recent conversations",
     label: "Mail",
-    noun: ["recent conversation", "recent conversations"],
+    noun: ["conversation", "conversations"],
   },
   memory: {
     empty: "No private notes about this person.",
+    heading: "Private notes",
     label: "Context",
-    noun: ["private note", "private notes"],
+    noun: ["note", "notes"],
   },
 } satisfies Record<
   HistorySection,
-  { empty: string; label: string; noun: [string, string] }
+  { empty: string; heading: string; label: string; noun: [string, string] }
 >;
 const sectionOrder = [
   "mail",
@@ -128,14 +134,21 @@ const getSourceStatus = (
   return state.kind === "failed" ? "available" : state.kind;
 };
 
-const CorrespondentIdentity = ({ person }: { person: Correspondent }) => (
+const CorrespondentIdentity = ({
+  person,
+  compact = false,
+}: {
+  person: Correspondent;
+  compact?: boolean;
+}) => (
   <span className="flex min-w-0 flex-1 items-center gap-3 text-left">
     <MailSenderAvatar
+      pictureId={person.avatarUrls?.pictureId}
       avatarUrlDark={person.avatarUrls?.dark}
       avatarUrlLight={person.avatarUrls?.light}
       fallbackLabel={(person.name ?? person.email).charAt(0).toUpperCase()}
     />
-    <span className="min-w-0 flex-1 whitespace-normal">
+    <span className="min-w-0 flex-1">
       {person.name ? (
         <Text as="span" className="block" size="sm" truncate weight="medium">
           {person.name}
@@ -143,7 +156,8 @@ const CorrespondentIdentity = ({ person }: { person: Correspondent }) => (
       ) : null}
       <Text
         as="span"
-        className="block break-all"
+        className={cn("block", { "break-all whitespace-normal": !compact })}
+        truncate={compact}
         size={person.name ? "caption" : "sm"}
         title={person.email}
         tone={person.name ? "muted" : "default"}
@@ -187,7 +201,7 @@ const MailHistoryRow = ({
     trailing =
       thread.threadId === currentThreadId ? (
         <Pill size="xs" tone="neutral">
-          This conversation
+          Current
         </Pill>
       ) : null;
   } else {
@@ -219,6 +233,7 @@ const MailHistoryRow = ({
       ) : null}
       <button
         aria-busy={status === "opening" || undefined}
+        aria-current={thread.threadId === currentThreadId || undefined}
         aria-disabled={status === "opening" || undefined}
         aria-label={`Open conversation, ${thread.subject}, ${dateLabel}${thread.isImportant ? ", Important" : ""}`}
         className={mailListRowParts.trigger}
@@ -230,21 +245,25 @@ const MailHistoryRow = ({
         }}
         type="button"
       />
-      {/* The header already names the person, so rows lead with the subject. */}
-      <div className="flex min-w-0 flex-1 pl-2">
+      <div className="flex min-w-0 flex-1 ps-2 lg:ps-5">
         <MailListRowDetails
+          active={thread.threadId === currentThreadId}
           important={thread.isImportant}
+          inset="balanced"
           metadata={
             <MailListRowMetadata
               attachmentCount={thread.attachmentCount}
               messageCount={thread.messageCount}
-              title={thread.attachmentNames.join(", ")}
+              title={describeMailAttachments(thread.attachmentNames)
+                .map((item) => item.title)
+                .join(", ")}
             />
           }
           sender={thread.subject}
           subject={
             <span className="text-caption font-normal text-muted-fg">
-              {[author, thread.preview].filter(Boolean).join(": ")}
+              {[author, thread.preview].filter(Boolean).join(": ") ||
+                "No preview available"}
             </span>
           }
           subjectTrailing={trailing}
@@ -335,7 +354,7 @@ const CommitmentRows = ({
                 pending={status === "opening"}
                 pendingLabel="Opening"
                 size="sm"
-                variant="secondary"
+                variant="subtle-link"
               >
                 {
                   {
@@ -358,7 +377,7 @@ const CommitmentRows = ({
                     );
                   }}
                   size="sm"
-                  variant="ghost"
+                  variant="subtle-link"
                 >
                   View reminder
                 </Button>
@@ -382,14 +401,27 @@ const CommitmentRows = ({
 };
 
 const HistoryLoadingRows = () => (
-  <div aria-hidden className="animate-pulse">
-    {["first", "second", "third"].map((row) => (
-      <div className="flex h-17 flex-col justify-center gap-2 px-4" key={row}>
+  <div aria-hidden className="overflow-hidden">
+    {[1, 2, 3, 4, 5, 6, 7, 8].map((row) => (
+      <div
+        className="flex h-15 flex-col justify-center gap-2 px-4 lg:ps-7"
+        key={row}
+      >
         <div className="flex items-center justify-between gap-6">
-          <div className="h-3 w-1/2 rounded-md bg-muted" />
-          <div className="h-3 w-12 rounded-md bg-muted" />
+          <Skeleton
+            className={cn("h-3 w-2/5", {
+              "w-1/2": row % 3 === 2,
+              "w-1/3": row % 3 === 0,
+            })}
+          />
+          <Skeleton className="h-3 w-10" />
         </div>
-        <div className="h-3 w-3/4 rounded-md bg-muted" />
+        <Skeleton
+          className={cn("h-3 w-3/4", {
+            "w-2/3": row % 3 === 2,
+            "w-4/5": row % 3 === 0,
+          })}
+        />
       </div>
     ))}
   </div>
@@ -515,18 +547,21 @@ const HistorySectionContent = ({
       </ul>
     );
   }
-  const { empty, noun } = sections[view.section];
-  let status = `${count} ${count === 1 ? noun[0] : noun[1]}${query.hasNextPage ? " loaded" : ""}`;
+  const { empty, heading, noun } = sections[view.section];
+  const blank = count === 0 && !query.isPending;
+  let status = query.hasNextPage
+    ? `${count} loaded`
+    : `${count} ${count === 1 ? noun[0] : noun[1]}`;
   if (query.isPending) {
-    status = "Loading history…";
-  } else if (query.isFetchingNextPage) {
-    status = "Checking more history…";
-  } else if (count === 0 && query.isError) {
-    status = "History could not be loaded.";
-  } else if (count === 0) {
-    status = query.hasNextPage
-      ? "No matches on this page. You can check more."
-      : empty;
+    status = "Loading…";
+  } else if (blank) {
+    status = "";
+  }
+  let emptyMessage = empty;
+  if (query.isError) {
+    emptyMessage = "History could not be loaded.";
+  } else if (query.hasNextPage) {
+    emptyMessage = "No matches on this page. You can check more.";
   }
   const continuation =
     query.isError || query.hasNextPage ? (
@@ -542,49 +577,53 @@ const HistorySectionContent = ({
         pending={query.isFetchingNextPage}
         pendingLabel="Loading"
         size="sm"
-        variant="secondary"
       >
         {query.isError ? "Try again" : "Load more"}
       </Button>
     ) : null;
-  const blank = count === 0 && !query.isPending;
   return (
-    <div
-      aria-busy={query.isFetching}
-      className="flex min-h-0 flex-1 flex-col gap-2"
-    >
-      <SourceFeedback history={history} source={view.source} />
-      <div
-        className={cn({
-          "flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center":
-            blank,
-          "space-y-0.5 px-4": !blank,
-        })}
-      >
-        <Text aria-live="polite" size={blank ? "sm" : "caption"} tone="muted">
+    <div aria-busy={query.isFetching} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
+        <Text as="h3" weight="medium">
+          {heading}
+        </Text>
+        <Text
+          aria-live="polite"
+          className="shrink-0"
+          size="caption"
+          tone="muted"
+        >
           {status}
         </Text>
-        {view.section === "memory" && !query.isPending ? (
-          <Text size="caption" tone="muted">
-            These are your personal notes and may be wrong. They are separate
-            from mail sources.
-          </Text>
-        ) : null}
-        {query.isError && (count > 0 || query.isFetchNextPageError) ? (
-          <Text role="alert" size="caption" tone="muted">
-            Could not load more history. Your earlier results are still here.
-          </Text>
-        ) : null}
-        {blank ? continuation : null}
       </div>
-      {blank ? null : (
-        <div className="min-h-0 flex-1 scroll-fade-y overflow-y-auto pb-2">
-          {query.isPending ? <HistoryLoadingRows /> : rows}
-          {continuation ? (
-            <div className="px-4 py-2">{continuation}</div>
-          ) : null}
-        </div>
-      )}
+      <SourceFeedback history={history} source={view.source} />
+      <div
+        className="flex min-h-15 flex-1 scroll-fade-y flex-col overflow-y-auto overscroll-contain"
+        key={view.scope.instanceId}
+      >
+        {view.section === "memory" ? (
+          <Text className="mx-4 mb-2" size="caption" tone="muted">
+            Only you can see these notes. They may contain mistakes.
+          </Text>
+        ) : null}
+        {query.isPending ? <HistoryLoadingRows /> : null}
+        {blank ? (
+          <div className="m-auto p-6 text-center">
+            <Text aria-live="polite" size="sm" tone="muted">
+              {emptyMessage}
+            </Text>
+          </div>
+        ) : null}
+        {count > 0 ? rows : null}
+      </div>
+      {query.isError && count > 0 ? (
+        <Text className="mx-4 mt-2" role="alert" size="caption" tone="muted">
+          Could not load more history. Your earlier results are still here.
+        </Text>
+      ) : null}
+      {continuation ? (
+        <DialogFooter className="shrink-0">{continuation}</DialogFooter>
+      ) : null}
     </div>
   );
 };
@@ -604,12 +643,13 @@ const CorrespondentHistoryOwner = ({
   const messages = props.messages.filter(
     (message) => message.threadId === props.threadId
   );
-  const avatars = new Map(
-    messages.map((message) => [
-      parseSender(message.from).email.toLowerCase(),
-      message.senderAvatarUrls,
-    ])
-  );
+  const avatars = new Map<string, Correspondent["avatarUrls"]>();
+  for (const message of messages) {
+    const email = parseSender(message.from).email.toLowerCase();
+    if (message.senderAvatarUrls?.pictureId || !avatars.get(email)?.pictureId) {
+      avatars.set(email, message.senderAvatarUrls);
+    }
+  }
   const choices: Correspondent[] = getHistoryCorrespondents(messages)
     .filter((person) => person.email !== mailboxEmail)
     .map((person) => ({ ...person, avatarUrls: avatars.get(person.email) }));
@@ -666,7 +706,7 @@ const CorrespondentHistoryOwner = ({
         </DialogTrigger>
       </IconButtonTooltip>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] flex-col"
+        className="flex h-168 max-h-[calc(100dvh-2rem)] w-[min(92vw,40rem)] flex-col"
         finalFocus={() =>
           history.consumeFocusHandoff()
             ? false
@@ -705,16 +745,16 @@ const CorrespondentHistoryOwner = ({
                       size="auto"
                       variant="ghost"
                     >
-                      <CorrespondentIdentity person={person} />
+                      <CorrespondentIdentity compact person={person} />
                     </SelectTrigger>
                     <SelectContent
                       align="start"
-                      className="w-(--anchor-width) max-w-(--available-width)"
+                      className="w-80 max-w-(--available-width) sm:w-(--anchor-width)"
                     >
                       <SelectList>
                         {choices.map((choice) => (
                           <SelectItem
-                            className="min-w-0 [&>span]:min-w-0"
+                            className="min-w-0 *:min-w-0"
                             key={choice.email}
                             value={choice.email}
                           >
@@ -726,7 +766,7 @@ const CorrespondentHistoryOwner = ({
                   </Select>
                 ) : null}
                 {person && choices.length === 1 ? (
-                  <CorrespondentIdentity person={person} />
+                  <CorrespondentIdentity compact person={person} />
                 ) : null}
                 {person ? null : (
                   <Text
@@ -770,11 +810,10 @@ const CorrespondentHistoryOwner = ({
                 <TabsList
                   activateOnFocus={false}
                   aria-label="History section"
-                  className="mx-2 flex shrink-0"
+                  className="mx-2 grid shrink-0 grid-cols-[1fr_1fr_1.5fr] sm:grid-cols-3"
                 >
                   {sectionOrder.map((section) => (
                     <TabsTab
-                      className="flex-1"
                       id={section === "mail" ? initialFocusId : undefined}
                       key={section}
                       value={section}
@@ -785,7 +824,7 @@ const CorrespondentHistoryOwner = ({
                 </TabsList>
                 {sectionOrder.map((section) => (
                   <TabsPanel
-                    className="flex min-h-0 flex-1 flex-col data-hidden:hidden"
+                    className="flex min-h-0 flex-1 flex-col overflow-y-auto data-hidden:hidden"
                     key={section}
                     value={section}
                   >

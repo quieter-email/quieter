@@ -28,6 +28,7 @@ export { sendMessageInputSchema } from "@quieter/mail/send";
 export type { SendMessageInput, SendMessageResult } from "@quieter/mail/send";
 
 export const sendOrganizationMailMessage = async (input: {
+  authorizeSender?: Parameters<typeof sendPreparedMail>[0]["authorizeSender"];
   message: SendMessageInput;
   organizationId: string;
 }): Promise<SendMessageResult> => {
@@ -49,6 +50,7 @@ export const sendOrganizationMailMessage = async (input: {
   const parsed = await parseRawMailMessage(built.raw);
   try {
     const result = await sendPreparedMail({
+      authorizeSender: input.authorizeSender,
       id,
       idempotencyKey,
       messageHeaderId,

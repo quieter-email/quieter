@@ -1,4 +1,4 @@
-import { demoReminderSession } from "@quieter/app/features/reminders/reminder-query";
+import { managedMailboxSettingsQueryKeyRoot } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import type { ListMessagesPageResult } from "@quieter/app/lib/mail";
 import { subscribeToMailMutationCatchUp } from "@quieter/app/lib/mail-mutations";
@@ -395,6 +395,9 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
       const invalidate = queryClient.invalidateQueries(
         {
           predicate: ({ queryKey }) => {
+            if (partialMatchKey(queryKey, managedMailboxSettingsQueryKeyRoot)) {
+              return changes.has("*");
+            }
             if (partialMatchKey(queryKey, orpc.scheduledSends.list.key())) {
               for (const [mailboxId, change] of changes) {
                 if (
@@ -586,6 +589,9 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
         return;
       }
       if (mailboxId === MAILBOX_ACCESS_UPDATE_SCOPE) {
+        void queryClient.invalidateQueries({
+          queryKey: managedMailboxSettingsQueryKeyRoot,
+        });
         void queryClient.invalidateQueries({
           queryKey: getMailboxesQueryKey(),
           refetchType: "all",
@@ -946,7 +952,6 @@ export const useMailUpdates = (
     const disconnect = connectMailUpdates(queryClient);
     return () => {
       disconnect();
-      demoReminderSession.clear();
       queryClient.removeQueries({ queryKey: ["reminders"] });
       queryClient.removeQueries({ queryKey: ["reminder-suggestion"] });
       queryClient.removeQueries({ queryKey: ["reminder-notifications"] });

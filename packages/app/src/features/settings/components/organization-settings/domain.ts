@@ -1,4 +1,5 @@
 import { authClient } from "@quieter/app/lib/auth";
+import { rethrowClassified } from "@quieter/orpc-client/client-errors";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 
@@ -160,12 +161,18 @@ const loadUserInvitations = async (): Promise<UserInvitation[]> => {
   return normalizeUserInvitations(response);
 };
 
+export const membershipRefreshOptions = {
+  refetchInterval: 30_000,
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+} as const;
+
 export const userInvitationsQueryOptions = (userId: string, enabled = true) =>
   queryOptions({
+    ...membershipRefreshOptions,
     enabled,
     queryFn: loadUserInvitations,
     queryKey: getUserInvitationsQueryKey(userId),
-    refetchInterval: 30_000,
     staleTime: 30_000,
   });
 
@@ -179,7 +186,7 @@ const loadFullOrganization = async (
     },
   });
   if (result.error !== null && result.error !== undefined) {
-    throw new Error(result.error.message ?? "Could not load team.");
+    rethrowClassified(result.error, "Could not load team.");
   }
 
   return result.data !== null && result.data !== undefined
@@ -212,6 +219,7 @@ export const sendOrganizationInvitation = async (input: {
 
 export const fullOrganizationQueryOptions = (organizationId: string) =>
   queryOptions({
+    meta: { clearOnAccessLoss: true },
     queryFn: async () => await loadFullOrganization(organizationId),
     queryKey: getFullOrganizationQueryKey(organizationId),
     staleTime: 30_000,

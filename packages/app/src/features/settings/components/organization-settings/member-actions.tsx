@@ -1,6 +1,7 @@
 "use client";
 
 import { Loading03Icon, MoreVerticalIcon } from "@hugeicons/core-free-icons";
+import { getAgentInboxesQueryKey } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
 import { organizationDivisionsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/divisions-query";
 import {
   formatRoleLabel,
@@ -14,6 +15,7 @@ import type {
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { settingsSurfaceVariants } from "@quieter/app/features/settings/components/settings-layout";
 import { authClient } from "@quieter/app/lib/auth";
+import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getErrorMessage } from "@quieter/orpc-client/client-errors";
@@ -39,8 +41,10 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+
+import { useMailboxRoute } from "../use-mailbox-route";
 
 export const MemberActions = ({
   activeMember,
@@ -59,8 +63,9 @@ export const MemberActions = ({
 }) => {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [confirmDemotion, setConfirmDemotion] = useState(false);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
-  const navigate = useNavigate({ from: "/settings" });
+  const { mailboxLink } = useMailboxRoute();
   const mailboxes = useQuery({
     ...orpc.mail.listManagedMailboxAdministration.queryOptions({
       input: { organizationId },
@@ -100,6 +105,9 @@ export const MemberActions = ({
         }),
         queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
         queryClient.invalidateQueries({
+          queryKey: getAgentInboxesQueryKey(organizationId),
+        }),
+        queryClient.invalidateQueries({
           queryKey: organizationDivisionsQueryOptions(organizationId).queryKey,
         }),
       ]);
@@ -119,9 +127,16 @@ export const MemberActions = ({
     },
     mutationKey: ["auth", "organization", organizationId, "update-member-role"],
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: getFullOrganizationQueryKey(organizationId),
-      });
+      setConfirmDemotion(false);
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: getFullOrganizationQueryKey(organizationId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: getAgentInboxesQueryKey(organizationId),
+        }),
+        queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+      ]);
     },
   });
   const isActiveMember = member.userId === activeMember?.userId;
@@ -129,6 +144,8 @@ export const MemberActions = ({
     removeMemberMutation.isPending || updateMemberRoleMutation.isPending;
   const isOwner = hasOrganizationRole(activeMember?.role ?? "", "owner");
   const targetIsOwner = hasOrganizationRole(member.role, "owner");
+  const targetIsManager =
+    targetIsOwner || hasOrganizationRole(member.role, "admin");
   let targetReason: string | null = null;
   if (isActiveMember) {
     targetReason = "Unavailable for yourself";
@@ -165,7 +182,10 @@ export const MemberActions = ({
     try {
       await updateMemberRoleMutation.mutateAsync(role);
     } catch (mutationError) {
-      setError(getErrorMessage(mutationError, "Could not update role."));
+      toastError(mutationError, {
+        boundary: "member-role",
+        fallback: "Could not update role.",
+      });
     }
   };
 
@@ -223,7 +243,12 @@ export const MemberActions = ({
                   closeOnSelect={!isDisabled}
                   disabled={isDisabled}
                   onSelect={() => {
-                    if (!isDisabled) {
+                    if (isDisabled) {
+                      return;
+                    }
+                    if (role === "member" && targetIsManager) {
+                      setConfirmDemotion(true);
+                    } else {
                       void handleUpdateRole(role);
                     }
                   }}
@@ -272,6 +297,35 @@ export const MemberActions = ({
         </DropdownMenu>
       </div>
 
+      <AlertDialog open={confirmDemotion} onOpenChange={setConfirmDemotion}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Make {member.user.name || member.user.email} a member?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              They’ll lose admin access. Any agent keys they issued will be
+              revoked and their agent inboxes retired. Restoring their role
+              won’t reactivate them.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCloseButton render={<Button variant="secondary" />}>
+              Cancel
+            </AlertDialogCloseButton>
+            <Button
+              disabled={isPending}
+              variant="destructive"
+              onClick={() => {
+                void handleUpdateRole("member");
+              }}
+            >
+              Make member
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AlertDialog open={confirmRemoval} onOpenChange={setConfirmRemoval}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -281,6 +335,8 @@ export const MemberActions = ({
             <AlertDialogDescription>
               Their team access, direct inbox grants, and access through
               divisions will end. Connected Gmail stays with its owner.
+              {targetIsManager &&
+                " Any agent keys they issued will be revoked and their agent inboxes permanently retired."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogBody>
@@ -310,16 +366,17 @@ export const MemberActions = ({
                     key={record.id}
                     size="sm"
                     variant="outline"
-                    onClick={() => {
-                      void navigate({
-                        search: (previous) => ({
-                          ...previous,
+                    nativeButton={false}
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+                    role="link"
+                    render={
+                      <Link
+                        {...mailboxLink({
                           mailboxId: record.id,
-                          tab: "mailboxes",
-                        }),
-                        to: ".",
-                      });
-                    }}
+                          organizationId,
+                        })}
+                      />
+                    }
                   >
                     {record.emailAddress}
                   </Button>

@@ -1,0 +1,56 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "04664d38-7ede-4ee0-95a3-0e96380cc6fd",
+  "prevIds": ["bed04d56-5881-484b-bf09-6cadd6523596"],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "agentInbox", "emailAddress"],
+      "writes": ["s|colprop|public.agentInbox.emailAddress.notNull"],
+      "reads": [
+        "n|tbl|public.agentInbox",
+        "n|sch|public",
+        "n|col|public.agentInbox.emailAddress"
+      ],
+      "sqlHash": "89f2b29f6f9f1b68"
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "agentInbox"],
+      "writes": [
+        "s|ck|public.agentInbox.agent_inbox_reservation_check",
+        "n|ck|public.agentInbox.agent_inbox_reservation_check",
+        "e|ck|public.agentInbox.agent_inbox_reservation_check",
+        "n|con|public.agentInbox.agent_inbox_reservation_check"
+      ],
+      "reads": [
+        "n|tbl|public.agentInbox",
+        "n|sch|public",
+        "n|col|public.agentInbox.emailAddress",
+        "n|col|public.agentInbox.mailboxId",
+        "n|col|public.agentInbox.domainId"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "agent_inbox_reservation_check",
+        "value": "\"emailAddress\" is not null or (\"mailboxId\" is null and \"domainId\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"agentInbox\",\"emailAddress\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

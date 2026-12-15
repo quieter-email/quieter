@@ -46,6 +46,7 @@ import {
   mailMaintenanceDispatchSchema,
   runMailMaintenance,
   searchEnrollmentIntervalMs,
+  wakeMaintenance,
 } from "./mail-maintenance-tasks";
 import type { MailMaintenanceDispatch } from "./mail-maintenance-tasks";
 import { requestErrorResponse } from "./request-error";
@@ -59,11 +60,6 @@ type Pending = {
   retries: number;
   scopeKey: string;
   task: MailMaintenanceDispatch["task"];
-};
-
-const wakeMaintenance = async (env: Env, dispatch: MailMaintenanceDispatch) => {
-  const identity = JSON.stringify([dispatch.task, dispatch.scopeKey]);
-  await env.MailMaintenanceScheduler.getByName(identity).wake(dispatch);
 };
 
 const wakeSearchEnrollment = async (env: Env) => {
@@ -266,6 +262,8 @@ export default withSentryReporting({
           retryPendingManagedAutoLabels(),
           retryPendingManagedVerificationCodes(),
           cleanupMailboxVerificationCodes(),
+          wakeMaintenance(env, { scopeKey: "global", task: "agent-webhooks" }),
+          wakeMaintenance(env, { scopeKey: "global", task: "mcp-events" }),
           drainMailAgentRuns({ concurrency: 4, limit: 8, ...globalScope }),
           mailboxLanes
             ? reportPendingMailAgentUsage({ provider: "gmail" })

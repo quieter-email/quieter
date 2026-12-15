@@ -17,23 +17,15 @@ export const mailTrackingSettingsQueryOptions = (organizationId: string) =>
 
 export type MailDeliveryMetricsRange = "30d" | "7d";
 
-const getMailDeliveryMetricsQueryKey = (
-  organizationId: string,
-  range: MailDeliveryMetricsRange,
-  mailboxId?: string
-) =>
-  [
-    "organization",
-    organizationId,
-    "mail-delivery-metrics",
-    range,
-    mailboxId ?? "",
-  ] as const;
+export type MailDeliverySource =
+  | { kind: "team" }
+  | { kind: "transactional" }
+  | { kind: "managed"; mailboxId: string };
 
 export const mailDeliveryMetricsQueryOptions = (
   organizationId: string,
   range: MailDeliveryMetricsRange,
-  mailboxId?: string
+  source: MailDeliverySource
 ) =>
   queryOptions({
     queryFn: async ({ signal }) =>
@@ -41,11 +33,20 @@ export const mailDeliveryMetricsQueryOptions = (
         {
           organizationId,
           range,
-          ...(mailboxId !== undefined && mailboxId !== "" ? { mailboxId } : {}),
+          ...(source.kind === "managed" ? { mailboxId: source.mailboxId } : {}),
+          ...(source.kind === "transactional"
+            ? { transactionalOnly: true }
+            : {}),
         },
         { signal }
       ),
-    queryKey: getMailDeliveryMetricsQueryKey(organizationId, range, mailboxId),
+    queryKey: [
+      "organization",
+      organizationId,
+      "mail-delivery-metrics",
+      range,
+      source,
+    ],
     staleTime: 60_000,
   });
 

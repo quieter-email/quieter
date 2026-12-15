@@ -27,15 +27,18 @@ import {
   warmInboxDestination,
 } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
-import { Suspense, useEffect, useState } from "react";
+import { Navigate, useRouter } from "@tanstack/react-router";
+import { Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+
+import { isConsoleSetting } from "../../console/domain/console-access";
 
 type SettingsUser = {
   email: string;
@@ -53,27 +56,52 @@ export const SettingsScreen = ({
   renderInternalNavigation?: (onRequestClose?: () => void) => ReactNode;
 }) => {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const pendingSearchResult = useRef<(() => void) | null>(null);
   const router = useRouter();
   const queryClient = useQueryClient();
   const session = authClient.useSession();
   const preview = usePreviewPersona();
   const routeSearch = settingsRouteApi.useSearch();
   const { from, tab } = routeSearch;
+  const returnTo = new URL(
+    getSafeAuthReturnTo(from) ?? "/",
+    "https://quieter.local"
+  );
+  const shouldWarmMail = returnTo.pathname === "/";
   const userId = session.data?.user.id ?? initialUser.id;
   useEffect(
     () =>
-      scheduleBackgroundPrefetch(queryClient, async (signal) => {
-        await warmInboxDestination({
-          from,
-          isSandboxMode: preview !== null,
-          queryClient,
-          router,
-          signal,
-          userId,
-        });
-      }),
-    [from, preview, queryClient, router, userId]
+      shouldWarmMail
+        ? scheduleBackgroundPrefetch(queryClient, async (signal) => {
+            await warmInboxDestination({
+              from,
+              isSandboxMode: preview !== null,
+              queryClient,
+              router,
+              signal,
+              userId,
+            });
+          })
+        : undefined,
+    [from, preview, queryClient, router, shouldWarmMail, userId]
   );
+  if (
+    tab === "organization" &&
+    isConsoleSetting(routeSearch.organizationView)
+  ) {
+    return (
+      <Navigate
+        replace
+        to="/console"
+        search={{
+          domainConnect: routeSearch.domainConnect,
+          domainId: routeSearch.domainId || undefined,
+          organizationId: routeSearch.organizationId || undefined,
+          view: routeSearch.organizationView,
+        }}
+      />
+    );
+  }
   const { Panel } = settingsTabPanels[tab];
   const title = SETTINGS_TITLES[tab];
   const panelHasHeader =
@@ -96,8 +124,14 @@ export const SettingsScreen = ({
   return (
     <SettingsSearch
       scope={contentKey}
-      onSelect={() => {
-        setIsMobileOpen(false);
+      onSelect={(openResult) => {
+        if (isMobileOpen) {
+          // Wait for the drawer to release focus before focusing the matched setting.
+          pendingSearchResult.current = openResult;
+          setIsMobileOpen(false);
+        } else {
+          openResult();
+        }
       }}
     >
       {({ clear, input, results, searching }) => (
@@ -117,11 +151,18 @@ export const SettingsScreen = ({
               }
               setIsMobileOpen(open);
             }}
+            onMobileOpenChangeComplete={(open) => {
+              if (!open) {
+                pendingSearchResult.current?.();
+                pendingSearchResult.current = null;
+              }
+            }}
             label="Settings sidebar"
           >
             {(close) => (
               <SidebarMode value={close ? "standard" : "expanded"}>
                 <SettingsSidebar
+                  returnTo={returnTo}
                   onRequestClose={close}
                   internalNavigation={renderInternalNavigation?.(close)}
                   searchInput={input}

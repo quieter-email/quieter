@@ -5,6 +5,7 @@ import {
   gmailMessageWork,
   mailbox,
   mailboxAutomationSettings,
+  mcpEventSubscription,
   organizationMailboxPreferences,
 } from "@quieter/database/schema";
 import {
@@ -13,7 +14,7 @@ import {
   listLabels,
   isGmailRateLimitedError,
 } from "@quieter/gmail";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, exists, gt } from "drizzle-orm";
 
 import { loadAiAgentMemoryCandidates, loadAiConfiguration } from "../ai-memory";
 import { getMailboxMemoryActor } from "../ai-memory-capture";
@@ -282,6 +283,12 @@ export const processNextGmailMessageWork = async (input: {
       const [account] = await db
         .select({
           account: mailbox,
+          hasNewMailSubscription: exists(
+            db
+              .select({ id: mcpEventSubscription.id })
+              .from(mcpEventSubscription)
+              .where(eq(mcpEventSubscription.mailboxId, work.mailboxId))
+          ),
           settings: {
             autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
           },
@@ -361,6 +368,13 @@ export const processNextGmailMessageWork = async (input: {
                 extractCodes: !criticalComplete,
                 gmailMessageId: work.gmailMessageId,
                 mailboxId: work.mailboxId,
+                newMailLeaseToken:
+                  account.hasNewMailSubscription === true &&
+                  work.triggerActions &&
+                  work.actionsCompletedAt === null &&
+                  work.newMailProcessedAt === null
+                    ? leaseToken
+                    : undefined,
                 onAttemptComplete: (messageAttempt) => {
                   attempt.messageAttempts.push(messageAttempt);
                 },

@@ -8,6 +8,7 @@ import {
   getMailboxSelectionQueryKey,
   gmailUnreadCountsQueryOptions,
   mailboxesQueryOptions,
+  optimisticallyUpdateMailbox,
 } from "@quieter/app/lib/mailboxes-query";
 import { getManagedDemoMailboxes } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { orpc } from "@quieter/app/lib/orpc";
@@ -57,6 +58,7 @@ const toMailboxGroup = (
   id: group.id,
   kind: group.kind,
   mailboxes: group.mailboxes.map((mailbox) => ({
+    archived: "archived" in mailbox && mailbox.archived,
     capabilities: mailbox.capabilities,
     connectionStatus: mailbox.connectionStatus,
     displayName: mailbox.displayName,
@@ -68,6 +70,7 @@ const toMailboxGroup = (
     importantMailEnabled:
       mailbox.provider !== "api" &&
       (!("importantMailEnabled" in mailbox) || mailbox.importantMailEnabled),
+    pictureId: "pictureId" in mailbox ? mailbox.pictureId : undefined,
     provider: mailbox.provider,
     senderDomain: "senderDomain" in mailbox ? mailbox.senderDomain : null,
     unreadNonSpamCount:
@@ -192,10 +195,15 @@ export const useMailboxSelection = ({
   const mailboxGroups = (mailboxesData?.groups ?? []).map((group) =>
     toMailboxGroup(group, gmailUnreadCountsByMailboxId)
   );
-  const mailboxes = mailboxGroups.flatMap((group) => group.mailboxes);
+  const mailboxes = mailboxGroups.flatMap((group) =>
+    group.mailboxes.filter(
+      (item) => item.provider !== "api" || item.id === mailboxId
+    )
+  );
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === mailboxId) ??
     mailboxes.find((mailbox) => mailbox.id === defaultMailboxId) ??
+    mailboxes.find((mailbox) => !mailbox.archived) ??
     mailboxes[0] ??
     null;
   const selectedMailboxId = selectedMailbox?.id ?? null;
@@ -209,20 +217,17 @@ export const useMailboxSelection = ({
     RouterOutputs["mail"]["updateMailboxSwitcherOrder"],
     unknown,
     RouterInputs["mail"]["updateMailboxSwitcherOrder"],
-    { previousData: MailboxesQueryData | undefined }
+    (() => void) | null
   >({
     mutationFn: updateMailboxSwitcherOrderOptions.mutationFn,
     mutationKey: updateMailboxSwitcherOrderOptions.mutationKey,
-    onError: (error, _order, context) => {
+    onError: (error, _order, rollback) => {
       if (
         queryClient.isMutating({
           mutationKey: updateMailboxSwitcherOrderOptions.mutationKey,
-        }) === 1 &&
-        context !== null &&
-        context !== undefined
+        }) === 1
       ) {
-        const queryKey = getMailboxesQueryKey();
-        queryClient.setQueryData(queryKey, context.previousData);
+        rollback?.();
       }
       toastError(error, { boundary: "mailbox-order" });
     },
@@ -230,16 +235,11 @@ export const useMailboxSelection = ({
       const queryKey = getMailboxesQueryKey();
       await queryClient.cancelQueries({ queryKey });
 
-      const previousData =
-        queryClient.getQueryData<MailboxesQueryData>(queryKey);
-      if (previousData) {
-        queryClient.setQueryData<MailboxesQueryData>(
-          queryKey,
-          reorderMailboxQueryData(previousData, order)
-        );
-      }
-
-      return { previousData };
+      return optimisticallyUpdateMailbox<MailboxesQueryData>(
+        queryClient,
+        queryKey,
+        (previous) => reorderMailboxQueryData(previous, order)
+      );
     },
     onSettled: async () => {
       if (

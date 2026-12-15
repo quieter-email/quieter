@@ -255,10 +255,11 @@ export type MailboxRouteState = {
   calendarView?: CalendarView;
   chatId?: string;
   compose?: "mailto";
-  mailbox: MailboxRouteCategory;
+  mailbox?: MailboxRouteCategory;
   mailboxId?: string;
   mailto?: string;
   messageId?: string;
+  open?: "mail";
   reminderId?: string;
   query: string;
   searchFolder?: MailCategory;
@@ -297,7 +298,7 @@ export const applyMailboxSearchPatch = (
       patch.compose === undefined
         ? state.compose
         : (patch.compose ?? undefined),
-    mailbox: patch.mailbox ?? state.mailbox,
+    mailbox: patch.mailbox ?? state.mailbox ?? "inbox",
     mailboxId:
       patch.mailboxId === undefined
         ? state.mailboxId
@@ -310,6 +311,7 @@ export const applyMailboxSearchPatch = (
       patch.messageId === undefined
         ? state.messageId
         : normalizeSearchValue(patch.messageId),
+    open: state.open,
     query:
       patch.query === undefined ? state.query : (patch.query?.trim() ?? ""),
     reminderId:
@@ -443,10 +445,8 @@ export const useOpenMailboxMessage = () => {
   return async (
     target: {
       mailboxId: string;
-      threadId: string | null;
-      messageId: string | null;
-      mailbox?: "inbox";
-      view?: "inbox" | "today";
+      threadId: string;
+      messageId: string;
     },
     replace = true
   ) => {
@@ -470,10 +470,8 @@ export const useOpenMailboxMessage = () => {
     return (
       settled.pathname === pathname &&
       settled.search.mailboxId === target.mailboxId &&
-      (!target.view || settled.search.view === target.view) &&
-      (!target.mailbox || settled.search.mailbox === target.mailbox) &&
-      (settled.search.threadId ?? null) === target.threadId &&
-      (settled.search.messageId ?? null) === target.messageId
+      settled.search.threadId === target.threadId &&
+      settled.search.messageId === target.messageId
     );
   };
 };
@@ -587,7 +585,7 @@ export const useMailWorkspaceRouteSearch = () => {
   const activeMailbox =
     routeMailbox === "snippets" || routeMailbox === "compose"
       ? "inbox"
-      : routeMailbox;
+      : (routeMailbox ?? "inbox");
   const chatId = inboxRouteApi.useSearch({
     select: (search) => search.chatId,
   });

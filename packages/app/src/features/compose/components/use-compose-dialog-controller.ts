@@ -33,6 +33,7 @@ import {
   hasComposeDraftContent,
   getComposeAttachmentBudgetError,
   haveComposeDraftPersistedFieldsChanged,
+  prepareComposeSubmission,
   prepareLoadedComposeDraft,
   saveComposeDraft,
   scheduleComposeMessage,
@@ -131,11 +132,6 @@ export type ComposeHeldReceipt = Pick<
   draftRevision: number;
   restoredDraftId: string | null;
 };
-
-export type ConfirmComposeSend = (
-  outcome: "scheduled" | "sent" | "held",
-  anchor: ComposeDraftState["draftAnchor"]
-) => undefined | (() => void);
 
 type HeldTask = {
   mailboxId: string;
@@ -253,10 +249,10 @@ export const useComposeDialogController = ({
   onRecipientProblem,
   onRestoreUndoneSend,
   onReviewScheduled,
-  onSendConfirmed,
   onSenderAddressMissing,
   onUnresolvedSnippetFields,
   persistDrafts = true,
+  resolveSnippetBody,
   senderAddressRequired = false,
   senderDomain,
 }: {
@@ -276,9 +272,12 @@ export const useComposeDialogController = ({
   onSenderAddressMissing?: () => void;
   onRestoreUndoneSend?: RestoreUndoneDraft;
   onReviewScheduled?: (mailboxId: string, scheduledSendId: string) => void;
-  onSendConfirmed?: ConfirmComposeSend;
   onUnresolvedSnippetFields: (fields: string[]) => void;
   persistDrafts?: boolean;
+  resolveSnippetBody?: (
+    values: ComposeFormValues,
+    mode: "draft" | "send"
+  ) => Pick<ComposeFormValues, "bodyHtml" | "bodyText"> | null | undefined;
   senderAddressRequired?: boolean;
   senderDomain?: string | null;
 }) => {
@@ -696,9 +695,6 @@ export const useComposeDialogController = ({
   }) => {
     scheduleSucceededRef.current = true;
     closeDialog();
-    if (scheduled.status === "scheduled" || scheduled.status === "sent") {
-      onSendConfirmed?.(scheduled.status, message.draftAnchor);
-    }
     const action = {
       label: "Review message",
       onClick: () => {
@@ -747,7 +743,7 @@ export const useComposeDialogController = ({
   };
 
   const submitComposeForm = async (
-    values: ComposeFormValues,
+    editableValues: ComposeFormValues,
     schedule: ScheduledSendTime | null
   ) => {
     if (activeDraftRef.current.sendUncertain === true) {
@@ -766,7 +762,7 @@ export const useComposeDialogController = ({
       return;
     }
     if (senderDomain !== null && senderDomain !== undefined) {
-      const address = values.senderAddress.trim();
+      const address = editableValues.senderAddress.trim();
       if (address === "" && senderAddressRequired) {
         toast.error("Choose which address to send from.");
         onSenderAddressMissing?.();
@@ -795,6 +791,10 @@ export const useComposeDialogController = ({
       return;
     }
     const anchor = activeDraftRef.current.draftAnchor;
+    const body = editableValues.bodyText.includes("{{")
+      ? resolveSnippetBody?.(editableValues, "send")
+      : undefined;
+    const values = body ? { ...editableValues, ...body } : editableValues;
     let unresolvedFields: string[] = [];
     if (!anchor) {
       unresolvedFields = getUnresolvedSnippetFields(values);
@@ -850,8 +850,9 @@ export const useComposeDialogController = ({
       }
       return;
     }
-    const message = buildDraftFromForm(values);
-    setDraft({ ...message, saveStatus: "sending" });
+    const editable = buildDraftFromForm(editableValues);
+    const message = prepareComposeSubmission(editable, body);
+    setDraft({ ...editable, saveStatus: "sending" });
     const checkpointSubmission = () => {
       submittedOperationRef.current = message.sendOperationId;
       // oxlint-disable-next-line no-use-before-define -- The form invokes this handler after recovery initializes.
@@ -921,7 +922,6 @@ export const useComposeDialogController = ({
 
     if (isCurrentComposeAction(action)) {
       closeDialog();
-      onSendConfirmed?.("sent", message.draftAnchor);
     }
 
     if (message.draftId !== undefined && message.draftId !== "") {
@@ -1087,7 +1087,7 @@ export const useComposeDialogController = ({
         receipt.draftId !== activeDraftRef.current.localId ||
         receipt.draftRevision < restoredDraftRevisionRef.current
       ) {
-        return null;
+        return;
       }
       if (receipt.status === "sent" || receipt.status === "held") {
         draftClosedRef.current = true;
@@ -1095,12 +1095,7 @@ export const useComposeDialogController = ({
         clearComposeDraftRuntimeFiles(runtimeDraftRef.current);
         setState((currentState) => ({ ...currentState, open: false }));
         onClose?.();
-        return (
-          onSendConfirmed?.(
-            receipt.status,
-            activeDraftRef.current.draftAnchor
-          ) ?? null
-        );
+        return;
       }
       const draft = {
         ...activeDraftRef.current,
@@ -1133,8 +1128,6 @@ export const useComposeDialogController = ({
         recoveredChangesRef.current = false;
       }
       recovery.checkpoint();
-
-      return null;
     }
   );
 
@@ -1205,7 +1198,20 @@ export const useComposeDialogController = ({
       } else if (managedDemoMode) {
         saved = await saveManagedDemoDraft(draft);
       } else {
-        saved = await saveComposeDraft(mailboxId, draft);
+        const preview =
+          values.bodyText.includes("{{") || values.bodyHtml.includes("{{")
+            ? resolveSnippetBody?.(values, "draft")
+            : null;
+        if (
+          !preview &&
+          !editorReady &&
+          getUnresolvedSnippetFields(draft).length > 0
+        ) {
+          throw new Error(
+            "Cannot save snippet fields before the editor is ready."
+          );
+        }
+        saved = await saveComposeDraft(mailboxId, draft, undefined, preview);
       }
     } catch (error) {
       if (!isCurrentComposeAction(action, { allowNewerEdits: true })) {
@@ -1549,18 +1555,7 @@ export const useComposeDialogController = ({
     subscribe: (onChange) => form.store.subscribe(onChange),
   });
 
-  const prepareForDeparture = async (reason: "navigation" | "placement") => {
-    if (
-      reason === "placement" &&
-      !persistDrafts &&
-      userEditedDraftRef.current &&
-      hasComposeDraftContent(
-        buildDraftFromForm(form.state.values),
-        replyOrForwardSeed.current
-      )
-    ) {
-      return false;
-    }
+  const prepareForDeparture = async () => {
     if (
       activeDraftRef.current.saveStatus === "sending" ||
       finishingRef.current
@@ -1580,7 +1575,7 @@ export const useComposeDialogController = ({
         if (!isServerOwnedHold()) {
           recovery.checkpoint();
         }
-        return reason === "navigation";
+        return true;
       }
       if (!(await prepareToLeaveDraft(action))) {
         if (finishingActionRef.current === action) {
@@ -1596,11 +1591,7 @@ export const useComposeDialogController = ({
         }
         return false;
       }
-      if (reason === "placement") {
-        closeDialog();
-      } else {
-        navigationCleanupRef.current = true;
-      }
+      navigationCleanupRef.current = true;
       return true;
     } finally {
       finishComposeAction(action);
@@ -1664,7 +1655,7 @@ export const useComposeDialogController = ({
         navigationCleanupRef.current = false;
         return false;
       }
-      return !(await prepareForDeparture("navigation"));
+      return !(await prepareForDeparture());
     },
   });
 
@@ -1917,10 +1908,6 @@ export const useComposeDialogController = ({
                 : undefined,
             mailboxId: task.mailboxId,
             onRestore: onRestoreUndoneSend,
-            onReverted: onSendConfirmed?.(
-              terminal.kind === "held" ? "held" : "sent",
-              draft.draftAnchor
-            ),
             onReview: (id) => {
               onReviewScheduled?.(task.mailboxId, id);
             },
@@ -2225,7 +2212,6 @@ export const useComposeDialogController = ({
       }
       if (delivery.status === "sent") {
         closeDialog();
-        onSendConfirmed?.("sent", draft.draftAnchor);
         toast.success("Message sent.");
         try {
           await Promise.all([
@@ -2414,9 +2400,8 @@ export const useComposeDialogController = ({
         const matchesRevision =
           receipt.draftRevision === draftRevisionRef.current;
         if (receipt.status === "draft_saved" || matchesRevision) {
-          return applyAssistantReceipt(receipt, matchesRevision);
+          applyAssistantReceipt(receipt, matchesRevision);
         }
-        return null;
       },
       edit: (values: Partial<ComposeFormValues>, expectedRevision: number) => {
         if (
@@ -2981,7 +2966,6 @@ export const useComposeDialogController = ({
     handleScheduleMessage,
     handleUserDraftChange,
     heldSendQuery,
-    prepareForDeparture,
     prepareSenderSwitch,
     removeAttachment,
     renameAttachment,

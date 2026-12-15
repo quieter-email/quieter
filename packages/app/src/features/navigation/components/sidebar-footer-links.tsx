@@ -62,7 +62,7 @@ const SidebarHelpMenu = ({
   onRequestClose?: () => void;
 }) => {
   const mode = use(SidebarMode);
-  const stacked = mode === "rail" || mode === "preview";
+  const rail = mode === "rail";
   const [isOpen, setIsOpen] = useState(false);
   const { openKeyboardShortcuts } = useKeyboardShortcuts();
 
@@ -83,9 +83,7 @@ const SidebarHelpMenu = ({
         <IconButtonTooltip label="Help and legal">
           <DropdownMenuTrigger
             aria-label="Help and legal"
-            render={
-              <Button size={stacked ? "icon" : "icon-sm"} variant="ghost" />
-            }
+            render={<Button size={rail ? "icon" : "icon-sm"} variant="ghost" />}
           >
             <Icon aria-hidden icon={HelpCircleIcon} />
           </DropdownMenuTrigger>
@@ -108,24 +106,28 @@ const SidebarHelpMenu = ({
           <DropdownMenuItem
             onSelect={onRequestClose}
             render={<PublicSiteLink href="/privacy" />}
+            variant="subtle-link"
           >
             Privacy
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={onRequestClose}
             render={<PublicSiteLink href="/cookies" />}
+            variant="subtle-link"
           >
             Cookies
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={onRequestClose}
             render={<PublicSiteLink href="/terms" />}
+            variant="subtle-link"
           >
             Terms
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={onRequestClose}
             render={<PublicSiteLink href="/imprint" />}
+            variant="subtle-link"
           >
             Imprint
           </DropdownMenuItem>
@@ -134,6 +136,7 @@ const SidebarHelpMenu = ({
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem
+            variant="subtle-link"
             render={
               <a href="https://logo.dev" rel="noreferrer" target="_blank">
                 Logos by logo.dev
@@ -148,15 +151,17 @@ const SidebarHelpMenu = ({
 
 export const SidebarFooterLinks = ({
   expand,
+  organizationId,
   onRequestClose,
   onCustomize,
 }: {
   onRequestClose?: () => void;
   onCustomize?: () => void;
   expand?: ReactElement;
+  organizationId?: string;
 }) => {
   const mode = use(SidebarMode);
-  const stacked = mode === "rail" || mode === "preview";
+  const rail = mode === "rail";
   const queryClient = useQueryClient();
   const router = useRouter();
   const preview = usePreviewPersona();
@@ -177,7 +182,9 @@ export const SidebarFooterLinks = ({
         onMouseEnter={warmSettings}
         onPointerDown={warmSettings}
         nativeButton={false}
-        render={<Link search={{ from: returnTo }} to="/settings" />}
+        render={
+          <Link search={{ from: returnTo, organizationId }} to="/settings" />
+        }
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders a native anchor through its render slot.
         role="link"
       >
@@ -190,7 +197,7 @@ export const SidebarFooterLinks = ({
       <Button
         aria-label="Customize sidebar"
         onClick={onCustomize}
-        size={stacked ? "icon" : "icon-sm"}
+        size={rail ? "icon" : "icon-sm"}
         variant="ghost"
       >
         <Icon aria-hidden icon={SlidersHorizontalIcon} />
@@ -198,7 +205,7 @@ export const SidebarFooterLinks = ({
     </IconButtonTooltip>
   );
   const help = <SidebarHelpMenu onRequestClose={onRequestClose} />;
-  const items = stacked
+  const items = rail
     ? [
         { id: "help", node: help },
         { id: "expand", node: expand },
@@ -213,8 +220,8 @@ export const SidebarFooterLinks = ({
   return (
     <div
       className={cn("flex gap-1", {
-        "flex-col items-start": stacked,
-        "items-center": !stacked,
+        "flex-col items-start": rail,
+        "items-center": !rail,
       })}
     >
       {items.map(({ id, node }) =>

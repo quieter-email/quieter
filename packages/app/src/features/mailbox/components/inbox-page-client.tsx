@@ -17,6 +17,7 @@ import { CommandPaletteProvider } from "../../hotkeys/components/command-palette
 type InboxPageClientProps = {
   gmailError?: { message: string; status: number } | null;
   user: {
+    defaultWorkspace?: "mail" | "console" | null;
     id?: string | null;
     email?: string | null;
     name?: string | null;

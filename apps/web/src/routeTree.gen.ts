@@ -13,6 +13,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known.$'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAuthRouteImport } from './routes/_app/auth'
+import { Route as AppConsoleRouteImport } from './routes/_app/console'
 import { Route as AppDesignSystemRouteImport } from './routes/_app/design-system'
 import { Route as AppOnboardingRouteImport } from './routes/_app/onboarding'
 import { Route as AppOperationsRouteImport } from './routes/_app/operations'
@@ -58,6 +59,11 @@ const AppAuthRoute = AppAuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => AppRoute,
 } as any).lazy(() => import('./routes/_app/auth.lazy').then((d) => d.Route))
+const AppConsoleRoute = AppConsoleRouteImport.update({
+  id: '/console',
+  path: '/console',
+  getParentRoute: () => AppRoute,
+} as any).lazy(() => import('./routes/_app/console.lazy').then((d) => d.Route))
 const AppDesignSystemRoute = AppDesignSystemRouteImport.update({
   id: '/design-system',
   path: '/design-system',
@@ -196,6 +202,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/auth': typeof AppAuthRoute
+  '/console': typeof AppConsoleRoute
   '/design-system': typeof AppDesignSystemRoute
   '/onboarding': typeof AppOnboardingRoute
   '/operations': typeof AppOperationsRoute
@@ -225,6 +232,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/auth': typeof AppAuthRoute
+  '/console': typeof AppConsoleRoute
   '/design-system': typeof AppDesignSystemRoute
   '/onboarding': typeof AppOnboardingRoute
   '/operations': typeof AppOperationsRoute
@@ -257,6 +265,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/_app/auth': typeof AppAuthRoute
+  '/_app/console': typeof AppConsoleRoute
   '/_app/design-system': typeof AppDesignSystemRoute
   '/_app/onboarding': typeof AppOnboardingRoute
   '/_app/operations': typeof AppOperationsRoute
@@ -290,6 +299,7 @@ export interface FileRouteTypes {
     | '/'
     | '/.well-known/$'
     | '/auth'
+    | '/console'
     | '/design-system'
     | '/onboarding'
     | '/operations'
@@ -319,6 +329,7 @@ export interface FileRouteTypes {
   to:
     | '/.well-known/$'
     | '/auth'
+    | '/console'
     | '/design-system'
     | '/onboarding'
     | '/operations'
@@ -350,6 +361,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/.well-known/$'
     | '/_app/auth'
+    | '/_app/console'
     | '/_app/design-system'
     | '/_app/onboarding'
     | '/_app/operations'
@@ -427,6 +439,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AppAuthRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/console': {
+      id: '/_app/console'
+      path: '/console'
+      fullPath: '/console'
+      preLoaderRoute: typeof AppConsoleRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/design-system': {
@@ -609,6 +628,7 @@ declare module '@tanstack/react-router' {
 
 interface AppRouteChildren {
   AppAuthRoute: typeof AppAuthRoute
+  AppConsoleRoute: typeof AppConsoleRoute
   AppDesignSystemRoute: typeof AppDesignSystemRoute
   AppOnboardingRoute: typeof AppOnboardingRoute
   AppOperationsRoute: typeof AppOperationsRoute
@@ -623,6 +643,7 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppAuthRoute: AppAuthRoute,
+  AppConsoleRoute: AppConsoleRoute,
   AppDesignSystemRoute: AppDesignSystemRoute,
   AppOnboardingRoute: AppOnboardingRoute,
   AppOperationsRoute: AppOperationsRoute,

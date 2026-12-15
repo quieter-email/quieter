@@ -102,7 +102,7 @@ const connectorOAuthRetry = connectorOAuthRetryTicketSchema
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid callback values are omitted from the parsed URL.
   .catch(undefined);
 
-export const mailboxSearchSchema = z.object({
+const mailboxSearchFields = z.object({
   bulkJobId: optionalMinLengthSearchString(),
   calendarConnectionId: optionalMinLengthSearchString(),
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Zod requires an explicit fallback for invalid optional URL fields.
@@ -119,10 +119,11 @@ export const mailboxSearchSchema = z.object({
   connectorRetry: connectorOAuthRetry,
   gmail: z.enum(["already_connected", "connected", "error"]).optional(),
   gmailLink: optionalLiteralSearchValue("complete"),
-  mailbox: mailboxSearchCategory(),
+  mailbox: mailboxSearchCategory().optional(),
   mailboxId: optionalMinLengthSearchString(),
   mailto: optionalMinLengthSearchString(),
   messageId: optionalMinLengthSearchString(),
+  open: optionalLiteralSearchValue("mail"),
   query: searchQueryParam(),
   reminderId: optionalMinLengthSearchString(),
   scheduledSendId: optionalMinLengthSearchString(),
@@ -132,6 +133,102 @@ export const mailboxSearchSchema = z.object({
   view: mailboxWorkspaceViewSearch(),
   workspace: optionalLiteralSearchValue("calendar"),
 });
+
+export const mailboxSearchSchema = mailboxSearchFields.transform((search) => {
+  if (
+    search.mailboxId &&
+    search.messageId &&
+    search.threadId &&
+    !search.query &&
+    !search.view &&
+    !search.workspace &&
+    !search.compose &&
+    !search.chatId &&
+    !search.reminderId &&
+    !search.bulkJobId
+  ) {
+    return search;
+  }
+  return { ...search, mailbox: search.mailbox ?? "inbox" };
+});
+
+export const isWorkspaceStart = (
+  search: string,
+  { includeMailSwitch = false }: { includeMailSwitch?: boolean } = {}
+) => {
+  const params = new URLSearchParams(search);
+  return [...params].every(
+    ([key, value]) =>
+      (key === "mailbox" && value === "inbox") ||
+      (includeMailSwitch && key === "open" && value === "mail") ||
+      (key === "query" && value === "")
+  );
+};
+
+export const resolveWorkspace = ({
+  preference,
+  groups = [],
+  search = "",
+}: {
+  preference: "mail" | "console" | null | undefined;
+  groups?: readonly { mailboxes: readonly { provider: string }[] }[];
+  search?: string;
+}) => {
+  if (!isWorkspaceStart(search)) {
+    return "mail";
+  }
+  if (preference) {
+    return preference;
+  }
+  const mailboxes = groups.flatMap((group) => group.mailboxes);
+  return mailboxes.length > 0 &&
+    mailboxes.every((mailbox) => mailbox.provider === "api")
+    ? "console"
+    : "mail";
+};
+
+const domainConnectResult = z
+  .enum(["canceled", "error", "needs_dns", "verified"])
+  .optional();
+
+const gmailConnectionResult = z
+  .enum([
+    "already_connected",
+    "calendar_connected",
+    "calendar_error",
+    "calendar_permission_required",
+    "connected",
+    "error",
+  ])
+  .optional();
+
+export const consoleSearchSchema = z.object({
+  domainConnect: domainConnectResult,
+  domainId: optionalMinLengthSearchString(),
+  gmail: gmailConnectionResult,
+  mailboxId: optionalMinLengthSearchString(),
+  mailboxView: z.enum(["add", "defaults", "list"]).catch("list").optional(),
+  organizationId: optionalMinLengthSearchString(),
+  view: z
+    .enum([
+      "start",
+      "setup",
+      "emails",
+      "domains",
+      "api-keys",
+      "delivery",
+      "suppressions",
+      "mailboxes",
+      "members",
+    ])
+    .optional()
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- Stale links open the default Console view.
+    .catch(undefined),
+});
+
+export type ConsoleView = NonNullable<
+  z.infer<typeof consoleSearchSchema>["view"]
+>;
 
 const billingReturnFields = {
   billing: z
@@ -145,13 +242,12 @@ const billingReturnFields = {
 
 export const settingsSearchSchema = z.object({
   ...billingReturnFields,
+  agentKeyId: z.string().trim().catch("").default(""),
   connector: connectorOAuthOutcome,
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid provider links open the connected apps overview.
   connectorProvider: connectorProviderSchema.optional().catch(undefined),
   connectorRetry: connectorOAuthRetry,
-  domainConnect: z
-    .enum(["canceled", "error", "needs_dns", "verified"])
-    .optional(),
+  domainConnect: domainConnectResult,
   domainId: z.string().trim().catch("").default(""),
   from: z
     .string()
@@ -161,16 +257,7 @@ export const settingsSearchSchema = z.object({
     )
     .catch("/")
     .default("/"),
-  gmail: z
-    .enum([
-      "already_connected",
-      "calendar_connected",
-      "calendar_error",
-      "calendar_permission_required",
-      "connected",
-      "error",
-    ])
-    .optional(),
+  gmail: gmailConnectionResult,
   invitationId: optionalMinLengthSearchString(),
   mailboxId: z.string().trim().catch("").default(""),
   mailboxView: z.enum(["add", "list"]).catch("list").default("list"),

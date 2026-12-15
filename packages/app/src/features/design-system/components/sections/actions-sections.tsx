@@ -21,6 +21,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@quieter/ui/popover";
+import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { toast } from "@quieter/ui/toast";
 import { useState } from "react";
 
@@ -90,6 +91,13 @@ export const ButtonsShowcase = ({
           </Button>
         </IconButtonTooltip>
       </ShowcaseRow>
+      <ShowcaseRow label="Graphic button">
+        <IconButtonTooltip label="View sender">
+          <Button aria-label="View sender" size="graphic" variant="ghost">
+            <SenderAvatar fallbackLabel="AM" />
+          </Button>
+        </IconButtonTooltip>
+      </ShowcaseRow>
       <ShowcaseRow label="Header controls">
         <IconButtonTooltip label="Refresh">
           <Button
@@ -126,10 +134,11 @@ export const ButtonsShowcase = ({
         </fieldset>
       </ShowcaseRow>
       <ShowcaseRow label="Inline actions">
-        <Button size="text" variant="ghost">
+        <Button size="text" variant="subtle-link">
           Ran 2 hours ago
         </Button>
         <Button variant="link">Open conversation</Button>
+        <Button variant="subtle-link">Open Console</Button>
       </ShowcaseRow>
       <ShowcaseRow label="Multiline">
         <div className="flex w-72 max-w-full">
@@ -205,8 +214,12 @@ export const PillsShowcase = () => (
     </ShowcaseRow>
     <ShowcaseRow label="Status">
       <Pill tone="neutral">Pending</Pill>
-      <Pill tone="success">Delivered</Pill>
-      <Pill tone="destructive">Bounced</Pill>
+      <Pill chrome="soft-dot" tone="success">
+        Delivered
+      </Pill>
+      <Pill chrome="soft-dot" tone="destructive">
+        Bounced
+      </Pill>
     </ShowcaseRow>
     <ShowcaseRow label="Sizes">
       <Pill tone="blue">Default</Pill>

@@ -69,13 +69,14 @@ import {
   listManagedConversationRows,
 } from "../managed-mail/messages/service";
 import {
+  getOrganizationApiInlineAttachments,
   getOrganizationApiMailInspector,
   getOrganizationApiMailDelivery,
   getOrganizationApiMailThread,
   listOrganizationApiMailDeliveryStatuses,
   listOrganizationApiMailMessages,
 } from "../organization-api-mail";
-import { loadDraftReminderIntent } from "../reminders/draft-state";
+import { loadDraftMetadata } from "../reminders/draft-state";
 import { attachScheduledSendMetadata } from "../scheduled-send/sent-metadata";
 import {
   attachMailSnoozeStates,
@@ -452,12 +453,13 @@ export const queriesMailOperations = {
       mailboxId: input.mailboxId,
       userId: context.userId,
     });
-    const followUpReminder = await loadDraftReminderIntent({
+    const scope = {
       draftId: input.draftId,
       mailboxId: input.mailboxId,
       userId: context.userId,
-    });
+    };
     if (selectedMailbox.provider === "managed") {
+      const { followUpReminder } = await loadDraftMetadata(scope);
       const draft = await getManagedDraft({ ...input, userId: context.userId });
       await captureMailboxDraftMemory({
         draft,
@@ -491,6 +493,10 @@ export const queriesMailOperations = {
             message: "This draft is no longer available.",
           });
         }
+        const { followUpReminder, snippetSource } = await loadDraftMetadata({
+          ...scope,
+          messageId: draft.message.id,
+        });
         let recipientsUnavailable = false;
         const parsed = parseDraftMessage(draft, {
           bodyHtml,
@@ -526,8 +532,8 @@ export const queriesMailOperations = {
             sourceMessageId: draft.message?.id,
           })),
           baseRevision: draft.message.id,
-          bodyHtml: bodyHtml ?? parsed.bodyHtml,
-          bodyText: bodyText ?? parsed.bodyText,
+          bodyHtml: snippetSource?.bodyHtml ?? bodyHtml ?? parsed.bodyHtml,
+          bodyText: snippetSource?.bodyText ?? bodyText ?? parsed.bodyText,
           draftId: draft.id,
           senderAddress: undefined,
           ...(followUpReminder === undefined ? {} : { followUpReminder }),
@@ -558,6 +564,16 @@ export const queriesMailOperations = {
     context: MailRequestContext;
     input: MailInputs["getInlineAttachments"];
   }) => {
+    if (isOrganizationApiMailboxId(input.mailboxId)) {
+      return await getOrganizationApiInlineAttachments({
+        attachmentIds: input.attachments.map(
+          ({ attachmentId }) => attachmentId
+        ),
+        mailboxId: input.mailboxId,
+        messageId: input.messageId,
+        userId: context.userId,
+      });
+    }
     const selectedMailbox = await assertAccessibleMailbox({
       mailboxId: input.mailboxId,
       userId: context.userId,
@@ -826,7 +842,11 @@ export const queriesMailOperations = {
       if (organizationId === null || organizationId.length === 0) {
         throw new ORPCError("NOT_FOUND", { message: "API mailbox not found." });
       }
-      await assertUserOrganizationMember({ organizationId, userId });
+      await assertUserOrganizationMember({
+        organizationId,
+        resource: "mailbox",
+        userId,
+      });
       throw new ORPCError("BAD_REQUEST", {
         message: "Conversation refresh is unavailable for this mailbox.",
       });
@@ -955,9 +975,13 @@ export const queriesMailOperations = {
   listThreads: async ({
     context,
     input,
+    managedProjection,
+    receivedAfter,
   }: {
     context: MailRequestContext;
     input: MailInputs["listThreads"];
+    managedProjection?: "summary";
+    receivedAfter?: Date;
   }) => {
     // Kept out of the zod schema: refined object schemas break .omit() callers
     // such as the chat mail tools, and this funnel sees every caller anyway.
@@ -1020,6 +1044,8 @@ export const queriesMailOperations = {
         const page = await listManagedMessages({
           ...input,
           pageToken,
+          projection: managedProjection,
+          receivedAfter,
           userId: context.userId,
         });
         if (category === undefined) {
@@ -1198,6 +1224,7 @@ export const queriesMailOperations = {
       }
       await assertUserOrganizationMember({
         organizationId,
+        resource: "mailbox",
         userId: context.userId,
       });
       return {

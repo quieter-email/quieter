@@ -12,17 +12,17 @@ import {
   mailboxesQueryOptions,
 } from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
-import { toast } from "@quieter/ui/toast";
+import { DEFAULT_TOAST_TIMEOUT, toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-/** One confirmed mail request the server can still reverse. */
-export type MailUndoTicket = {
-  expiresAt: string;
-  mailboxId: string;
-  requestId: string;
-};
+export type MailUndoTicket =
+  | { expiresAt: string; mailboxId: string; requestId: string }
+  | {
+      mailboxId: string;
+      restorePreview: () => Promise<{ restored: number; skipped: number }>;
+    };
 
 const mailActionCopy = {
   done: ["Marking", "Done", "marked Done"],
@@ -37,23 +37,16 @@ const mailActionCopy = {
 export type MailActionKind = keyof typeof mailActionCopy;
 
 type MailActionResult = {
-  onUndone?: () => void;
   applied?: number;
   error?: { boundary: string; cause: unknown; fallback?: string };
   failed?: number;
-  restore?: () => Promise<void>;
   uncertain?: number;
   undo: readonly MailUndoTicket[];
 };
 
-type MailActionOffer =
-  | { kind: "server"; deadline: number; undo: readonly MailUndoTicket[] }
-  | { kind: "preview"; restore: () => Promise<void> };
-
 type MailActionGesture = {
-  onUndone?: () => void;
   applied: number | "unknown";
-  offer?: MailActionOffer;
+  offer?: { deadline: number; undo: readonly MailUndoTicket[] };
   pending: boolean;
 };
 
@@ -90,7 +83,9 @@ const runUndo = async (
       ?.groups.flatMap((group) => group.mailboxes)
       .map((mailbox) => mailbox.id)
   );
-  const allowed = tickets.filter(({ mailboxId }) => accessible.has(mailboxId));
+  const allowed = tickets.filter(
+    (ticket) => "restorePreview" in ticket || accessible.has(ticket.mailboxId)
+  );
   if (allowed.length === 0) {
     toast.info("This action can no longer be undone.");
     return false;
@@ -100,31 +95,41 @@ const runUndo = async (
   });
   scope.toastIds.add(pendingId);
   const results = await Promise.allSettled(
-    allowed.map(
-      async ({ mailboxId, requestId }) =>
-        await rpc.mail.undoChanges({ mailboxId, requestId })
+    allowed.map(async (ticket) =>
+      "restorePreview" in ticket
+        ? await ticket.restorePreview()
+        : await rpc.mail.undoChanges({
+            mailboxId: ticket.mailboxId,
+            requestId: ticket.requestId,
+          })
     )
   );
   if (activeScope !== scope) {
     return false;
   }
-  const mailboxIds = [...new Set(allowed.map(({ mailboxId }) => mailboxId))];
-  await Promise.all([
-    ...mailboxIds.flatMap((mailboxId) => [
-      invalidateMailboxMessageQueries(scope.queryClient, mailboxId),
+  const mailboxIds = new Set(
+    allowed.flatMap((ticket) =>
+      "requestId" in ticket ? [ticket.mailboxId] : []
+    )
+  );
+  if (mailboxIds.size > 0) {
+    await Promise.all([
+      ...[...mailboxIds].flatMap((mailboxId) => [
+        invalidateMailboxMessageQueries(scope.queryClient, mailboxId),
+        scope.queryClient.invalidateQueries({
+          queryKey: ["managed-label-counts", mailboxId],
+        }),
+      ]),
+      scope.queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
       scope.queryClient.invalidateQueries({
-        queryKey: ["managed-label-counts", mailboxId],
+        queryKey: getGmailUnreadCountsQueryKey(),
       }),
-    ]),
-    scope.queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
-    scope.queryClient.invalidateQueries({
-      queryKey: getGmailUnreadCountsQueryKey(),
-    }),
-  ]).catch((error: unknown) => {
-    if (activeScope === scope) {
-      toastError(error, { boundary: "mail-undo-refresh" });
-    }
-  });
+    ]).catch((error: unknown) => {
+      if (activeScope === scope) {
+        toastError(error, { boundary: "mail-undo-refresh" });
+      }
+    });
+  }
   scope.toastIds.delete(pendingId);
   toast.dismiss(pendingId);
   if (activeScope !== scope) {
@@ -170,10 +175,7 @@ const takeUndo = async (scope: MailUndoScope, gesture: MailActionGesture) => {
   if (activeScope !== scope || scope.undoing || offer === undefined) {
     return;
   }
-  if (
-    offer.kind === "server" &&
-    (!scope.gestures.delete(gesture) || Date.now() >= offer.deadline)
-  ) {
+  if (!scope.gestures.delete(gesture) || Date.now() >= offer.deadline) {
     return;
   }
   const burst =
@@ -183,15 +185,10 @@ const takeUndo = async (scope: MailUndoScope, gesture: MailActionGesture) => {
   }
   scope.undoing = true;
   try {
-    if (offer.kind === "preview") {
-      await offer.restore();
-    } else if (!(await runUndo(scope, offer.undo))) {
+    if (!(await runUndo(scope, offer.undo))) {
       return;
     }
     gesture.applied = 0;
-    if (activeScope === scope) {
-      gesture.onUndone?.();
-    }
   } catch (error) {
     if (activeScope === scope) {
       toastError(error, { boundary: "mail-undo" });
@@ -237,32 +234,28 @@ const showBurst = (scope: MailUndoScope, burst: MailActionBurst) => {
   const now = Date.now();
   const latest = burst.gestures.findLast(
     (gesture) =>
-      gesture.offer?.kind === "preview" ||
-      (gesture.offer?.kind === "server" &&
-        scope.gestures.has(gesture) &&
-        gesture.offer.deadline > now)
+      gesture.offer !== undefined &&
+      scope.gestures.has(gesture) &&
+      gesture.offer.deadline > now
   );
   const offer = latest?.offer;
   const title = hasUncountedChanges
     ? "Some changes were applied."
     : `${conversationCount(applied)} ${past}.`;
-  const singleActionLabel =
-    offer?.kind === "preview" ? "Return to Inbox" : "Undo";
   toast.success(title, {
     ...options,
     action:
       latest === undefined
         ? undefined
         : {
-            label:
-              burst.gestures.length === 1 ? singleActionLabel : "Undo last",
+            label: burst.gestures.length === 1 ? "Undo" : "Undo last",
             onClick: () => {
               if (scope.burst === burst && burst.pending === 0) {
                 void takeUndo(scope, latest);
               }
             },
           },
-    duration: offer?.kind === "server" ? offer.deadline - now : undefined,
+    duration: offer === undefined ? undefined : offer.deadline - now,
   });
 };
 
@@ -309,8 +302,6 @@ export const beginMailActionFeedback = ({
     applied = 0,
     error,
     failed = 0,
-    onUndone,
-    restore,
     uncertain = 0,
     undo,
   }: MailActionResult) => {
@@ -319,12 +310,21 @@ export const beginMailActionFeedback = ({
     }
     gesture.applied = applied === 0 && undo.length > 0 ? "unknown" : applied;
     gesture.pending = false;
-    gesture.onUndone = onUndone;
+    const offeredAt = Date.now();
     const deadline = Math.min(
-      ...undo.map(({ expiresAt }) => Date.parse(expiresAt))
+      ...undo.map((ticket) =>
+        "restorePreview" in ticket
+          ? offeredAt + DEFAULT_TOAST_TIMEOUT
+          : Date.parse(ticket.expiresAt)
+      )
     );
-    if (scope.serverUndoEnabled && undo.length > 0 && deadline > Date.now()) {
-      gesture.offer = { deadline, kind: "server", undo };
+    if (
+      undo.length > 0 &&
+      deadline > offeredAt &&
+      (scope.serverUndoEnabled ||
+        undo.every((ticket) => "restorePreview" in ticket))
+    ) {
+      gesture.offer = { deadline, undo };
       setTimeout(() => {
         const removed = scope.gestures.delete(gesture);
         if (removed && scope.burst === burst && burst.pending === 0) {
@@ -333,9 +333,6 @@ export const beginMailActionFeedback = ({
       }, deadline - Date.now());
     } else {
       scope.gestures.delete(gesture);
-      if (restore !== undefined) {
-        gesture.offer = { kind: "preview", restore };
-      }
     }
     burst.pending -= 1;
     burst.failed += failed;
@@ -415,7 +412,7 @@ export const useMailActionUndo = ({
         scope.undoing ||
         latest === undefined ||
         latest.pending ||
-        latest.offer?.kind !== "server" ||
+        latest.offer === undefined ||
         latest.offer.deadline <= Date.now() ||
         !claimAppShortcut(event)
       ) {
@@ -431,7 +428,7 @@ export const useMailActionUndo = ({
     },
     {
       ...APP_SHORTCUT_EVENT_OPTIONS,
-      enabled: enabled && sessionKey !== null,
+      enabled,
       ignoreInputs: true,
     }
   );

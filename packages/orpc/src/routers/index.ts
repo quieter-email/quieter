@@ -9,6 +9,12 @@ export const appRouter = {
         })
       )
   ),
+  agentInboxes: lazy(
+    async () =>
+      await import("./agent-inboxes").then(({ agentInboxesRouter }) => ({
+        default: agentInboxesRouter,
+      }))
+  ),
   ai: lazy(
     async () =>
       await import("./ai").then(({ aiRouter }) => ({ default: aiRouter }))
@@ -90,6 +96,12 @@ export const appRouter = {
           default: organizationMailUsageRouter,
         })
       )
+  ),
+  profilePictures: lazy(
+    async () =>
+      await import("./profile-pictures").then(({ profilePicturesRouter }) => ({
+        default: profilePicturesRouter,
+      }))
   ),
   reminders: lazy(
     async () =>

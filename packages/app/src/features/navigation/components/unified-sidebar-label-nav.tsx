@@ -3,7 +3,10 @@
 import { MoreVerticalIcon } from "@hugeicons/core-free-icons";
 import { applyMailboxSearchPatch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import type { MailboxSearchPatch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
-import { useUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import {
+  isUnifiedMailboxIncluded,
+  useUnifiedInboxPreferences,
+} from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { MailboxLabelSwatch } from "@quieter/app/features/message-labels/components/mailbox-label-swatch";
 import {
   computeEffectiveHiddenLabelIds,
@@ -14,7 +17,6 @@ import {
   normalizeLabelSelectionKey,
 } from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { MailSidebar } from "@quieter/app/features/navigation/components/mail-sidebar";
-import { SidebarMailboxNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
@@ -52,6 +54,7 @@ import {
 } from "./sidebar-label-actions";
 import type { SidebarLabelDialogState } from "./sidebar-label-actions";
 import { SidebarLabelLoading } from "./sidebar-label-nav";
+import { SidebarMailboxNavItem } from "./sidebar-mailbox-nav-item";
 import { SidebarSectionItems } from "./sidebar-section-items";
 
 export const UnifiedSidebarLabelNav = ({
@@ -91,9 +94,8 @@ export const UnifiedSidebarLabelNav = ({
     .flatMap((group) => group.mailboxes)
     .filter(
       (mailbox) =>
-        mailbox.provider !== "api" &&
         mailbox.connectionStatus === "connected" &&
-        !preferences.excludedIds.includes(mailbox.id)
+        isUnifiedMailboxIncluded(mailbox, preferences.excludedIds, "inbox")
     );
   if (
     labelDialog !== null &&
@@ -214,7 +216,7 @@ export const UnifiedSidebarLabelNav = ({
   }, [navItemsKey, onItemsChange]);
 
   return (
-    <Collapsible className="mt-5" defaultOpen>
+    <Collapsible defaultOpen>
       <SidebarContextMenu
         actions={manageLinks.map((link) => ({
           label: link.label,

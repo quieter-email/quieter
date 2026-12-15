@@ -27,9 +27,16 @@ import type {
 } from "@quieter/mail/send";
 import { z } from "zod";
 
+import { createAgentInboxClient } from "./agent-inboxes";
 import { QuieterApiError } from "./api-error";
 import { QuieterTransportError } from "./transport-error";
 
+export type {
+  QuieterAgentInbox,
+  QuieterAgentMessage,
+  QuieterAgentMessageSummary,
+  QuieterWaitForMessageOptions,
+} from "./agent-inboxes";
 export { QuieterApiError } from "./api-error";
 export { QuieterTransportError } from "./transport-error";
 export type QuieterAddress = SendMessageRequest["to"];
@@ -83,6 +90,7 @@ export class Quieter {
   readonly #apiKey: string;
   readonly baseUrl: string;
   readonly #fetch: QuieterFetch;
+  readonly inboxes = createAgentInboxClient(this.#request.bind(this));
 
   constructor(options: QuieterOptions) {
     if (!options.apiKey?.trim()) {
@@ -123,18 +131,24 @@ export class Quieter {
     headers.set("authorization", `Bearer ${this.#apiKey}`);
     headers.set(API_VERSION_HEADER, API_COMPATIBILITY_DATE);
     let response: Response;
+    let json: unknown;
     try {
       response = await this.#fetch(
         typeof path === "string" ? new URL(path.slice(1), this.baseUrl) : path,
         { method: "GET", ...init, headers }
       );
+      json = await response.json().catch(() => null);
+      init.signal?.throwIfAborted();
     } catch (error) {
       if (idempotencyKey !== undefined) {
-        throw new QuieterTransportError(idempotencyKey, error);
+        throw new QuieterTransportError(
+          idempotencyKey,
+          error,
+          path === SEND_API_PATH ? "transactional" : "inbox"
+        );
       }
       throw error;
     }
-    const json: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const error = z
         .object({

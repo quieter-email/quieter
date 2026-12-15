@@ -1,3 +1,4 @@
+import geistLatin from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import type { WaitlistOutcome } from "@quieter/app/lib/waitlist-outcome";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -43,6 +44,13 @@ export const Route = createFileRoute("/home")({
   component: HomeRoutePage,
   head: () => ({
     links: [
+      {
+        as: "font",
+        crossOrigin: "anonymous",
+        href: geistLatin,
+        rel: "preload",
+        type: "font/woff2",
+      },
       {
         href: "https://quieter.email/home",
         rel: "canonical",

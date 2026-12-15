@@ -8,14 +8,13 @@ import {
   Settings01Icon,
   UserIcon,
   Mail01Icon,
+  ChartHistogramIcon,
   UserGroupIcon,
-  Key01Icon,
-  GlobeIcon,
+  InboxIcon,
   CreditCardIcon,
   AiChat01Icon,
   Plug01Icon,
   CodeIcon,
-  MailSend02Icon,
   PaintBoardIcon,
 } from "@hugeicons/core-free-icons";
 import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
@@ -27,9 +26,9 @@ import { OrganizationFormDialog } from "@quieter/app/features/settings/component
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import {
-  canAccessTeamSettingsView,
   settingsDestinationSearch,
   settingsTeamSection,
+  canAccessTeamSettingsView,
   TEAM_SETTINGS_NAV,
 } from "@quieter/app/features/settings/domain/settings-destination";
 import type { SettingsDestination } from "@quieter/app/features/settings/domain/settings-destination";
@@ -41,6 +40,11 @@ import {
 } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
+import {
+  consoleSearchSchema,
+  isWorkspaceStart,
+  mailboxSearchSchema,
+} from "@quieter/app/route-search";
 import { Button } from "@quieter/ui/button";
 import {
   DropdownMenu,
@@ -54,7 +58,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useRouter } from "@tanstack/react-router";
+import { defaultParseSearch, Link, useRouter } from "@tanstack/react-router";
 import { m } from "motion/react";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -67,17 +71,15 @@ import {
 } from "./settings-sidebar-layout";
 
 const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
-  "API keys": Key01Icon,
   Account: UserIcon,
+  "Agent inboxes": InboxIcon,
   Appearance: PaintBoardIcon,
   Billing: CreditCardIcon,
-  "Blocked recipients": MailSend02Icon,
   "Connected apps": Plug01Icon,
-  Delivery: MailSend02Icon,
   Development: CodeIcon,
   Divisions: UserGroupIcon,
-  Domains: GlobeIcon,
   General: Settings01Icon,
+  "Mailbox activity": ChartHistogramIcon,
   Mailboxes: Mail01Icon,
   "Members & invitations": UserGroupIcon,
   Memories: AiChat01Icon,
@@ -88,11 +90,13 @@ const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
 export const SettingsSidebar = ({
   internalNavigation,
   onRequestClose,
+  returnTo,
   searchInput,
   searchResults,
 }: {
   internalNavigation?: ReactNode;
   onRequestClose?: () => void;
+  returnTo: URL;
   searchInput: ReactNode;
   searchResults?: ReactNode;
 }) => {
@@ -106,7 +110,13 @@ export const SettingsSidebar = ({
     useSettingsTeam();
   const { data: session } = authClient.useSession();
   const hasResolvedTeam = team !== undefined && !isTeamPending;
+  const returnSearch = defaultParseSearch(returnTo.search);
+  const backToConsole = returnTo.pathname === "/console";
+  const backLabel = backToConsole ? "Back to Console" : "Back to mail";
   const warmBackToMail = () => {
+    if (backToConsole) {
+      return;
+    }
     void warmInboxDestination({
       from,
       isSandboxMode: preview !== null,
@@ -176,16 +186,36 @@ export const SettingsSidebar = ({
       header={
         <>
           <SidebarNavItem
-            entry={{ icon: ArrowLeft01Icon, label: "Back to mail" }}
+            entry={{ icon: ArrowLeft01Icon, label: backLabel }}
             nativeButton={false}
             onFocus={warmBackToMail}
             onMouseEnter={warmBackToMail}
             onPointerDown={warmBackToMail}
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
             role="link"
-            render={<Link to={from} />}
+            render={
+              backToConsole ? (
+                <Link
+                  search={
+                    consoleSearchSchema.safeParse(returnSearch).data ?? {}
+                  }
+                  to="/console"
+                />
+              ) : (
+                <Link
+                  search={
+                    isWorkspaceStart(returnTo.search)
+                      ? { open: "mail" }
+                      : (mailboxSearchSchema.safeParse(returnSearch).data ?? {
+                          open: "mail",
+                        })
+                  }
+                  to="/"
+                />
+              )
+            }
           >
-            Back to mail
+            {backLabel}
           </SidebarNavItem>
           {onRequestClose && (
             <IconButtonTooltip label="Close settings menu">
@@ -252,6 +282,7 @@ export const SettingsSidebar = ({
                       <Link
                         search={(previous) => ({
                           ...previous,
+                          agentKeyId: "",
                           domainId: "",
                           mailboxId: "",
                           mailboxView: "list",
@@ -273,6 +304,7 @@ export const SettingsSidebar = ({
                 <DropdownMenuItem
                   nativeButton={false}
                   onSelect={onRequestClose}
+                  variant="subtle-link"
                   render={
                     <Link
                       search={(previous) => ({

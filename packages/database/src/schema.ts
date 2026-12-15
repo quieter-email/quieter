@@ -190,6 +190,7 @@ export type ManagedMailRuleBackfillStatus =
   | "running";
 export type ManagedMailRuleMatchMode = "all" | "any";
 export type ManagedMailHeader = {
+  dmarcPassed?: true;
   name: string;
   source?: "envelope";
   value: string;
@@ -212,6 +213,8 @@ export type OrganizationMailUsageAlertTarget =
 export type OrganizationMailUsageDirection = "inbound" | "outbound";
 
 export type MailSendSnapshot = {
+  agentCredentialId?: string;
+  agentRecipientCount?: number;
   followUpReminder?: FollowUpReminderIntent;
   actorUserId?: string;
   rawSizeBytes: number;
@@ -398,6 +401,7 @@ export const user = pgTable("user", {
   defaultOrganizationProvisioned: boolean("defaultOrganizationProvisioned")
     .notNull()
     .default(false),
+  defaultWorkspace: text("defaultWorkspace").$type<"mail" | "console">(),
   email: text("email").notNull().unique(),
   emailVerified: boolean("emailVerified").notNull(),
   id: text("id").primaryKey(),
@@ -407,6 +411,7 @@ export const user = pgTable("user", {
   ).$type<MailboxSwitcherOrder>(),
   name: text("name").notNull(),
   onboardingCompletedAt: timestamp("onboardingCompletedAt"),
+  showWorkspaceShortcut: boolean("showWorkspaceShortcut"),
   termsAcceptedAt: timestamp("termsAcceptedAt"),
   termsAcceptedVersion: text("termsAcceptedVersion"),
   timeFormat: text("timeFormat").$type<"12h" | "24h">(),
@@ -719,6 +724,29 @@ export const mailbox = pgTable(
     index("mailbox_organization_id_idx").on(table.organizationId),
     index("mailbox_division_id_idx").on(table.divisionId),
     unique("mailbox_email_address_unique").on(table.emailAddress),
+  ]
+);
+
+export const profilePicture = pgTable(
+  "profilePicture",
+  {
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .unique()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    objectId: text("image").notNull(),
+    organizationId: text("organizationId")
+      .unique()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text("userId")
+      .unique()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    check(
+      "profile_picture_owner_check",
+      sql`num_nonnulls(${table.mailboxId}, ${table.organizationId}, ${table.userId}) = 1`
+    ),
   ]
 );
 
@@ -1419,6 +1447,7 @@ export const gmailMessageWork = pgTable(
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),
+    newMailProcessedAt: timestamp("newMailProcessedAt"),
     notificationReceivedAt: timestamp("notificationReceivedAt"),
     position: integer("position").notNull().default(0),
     priorityAt: timestamp("priorityAt").notNull(),
@@ -4358,6 +4387,7 @@ export const gmailComposeOperation = pgTable(
     response: jsonb("response").$type<{
       id: string;
       messageId?: string;
+      sealedSnippetSource?: string;
       threadId?: string;
     }>(),
     status: text("status")
@@ -4473,6 +4503,9 @@ export const organizationMailSendIdempotency = pgTable(
       table.organizationId,
       table.createdAt
     ),
+    index("organization_mail_send_agent_budget_idx")
+      .on(table.organizationId, table.attemptedAt)
+      .where(sql`${table.snapshot}->>'agentRecipientCount' is not null`),
     index("organization_mail_send_transactional_provider_idx")
       .on(table.organizationId, sql`(${table.response}->>'messageId')`)
       .where(
@@ -5351,8 +5384,231 @@ export const managementReadAuditEvent = pgTable(
   ]
 );
 
+export const agentCredential = pgTable(
+  "agentCredential",
+  {
+    allowPlatform: boolean("allowPlatform"),
+    canSend: boolean("canSend").notNull().default(false),
+    createdAt: timestamp("createdAt").notNull(),
+    domainIds: jsonb("domainIds").$type<string[]>().notNull(),
+    expiresAt: timestamp("expiresAt"),
+    id: text("id").primaryKey(),
+    keyHash: text("keyHash").unique(),
+    memberId: text("memberId").references(() => member.id, {
+      onDelete: "set null",
+    }),
+    name: text("name").notNull(),
+    operationId: text("operationId"),
+    organizationId: text("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    requestHash: text("requestHash"),
+    revokedAt: timestamp("revokedAt"),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    uniqueIndex("agent_credential_operation_unique").on(
+      table.organizationId,
+      table.userId,
+      table.operationId
+    ),
+    index("agent_credential_owner_idx").on(table.organizationId, table.userId),
+    index("agent_credential_member_idx").on(table.memberId),
+  ]
+);
+
+export const agentInbox = pgTable(
+  "agentInbox",
+  {
+    createdAt: timestamp("createdAt").notNull(),
+    credentialId: text("credentialId").notNull(),
+    domainId: text("domainId"),
+    emailAddress: text("emailAddress").unique(),
+    expiresAt: timestamp("expiresAt"),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .unique()
+      .references(() => mailbox.id, { onDelete: "set null" }),
+    operationId: text("operationId").notNull(),
+    organizationId: text("organizationId").notNull(),
+    requestHash: text("requestHash").notNull(),
+    retiredAt: timestamp("retiredAt"),
+  },
+  (table) => [
+    check(
+      "agent_inbox_reservation_check",
+      sql`${table.emailAddress} is not null or (${table.mailboxId} is null and ${table.domainId} is not null)`
+    ),
+    unique("agent_inbox_operation_unique").on(
+      table.credentialId,
+      table.operationId
+    ),
+    index("agent_inbox_org_created_idx").on(
+      table.organizationId,
+      table.createdAt
+    ),
+  ]
+);
+
+export type MailWebhookFields = {
+  attachments: boolean;
+  body: boolean;
+  link: boolean;
+  sender: boolean;
+  subject: boolean;
+};
+
+export const mailWebhook = pgTable(
+  "mailWebhook",
+  {
+    createdAt: timestamp("createdAt").notNull(),
+    encryptedUrl: text("encryptedUrl").notNull(),
+    failed: boolean("failed").notNull().default(false),
+    fields: jsonb("fields").$type<MailWebhookFields>().notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<"discord" | "slack">().notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    unique("mail_webhook_destination").on(table.mailboxId, table.provider),
+    index("mail_webhook_user_idx").on(table.userId),
+    check(
+      "mail_webhook_provider_check",
+      sql`${table.provider} in ('slack', 'discord')`
+    ),
+  ]
+);
+
+export const mailWebhookDelivery = pgTable(
+  "mailWebhookDelivery",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: timestamp("createdAt").notNull(),
+    dueAt: timestamp("dueAt"),
+    messageId: text("messageId").notNull(),
+    webhookId: text("webhookId")
+      .notNull()
+      .references(() => mailWebhook.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.webhookId, table.messageId] }),
+    index("mail_webhook_pending_idx")
+      .on(table.webhookId, table.dueAt)
+      .where(sql`${table.dueAt} is not null`),
+    index("mail_webhook_retention_idx").on(table.createdAt),
+  ]
+);
+
+export const agentWebhook = pgTable(
+  "agentWebhook",
+  {
+    createdAt: timestamp("createdAt").notNull(),
+    credentialId: text("credentialId")
+      .notNull()
+      .references(() => agentCredential.id, { onDelete: "cascade" }),
+    encryptedEndpoint: text("encryptedEndpoint").notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .unique()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    skippedEvents: integer("skippedEvents"),
+  },
+  (table) => [index("agent_webhook_credential_idx").on(table.credentialId)]
+);
+
+export const agentWebhookDelivery = pgTable(
+  "agentWebhookDelivery",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    dueAt: timestamp("dueAt").notNull(),
+    id: text("id").primaryKey(),
+    messageId: text("messageId")
+      .notNull()
+      .references(() => managedMailMessage.id, { onDelete: "cascade" }),
+    webhookId: text("webhookId")
+      .notNull()
+      .references(() => agentWebhook.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    unique("agent_webhook_delivery_unique").on(
+      table.webhookId,
+      table.messageId
+    ),
+    index("agent_webhook_delivery_due_idx").on(table.dueAt),
+    index("agent_webhook_delivery_head_idx").on(
+      table.webhookId,
+      table.dueAt,
+      table.id
+    ),
+    index("agent_webhook_delivery_message_idx").on(table.messageId),
+  ]
+);
+
+export const mcpEventSubscription = pgTable(
+  "mcpEventSubscription",
+  {
+    consentId: text("consentId")
+      .notNull()
+      .references(() => oauthConsent.id, { onDelete: "cascade" }),
+    createdAt: timestamp("createdAt").notNull(),
+    encryptedEndpoint: text("encryptedEndpoint").notNull(),
+    expiresAt: timestamp("expiresAt"),
+    id: text("id").primaryKey(),
+    lastFailureAt: timestamp("lastFailureAt"),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    verifiedAt: timestamp("verifiedAt").notNull(),
+  },
+  (table) => [
+    index("mcp_event_consent_idx").on(table.consentId),
+    index("mcp_event_mailbox_idx").on(table.mailboxId),
+    index("mcp_event_expiry_idx").on(table.expiresAt),
+  ]
+);
+
+export const mcpEventDelivery = pgTable(
+  "mcpEventDelivery",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    dueAt: timestamp("dueAt").notNull(),
+    id: text("id").primaryKey(),
+    messageId: text("messageId").notNull(),
+    queuedAt: timestamp("queuedAt"),
+    receivedAt: timestamp("receivedAt").notNull(),
+    subscriptionId: text("subscriptionId")
+      .notNull()
+      .references(() => mcpEventSubscription.id, { onDelete: "cascade" }),
+    threadId: text("threadId").notNull(),
+  },
+  (table) => [
+    unique("mcp_event_message_unique").on(
+      table.subscriptionId,
+      table.messageId
+    ),
+    index("mcp_event_head_idx").on(
+      table.subscriptionId,
+      table.attempts.desc(),
+      table.dueAt,
+      table.id
+    ),
+  ]
+);
+
 export const tables = {
   account,
+  agentCredential,
+  agentInbox,
+  agentWebhook,
+  agentWebhookDelivery,
   aiGeneratedMailBody,
   aiMemory,
   aiMemoryChangeSet,
@@ -5398,6 +5654,8 @@ export const tables = {
   mailSnippet,
   mailSnooze,
   mailSnoozeOperation,
+  mailWebhook,
+  mailWebhookDelivery,
   mailbox,
   mailboxAction,
   mailboxActionExternalEffect,
@@ -5428,6 +5686,8 @@ export const tables = {
   managedMailRuleRun,
   managedMailboxImapSettings,
   managementReadAuditEvent,
+  mcpEventDelivery,
+  mcpEventSubscription,
   member,
   oauthAccessToken,
   oauthClient,

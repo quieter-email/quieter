@@ -84,7 +84,10 @@ export const mergeMessagePreservingLoadedDetails = (
   inlineImages: syncedMessage.inlineImages ?? currentMessage.inlineImages,
   isImportant: syncedMessage.isImportant ?? currentMessage.isImportant,
   senderAvatarUrls:
-    syncedMessage.senderAvatarUrls ?? currentMessage.senderAvatarUrls,
+    syncedMessage.senderAvatarUrls ??
+    (currentMessage.senderAvatarUrls?.pictureId
+      ? undefined
+      : currentMessage.senderAvatarUrls),
   snooze: syncedMessage.snooze ?? currentMessage.snooze,
   threadAttachmentCount:
     syncedMessage.threadAttachmentCount ?? currentMessage.threadAttachmentCount,
@@ -107,11 +110,16 @@ export const mergeMessagePreservingLoadedDetails = (
   unsubscribeKey: syncedMessage.unsubscribeKey ?? currentMessage.unsubscribeKey,
   unsubscribeMailto:
     syncedMessage.unsubscribeMailto ?? currentMessage.unsubscribeMailto,
+  unsubscribeOneClick:
+    syncedMessage.unsubscribeOneClick ?? currentMessage.unsubscribeOneClick,
   unsubscribeStatus:
     currentMessage.unsubscribeStatus === "requested"
       ? "requested"
       : syncedMessage.unsubscribeStatus,
-  unsubscribeUrl: syncedMessage.unsubscribeUrl ?? currentMessage.unsubscribeUrl,
+  unsubscribeUrl:
+    syncedMessage.unsubscribeOneClick === true
+      ? undefined
+      : (syncedMessage.unsubscribeUrl ?? currentMessage.unsubscribeUrl),
 });
 
 export const mergeRefreshedMailboxPagesIntoQueryData = (

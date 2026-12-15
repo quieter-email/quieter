@@ -10,9 +10,11 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { bindMailCache } from "@quieter/app/lib/mail-cache-lifecycle";
 import { disposeMailMutations } from "@quieter/app/lib/mail-mutations";
 import { useMailUpdates } from "@quieter/app/lib/mail-updates";
+import { bindPreviewSession } from "@quieter/app/lib/preview-session";
 import {
   clearQueryPersistence,
   expectQueryPersistence,
+  revokePersistedMailboxManifest,
   restoreWarmWorkspaceQueries,
   setQueryPersistenceUser,
 } from "@quieter/app/lib/query-persister";
@@ -26,10 +28,15 @@ import {
   syncAuthorizedSessionUser,
 } from "@quieter/app/session-user";
 import type { SessionUser } from "@quieter/app/session-user";
+import { isNonTransientClientError } from "@quieter/orpc-client/client-errors";
 import { orpcQueryDefaults } from "@quieter/orpc-client/query";
 import { LinkButton } from "@quieter/ui/button";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryCache,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PropsWithChildren } from "react";
@@ -53,7 +60,24 @@ const SessionQueryProvider = ({
   // The client is owned for this provider lifetime and is never replaced by a setter.
   // oxlint-disable-next-line react/hook-use-state
   const [queryClient] = useState(() => {
-    const client = new QueryClient({ defaultOptions: orpcQueryDefaults });
+    const client = new QueryClient({
+      defaultOptions: orpcQueryDefaults,
+      queryCache: new QueryCache({
+        onError(error, query) {
+          if (
+            query.meta?.clearOnAccessLoss === true &&
+            isNonTransientClientError(error)
+          ) {
+            if (query.queryKey[0] === "mailboxes") {
+              revokePersistedMailboxManifest(client, query.queryHash);
+            }
+            // A later network error replaces the denial, but must never restore denied data.
+            query.setState({ data: undefined, dataUpdatedAt: 0 });
+          }
+        },
+      }),
+    });
+    bindPreviewSession(client, sessionId);
     if (userId && !sessionUnresolved) {
       expectQueryPersistence(client);
     }
@@ -207,16 +231,16 @@ export const AppProviders = ({
         skipWarmRestore={initialUser?.needsOnboarding === true && !liveUserId}
         userId={userId}
       >
-        <AccountDateTimeProvider userId={userId}>
-          <KeyboardShortcutsProvider>
-            <MailtoProtocolHandler />
-            <AuthorizedSessionContext
-              value={
-                userId && sessionId && !sessionUnresolved
-                  ? { kind: "authorized", sessionId, userId }
-                  : { kind: "unavailable" }
-              }
-            >
+        <AuthorizedSessionContext
+          value={
+            userId && sessionId && !sessionUnresolved
+              ? { kind: "authorized", sessionId, userId }
+              : { kind: "unavailable" }
+          }
+        >
+          <AccountDateTimeProvider userId={userId}>
+            <KeyboardShortcutsProvider>
+              <MailtoProtocolHandler />
               {initialUser === undefined || initialUser.id === userId ? (
                 children
               ) : (
@@ -230,9 +254,9 @@ export const AppProviders = ({
                   </LinkButton>
                 </main>
               )}
-            </AuthorizedSessionContext>
-          </KeyboardShortcutsProvider>
-        </AccountDateTimeProvider>
+            </KeyboardShortcutsProvider>
+          </AccountDateTimeProvider>
+        </AuthorizedSessionContext>
       </SessionQueryProvider>
     </HotkeysProvider>
   );

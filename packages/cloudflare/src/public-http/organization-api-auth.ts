@@ -2,6 +2,7 @@ import {
   ORGANIZATION_API_KEY_CONFIG_ID,
   ORGANIZATION_API_KEY_RATE_LIMIT,
 } from "@quieter/auth/organization-api-key";
+import { readApiBearerToken } from "@quieter/mail/public-api";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import { tooManyApiRequests } from "@quieter/orpc/http-rate-limits";
 
@@ -20,9 +21,7 @@ export const authorizeOrganizationApiKey = async (
   request: Request,
   options: { checkBilling?: boolean } = {}
 ): Promise<{ organizationId: string } | Response> => {
-  const apiKey = /^Bearer +(?<key>\S+)$/iu.exec(
-    request.headers.get("authorization")?.trim() ?? ""
-  )?.groups?.key;
+  const apiKey = readApiBearerToken(request.headers);
   if (apiKey === undefined) {
     return unauthorized();
   }

@@ -5,6 +5,7 @@ export const ORGANIZATION_SETTINGS_VIEWS = [
   "divisions",
   "domains",
   "api-keys",
+  "agent-inboxes",
   "suppressions",
   "delivery",
   "billing",

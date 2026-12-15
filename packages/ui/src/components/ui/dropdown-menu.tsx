@@ -217,6 +217,7 @@ type DropdownMenuItemProps = Omit<
   closeOnSelect?: boolean;
   onSelect?: (event: MouseEvent<HTMLElement>) => void;
   tone?: "default" | "destructive";
+  variant?: "default" | "subtle-link";
 };
 
 export const DropdownMenuItem = ({
@@ -224,6 +225,7 @@ export const DropdownMenuItem = ({
   closeOnSelect = true,
   onSelect,
   tone = "default",
+  variant = "default",
   ...props
 }: DropdownMenuItemProps) => {
   const size = useContext(DropdownMenuDensityContext);
@@ -235,6 +237,8 @@ export const DropdownMenuItem = ({
         { [menuCompactItemClassName]: size === "compact" },
         {
           "text-destructive": tone === "destructive",
+          "underline-offset-2 data-highlighted:bg-transparent data-highlighted:underline":
+            variant === "subtle-link",
         },
         className
       )}

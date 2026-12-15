@@ -14,19 +14,30 @@ if (
     "memory",
     "semantic-index",
     "actions",
+    "agent-webhook",
+    "mail-webhooks",
+    "mcp-event",
     "reminders",
     "scheduled-send",
     "snooze",
   ].includes(action)
 ) {
   throw new Error(
-    "Use dev:trigger health, maintenance, mail-recovery, mail-dispatch, bulk-mail-jobs, importance, memory, semantic-index <user-id> <mailbox-id> <memory|chat|mail>, actions, reminders, scheduled-send, or snooze."
+    "Use dev:trigger health, maintenance, mail-recovery, mail-dispatch, bulk-mail-jobs, importance, memory, semantic-index <user-id> <mailbox-id> <memory|chat|mail>, actions, mail-webhooks <mailbox-id> [204|410|503], agent-webhook <mailbox-id> [204|410|503], mcp-event <mailbox-id> [204|410|503], reminders, scheduled-send, or snooze."
   );
 }
 const workerOrigin = new URL(
   serverEnv.MAIL_UPDATES_URL ?? "ws://127.0.0.1:8787/mail/live"
 ).origin.replace(/^ws/u, "http");
 const response = await fetch(`${workerOrigin}/__dev/${action}`, {
+  ...(["agent-webhook", "mail-webhooks", "mcp-event"].includes(action)
+    ? {
+        body: JSON.stringify({
+          mailboxId: process.argv[3],
+          status: Number(process.argv[4] ?? 204),
+        }),
+      }
+    : {}),
   ...(action === "semantic-index"
     ? {
         body: JSON.stringify({

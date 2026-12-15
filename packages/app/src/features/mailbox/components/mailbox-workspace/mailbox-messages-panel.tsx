@@ -36,13 +36,7 @@ import {
   WorkspaceSection,
 } from "@quieter/ui/workspace-section";
 import { useRouter } from "@tanstack/react-router";
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import type { MailReader } from "./use-mail-reading";
@@ -101,7 +95,6 @@ export const MailboxMessagesPanel = ({
   const onePanelDesktop =
     mailLayout === "one-panel" ||
     reader?.focused === true ||
-    reader?.replyQueue === true ||
     reader?.proofOpen === true;
   const bulkJobId = useMailboxBulkJobId() ?? null;
   const messageId = useMailboxMessageId() ?? null;
@@ -161,10 +154,7 @@ export const MailboxMessagesPanel = ({
   }, [isMessageRouteOpen, selectedMessage, selectedThreadError]);
 
   useEffect(() => {
-    // The reply queue advances past a missing source. Rewriting the route to
-    // a surviving message here would race that navigation.
     if (
-      reader?.replyQueue !== true &&
       messageId !== null &&
       selectedThreadError === null &&
       selectedMessage !== null &&
@@ -178,74 +168,13 @@ export const MailboxMessagesPanel = ({
         { replace: true }
       );
     }
-  }, [
-    messageId,
-    reader?.replyQueue,
-    selectedMessage,
-    selectedThreadError,
-    setMailboxSearch,
-  ]);
-
-  const queue = reader?.queue;
-  const position =
-    queue?.findIndex((entry) => entry.threadId === threadId) ?? -1;
-  const currentEntry = queue?.[position];
-  const queueActionPending =
-    !!currentEntry &&
-    pendingActions.isThreadActionPending(currentEntry.threadId);
-  const finishQueueEntry = async (sent = false) => {
-    if (
-      !queue ||
-      !currentEntry ||
-      !messageId ||
-      reader?.isQueueCurrent?.() !== true
-    ) {
-      return;
-    }
-    const { search } = router.state.location;
-    if (search.mailboxId !== mailboxId || search.view !== "today") {
-      return;
-    }
-    if (
-      search.messageId !== messageId ||
-      search.threadId !== currentEntry.threadId
-    ) {
-      if (
-        sent &&
-        search.threadId !== currentEntry.threadId &&
-        queue.some((entry) => entry.threadId === search.threadId)
-      ) {
-        reader?.onQueueHandled?.(currentEntry.threadId);
-      }
-      return;
-    }
-    const target =
-      queue.at(position + 1) ?? (position > 0 ? queue.at(0) : undefined);
-    const opened = await openMailboxMessage({
-      mailboxId,
-      messageId: target?.anchorMessage.id ?? null,
-      threadId: target?.threadId ?? null,
-      view: "today",
-    });
-    if (!opened || !reader.isQueueCurrent()) {
-      return;
-    }
-    reader?.onQueueHandled?.(currentEntry.threadId);
-  };
-  const clearUnavailableMessage = useEffectEvent(() => {
-    if (reader?.queue) {
-      void finishQueueEntry();
-    } else {
-      void setMailboxSearch({ messageId: null, threadId: null });
-    }
-  });
+  }, [messageId, selectedMessage, selectedThreadError, setMailboxSearch]);
 
   useLayoutEffect(() => {
     if (
       activeMailbox === "drafts" ||
       (messageId?.trim() ?? "") === "" ||
       messagesPending ||
-      queueActionPending ||
       !hasMessagePages ||
       selectedThreadError !== null ||
       selectedMessage
@@ -253,15 +182,15 @@ export const MailboxMessagesPanel = ({
       return;
     }
 
-    clearUnavailableMessage();
+    void setMailboxSearch({ messageId: null, threadId: null });
   }, [
     activeMailbox,
     hasMessagePages,
     messageId,
     messagesPending,
-    queueActionPending,
     selectedMessage,
     selectedThreadError,
+    setMailboxSearch,
   ]);
 
   const openDraft = (message: MessageListItem) => {
@@ -403,6 +332,7 @@ export const MailboxMessagesPanel = ({
 
   const renderDetail = (navigation: ReaderNavigation) => (
     <WorkspaceSection
+      data-mail-reader
       className={cn({
         flex: isMessageRouteOpen,
         hidden: !isMessageRouteOpen,
@@ -441,23 +371,12 @@ export const MailboxMessagesPanel = ({
           reader={
             reader && {
               ...reader,
-              onHandled: reader.queue
-                ? () => {
-                    void finishQueueEntry();
-                  }
-                : undefined,
-              onSent: reader.queue
-                ? () => {
-                    void finishQueueEntry(true);
-                  }
-                : undefined,
               ...navigation,
             }
           }
           showDesktopBack={
             mailLayout === "one-panel" &&
             reader?.focused !== true &&
-            reader?.replyQueue !== true &&
             reader?.proofOpen !== true
           }
           activeMailbox={activeMailbox}
@@ -481,10 +400,7 @@ export const MailboxMessagesPanel = ({
             setShouldFocusMessageView(false);
             onFocusRequestComplete?.();
           }}
-          selectedMessage={
-            selectedMessage ??
-            (queueActionPending ? (currentEntry?.anchorMessage ?? null) : null)
-          }
+          selectedMessage={selectedMessage}
         />
       ) : null}
       {!isMessageRouteOpen && activeMailbox !== "drafts" ? (
@@ -502,27 +418,9 @@ export const MailboxMessagesPanel = ({
   if (detailOnly) {
     return renderDetail(reader ?? {});
   }
-  const queueStep = (offset: 1 | -1) => {
-    const target = queue?.[position + offset];
-    return target && currentEntry
-      ? () => {
-          void activateMessage(target.anchorMessage.id, target.threadId);
-        }
-      : undefined;
-  };
   return (
     <MessageList
       renderDetail={renderDetail}
-      queueNavigation={
-        queue
-          ? {
-              onNext: queueStep(1),
-              onPrevious: queueStep(-1),
-              position: position < 0 ? undefined : position + 1,
-              total: queue.length,
-            }
-          : undefined
-      }
       searchHandle={searchHandle}
       focusedBulkJobId={bulkJobId}
       headerAddon={headerAddon}

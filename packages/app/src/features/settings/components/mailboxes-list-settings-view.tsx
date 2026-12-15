@@ -1,6 +1,10 @@
 "use client";
 
-import { Add01Icon, MailSetting01Icon } from "@hugeicons/core-free-icons";
+import {
+  Add01Icon,
+  ArrowRight02Icon,
+  MailSetting01Icon,
+} from "@hugeicons/core-free-icons";
 import {
   getMailboxDisplayTitle,
   getProviderLabel,
@@ -17,23 +21,25 @@ import {
   SettingsLoadingState,
   SettingsNavigationRow,
   SettingsPageHeader,
+  SettingsRow,
   settingsSurfaceVariants,
   SettingsRows,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { prefetchMailboxSettingsDetail } from "@quieter/app/features/settings/components/settings-prefetch";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
-import { settingsDestinationSearch } from "@quieter/app/features/settings/domain/settings-destination";
 import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
-import { Button } from "@quieter/ui/button";
+import { Button, LinkButton } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Pill } from "@quieter/ui/pill";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+
+import { useMailboxRoute } from "./use-mailbox-route";
 
 type MailboxGroup = RouterOutputs["mail"]["listMailboxes"]["groups"][number];
 type AdminMailbox =
@@ -169,7 +175,8 @@ export const MailboxesListSettingsView = ({
 }: {
   onNavigateToMailbox: (mailboxId: string) => Promise<void>;
 }) => {
-  const navigate = useNavigate({ from: "/settings" });
+  const navigate = useNavigate();
+  const { inConsole, mailboxLink } = useMailboxRoute();
   const queryClient = useQueryClient();
   const {
     data: mailboxesData,
@@ -196,11 +203,15 @@ export const MailboxesListSettingsView = ({
     }),
     enabled: canAdminister,
   });
-  const groups = (mailboxesData?.groups ?? []).filter(
-    (group) =>
-      (group.organizationId === teamId || group.kind === "unassigned") &&
-      group.mailboxes.length > 0
-  );
+  const groups = (mailboxesData?.groups ?? []).flatMap((group) => {
+    if (group.organizationId !== teamId && group.kind !== "unassigned") {
+      return [];
+    }
+    const mailboxes = group.mailboxes.filter(
+      (mailbox) => mailbox.provider !== "api"
+    );
+    return mailboxes.length > 0 ? [{ ...group, mailboxes }] : [];
+  });
   const accessibleIds = new Set(
     groups.flatMap((group) => group.mailboxes.map((record) => record.id))
   );
@@ -244,16 +255,9 @@ export const MailboxesListSettingsView = ({
         action={
           <Button
             onClick={() => {
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  mailboxId: "",
-                  mailboxView: "add",
-                  organizationId: teamId,
-                  tab: "mailboxes",
-                }),
-                to: ".",
-              });
+              void navigate(
+                mailboxLink({ mailboxView: "add", organizationId: teamId })
+              );
             }}
             size="sm"
             type="button"
@@ -264,25 +268,41 @@ export const MailboxesListSettingsView = ({
         }
         title="Mailboxes"
       >
-        Each mailbox is visible only to the people who have access to it.
+        Manage your private mailboxes and the team mailboxes you can access.
       </SettingsPageHeader>
 
+      <SettingsSection title="Your mailboxes">
+        {renderMailboxSection()}
+      </SettingsSection>
+      {!inConsole && team !== undefined && (
+        <SettingsRows>
+          <SettingsRow
+            title="Transactional email"
+            action={
+              <LinkButton
+                search={{ organizationId: teamId }}
+                size="sm"
+                to="/console"
+                variant="subtle-link"
+              >
+                Open Console
+                <Icon aria-hidden icon={ArrowRight02Icon} />
+              </LinkButton>
+            }
+          >
+            Send email from your app and check delivery in Console.
+          </SettingsRow>
+        </SettingsRows>
+      )}
       <SettingsRows>
         <SettingsNavigationRow
           description="Preferences for team mailboxes that use the team default."
           disabled={teamId === ""}
           icon={<Icon aria-hidden icon={MailSetting01Icon} />}
           onClick={() => {
-            void navigate({
-              search: (previous) => ({
-                ...previous,
-                ...settingsDestinationSearch(
-                  { organizationView: "mailbox-defaults", tab: "organization" },
-                  teamId
-                ),
-              }),
-              to: ".",
-            });
+            void navigate(
+              mailboxLink({ mailboxView: "defaults", organizationId: teamId })
+            );
           }}
           onIntent={() => {
             if (teamId !== "") {
@@ -299,9 +319,6 @@ export const MailboxesListSettingsView = ({
         />
       </SettingsRows>
 
-      <SettingsSection title="Your mailboxes">
-        {renderMailboxSection()}
-      </SettingsSection>
       {canAdminister && (administration.isError || adminOnly.length > 0) && (
         <SettingsSection
           title="Team administration"

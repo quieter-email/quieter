@@ -28,6 +28,7 @@ import type {
   MailboxLabel,
   MailboxLabelColor,
 } from "@quieter/mail/mailbox-organization";
+import type { RouterOutputs } from "@quieter/orpc";
 import type { QueryClient } from "@tanstack/react-query";
 
 export { DEMO_MANAGED_MAILBOX_ID } from "@quieter/app/lib/sandbox-mailbox";
@@ -46,6 +47,8 @@ const DEMO_MANAGED_LABEL_ID_SET = new Set<string>(
 );
 
 type ManagedDemoMailState = {
+  snippets?: RouterOutputs["mailSnippets"]["list"]["snippets"];
+  rules?: RouterOutputs["mail"]["listManagedRules"];
   snoozes?: Partial<Record<string, DemoSnoozeSchedule>>;
   labels: ManagedDemoLabel[];
   messages: MessageListItem[];
@@ -231,7 +234,7 @@ const isManagedDemoMailState = (
   );
 };
 
-const readDemoState = (): ManagedDemoMailState => {
+export const readManagedDemoState = (): ManagedDemoMailState => {
   if (typeof window === "undefined") {
     return createInitialDemoState();
   }
@@ -247,7 +250,11 @@ const readDemoState = (): ManagedDemoMailState => {
   }
 
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw, (key, value: unknown) =>
+      (key === "createdAt" || key === "updatedAt") && typeof value === "string"
+        ? new Date(value)
+        : value
+    );
     if (!isManagedDemoMailState(parsed)) {
       throw new Error("Managed demo state version mismatch.");
     }
@@ -262,7 +269,7 @@ const readDemoState = (): ManagedDemoMailState => {
   }
 };
 
-const writeDemoState = (state: ManagedDemoMailState) => {
+export const writeManagedDemoState = (state: ManagedDemoMailState) => {
   if (typeof window === "undefined") {
     return;
   }
@@ -275,7 +282,7 @@ const writeDemoState = (state: ManagedDemoMailState) => {
 const updateDemoState = (
   updater: (state: ManagedDemoMailState) => ManagedDemoMailState
 ) => {
-  writeDemoState(updater(readDemoState()));
+  writeManagedDemoState(updater(readManagedDemoState()));
 };
 
 const invalidateManagedDemoMail = async (queryClient: QueryClient) => {
@@ -303,14 +310,14 @@ const invalidateManagedDemoMail = async (queryClient: QueryClient) => {
 };
 
 const getSortedMessages = () =>
-  readDemoState().messages.toSorted(
+  readManagedDemoState().messages.toSorted(
     (left, right) =>
       Number(new Date(right.internalDate ?? right.date ?? 0)) -
       Number(new Date(left.internalDate ?? right.date ?? 0))
   );
 
 const getUnreadNonSpamCount = () =>
-  readDemoState().messages.filter(
+  readManagedDemoState().messages.filter(
     (message) =>
       isMessageUnread(message) &&
       message.labelIds?.includes(MAILBOX_LABELS.spam) !== true &&
@@ -365,7 +372,7 @@ export const listManagedDemoMessages = ({
   listDemoMail(getSortedMessages(), {
     category,
     historyId: "managed-demo-history",
-    labels: readDemoState().labels,
+    labels: readManagedDemoState().labels,
     maxResults,
     pageToken,
     query,
@@ -374,7 +381,7 @@ export const listManagedDemoMessages = ({
 export const getManagedDemoThread = (threadId: string): ThreadMessagesResult =>
   getDemoMailThread(getSortedMessages(), threadId);
 export const getManagedDemoLabels = (): MailboxLabel[] =>
-  readDemoState().labels.map((label) => ({
+  readManagedDemoState().labels.map((label) => ({
     autoLabel: null,
     color: label.color,
     description: label.description,
@@ -388,7 +395,7 @@ export const getManagedDemoLabels = (): MailboxLabel[] =>
   }));
 
 export const getManagedDemoLabelCounts = () => {
-  const state = readDemoState();
+  const state = readManagedDemoState();
   const counts = new Map<string, Set<string>>();
 
   for (const message of state.messages) {
@@ -407,12 +414,15 @@ export const getManagedDemoLabelCounts = () => {
   }));
 };
 
-export const getManagedDemoRules = (): [] => [];
+export const getManagedDemoRules = () => {
+  const { rules } = readManagedDemoState();
+  return rules ?? [];
+};
 
 export const getManagedDemoMessageInspector = (
   messageId: string
 ): MessageInspectorResult => {
-  const message = readDemoState().messages.find(
+  const message = readManagedDemoState().messages.find(
     (entry) => entry.id === messageId
   );
 

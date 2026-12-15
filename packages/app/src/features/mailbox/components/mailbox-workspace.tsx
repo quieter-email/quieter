@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingPage } from "@quieter/app/components/loading-page";
 import type { RestoreUndoneDraft } from "@quieter/app/features/compose/components/held-send-toast";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { parseMailtoComposeDraft } from "@quieter/app/features/compose/domain/mailto";
@@ -44,6 +45,8 @@ import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import { inboxRouteApi } from "@quieter/app/lib/route-apis";
+import { isWorkspaceStart, resolveWorkspace } from "@quieter/app/route-search";
 import { appRuntime } from "@quieter/app/runtime";
 import { getErrorMessage } from "@quieter/orpc-client/client-errors";
 import { toast } from "@quieter/ui/toast";
@@ -53,7 +56,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { Navigate, useRouter } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 import {
   useContext,
@@ -65,6 +68,7 @@ import {
 
 import { AuthorizedSessionContext } from "../../../components/authorized-session-context";
 import { useMailActionUndo } from "./mail-action-undo";
+import { MessageLinkRedirect } from "./mailbox-workspace/message-link-redirect";
 import {
   isMailboxSupportedByProvider,
   useMailboxCommands,
@@ -72,6 +76,7 @@ import {
 
 type MailboxWorkspaceProps = {
   user: {
+    defaultWorkspace?: "mail" | "console" | null;
     id?: string | null;
     email?: string | null;
     name?: string | null;
@@ -606,7 +611,7 @@ const useMailboxWorkspaceActions = ({
     void setMailboxSearch({
       messageId: null,
       query: normalizedQuery === "" ? null : normalizedQuery,
-      view: view === "today" ? "inbox" : view,
+      view,
     });
   };
 
@@ -639,7 +644,6 @@ const useMailboxWorkspaceActions = ({
     void setMailboxSearch({
       mailbox:
         resolvedView === "all-inboxes" ||
-        resolvedView === "today" ||
         resolvedView === "labels" ||
         resolvedView === "rules" ||
         resolvedView === "actions"
@@ -954,9 +958,7 @@ const MailboxWorkspaceBody = ({
     isComposeMailbox={isComposeMailbox}
     isSnippetMailbox={isSnippetMailbox}
     isManagedDemoMode={isManagedDemoMode}
-    persistComposeDrafts={
-      !isManagedDemoMode && contentProps.selectedMailboxProvider !== "api"
-    }
+    persistComposeDrafts={contentProps.selectedMailboxProvider !== "api"}
     searchQuery={query.trim()}
     currentUserEmail={selectedMailbox?.emailAddress ?? null}
   />
@@ -972,7 +974,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   const { excludedIds } = useUnifiedInboxPreferences(user.id ?? "");
   const session = useContext(AuthorizedSessionContext);
   const {
-    activeMailbox: requestedMailbox,
+    activeMailbox: routeMailbox,
     chatId,
     compose,
     gmailLink,
@@ -1015,6 +1017,23 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     mailboxId,
     queryClient,
   });
+  const linkedMessage = inboxRouteApi.useSearch({
+    select: (search) =>
+      search.mailbox === undefined && search.messageId && search.threadId
+        ? { messageId: search.messageId, threadId: search.threadId }
+        : null,
+    structuralSharing: true,
+  });
+  const requestedMailbox =
+    linkedMessage && selectedMailboxProvider === "api" ? "sent" : routeMailbox;
+  const openConsole =
+    !isSandboxMode &&
+    opensDefaultMailbox &&
+    resolveWorkspace({
+      groups: mailboxGroups,
+      preference: user.defaultWorkspace,
+      search: initialSearch,
+    }) === "console";
   const startupSearch = opensDefaultMailbox
     ? resolveDefaultViewSearch({
         search: initialSearch,
@@ -1023,7 +1042,8 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     : null;
   const isStartupRoute = startupSearch !== null;
   const firstInboxMailboxId =
-    mailboxes.find((mailbox) => mailbox.provider !== "api")?.id ?? null;
+    mailboxes.find((mailbox) => isUnifiedMailboxIncluded(mailbox, [], "inbox"))
+      ?.id ?? null;
   const opensAllInboxes =
     isStartupRoute && defaultMailboxId === null && firstInboxMailboxId !== null;
   const view = opensAllInboxes ? "all-inboxes" : requestedView;
@@ -1063,6 +1083,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     session.kind === "authorized" ? session.sessionId : undefined;
   const writableMailboxes = mailboxes.filter(
     (mailbox) =>
+      !mailbox.archived &&
       mailbox.connectionStatus === "connected" &&
       mailbox.provider !== "api" &&
       mailbox.grantRole !== "reader"
@@ -1074,6 +1095,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   useEffect(() => {
     if (
       !isWorkspaceReady ||
+      openConsole ||
       startupViewAppliedRef.current ||
       startupSearch === null
     ) {
@@ -1127,6 +1149,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     importantMailEnabled,
     isWorkspaceReady,
     newComposeMailboxId,
+    openConsole,
     selectedMailboxId,
     selectedMailboxProvider,
     setMailboxSearch,
@@ -1264,6 +1287,32 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     composeWorkspace;
   if (!hasAuthorizedSession) {
     return null;
+  }
+
+  if (linkedMessage && mailboxId && selectedMailboxId === mailboxId) {
+    return (
+      <MessageLinkRedirect
+        mailboxId={mailboxId}
+        {...linkedMessage}
+        sentOnly={selectedMailboxProvider === "api"}
+      />
+    );
+  }
+
+  if (openConsole) {
+    return isWorkspaceReady ? (
+      <Navigate replace to="/console" />
+    ) : (
+      <LoadingPage />
+    );
+  }
+  if (
+    isStartupRoute &&
+    mailboxesQuery.isPending &&
+    !user.defaultWorkspace &&
+    isWorkspaceStart(initialSearch)
+  ) {
+    return <LoadingPage />;
   }
 
   return (

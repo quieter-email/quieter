@@ -3,8 +3,10 @@
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import type { ComposeDialogController } from "@quieter/app/features/compose/components/use-compose-dialog-controller";
 import {
+  dedupeAddresses,
   extractMailAddress,
   findInvalidMailAddresses,
+  formatInvalidMailAddressMessage,
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
 import { parseSender } from "@quieter/mail/thread-list";
@@ -17,6 +19,7 @@ import {
 } from "@quieter/ui/composer-chrome";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
+import { toast } from "@quieter/ui/toast";
 import type { ComponentProps, ReactNode } from "react";
 import { useRef, useState } from "react";
 
@@ -34,21 +37,28 @@ type RecipientFieldName = "bcc" | "cc" | "to";
 const recipientFieldNames = ["to", "cc", "bcc"] as const;
 
 const RecipientInput = ({
+  error,
   inline,
+  label,
   onValueChange,
   otherFields,
   suggestionScope,
+  trailing,
   value,
   ...props
 }: Pick<
   ComponentProps<typeof AutocompleteField>,
-  "aria-invalid" | "disabled" | "onBlur" | "placeholder" | "value"
-> & {
-  inline?: boolean;
-  onValueChange: (value: string) => void;
-  otherFields: readonly string[];
-  suggestionScope: RecipientSuggestionScope | null;
-}) => {
+  "disabled" | "onBlur" | "placeholder" | "value"
+> &
+  Pick<
+    ComponentProps<typeof ComposerFieldRow>,
+    "error" | "label" | "trailing"
+  > & {
+    inline?: boolean;
+    onValueChange: (value: string) => void;
+    otherFields: readonly string[];
+    suggestionScope: RecipientSuggestionScope | null;
+  }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [editingRecipients, setEditingRecipients] = useState(false);
   const [editing, setEditing] = useState<{
@@ -62,10 +72,15 @@ const RecipientInput = ({
   } | null>(null);
   const entries = splitMailAddressList(value);
   const lastEntry = entries.at(-1) ?? "";
-  const savedInput =
-    findInvalidMailAddresses(lastEntry).length > 0 ? lastEntry : "";
-  const input = editing?.value === value ? editing.input : savedInput;
+  const invalidEntries = findInvalidMailAddresses(value);
+  const savedInput = invalidEntries.includes(lastEntry) ? lastEntry : "";
+  const typedInput = editing?.value === value ? editing.input : null;
+  const input = typedInput ?? savedInput;
   const recipients = input.trim() ? entries.slice(0, -1) : entries;
+  const visibleErrors =
+    typedInput?.trim() && savedInput
+      ? invalidEntries.slice(0, -1)
+      : invalidEntries;
   // A value or scope that changed underneath the caret closes the list.
   const completion =
     active &&
@@ -97,6 +112,19 @@ const RecipientInput = ({
     }
     return nextValue;
   };
+  const addRecipients = (additions: string[], nextInput: string) => {
+    if (additions.length === 0) {
+      return update(recipients, nextInput);
+    }
+    const fresh = dedupeAddresses(additions, [
+      ...recipients,
+      ...otherFields.flatMap(splitMailAddressList),
+    ]);
+    if (fresh.length !== additions.length) {
+      toast("Skipped recipients already in To, Cc or Bcc.");
+    }
+    return update([...recipients, ...fresh], nextInput);
+  };
   const removeRecipient = (index: number) => {
     dismiss();
     inputRef.current?.focus();
@@ -110,8 +138,26 @@ const RecipientInput = ({
     if (pending.length === 0 || findInvalidMailAddresses(input).length > 0) {
       return false;
     }
-    update([...recipients, ...pending], "");
+    addRecipients(pending, "");
     return true;
+  };
+  const finishInput = () => {
+    dismiss();
+    if (!commitInput()) {
+      setEditing(null);
+    }
+  };
+  const renderRow = (children: ReactNode) => {
+    const message =
+      error ??
+      (visibleErrors.length
+        ? formatInvalidMailAddressMessage(visibleErrors)
+        : undefined);
+    return (
+      <ComposerFieldRow error={message} label={label} trailing={trailing}>
+        {children}
+      </ComposerFieldRow>
+    );
   };
 
   const [onlyRecipient] = recipients;
@@ -121,12 +167,12 @@ const RecipientInput = ({
     !input &&
     recipients.length === 1 &&
     onlyRecipient &&
-    !findInvalidMailAddresses(onlyRecipient).length
+    invalidEntries.length === 0
   ) {
     const address = extractMailAddress(onlyRecipient);
     const name =
       address === onlyRecipient ? undefined : parseSender(onlyRecipient).name;
-    return (
+    return renderRow(
       <div className="flex min-w-0 flex-1 items-center gap-1">
         <Button
           aria-label={`Edit recipients, ${onlyRecipient}`}
@@ -155,10 +201,10 @@ const RecipientInput = ({
     );
   }
 
-  return (
+  return renderRow(
     <ComposerInputGroup>
       {recipients.map((recipient, index) => {
-        const invalid = findInvalidMailAddresses(recipient).length > 0;
+        const invalid = invalidEntries.includes(recipient);
         const address = invalid ? recipient : extractMailAddress(recipient);
         const name = address === recipient ? "" : parseSender(recipient).name;
         return (
@@ -178,13 +224,13 @@ const RecipientInput = ({
       })}
       <AutocompleteField
         {...props}
+        aria-invalid={!!error || visibleErrors.length > 0}
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- Focus the input when the recipient summary is opened.
         autoFocus={editingRecipients}
         chrome="composer-token"
         inputRef={inputRef}
         onBlur={(event) => {
-          dismiss();
-          commitInput();
+          finishInput();
           props.onBlur?.(event);
         }}
         onCaretChange={(caret) => {
@@ -204,8 +250,7 @@ const RecipientInput = ({
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
             event.preventDefault();
-            dismiss();
-            commitInput();
+            finishInput();
           } else if (
             event.key === "Backspace" &&
             !input &&
@@ -232,13 +277,13 @@ const RecipientInput = ({
           if (pending) {
             addresses.pop();
           }
-          update([...recipients, ...addresses], pending ? last : "");
+          addRecipients(addresses, pending ? last : "");
         }}
         onSuggestionSelect={(email) => {
           if (completion) {
             const next = applyRecipientCompletion(input, completion, email);
             dismiss();
-            update([...recipients, ...splitMailAddressList(next.value)], "");
+            addRecipients(splitMailAddressList(next.value), "");
             return 0;
           }
           return input.length;
@@ -262,7 +307,7 @@ const RecipientInput = ({
             parts.pop();
             nextInput = last;
           }
-          const nextFieldValue = update([...recipients, ...parts], nextInput);
+          const nextFieldValue = addRecipients(parts, nextInput);
           const nextCompletion =
             typed &&
             caret !== null &&
@@ -322,39 +367,35 @@ export const ComposeRecipientField = ({
     {(field) => {
       const [error] = field.state.meta.errors;
       return (
-        <ComposerFieldRow
-          error={error ? (error.message ?? "Invalid value") : undefined}
-          label={label}
-          trailing={trailing}
+        <form.Subscribe
+          selector={({ values }) =>
+            recipientFieldNames
+              .filter((fieldName) => fieldName !== name)
+              .map((fieldName) => values[fieldName])
+          }
         >
-          <form.Subscribe
-            selector={({ values }) =>
-              recipientFieldNames
-                .filter((fieldName) => fieldName !== name)
-                .map((fieldName) => values[fieldName])
-            }
-          >
-            {(otherFields) => (
-              <RecipientInput
-                {...inputProps}
-                aria-invalid={!!error}
-                disabled={disabled}
-                inline={inline}
-                onBlur={() => {
-                  field.handleBlur();
-                }}
-                onValueChange={(nextValue) => {
-                  handleUserDraftChange();
-                  field.handleChange(nextValue);
-                }}
-                otherFields={otherFields}
-                placeholder={placeholder}
-                suggestionScope={suggestionScope}
-                value={field.state.value}
-              />
-            )}
-          </form.Subscribe>
-        </ComposerFieldRow>
+          {(otherFields) => (
+            <RecipientInput
+              {...inputProps}
+              disabled={disabled}
+              error={error?.message}
+              inline={inline}
+              label={label}
+              onBlur={() => {
+                field.handleBlur();
+              }}
+              onValueChange={(nextValue) => {
+                handleUserDraftChange();
+                field.handleChange(nextValue);
+              }}
+              otherFields={otherFields}
+              placeholder={placeholder}
+              suggestionScope={suggestionScope}
+              trailing={trailing}
+              value={field.state.value}
+            />
+          )}
+        </form.Subscribe>
       );
     }}
   </form.Field>

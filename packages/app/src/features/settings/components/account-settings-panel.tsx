@@ -46,6 +46,7 @@ import { z } from "zod";
 import { AuthorizedSessionContext } from "../../../components/authorized-session-context";
 import { PublicSiteLink } from "../../../components/public-site-link";
 import { ConnectedAppsSettings } from "./connected-apps-settings";
+import { PictureSettingsRow } from "./picture-settings-row";
 import {
   SettingsCard,
   SettingsFieldRow,
@@ -949,6 +950,7 @@ export const AccountSettingsPanel = ({
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsSection title="Profile">
         <SettingsCard>
+          <PictureSettingsRow name={user.name} target={{ kind: "account" }} />
           <SettingsFieldRow
             action={
               <AccountNameSettings
@@ -978,7 +980,7 @@ export const AccountSettingsPanel = ({
                     void handleManagePasskeys();
                   }}
                   size="sm"
-                  variant="outline"
+                  variant="subtle-link"
                 >
                   Manage in browser
                 </Button>

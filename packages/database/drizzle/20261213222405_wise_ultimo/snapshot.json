@@ -1,0 +1,68 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "88ce4818-6de3-491c-ba12-a2ced6e46173",
+  "prevIds": ["0c3a0fcd-d0c3-4f63-adb8-0fe4df2a0ea8"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "agentCredential", "expiresAt"],
+      "writes": [
+        "s|col|public.agentCredential.expiresAt",
+        "n|col|public.agentCredential.expiresAt",
+        "e|col|public.agentCredential.expiresAt"
+      ],
+      "reads": ["n|tbl|public.agentCredential", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "agentCredential",
+        "allowPlatform"
+      ],
+      "writes": [
+        "s|col|public.agentCredential.allowPlatform",
+        "n|col|public.agentCredential.allowPlatform",
+        "e|col|public.agentCredential.allowPlatform"
+      ],
+      "reads": ["n|tbl|public.agentCredential", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "expiresAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "allowPlatform",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

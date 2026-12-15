@@ -23,6 +23,8 @@ import {
   useSidebarLabelVisibility,
 } from "@quieter/app/features/message-labels/domain/sidebar-label-visibility";
 import { getUserLabels } from "@quieter/app/features/message-search/state/message-list-search-state";
+import { useSidebarPreferences } from "@quieter/app/features/navigation/domain/sidebar-preferences";
+import { authClient } from "@quieter/app/lib/auth";
 import {
   getDemoLabelAutomation,
   saveDemoLabelAutomation,
@@ -139,8 +141,10 @@ const rowClassName =
 const gutterCellClassName = "flex w-4 shrink-0 justify-center";
 const caretCellClassName = "flex w-4 shrink-0 items-center justify-center";
 const nameCellClassName =
-  "flex min-w-0 flex-1 items-center gap-1.5 self-stretch @sm:w-1/3 @sm:flex-none";
-const promptCellClassName = "hidden min-w-0 flex-1 items-center @sm:flex";
+  "flex min-w-0 flex-1 items-center gap-1.5 self-stretch @xl:w-1/3 @xl:flex-none";
+const nameClassName =
+  "min-w-0 @max-xl:line-clamp-2 @max-xl:wrap-anywhere @max-xl:whitespace-normal @xl:truncate";
+const promptCellClassName = "hidden min-w-0 flex-1 items-center @xl:flex";
 const switchCellClassName =
   "flex w-16 shrink-0 justify-center whitespace-nowrap";
 const menuCellClassName = "flex w-6 shrink-0 justify-center";
@@ -211,9 +215,12 @@ export const LabelsWorkspacePanel = ({
   const [editor, setEditor] = useState<LabelEditor | null>(null);
   const [colorEdit, setColorEdit] = useState<ColorEdit | null>(null);
   const [labelSearch, setLabelSearch] = useState("");
-  const [collapsedGroupIds, setCollapsedGroupIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
+  const { preferences, updatePreferences } = useSidebarPreferences(
+    authClient.useSession().data?.user.id ?? ""
+  );
+  const collapsedGroupIds = new Set(
+    preferences.collapsedLabelGroups?.[mailboxId ?? ""]
+  );
   const [deletingGroup, setDeletingGroup] = useState<LabelGroup | null>(null);
   const [deletingLabel, setDeletingLabel] = useState<MailboxLabel | null>(null);
   const deleteLabel = useDeleteMailboxLabel({
@@ -407,11 +414,27 @@ export const LabelsWorkspacePanel = ({
     }
   };
 
-  const expandGroup = (groupId: string) => {
-    setCollapsedGroupIds((current) => {
-      const next = new Set(current);
-      next.delete(groupId);
-      return next;
+  const setGroupCollapsed = (groupId: string, collapsed: boolean) => {
+    if (!isNonemptyMailboxId(mailboxId)) {
+      return;
+    }
+    updatePreferences((current) => {
+      const next = new Set(current.collapsedLabelGroups?.[mailboxId]);
+      if (collapsed === next.has(groupId)) {
+        return current;
+      }
+      if (collapsed) {
+        next.add(groupId);
+      } else {
+        next.delete(groupId);
+      }
+      return {
+        ...current,
+        collapsedLabelGroups: {
+          ...current.collapsedLabelGroups,
+          [mailboxId]: [...next],
+        },
+      };
     });
   };
 
@@ -421,7 +444,7 @@ export const LabelsWorkspacePanel = ({
   ) => {
     setLabelSearch("");
     if (groupId !== null) {
-      expandGroup(groupId);
+      setGroupCollapsed(groupId, false);
     }
     setEditor({ groupId, id: crypto.randomUUID(), kind, mode: "create" });
   };
@@ -519,6 +542,7 @@ export const LabelsWorkspacePanel = ({
         "Could not delete group."
       )
     ) {
+      setGroupCollapsed(group.id, false);
       setDeletingGroup(null);
     }
   };
@@ -634,7 +658,7 @@ export const LabelsWorkspacePanel = ({
       "Could not move label."
     );
     if (saved && groupId !== null) {
-      expandGroup(groupId);
+      setGroupCollapsed(groupId, false);
     }
   };
 
@@ -665,16 +689,6 @@ export const LabelsWorkspacePanel = ({
       { beforeGroupId, groupId, kind: "move-group" },
       "Could not move group."
     );
-  };
-
-  const toggleGroup = (groupId: string) => {
-    setCollapsedGroupIds((current) => {
-      const next = new Set(current);
-      if (!next.delete(groupId)) {
-        next.add(groupId);
-      }
-      return next;
-    });
   };
 
   const query = labelSearch.trim().toLocaleLowerCase();
@@ -724,7 +738,7 @@ export const LabelsWorkspacePanel = ({
 
   const renderTrailingSpacers = () => (
     <>
-      <span aria-hidden="true" className="hidden min-w-0 flex-1 @sm:block" />
+      <span aria-hidden="true" className="hidden min-w-0 flex-1 @xl:block" />
       <span aria-hidden="true" className={switchCellClassName} />
       <span aria-hidden="true" className={menuCellClassName} />
     </>
@@ -754,7 +768,7 @@ export const LabelsWorkspacePanel = ({
       <Fragment key={label.id}>
         <LabelDragRow
           className={cn(rowClassName, {
-            "flex-wrap @sm:flex-nowrap": editingPrompt,
+            "flex-wrap @xl:flex-nowrap": editingPrompt,
           })}
           color={label.color}
           disabled={dragDisabled}
@@ -816,7 +830,7 @@ export const LabelsWorkspacePanel = ({
                 }}
                 variant="inline-edit"
               >
-                <span className="truncate">{label.name}</span>
+                <span className={nameClassName}>{label.name}</span>
                 {mailboxProvider === "managed" ? (
                   <span className="shrink-0 text-caption text-muted-fg tabular-nums">
                     {managedLabelCountById.get(label.id) ?? 0}
@@ -827,7 +841,7 @@ export const LabelsWorkspacePanel = ({
           </div>
           <div
             className={cn({
-              "order-last flex w-full min-w-0 ps-6 pb-2 @sm:order-none @sm:w-auto @sm:flex-1 @sm:py-0.5 @sm:ps-0":
+              "order-last flex w-full min-w-0 ps-6 pb-2 @xl:order-none @xl:w-auto @xl:flex-1 @xl:py-0.5 @xl:ps-0":
                 editingPrompt,
               [promptCellClassName]: !editingPrompt,
             })}
@@ -1140,7 +1154,7 @@ export const LabelsWorkspacePanel = ({
                           aria-label={`${showChildren ? "Collapse" : "Expand"} ${group.name}`}
                           disabled={query !== "" || isDragSource}
                           onClick={() => {
-                            toggleGroup(group.id);
+                            setGroupCollapsed(group.id, showChildren);
                           }}
                           size="icon-xs"
                           className="shrink-0"
@@ -1220,7 +1234,7 @@ export const LabelsWorkspacePanel = ({
                         }}
                         variant="inline-edit"
                       >
-                        <span className="truncate">{group.name}</span>
+                        <span className={nameClassName}>{group.name}</span>
                         <span className="shrink-0 text-caption text-muted-fg tabular-nums">
                           {labelCount}
                         </span>
@@ -1229,7 +1243,7 @@ export const LabelsWorkspacePanel = ({
                   </div>
                   <span
                     aria-hidden="true"
-                    className="hidden min-w-0 flex-1 @sm:block"
+                    className="hidden min-w-0 flex-1 @xl:block"
                   />
                   <span aria-hidden="true" className={switchCellClassName} />
                   <div className={menuCellClassName}>
@@ -1357,36 +1371,41 @@ export const LabelsWorkspacePanel = ({
       <div className="@container flex h-full min-h-0 w-full flex-col">
         <WorkspaceHeader>
           <MailSubviewHeader
+            className="flex-wrap"
             closeAction={{ label: "Close labels", onClick: onClose }}
             onOpenSidebar={onOpenSidebar}
             title="Labels"
             titleClassName="ms-1"
           >
-            <Button
-              chrome="toolbar"
-              disabled={
-                areGroupActionsDisabled || !isNonemptyMailboxId(mailboxId)
-              }
-              onClick={() => {
-                openCreator("group");
-              }}
-              size="sm"
-              variant="secondary"
-            >
-              New group
-            </Button>
-            <Button
-              chrome="toolbar"
-              disabled={
-                areLabelActionsDisabled || !isNonemptyMailboxId(mailboxId)
-              }
-              onClick={() => {
-                openCreator("label");
-              }}
-              size="sm"
-            >
-              New label
-            </Button>
+            <div className="flex items-center gap-2 @max-md:order-last @max-md:w-full">
+              <Button
+                className="@max-md:flex-1"
+                chrome="toolbar"
+                disabled={
+                  areGroupActionsDisabled || !isNonemptyMailboxId(mailboxId)
+                }
+                onClick={() => {
+                  openCreator("group");
+                }}
+                size="sm"
+                variant="secondary"
+              >
+                New group
+              </Button>
+              <Button
+                className="@max-md:flex-1"
+                chrome="toolbar"
+                disabled={
+                  areLabelActionsDisabled || !isNonemptyMailboxId(mailboxId)
+                }
+                onClick={() => {
+                  openCreator("label");
+                }}
+                size="sm"
+              >
+                New label
+              </Button>
+            </div>
           </MailSubviewHeader>
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
             <InputGroup chrome="toolbar" className="min-w-32 flex-1">
@@ -1401,6 +1420,17 @@ export const LabelsWorkspacePanel = ({
                 chrome="attached"
                 onChange={(event) => {
                   setLabelSearch(event.currentTarget.value);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Escape" &&
+                    labelSearch &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setLabelSearch("");
+                  }
                 }}
                 placeholder="Filter by name"
                 value={labelSearch}
@@ -1432,7 +1462,7 @@ export const LabelsWorkspacePanel = ({
               <span aria-hidden="true" className={caretCellClassName} />
               Name
             </span>
-            <span className="hidden min-w-0 flex-1 truncate ps-2.25 @sm:block">
+            <span className="hidden min-w-0 flex-1 truncate ps-2.25 @xl:block">
               Auto-label prompt
             </span>
             <span className={switchCellClassName}>Auto-label</span>

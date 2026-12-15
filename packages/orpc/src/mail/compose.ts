@@ -5,14 +5,14 @@ import {
   scheduledMailSend,
 } from "@quieter/database/schema";
 import {
-  extractListUnsubscribeTargets,
   getGmailMessageMetadata,
+  resolveGmailUnsubscribe,
 } from "@quieter/gmail";
+import { normalizeComposeBodyHtml } from "@quieter/mail/compose/mime";
 import {
   findInvalidMailAddresses,
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
-import { getUnsubscribeKey } from "@quieter/mail/unsubscribe";
 import { reportError } from "@quieter/observability";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -37,7 +37,10 @@ import {
   deleteManagedDraft,
 } from "../managed-mail/messages/drafts";
 import { sendManagedMailboxMessage } from "../managed-mail/messages/send";
-import { saveDraftReminderIntent } from "../reminders/draft-state";
+import {
+  removeDraftMetadata,
+  saveDraftMetadata,
+} from "../reminders/draft-state";
 import { hashRequest } from "../request-hash";
 import {
   assertComposeNotScheduled,
@@ -48,7 +51,12 @@ import { withMailComposeLock } from "./compose-lock";
 import { learnAiMemoryFromMailAction } from "./feedback";
 import type { MailInputs } from "./inputs";
 
-const parseListUnsubscribeMailto = (value: string) => {
+const parseListUnsubscribeMailto = (value: string | undefined) => {
+  if (!value) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This message does not have a valid unsubscribe option.",
+    });
+  }
   let url: URL;
   let path: string;
 
@@ -99,22 +107,15 @@ const resolveUnsubscribeMessage = async (
 ) => {
   const message = await getGmailMessageMetadata(accessToken, messageId, signal);
   const headers = message.payload?.headers ?? [];
-  const unsubscribeMailto = extractListUnsubscribeTargets(
-    headers.find((header) => header.name.toLowerCase() === "list-unsubscribe")
-      ?.value
-  ).mailto;
-  if (unsubscribeMailto === undefined || unsubscribeMailto.length === 0) {
-    throw new ORPCError("BAD_REQUEST", {
-      message: "This message does not expose a valid unsubscribe address.",
-    });
-  }
-  const key = getUnsubscribeKey(headers);
+  const { key, mailto, oneClickUrl } = resolveGmailUnsubscribe(headers);
   if (key === undefined) {
     throw new ORPCError("BAD_REQUEST", {
       message: "This message does not identify a mailing list or sender.",
     });
   }
-  const outbound = parseListUnsubscribeMailto(unsubscribeMailto);
+  const outbound = oneClickUrl
+    ? { url: oneClickUrl }
+    : parseListUnsubscribeMailto(mailto);
   return {
     headers,
     key,
@@ -214,7 +215,7 @@ export const composeMailOperations = {
       });
     }
 
-    return await callGmail(
+    const deleted = await callGmail(
       context,
       input.mailboxId,
       async (accessToken) =>
@@ -225,6 +226,8 @@ export const composeMailOperations = {
           context.signal
         )
     );
+    await removeDraftMetadata({ ...input, userId: context.userId });
+    return deleted;
   },
   getClientComposeSendStatus: async ({
     context,
@@ -326,6 +329,13 @@ export const composeMailOperations = {
           input.messageId,
           signal
         );
+        if ("url" in outbound) {
+          return {
+            host: new URL(outbound.url).hostname,
+            method: "POST" as const,
+            requestHash,
+          };
+        }
         return { ...outbound, from: mailbox.emailAddress, requestHash };
       }
     );
@@ -373,10 +383,15 @@ export const composeMailOperations = {
         if (selectedMailbox.provider === "managed") {
           const saved = await saveManagedDraft({
             ...input,
+            draft: {
+              ...input.draft,
+              ...input.draft.snippetSource,
+              snippetSource: undefined,
+            },
             privateContext,
             userId: context.userId,
           });
-          await saveDraftReminderIntent({
+          await saveDraftMetadata({
             draftId: saved.draftId,
             intent: input.draft.followUpReminder,
             mailboxId: input.mailboxId,
@@ -400,16 +415,25 @@ export const composeMailOperations = {
           context,
           input.mailboxId,
           async (accessToken) => {
+            const snippetSource = input.draft.snippetSource && {
+              bodyHtml: normalizeComposeBodyHtml({
+                bodyHtml: input.draft.snippetSource.bodyHtml,
+                inlineImages: input.draft.inlineImages,
+              }),
+              bodyText: input.draft.snippetSource.bodyText,
+            };
             const saved = await saveGmailDraft(
               accessToken,
               input.mailboxId,
-              input.draft,
+              { ...input.draft, snippetSource },
               context.signal
             );
-            await saveDraftReminderIntent({
+            await saveDraftMetadata({
               draftId: saved.draftId,
               intent: input.draft.followUpReminder,
               mailboxId: input.mailboxId,
+              messageId: saved.messageId,
+              snippetSource,
               userId: context.userId,
             });
             await captureMailboxDraftMemory({
@@ -420,6 +444,7 @@ export const composeMailOperations = {
             });
             return {
               ...saved,
+              ...snippetSource,
               senderAddress: undefined,
               ...(input.draft.followUpReminder === undefined
                 ? {}
@@ -498,6 +523,13 @@ export const composeMailOperations = {
                 selectedMailbox.organizationId,
                 context.userId
               );
+              if (sourceDraftId) {
+                await removeDraftMetadata({
+                  draftId: sourceDraftId,
+                  mailboxId: input.mailboxId,
+                  userId: context.userId,
+                });
+              }
               await captureMailboxMessageMemory({
                 actorUserId: context.userId,
                 mailboxId: input.mailboxId,
@@ -557,10 +589,7 @@ export const composeMailOperations = {
       const result = await sendGmailUnsubscribe(
         accessToken,
         input.mailboxId,
-        {
-          key,
-          message: outbound,
-        },
+        { key, outbound },
         signal
       );
 

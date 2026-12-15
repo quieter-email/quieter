@@ -601,7 +601,7 @@ export const MessageActionsDropdown = ({
       <IconButtonTooltip label="Message actions">
         <DropdownMenuTrigger
           aria-label="Open message actions"
-          render={<Button chrome="toolbar" size="icon" variant="ghost" />}
+          render={<Button chrome="toolbar" size="icon-sm" variant="ghost" />}
           type="button"
         >
           <Icon aria-hidden icon={MoreHorizontalIcon} />

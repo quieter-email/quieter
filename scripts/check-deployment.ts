@@ -1,10 +1,18 @@
 /* oxlint-disable eslint/no-await-in-loop -- Keep retries ordered and bound concurrent production probes. */
 import { setTimeout } from "node:timers/promises";
 
+import {
+  DEPLOYMENT_RELOAD_HEADER,
+  DEPLOYMENT_VERSION_HEADER,
+} from "@quieter/env/deployment";
 import { z } from "zod";
 
 const fetchOptions = { cache: "no-store", redirect: "error" } as const;
 type ProbeHeaders = ConstructorParameters<typeof Headers>[0];
+
+class WebVersionMismatchError extends Error {
+  override name = "WebVersionMismatchError";
+}
 
 const checkRenderedPage = async (input: {
   base: URL;
@@ -93,6 +101,17 @@ export const checkDeployment = async (
   };
   const health = await fetch(new URL("/api/health", base), probeOptions);
   if (!health.ok) {
+    const version = new Headers(probeHeaders).get(DEPLOYMENT_VERSION_HEADER);
+    if (
+      version &&
+      version !== "legacy" &&
+      health.status === 409 &&
+      health.headers.get(DEPLOYMENT_RELOAD_HEADER) === "1"
+    ) {
+      throw new WebVersionMismatchError(
+        `The health probe did not reach web version ${version} (HTTP 409).`
+      );
+    }
     throw new Error(`The server health probe failed (HTTP ${health.status}).`);
   }
   const status: unknown = await health.json().catch(() => null);
@@ -133,14 +152,18 @@ export const checkDeployment = async (
 };
 
 const retry = async (check: () => Promise<void>) => {
-  for (let attempt = 0; ; attempt += 1) {
+  const remaining = { other: 3, propagation: 12 };
+  for (;;) {
     try {
       await check();
       return;
     } catch (error) {
-      if (attempt === 3) {
+      const reason =
+        error instanceof WebVersionMismatchError ? "propagation" : "other";
+      if (remaining[reason] === 0) {
         throw error;
       }
+      remaining[reason] -= 1;
       await setTimeout(5000);
     }
   }

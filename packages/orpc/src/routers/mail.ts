@@ -21,12 +21,14 @@ import { queriesMailOperations } from "../mail/queries";
 import { listRecipientSuggestions } from "../mail/recipient-suggestions";
 import { undoMailChanges } from "../mail/undo-changes";
 import { getHeldSend, undoHeldSend } from "../scheduled-send/service";
+import { attachSenderPictures } from "../sender-pictures";
 import { applyMailSnooze } from "../snooze/service";
 import { protectedProcedure } from "./base";
 import { bulkMailJobProcedures } from "./mail/bulk-jobs";
 import { mailboxProcedures } from "./mail/mailboxes";
 import { managedImapRouter } from "./mail/managed-imap";
 import { managedOrganizationMailRouter } from "./mail/managed-organization";
+import { mailWebhookProcedures } from "./mail/webhooks";
 
 const journaledMessageChanges = {
   trackedByGmail: true,
@@ -36,6 +38,7 @@ const managedMessageChanges = { trackedByManaged: true };
 
 export const mailRouter = {
   ...mailboxProcedures,
+  ...mailWebhookProcedures,
   ...managedImapRouter,
   ...managedOrganizationMailRouter,
   applyChanges: protectedProcedure.input(mailInputSchemas.applyChanges).handler(
@@ -134,10 +137,27 @@ export const mailRouter = {
   getThread: protectedProcedure
     .route({ method: "GET" })
     .input(mailInputSchemas.getThread)
-    .handler(queriesMailOperations.getThread),
+    .handler(async ({ context, input }) => {
+      const result = await queriesMailOperations.getThread({ context, input });
+      if (context.mcpUser === undefined) {
+        await attachSenderPictures(result.messages);
+      }
+      return result;
+    }),
   listConversationRows: protectedProcedure
     .input(mailInputSchemas.listConversationRows)
-    .handler(queriesMailOperations.listConversationRows),
+    .handler(async ({ context, input }) => {
+      const result = await queriesMailOperations.listConversationRows({
+        context,
+        input,
+      });
+      if (context.mcpUser === undefined) {
+        await attachSenderPictures(
+          result.conversations.flatMap(({ row }) => (row ? [row] : []))
+        );
+      }
+      return result;
+    }),
   listLabelSuggestions: protectedProcedure
     .input(
       mailInputSchemas.listLabels.extend({
@@ -169,7 +189,16 @@ export const mailRouter = {
   listThreads: protectedProcedure
     .route({ method: "GET" })
     .input(mailInputSchemas.listThreads)
-    .handler(queriesMailOperations.listThreads),
+    .handler(async ({ context, input }) => {
+      const result = await queriesMailOperations.listThreads({
+        context,
+        input,
+      });
+      if (context.mcpUser === undefined) {
+        await attachSenderPictures(result.messages);
+      }
+      return result;
+    }),
   markMessageAsRead: protectedProcedure
     .input(mailInputSchemas.markMessageAsRead)
     .handler(
@@ -240,28 +269,35 @@ export const mailRouter = {
           .max(7),
       })
     )
-    .handler(
-      async ({ context, input }) =>
-        await Promise.all(
-          input.windows.map(async (window) => {
-            try {
-              return await queriesMailOperations.syncMailbox({
-                context,
-                input: { ...window, mailboxId: input.mailboxId },
-              });
-            } catch (error) {
-              if (error instanceof ORPCError && error.status < 500) {
-                const serialized: unknown = error.toJSON();
-                return { error: serialized };
-              }
-              if (context.signal?.aborted !== true) {
-                reportError(error, { boundary: "mailbox-sync-window" });
-              }
-              return { error: new ORPCError("INTERNAL_SERVER_ERROR").toJSON() };
+    .handler(async ({ context, input }) => {
+      const results = await Promise.all(
+        input.windows.map(async (window) => {
+          try {
+            return await queriesMailOperations.syncMailbox({
+              context,
+              input: { ...window, mailboxId: input.mailboxId },
+            });
+          } catch (error) {
+            if (error instanceof ORPCError && error.status < 500) {
+              const serialized: unknown = error.toJSON();
+              return { error: serialized };
             }
-          })
-        )
-    ),
+            if (context.signal?.aborted !== true) {
+              reportError(error, { boundary: "mailbox-sync-window" });
+            }
+            return { error: new ORPCError("INTERNAL_SERVER_ERROR").toJSON() };
+          }
+        })
+      );
+      if (context.mcpUser === undefined) {
+        await attachSenderPictures(
+          results.flatMap((result) =>
+            "updatedMessages" in result ? result.updatedMessages : []
+          )
+        );
+      }
+      return results;
+    }),
   saveDraft: protectedProcedure
     .input(mailInputSchemas.saveDraft)
     .handler(
@@ -294,7 +330,16 @@ export const mailRouter = {
   syncMailbox: protectedProcedure
     .route({ method: "GET" })
     .input(mailInputSchemas.syncMailbox)
-    .handler(queriesMailOperations.syncMailbox),
+    .handler(async ({ context, input }) => {
+      const result = await queriesMailOperations.syncMailbox({
+        context,
+        input,
+      });
+      if (context.mcpUser === undefined) {
+        await attachSenderPictures(result.updatedMessages);
+      }
+      return result;
+    }),
   undoChanges: protectedProcedure
     .input(undoMailChangesInputSchema)
     .handler(

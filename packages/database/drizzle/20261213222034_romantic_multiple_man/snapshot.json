@@ -1,0 +1,1228 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "0c3a0fcd-d0c3-4f63-adb8-0fe4df2a0ea8",
+  "prevIds": ["4b41e3f1-4af6-42a5-8f50-02e1e3d9842e"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "agentCredential"],
+      "writes": [
+        "s|tbl|public.agentCredential",
+        "n|tbl|public.agentCredential",
+        "e|tbl|public.agentCredential",
+        "n|rel|public.agentCredential",
+        "n|type|public.agentCredential",
+        "n|rel|public.agentCredential_pkey",
+        "n|rel|public.agentCredential_keyHash_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "agentInbox"],
+      "writes": [
+        "s|tbl|public.agentInbox",
+        "n|tbl|public.agentInbox",
+        "e|tbl|public.agentInbox",
+        "n|rel|public.agentInbox",
+        "n|type|public.agentInbox",
+        "n|rel|public.agentInbox_pkey",
+        "n|rel|public.agent_inbox_operation_unique",
+        "n|rel|public.agentInbox_mailboxId_key",
+        "n|rel|public.agentInbox_emailAddress_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "agentWebhook"],
+      "writes": [
+        "s|tbl|public.agentWebhook",
+        "n|tbl|public.agentWebhook",
+        "e|tbl|public.agentWebhook",
+        "n|rel|public.agentWebhook",
+        "n|type|public.agentWebhook",
+        "n|rel|public.agentWebhook_pkey",
+        "n|rel|public.agentWebhook_mailboxId_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "agentWebhookDelivery"],
+      "writes": [
+        "s|tbl|public.agentWebhookDelivery",
+        "n|tbl|public.agentWebhookDelivery",
+        "e|tbl|public.agentWebhookDelivery",
+        "n|rel|public.agentWebhookDelivery",
+        "n|type|public.agentWebhookDelivery",
+        "n|rel|public.agentWebhookDelivery_pkey",
+        "n|rel|public.agent_webhook_delivery_unique"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agentCredential",
+        "agent_credential_owner_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_credential_owner_idx",
+        "n|idx|public.agent_credential_owner_idx",
+        "e|idx|public.agent_credential_owner_idx",
+        "n|rel|public.agent_credential_owner_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agentCredential",
+        "n|sch|public",
+        "n|col|public.agentCredential.organizationId",
+        "n|col|public.agentCredential.userId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agentCredential",
+        "agent_credential_member_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_credential_member_idx",
+        "n|idx|public.agent_credential_member_idx",
+        "e|idx|public.agent_credential_member_idx",
+        "n|rel|public.agent_credential_member_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agentCredential",
+        "n|sch|public",
+        "n|col|public.agentCredential.memberId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agentInbox",
+        "agent_inbox_org_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_inbox_org_created_idx",
+        "n|idx|public.agent_inbox_org_created_idx",
+        "e|idx|public.agent_inbox_org_created_idx",
+        "n|rel|public.agent_inbox_org_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agentInbox",
+        "n|sch|public",
+        "n|col|public.agentInbox.organizationId",
+        "n|col|public.agentInbox.createdAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agentWebhookDelivery",
+        "agent_webhook_delivery_due_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_webhook_delivery_due_idx",
+        "n|idx|public.agent_webhook_delivery_due_idx",
+        "e|idx|public.agent_webhook_delivery_due_idx",
+        "n|rel|public.agent_webhook_delivery_due_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agentWebhookDelivery",
+        "n|sch|public",
+        "n|col|public.agentWebhookDelivery.dueAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agentWebhookDelivery",
+        "agent_webhook_delivery_message_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_webhook_delivery_message_idx",
+        "n|idx|public.agent_webhook_delivery_message_idx",
+        "e|idx|public.agent_webhook_delivery_message_idx",
+        "n|rel|public.agent_webhook_delivery_message_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agentWebhookDelivery",
+        "n|sch|public",
+        "n|col|public.agentWebhookDelivery.messageId"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "agentCredential"],
+      "writes": [
+        "s|fk|public.agentCredential.agentCredential_organizationId_organization_id_fkey",
+        "n|fk|public.agentCredential.agentCredential_organizationId_organization_id_fkey",
+        "e|fk|public.agentCredential.agentCredential_organizationId_organization_id_fkey",
+        "n|con|public.agentCredential.agentCredential_organizationId_organization_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agentCredential",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.agentCredential.organizationId",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "agentCredential"],
+      "writes": [
+        "s|fk|public.agentCredential.agentCredential_userId_user_id_fkey",
+        "n|fk|public.agentCredential.agentCredential_userId_user_id_fkey",
+        "e|fk|public.agentCredential.agentCredential_userId_user_id_fkey",
+        "n|con|public.agentCredential.agentCredential_userId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agentCredential",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.agentCredential.userId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "agentCredential"],
+      "writes": [
+        "s|fk|public.agentCredential.agentCredential_memberId_member_id_fkey",
+        "n|fk|public.agentCredential.agentCredential_memberId_member_id_fkey",
+        "e|fk|public.agentCredential.agentCredential_memberId_member_id_fkey",
+        "n|con|public.agentCredential.agentCredential_memberId_member_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agentCredential",
+        "n|sch|public",
+        "n|tbl|public.member",
+        "n|sch|public",
+        "n|col|public.agentCredential.memberId",
+        "n|col|public.member.id",
+        "e|uniqueness|public.member.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "agentInbox"],
+      "writes": [
+        "s|fk|public.agentInbox.agentInbox_mailboxId_mailbox_id_fkey",
+        "n|fk|public.agentInbox.agentInbox_mailboxId_mailbox_id_fkey",
+        "e|fk|public.agentInbox.agentInbox_mailboxId_mailbox_id_fkey",
+        "n|con|public.agentInbox.agentInbox_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agentInbox",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.agentInbox.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "agentWebhook"],
+      "writes": [
+        "s|fk|public.agentWebhook.agentWebhook_mailboxId_mailbox_id_fkey",
+        "n|fk|public.agentWebhook.agentWebhook_mailboxId_mailbox_id_fkey",
+        "e|fk|public.agentWebhook.agentWebhook_mailboxId_mailbox_id_fkey",
+        "n|con|public.agentWebhook.agentWebhook_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agentWebhook",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.agentWebhook.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "agentWebhook"],
+      "writes": [
+        "s|fk|public.agentWebhook.agentWebhook_credentialId_agentCredential_id_fkey",
+        "n|fk|public.agentWebhook.agentWebhook_credentialId_agentCredential_id_fkey",
+        "e|fk|public.agentWebhook.agentWebhook_credentialId_agentCredential_id_fkey",
+        "n|con|public.agentWebhook.agentWebhook_credentialId_agentCredential_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agentWebhook",
+        "n|sch|public",
+        "n|tbl|public.agentCredential",
+        "n|sch|public",
+        "n|col|public.agentWebhook.credentialId",
+        "n|col|public.agentCredential.id",
+        "e|uniqueness|public.agentCredential.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "agentWebhookDelivery"],
+      "writes": [
+        "s|fk|public.agentWebhookDelivery.agentWebhookDelivery_webhookId_agentWebhook_id_fkey",
+        "n|fk|public.agentWebhookDelivery.agentWebhookDelivery_webhookId_agentWebhook_id_fkey",
+        "e|fk|public.agentWebhookDelivery.agentWebhookDelivery_webhookId_agentWebhook_id_fkey",
+        "n|con|public.agentWebhookDelivery.agentWebhookDelivery_webhookId_agentWebhook_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agentWebhookDelivery",
+        "n|sch|public",
+        "n|tbl|public.agentWebhook",
+        "n|sch|public",
+        "n|col|public.agentWebhookDelivery.webhookId",
+        "n|col|public.agentWebhook.id",
+        "e|uniqueness|public.agentWebhook.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "agentWebhookDelivery"],
+      "writes": [
+        "s|fk|public.agentWebhookDelivery.agentWebhookDelivery_messageId_managedMailMessage_id_fkey",
+        "n|fk|public.agentWebhookDelivery.agentWebhookDelivery_messageId_managedMailMessage_id_fkey",
+        "e|fk|public.agentWebhookDelivery.agentWebhookDelivery_messageId_managedMailMessage_id_fkey",
+        "n|con|public.agentWebhookDelivery.agentWebhookDelivery_messageId_managedMailMessage_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agentWebhookDelivery",
+        "n|sch|public",
+        "n|tbl|public.managedMailMessage",
+        "n|sch|public",
+        "n|col|public.agentWebhookDelivery.messageId",
+        "n|col|public.managedMailMessage.id",
+        "e|uniqueness|public.managedMailMessage.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "agentCredential",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "agentInbox",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "agentWebhook",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "agentWebhookDelivery",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "organizationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "userId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "memberId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "keyHash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "domainIds",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "canSend",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "createdAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "revokedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "credentialId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "organizationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "emailAddress",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "domainId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "createdAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "expiresAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "retiredAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "operationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "requestHash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "credentialId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "encryptedEndpoint",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "createdAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "webhookId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "messageId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "attempts",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "dueAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "agent_credential_owner_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organizationId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "agent_credential_member_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "memberId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "agent_inbox_org_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organizationId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "createdAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "agent_webhook_delivery_due_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "dueAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "agent_webhook_delivery_message_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "messageId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "agentCredential_organizationId_organization_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organizationId"],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "agentCredential_userId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["userId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "agentCredential_memberId_member_id_fkey",
+        "nameExplicit": false,
+        "columns": ["memberId"],
+        "schemaTo": "public",
+        "tableTo": "member",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "agentInbox_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "agentWebhook_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "agentWebhook_credentialId_agentCredential_id_fkey",
+        "nameExplicit": false,
+        "columns": ["credentialId"],
+        "schemaTo": "public",
+        "tableTo": "agentCredential",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "agentWebhookDelivery_webhookId_agentWebhook_id_fkey",
+        "nameExplicit": false,
+        "columns": ["webhookId"],
+        "schemaTo": "public",
+        "tableTo": "agentWebhook",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "agentWebhookDelivery_messageId_managedMailMessage_id_fkey",
+        "nameExplicit": false,
+        "columns": ["messageId"],
+        "schemaTo": "public",
+        "tableTo": "managedMailMessage",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "agentCredential_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "agentInbox_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "agentWebhook_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "agentWebhookDelivery_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "agent_inbox_operation_unique",
+        "nameExplicit": true,
+        "columns": ["credentialId", "operationId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "agent_webhook_delivery_unique",
+        "nameExplicit": true,
+        "columns": ["webhookId", "messageId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentCredential",
+        "name": "agentCredential_keyHash_key",
+        "nameExplicit": false,
+        "columns": ["keyHash"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "agentInbox_mailboxId_key",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentInbox",
+        "name": "agentInbox_emailAddress_key",
+        "nameExplicit": false,
+        "columns": ["emailAddress"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhook",
+        "name": "agentWebhook_mailboxId_key",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}

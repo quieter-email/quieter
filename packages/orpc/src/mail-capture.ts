@@ -4,6 +4,7 @@ import { db } from "@quieter/database/client";
 import {
   gmailCapturedMessage,
   gmailCaptureState,
+  gmailMessageWork,
   gmailWatchState,
   managedMailMessage,
   mailbox,
@@ -44,9 +45,11 @@ import {
   stageGmailCapturedBody,
 } from "./gmail-captured-body";
 import { ensureMailImportanceWork } from "./mail-importance";
+import { enqueueMailWebhooks } from "./mail-webhooks/enqueue";
 import { deferBulkMailboxRefresh } from "./mail/bulk-mail-refresh";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
 import { assertAccessibleMailbox } from "./mailbox/service";
+import { enqueueMcpNewMail } from "./mcp-events/enqueue";
 
 type CaptureTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type CaptureBulkRefresh = "defer" | "history";
@@ -102,6 +105,8 @@ const recordCaptureChange = async (
 export const writeGmailCapturedMessage = async (input: {
   bulkRefresh?: CaptureBulkRefresh;
   mailboxId: string;
+  notify?: boolean;
+  newMail?: { leaseToken: string; receivedAt: Date };
   snapshot: CapturedMailSnapshot;
   source: typeof gmailCapturedMessage.$inferInsert.source;
   leaseId?: string;
@@ -198,6 +203,30 @@ export const writeGmailCapturedMessage = async (input: {
         ],
       })
       .returning({ messageId: gmailCapturedMessage.messageId });
+    // Search or history capture can persist this snapshot before arrival work runs.
+    if (input.newMail) {
+      const [arrival] = await tx
+        .update(gmailMessageWork)
+        .set({ newMailProcessedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(gmailMessageWork.mailboxId, input.mailboxId),
+            eq(gmailMessageWork.gmailMessageId, snapshot.id),
+            eq(gmailMessageWork.leaseToken, input.newMail.leaseToken),
+            gt(gmailMessageWork.leaseUntil, now),
+            isNull(gmailMessageWork.newMailProcessedAt)
+          )
+        )
+        .returning({ id: gmailMessageWork.id });
+      if (arrival !== undefined) {
+        await enqueueMcpNewMail(tx, {
+          mailboxId: input.mailboxId,
+          messageId: snapshot.id,
+          receivedAt: input.newMail.receivedAt,
+          threadId: snapshot.threadId,
+        });
+      }
+    }
     if (
       accepted.length &&
       input.source !== "search" &&
@@ -209,6 +238,13 @@ export const writeGmailCapturedMessage = async (input: {
         messageId: snapshot.id,
         receivedAt: new Date(Number(snapshot.internalDate) || now.getTime()),
         threadId: snapshot.threadId,
+      });
+    }
+    if (input.notify === true) {
+      await enqueueMailWebhooks(tx, {
+        mailboxId: input.mailboxId,
+        messageId: snapshot.id,
+        receivedAt: new Date(Number(snapshot.internalDate)),
       });
     }
     if (accepted.length === 0) {

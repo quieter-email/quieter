@@ -1,7 +1,11 @@
 import { parseFragment, serialize } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 
-import { getVisibleHtmlText } from "./snippet-variables";
+import {
+  getVisibleHtmlText,
+  resolveSnippetVariables,
+} from "./snippet-variables";
+import type { SnippetContextValues } from "./snippet-variables";
 
 const hiddenTags = new Set([
   "noframes",
@@ -10,6 +14,86 @@ const hiddenTags = new Set([
   "template",
   "title",
 ]);
+
+// Keep the original markup and text together when a saved reply is reopened.
+export const splitComposeQuote = (
+  bodyHtml: string,
+  bodyText: string
+):
+  | {
+      bodyHtml: string;
+      bodyText: string;
+      quote: { html: string; text: string };
+    }
+  | undefined => {
+  const fragment = parseFragment(bodyHtml, {
+    scriptingEnabled: false,
+    sourceCodeLocationInfo: true,
+  });
+  const nodes = fragment.childNodes.filter(
+    (node) => !("value" in node) || node.value.trim() !== ""
+  );
+  const parts = nodes.map((node) =>
+    "tagName" in node
+      ? node.attrs.find(({ name }) => name === "data-compose-quote")?.value
+      : undefined
+  );
+  const startIndex = parts.findIndex(
+    (value) => value === "lead" || value === "forward"
+  );
+  const lead = nodes[startIndex];
+  const offset = lead?.sourceCodeLocation?.startOffset;
+  if (
+    !lead || offset === undefined ||
+    parts.at(-1) !== "body" ||
+    parts.slice(startIndex + 1, -1).some((part) => part !== "headers")
+  ) {
+    return undefined;
+  }
+  const label = getVisibleHtmlText([lead]).trim();
+  const index = bodyText.indexOf(label);
+  if (!label || index === -1 || index !== bodyText.lastIndexOf(label) ||
+      (index !== 0 && bodyText[index-1] !== "\n")) {
+    return undefined;
+  }
+  const start = bodyText.slice(0, index).replace(/(?:\r?\n){1,2}$/u, "").length;
+  return {
+    bodyHtml: bodyHtml.slice(0, offset),
+    bodyText: bodyText.slice(0, start),
+    quote: {
+      html: bodyHtml.slice(offset),
+      text: index === 0 ? `\n\n${bodyText}` : bodyText.slice(start),
+    },
+  };
+};
+
+// The HTML serializer emits raw content inside these elements.
+const rawTextTags = new Set(["iframe", "xmp", "noembed", "plaintext"]);
+
+// Resolve text nodes only. A recipient name must never become markup or a link URL.
+export const resolveComposeSnippetHtml = (
+  bodyHtml: string,
+  context: SnippetContextValues,
+  values: Readonly<Record<string, string>>
+): string => {
+  const fragment = parseFragment(bodyHtml, { scriptingEnabled: false });
+  const pending = [...fragment.childNodes];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if ("value" in node) {
+      node.value = resolveSnippetVariables(node.value, context, values).text;
+    } else if (
+      "tagName" in node &&
+      !hiddenTags.has(node.tagName) &&
+      !rawTextTags.has(node.tagName) &&
+      !node.attrs.some(({ name }) => name === "data-compose-quote")
+    ) {
+      for (const child of node.childNodes) {
+        pending.push(child);
+      }
+    }
+  }
+  return serialize(fragment);
+};
 
 const visibleMediaTags = new Set([
   "audio",

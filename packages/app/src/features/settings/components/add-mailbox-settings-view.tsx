@@ -12,10 +12,7 @@ import {
   MailboxAccessRow,
 } from "@quieter/app/features/settings/components/mailbox-access-grants";
 import type { MailboxAccessGrant } from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
-import {
-  getSettingsReturnTo,
-  runDetached,
-} from "@quieter/app/features/settings/components/mailboxes-settings-shared";
+import { runDetached } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import { organizationDivisionsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/divisions-query";
 import {
   fullOrganizationQueryOptions,
@@ -38,7 +35,6 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
@@ -57,8 +53,11 @@ import { Text } from "@quieter/ui/text";
 import { TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { useState } from "react";
+
+import { useMailboxRoute } from "./use-mailbox-route";
 
 const AddMailboxTeamForm = ({
   isManagedFormVisible,
@@ -77,8 +76,8 @@ const AddMailboxTeamForm = ({
 }) => {
   const queryClient = useQueryClient();
   const session = authClient.useSession().data;
-  const navigate = settingsRouteApi.useNavigate();
-  const from = settingsRouteApi.useSearch({ select: (search) => search.from });
+  const navigate = useNavigate();
+  const { gmailReturnTo, inConsole, mailboxLink } = useMailboxRoute();
   const [managedDomain, setManagedDomain] = useState<string | null>(null);
   const workflowStore = useAddMailboxSettingsStore();
   const {
@@ -108,6 +107,27 @@ const AddMailboxTeamForm = ({
   });
   const verifiedDomains = (managedDomainsData?.domains ?? []).filter(
     (domain) => domain.inboundStatus === "verified"
+  );
+  const domainSetup = (
+    <>
+      Before creating a mailbox, verify a domain for sending and receiving in{" "}
+      <Button
+        nativeButton={false}
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+        role="link"
+        size="text"
+        variant="link"
+        render={
+          <Link
+            to="/console"
+            search={{ organizationId: teamId, view: "domains" }}
+          />
+        }
+      >
+        {inConsole ? "Domains" : "Console"}
+      </Button>
+      .
+    </>
   );
   const isDomainMode = managedAddressMode === "domain";
   const domainChoices = isDomainMode
@@ -212,7 +232,7 @@ const AddMailboxTeamForm = ({
       await openGoogleAccountLink({
         organizationId: teamId,
         queryClient,
-        returnTo: getSettingsReturnTo("", from),
+        returnTo: gmailReturnTo(),
       });
     } catch (error) {
       toastError(error, {
@@ -247,13 +267,9 @@ const AddMailboxTeamForm = ({
                   return;
                 }
                 runDetached(async () => {
-                  await navigate({
-                    search: (previous) => ({
-                      ...previous,
-                      organizationId: value,
-                    }),
-                    to: ".",
-                  });
+                  await navigate(
+                    mailboxLink({ mailboxView: "add", organizationId: value })
+                  );
                 });
               }}
               value={teamId}
@@ -399,7 +415,7 @@ const AddMailboxTeamForm = ({
                         {areManagedDomainsLoading ? "Loading domains…" : null}
                         {!areManagedDomainsLoading &&
                         verifiedDomains.length === 0
-                          ? `Add and verify a send-and-receive domain in ${team?.name ?? "this team"} settings before creating a mailbox.`
+                          ? domainSetup
                           : null}
                         {!areManagedDomainsLoading && verifiedDomains.length > 0
                           ? `Every verified send-and-receive domain in ${team?.name ?? "this team"} already has a mailbox that receives every address.`
@@ -471,11 +487,7 @@ const AddMailboxTeamForm = ({
                     </FieldDescription>
                     {verifiedDomains.length === 0 &&
                     !areManagedDomainsLoading ? (
-                      <FieldDescription>
-                        Add and verify a send-and-receive domain in{" "}
-                        {team?.name ?? "team"} settings before creating a
-                        mailbox.
-                      </FieldDescription>
+                      <FieldDescription>{domainSetup}</FieldDescription>
                     ) : null}
                   </Field>
                 )}
@@ -512,7 +524,8 @@ const AddMailboxTeamForm = ({
                 <Field>
                   <FieldLabel htmlFor="mailbox-access">Access</FieldLabel>
                   <FieldDescription>
-                    You’re the owner. You can give others access now or later.
+                    You’ll own this mailbox and have manager access. You can
+                    give others access now or later.
                   </FieldDescription>
                   <MailboxAccessPicker
                     choices={getMailboxAccessChoices({

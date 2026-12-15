@@ -8,6 +8,7 @@ import {
 } from "./runtime";
 import type { DeploymentContext } from "./runtime";
 import { requireSecretBinding } from "./secrets";
+import { appOrigin, production } from "./stage";
 import type { SecretBindings } from "./types";
 
 export const createMailMaintenanceResources = (
@@ -40,11 +41,12 @@ export const createMailMaintenanceResources = (
     },
     compatibility: {
       date: COMPATIBILITY_DATE,
-      flags: ["nodejs_compat"],
+      flags: ["nodejs_compat", "global_fetch_strictly_public"],
     },
     environment: {
       ...context.billingEnvironment,
       ...context.releaseEnvironment,
+      BETTER_AUTH_URL: appOrigin,
       GMAIL_BODY_STORAGE_ENABLED: String(
         context.env.GMAIL_BODY_STORAGE_ENABLED ?? false
       ),
@@ -65,6 +67,9 @@ export const createMailMaintenanceResources = (
       gmail.projectQuota,
       appDatabase,
       sentryDsnBinding,
+      ...(production
+        ? [requireSecretBinding(secretBindings, "AGENT_WEBHOOK_ENCRYPTION_KEY")]
+        : []),
       ...(
         [
           "GMAIL_LIVE_SYNC_TOKEN_SECRET",

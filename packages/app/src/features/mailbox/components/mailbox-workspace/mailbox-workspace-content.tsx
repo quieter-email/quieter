@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  ArrowRight02Icon,
+  Calendar03Icon,
   Loading03Icon,
   Mail01Icon,
   Settings01Icon,
@@ -27,7 +29,6 @@ import {
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
 import {
   useMailboxSearchActions,
-  useOpenMailboxMessage,
   useMailSearchFolder,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import {
@@ -40,8 +41,9 @@ import {
   loadMailActionsWorkspace,
   loadMailboxOrganizer,
   loadSnippetWorkspace,
-  loadTodayAgenda,
+  useWorkspaceModule,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
+import type { WorkspaceModuleResource } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import { MessageListHeader } from "@quieter/app/features/message-list/components/message-list-header";
 import { MailSidebar } from "@quieter/app/features/navigation/components/mail-sidebar";
@@ -94,21 +96,15 @@ import {
 } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 
-import { isFilesQuery } from "../../../../lib/mail/files-query";
-import { useTodayReplies } from "../../../agenda/agenda-replies";
 import { useCommandPalette } from "../../../hotkeys/components/command-palette-context";
 import { MailSearchHighlightProvider } from "../../../message-list/components/mail-search-highlight";
 import { MailSearchFocusRequest } from "../../../message-search/components/message-list-search/mail-search-focus-request";
 import {
   AttachmentProof,
   AttachmentProofContext,
-  OpenInFilesContext,
+  AttachmentSearchContext,
 } from "../../../message-thread/components/attachment-proof";
 import { useMailReading } from "./use-mail-reading";
-
-type WorkspaceModuleResource<Module> = (() => Promise<Module>) & {
-  getModule: () => Module | undefined;
-};
 
 const createWorkspaceComponent = <Props extends object>(
   load: WorkspaceModuleResource<{ default: ComponentType<Props> }>
@@ -123,7 +119,6 @@ const createWorkspaceComponent = <Props extends object>(
 };
 
 const AssistantSidebar = createWorkspaceComponent(loadAssistantSidebar);
-const TodayAgenda = createWorkspaceComponent(loadTodayAgenda);
 const CalendarWorkspace = createWorkspaceComponent(loadCalendarWorkspace);
 const CombinedMailPanels = createWorkspaceComponent(loadCombinedMailPanels);
 const LabelsWorkspacePanel = createWorkspaceComponent(loadLabelsWorkspacePanel);
@@ -308,7 +303,7 @@ const SubviewLoading = ({
   onOpenSidebar: () => void;
   title: string;
 }) => (
-  <WorkspaceSection className="lg:col-span-2">
+  <WorkspaceSection className="lg:left-0 lg:col-span-2">
     <WorkspaceHeader>
       <MailSubviewHeader onOpenSidebar={onOpenSidebar} title={title} />
     </WorkspaceHeader>
@@ -348,49 +343,6 @@ const MailPanelsLoading = ({
     />
   </div>
 );
-
-// Keep module loading in state so Suspense cannot postpone a ready workspace.
-const useWorkspaceModule = <Module,>(
-  resource: WorkspaceModuleResource<Module>
-) => {
-  const [loadState, setLoadState] = useState<
-    { module: Module } | { error: unknown } | null
-  >(() => {
-    const module = resource.getModule();
-    return module === undefined ? null : { module };
-  });
-
-  useEffect((): (() => void) | undefined => {
-    if (loadState !== null) {
-      return undefined;
-    }
-    let active = true;
-    const load = async () => {
-      try {
-        const module = await resource();
-        if (active) {
-          setLoadState({ module });
-        }
-      } catch (error) {
-        if (active) {
-          setLoadState({ error });
-        }
-      }
-    };
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [loadState, resource]);
-
-  if (loadState === null) {
-    return null;
-  }
-  if ("error" in loadState) {
-    throw loadState.error;
-  }
-  return loadState.module;
-};
 
 const ComposeWorkspace = (
   props: ComponentProps<
@@ -465,21 +417,33 @@ const NoMailboxWorkspace = ({
           { "px-6 py-8": setupMode !== "managed" }
         )}
       >
-        <LinkButton
-          aria-label="Settings"
-          className={cn("group absolute bottom-5 left-5 justify-start", {
+        <nav
+          aria-label="Workspace"
+          className={cn("absolute bottom-5 left-5 flex items-center gap-1", {
             "max-lg:hidden": setupMode === "managed",
           })}
-          onFocus={warmSettings}
-          onMouseEnter={warmSettings}
-          onPointerDown={warmSettings}
-          search={{ from: returnTo }}
-          to="/settings"
-          variant="ghost"
         >
-          <Icon icon={Settings01Icon} />
-          Settings
-        </LinkButton>
+          <LinkButton
+            aria-label="Settings"
+            onFocus={warmSettings}
+            onMouseEnter={warmSettings}
+            onPointerDown={warmSettings}
+            search={{ from: returnTo }}
+            to="/settings"
+            variant="ghost"
+          >
+            <Icon icon={Settings01Icon} />
+            Settings
+          </LinkButton>
+          <LinkButton
+            search={{ open: "mail", workspace: "calendar" }}
+            to="/"
+            variant="ghost"
+          >
+            <Icon aria-hidden icon={Calendar03Icon} />
+            Calendar
+          </LinkButton>
+        </nav>
         {setupMode === "managed" ? (
           <m.div
             className="h-full w-full lg:h-auto"
@@ -516,8 +480,7 @@ const NoMailboxWorkspace = ({
               Connect a mailbox
             </Text>
             <p className="mx-auto mt-2 max-w-md text-body text-muted-fg">
-              Connect Gmail, or set up managed mail to send and receive from
-              your own domain with managed mailboxes and API keys.
+              Connect an existing inbox or create a new one.
             </p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
               <Button
@@ -547,23 +510,18 @@ const NoMailboxWorkspace = ({
               >
                 <span className="flex items-center gap-2 text-body font-medium text-fg">
                   <Icon aria-hidden icon={Mail01Icon} />
-                  Set up managed mail
+                  Create a mailbox
                 </span>
                 <span className="mt-2 block text-body text-muted-fg">
-                  Use your own domain with managed mailboxes and API keys.
+                  Send and receive email on your own domain.
                 </span>
               </Button>
             </div>
-            <div className="mt-4">
-              <LinkButton
-                onFocus={warmSettings}
-                onMouseEnter={warmSettings}
-                onPointerDown={warmSettings}
-                search={{ from: returnTo }}
-                to="/settings"
-                variant="ghost"
-              >
-                Open settings
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1">
+              <Text tone="muted">Setting up email for a team or app?</Text>
+              <LinkButton to="/console" size="sm" variant="subtle-link">
+                Open Console
+                <Icon aria-hidden icon={ArrowRight02Icon} />
               </LinkButton>
             </div>
             {connectError ? (
@@ -663,6 +621,7 @@ const MailboxWorkspaceContentInner = ({
   const senderMailboxes = mailboxes
     .filter(
       (mailbox) =>
+        mailbox.archived !== true &&
         mailbox.provider !== "api" &&
         mailbox.connectionStatus === "connected" &&
         mailbox.grantRole !== "reader"
@@ -682,11 +641,6 @@ const MailboxWorkspaceContentInner = ({
   const [reminderRequest, setReminderRequest] =
     useState<ReminderOpenRequest | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const today =
-    selectedView === "today" &&
-    selectedMailboxProvider !== "api" &&
-    !isComposeMailbox &&
-    !isSnippetMailbox;
   let listName = "Inbox";
   if (searchQuery) {
     listName = "Search results";
@@ -695,37 +649,19 @@ const MailboxWorkspaceContentInner = ({
   } else if (activeMailbox) {
     listName = activeMailbox.charAt(0).toUpperCase() + activeMailbox.slice(1);
   }
-  const { todayCount, replyStatus } = useTodayReplies({
-    canReply:
-      composeMailbox?.capabilities.canSend === true &&
-      !selectedMailboxNeedsReconnect,
-    demo: isDemoMode || isManagedDemoMode,
-    mailboxId: selectedMailboxId,
-    today,
-  });
   const reading = useMailReading({
-    active:
-      (mailViewActive || today) &&
-      !calendarActive &&
-      !selectedMailboxNeedsReconnect,
+    active: mailViewActive && !calendarActive && !selectedMailboxNeedsReconnect,
     hideAssistant: () => {
       setAssistantOpen(false);
     },
     listName,
     mailboxId: selectedMailboxId,
     mailboxName: composeMailbox?.displayName || currentUserEmail || "Mail",
-    replyStatus,
     singlePanel: mailLayout === "one-panel",
-    today,
   });
-  const openMailboxMessage = useOpenMailboxMessage();
   const { reader, proof } = reading;
-  const singleReader =
-    reader?.focused === true || reader?.replyQueue === true || !!proof;
+  const singleReader = reader?.focused === true || !!proof;
   const onePanelDesktop = mailLayout === "one-panel" || singleReader;
-  const filesActive =
-    isFilesQuery(searchQuery) && mailViewActive && !searchFolder;
-  const searchDestination = filesActive ? "files" : undefined;
   const [assistantOpened, setAssistantOpened] = useState(false);
   const [assistantFocusRequest, setAssistantFocusRequest] = useState(0);
   const [chatMessageReveal, setChatMessageReveal] = useState<{
@@ -1009,7 +945,7 @@ const MailboxWorkspaceContentInner = ({
     );
   } else if (!selectedMailboxId && isMailboxesError) {
     mailboxContent = (
-      <WorkspaceSection>
+      <WorkspaceSection className="lg:left-0">
         <MobileHeader
           leading="sidebar"
           onLeadingClick={onOpenSidebar}
@@ -1090,75 +1026,6 @@ const MailboxWorkspaceContentInner = ({
         </Suspense>
       </div>
     );
-  } else if (today && !selectedMailboxNeedsReconnect && reading.showAgenda) {
-    mailboxContent = (
-      <WorkspaceSection>
-        <Suspense fallback={<PanelLoading label="Today" />}>
-          <TodayAgenda
-            replyStatus={replyStatus}
-            renderHeader={(search) => (
-              <WorkspaceHeader>
-                <MailSubviewHeader
-                  className="lg:mr-1 lg:ml-1 lg:@3xl:mr-6 lg:@3xl:ml-4"
-                  onOpenSidebar={onOpenSidebar}
-                  title={
-                    composeMailbox?.displayName || currentUserEmail || "Mail"
-                  }
-                  titleSize="sm"
-                  titleAs="span"
-                  titleAccessory={
-                    <Text as="span" size="sm" tone="muted">
-                      / Today
-                    </Text>
-                  }
-                >
-                  {search}
-                </MailSubviewHeader>
-              </WorkspaceHeader>
-            )}
-            searchHandle={reading.agendaSearch}
-            selectedDate={reading.agendaDate}
-            onSelectDate={reading.handleSelectDate}
-            onSearchMail={reading.handleSearchMail}
-            canReply={composeMailbox?.capabilities.canSend === true}
-            key={selectedMailboxId}
-            mailboxId={selectedMailboxId}
-            mailboxProvider={selectedMailboxProvider ?? "gmail"}
-            userId={userId}
-            demo={isDemoMode || isManagedDemoMode}
-            onOpenReplies={reading.handleOpenReplies}
-            onOpenThread={async (message) =>
-              await openMailboxMessage(
-                {
-                  mailbox: "inbox",
-                  mailboxId: selectedMailboxId,
-                  messageId: message.id,
-                  threadId: message.threadId,
-                  view: "inbox",
-                },
-                false
-              )
-            }
-            onSelectInbox={() => {
-              void reading.openInbox();
-            }}
-            onOpenCalendar={(date, event) => {
-              void setMailboxSearch(
-                {
-                  calendarConnectionId: event?.connectionId ?? null,
-                  calendarDate: date,
-                  calendarEventId: event?.eventId ?? null,
-                  calendarId: event?.calendarId ?? null,
-                  calendarView: "day",
-                  workspace: "calendar",
-                },
-                { replace: false }
-              );
-            }}
-          />
-        </Suspense>
-      </WorkspaceSection>
-    );
   } else if (allInboxesActive) {
     mailboxContent = (
       <Suspense
@@ -1199,7 +1066,7 @@ const MailboxWorkspaceContentInner = ({
       .find((mailbox) => mailbox.id === selectedMailboxId);
     const isReconnecting = reconnectingMailboxId === selectedMailboxId;
     mailboxContent = (
-      <WorkspaceSection>
+      <WorkspaceSection className="lg:left-0">
         <MobileHeader
           leading="sidebar"
           onLeadingClick={onOpenSidebar}
@@ -1264,7 +1131,7 @@ const MailboxWorkspaceContentInner = ({
           />
         }
       >
-        <WorkspaceSection>
+        <WorkspaceSection className="lg:left-0">
           <MailboxOrganizer
             canManage={composeMailbox?.grantRole === "manager"}
             key={selectedMailboxId}
@@ -1290,7 +1157,7 @@ const MailboxWorkspaceContentInner = ({
           />
         }
       >
-        <WorkspaceSection>
+        <WorkspaceSection className="lg:left-0">
           <MailActionsWorkspace
             key={selectedMailboxId}
             mailboxId={selectedMailboxId}
@@ -1311,7 +1178,7 @@ const MailboxWorkspaceContentInner = ({
         }
         key="labels-panel"
       >
-        <WorkspaceSection>
+        <WorkspaceSection className="lg:left-0">
           <LabelsWorkspacePanel
             canManage={
               selectedMailboxProvider !== "managed" ||
@@ -1611,14 +1478,15 @@ const MailboxWorkspaceContentInner = ({
               <Activity mode={calendarActive ? "hidden" : "visible"}>
                 <MailSearchHighlightProvider query={searchQuery}>
                   <MailSearchFocusRequest value={reading.consumeSearchRequest}>
-                    <OpenInFilesContext
+                    <AttachmentSearchContext
                       value={
                         selectedMailboxProvider === "api"
                           ? null
-                          : reading.openInFiles
+                          : reading.searchByAttachment
                       }
                     >
-                      <div className="relative flex min-h-0 flex-1">
+                      {/* Both activities can occupy the dock while Motion measures the returning sidebar. */}
+                      <div className="absolute inset-0 flex" data-mail-panes>
                         {selectedMailboxId ||
                         isMailboxesPending ||
                         isMailboxesError ? (
@@ -1628,40 +1496,6 @@ const MailboxWorkspaceContentInner = ({
                             })}
                           >
                             <MailSidebar
-                              todayCount={
-                                allInboxesActive ? undefined : todayCount
-                              }
-                              activeDestination={
-                                today ? "today" : searchDestination
-                              }
-                              onSelectToday={
-                                selectedMailboxProvider === "api"
-                                  ? undefined
-                                  : reading.openToday
-                              }
-                              onSelectFiles={
-                                selectedMailboxProvider === "api"
-                                  ? undefined
-                                  : () => {
-                                      void setMailboxSearch(
-                                        {
-                                          bulkJobId: null,
-                                          compose: null,
-                                          mailbox: "inbox",
-                                          mailto: null,
-                                          messageId: null,
-                                          query: "has:attachment",
-                                          searchFolder: null,
-                                          threadId: null,
-                                          view: allInboxesActive
-                                            ? "all-inboxes"
-                                            : "inbox",
-                                          workspace: null,
-                                        },
-                                        { replace: false }
-                                      );
-                                    }
-                              }
                               accountLabel={accountLabel}
                               userId={userId}
                               allInboxesActive={allInboxesActive}
@@ -1736,7 +1570,7 @@ const MailboxWorkspaceContentInner = ({
                                 search={{ from: returnTo, tab: "mailboxes" }}
                                 size="sm"
                                 to="/settings"
-                                variant="secondary"
+                                variant="subtle-link"
                               >
                                 Mailbox settings
                               </LinkButton>
@@ -1749,7 +1583,7 @@ const MailboxWorkspaceContentInner = ({
                           </div>
                         </div>
                       </div>
-                    </OpenInFilesContext>
+                    </AttachmentSearchContext>
                   </MailSearchFocusRequest>
                 </MailSearchHighlightProvider>
               </Activity>

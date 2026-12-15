@@ -1,0 +1,70 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d4a9322c-2b3d-48ec-9b97-2d6bbaddbaaa",
+  "prevIds": ["27aa9a99-6272-4d37-9095-df43554d457d"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agentWebhookDelivery",
+        "agent_webhook_delivery_head_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_webhook_delivery_head_idx",
+        "n|idx|public.agent_webhook_delivery_head_idx",
+        "e|idx|public.agent_webhook_delivery_head_idx",
+        "n|rel|public.agent_webhook_delivery_head_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agentWebhookDelivery",
+        "n|sch|public",
+        "n|col|public.agentWebhookDelivery.webhookId",
+        "n|col|public.agentWebhookDelivery.dueAt",
+        "n|col|public.agentWebhookDelivery.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agentWebhookDelivery",
+        "name": "agent_webhook_delivery_head_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "webhookId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "dueAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

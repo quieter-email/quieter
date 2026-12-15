@@ -102,9 +102,12 @@ const revokeKey = async (principal: AccountActionActor, id: string) =>
       })
   );
 
-const settingsLink = (query: Record<string, string>) => {
+const workspaceLink = (
+  path: "/settings" | "/console",
+  query: Record<string, string>
+) => {
   const url = new URL(
-    "/settings",
+    path,
     serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000"
   );
   url.search = new URLSearchParams(query).toString();
@@ -143,7 +146,7 @@ export const mcpAccountActions = {
     emptyInput,
     "Get the browser link to change your sign-in email, manage passkeys, or delete your account.",
     "read",
-    () => settingsLink({ tab: "account" })
+    () => workspaceLink("/settings", { tab: "account" })
   ),
   account_update_profile: accountAction(
     z.strictObject({ name: z.string().trim().min(1) }),
@@ -172,11 +175,7 @@ export const mcpAccountActions = {
     "Get the browser link to create or rotate API keys and collect the new secret.",
     "read",
     (_principal, input) =>
-      settingsLink({
-        ...input,
-        organizationView: "api-keys",
-        tab: "organization",
-      })
+      workspaceLink("/console", { ...input, view: "api-keys" })
   ),
   team_cancel_invitation: accountAction(
     teamInput.extend(invitationInput.shape),

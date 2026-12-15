@@ -61,6 +61,44 @@ export default {
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
+    if (
+      url.pathname === "/__dev/agent-webhook" ||
+      url.pathname === "/__dev/mail-webhooks" ||
+      url.pathname === "/__dev/mcp-event"
+    ) {
+      try {
+        const input = z
+          .strictObject({
+            mailboxId: z.string().min(1).max(128),
+            status: z.literal([204, 410, 503]),
+          })
+          .safeParse(await readBoundedJson(request, 4096));
+        if (
+          !input.success ||
+          serverEnv.QUIETER_LOCAL_MAIL_TRANSPORT !== "fixture"
+        ) {
+          return new Response(null, { status: 400 });
+        }
+        let run;
+        if (url.pathname === "/__dev/mail-webhooks") {
+          ({ runLocalMailWebhooks: run } =
+            await import("@quieter/orpc/mail-webhooks"));
+        } else if (url.pathname === "/__dev/mcp-event") {
+          ({ runLocalMcpEvent: run } =
+            await import("@quieter/orpc/mcp-events/local"));
+        } else {
+          ({ runLocalAgentWebhook: run } =
+            await import("@quieter/orpc/agent-inboxes/local-webhook"));
+        }
+        return Response.json(
+          await withRequestDatabaseClient(
+            async () => await run(input.data.mailboxId, input.data.status)
+          )
+        );
+      } catch (error) {
+        return requestErrorResponse(error, "local-webhook");
+      }
+    }
     if (url.pathname === "/__dev/mail-dispatch") {
       const { repairMailDispatch } = await import("./mail-dispatch-worker");
       await repairMailDispatch(env);

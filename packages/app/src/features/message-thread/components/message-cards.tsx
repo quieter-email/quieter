@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowDown01Icon,
   Attachment01Icon,
   ReplyIcon,
   Edit01Icon,
@@ -28,7 +27,6 @@ import {
 } from "@quieter/app/features/message-thread/components/message-unsubscribe";
 import type { MessageUnsubscribeTarget } from "@quieter/app/features/message-thread/components/message-unsubscribe";
 import type { MessageViewProps } from "@quieter/app/features/message-thread/components/message-view-types";
-import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { CopyVerificationCode } from "@quieter/app/features/verification-codes/components/copy-verification-code";
 import { toastError } from "@quieter/app/lib/error-toast";
 import {
@@ -54,7 +52,6 @@ import type { TimeFormat } from "@quieter/ui/date-time-preferences";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { TooltipGroup } from "@quieter/ui/tooltip";
-import { AnimatePresence } from "motion/react";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -91,7 +88,6 @@ type MessageHeaderContentProps = {
   isExpanded: boolean;
   onToggleExpanded?: () => void;
   focused?: boolean;
-  history?: ReactNode;
 };
 
 type MessageUnsubscribeAction = {
@@ -221,7 +217,6 @@ const MessageHeaderContent = ({
   message,
   onToggleExpanded,
   focused,
-  history,
 }: MessageHeaderContentProps) => {
   const { timeFormat } = useDateTimePreferences();
   const refocusToggle = useRef(false);
@@ -239,6 +234,7 @@ const MessageHeaderContent = ({
   const fullDate = formatMessageDate(message, "full", timeFormat);
   const avatar = (
     <MailSenderAvatar
+      pictureId={message.senderAvatarUrls?.pictureId}
       avatarUrlDark={message.senderAvatarUrls?.dark}
       avatarUrlLight={message.senderAvatarUrls?.light}
       size={isExpanded ? "sm" : "xs"}
@@ -344,7 +340,6 @@ const MessageHeaderContent = ({
       </div>
       <TooltipGroup>
         <div className="flex max-w-full flex-wrap items-center gap-x-2">
-          {history}
           <span className="text-caption text-muted-fg" title={fullDate}>
             {historyDate(message, timeFormat, focused)}
           </span>
@@ -376,7 +371,7 @@ const MessageHeaderActions = ({
   const unsubscribeRequested =
     message.unsubscribeStatus === "requested" || unsubscribePhase === "success";
   let unsubscribeLabel: string =
-    messageUnsubscribeLabels[onUnsubscribe?.kind ?? "mailto"];
+    messageUnsubscribeLabels[onUnsubscribe?.kind ?? "request"];
   if (unsubscribeRequested) {
     unsubscribeLabel = "Unsubscribe requested";
   }
@@ -461,7 +456,6 @@ const MessageHeaderActions = ({
 
 const ThreadMessageBody = ({
   focused,
-  replyQueue,
   bodyLoadState,
   expanded,
   mailboxId,
@@ -471,7 +465,6 @@ const ThreadMessageBody = ({
   bodyLoadState?: MessageBodyLoadState;
   expanded: boolean;
   focused?: boolean;
-  replyQueue?: boolean;
   mailboxId: string;
   message: MessageListItem;
   onRetry?: () => void;
@@ -509,7 +502,6 @@ const ThreadMessageBody = ({
           {hasExpanded && (
             <div
               className={cn("pt-5", {
-                "pt-2": replyQueue,
                 "pt-7": focused,
               })}
             >
@@ -520,9 +512,7 @@ const ThreadMessageBody = ({
                 message={message}
                 onRetry={onRetry}
               />
-              {replyQueue !== true &&
-              message.attachments &&
-              message.attachments.length > 0 ? (
+              {message.attachments && message.attachments.length > 0 ? (
                 <MessageAttachments
                   attachments={message.attachments.map((attachment) => ({
                     ...attachment,
@@ -544,8 +534,6 @@ const ThreadMessageBody = ({
 const ThreadMessageCardItem = ({
   mailboxEmail,
   focused,
-  replyQueue,
-  history,
   onReply,
   bodyLoadState,
   expanded,
@@ -573,9 +561,7 @@ const ThreadMessageCardItem = ({
   onUnsubscribe?: (messageId: string) => Promise<boolean>;
   onToggleExpanded?: (messageId: string) => void;
   onReply?: () => void;
-  history?: ReactNode;
   focused?: boolean;
-  replyQueue?: boolean;
   verificationCode?: RouterOutputs["mail"]["listVerificationCodes"]["items"][number];
 }) => {
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
@@ -609,7 +595,6 @@ const ThreadMessageCardItem = ({
       <MessageHeaderContent
         mailboxEmail={mailboxEmail}
         focused={focused}
-        history={history}
         deliveryStatus={
           showsDelivery ? (
             <MessageDeliveryStatus
@@ -653,7 +638,6 @@ const ThreadMessageCardItem = ({
         )}
         <ThreadMessageBody
           focused={focused}
-          replyQueue={replyQueue}
           bodyLoadState={bodyLoadState}
           expanded={expanded}
           mailboxId={mailboxId}
@@ -686,7 +670,6 @@ export const ThreadMessageList = ({
   mailboxEmail,
   focused,
   proofMessageId,
-  queuedMessageId,
   onReply,
   allThreadMessages,
   bodyLoadState,
@@ -705,7 +688,6 @@ export const ThreadMessageList = ({
   allThreadMessages: MessageListItem[];
   mailboxEmail?: string | null;
   focused?: boolean;
-  queuedMessageId?: string;
   proofMessageId?: string;
   onReply?: (message: MessageListItem) => void;
   bodyLoadState?: MessageBodyLoadState;
@@ -722,9 +704,7 @@ export const ThreadMessageList = ({
   verificationCodes: RouterOutputs["mail"]["listVerificationCodes"]["items"];
 }) => {
   const { timeFormat } = useDateTimePreferences();
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const lastMessageId =
-    proofMessageId ?? queuedMessageId ?? messages.at(-1)?.id;
+  const lastMessageId = proofMessageId ?? messages.at(-1)?.id;
   const [expansion, setExpansion] = useState<{
     threadId: string;
     overrides: Record<string, boolean>;
@@ -853,87 +833,46 @@ export const ThreadMessageList = ({
           scope={navigationScope}
         />
       )}
-      <AnimatePresence initial={false}>
-        {messages.map((threadMessage) => {
-          const queueTarget = threadMessage.id === queuedMessageId;
-          if (queuedMessageId && !queueTarget && !historyOpen) {
-            return null;
-          }
-          const isExpanded =
-            messages.length === 1 ||
-            queueTarget ||
-            expandedMessageIdSet.has(threadMessage.id);
-          const linkedDraftMessage = findLinkedDraftForMessage(
-            allThreadMessages,
-            threadMessage
-          );
+      {messages.map((threadMessage) => {
+        const isExpanded =
+          messages.length === 1 || expandedMessageIdSet.has(threadMessage.id);
+        const linkedDraftMessage = findLinkedDraftForMessage(
+          allThreadMessages,
+          threadMessage
+        );
 
-          const card = (
-            <ThreadMessageCard
-              mailboxEmail={mailboxEmail}
-              focused={focused}
-              replyQueue={queueTarget}
-              history={
-                queueTarget && messages.length > 1 ? (
-                  <Button
-                    aria-expanded={historyOpen}
-                    onClick={() => {
-                      setHistoryOpen(!historyOpen);
-                    }}
-                    size="xs"
-                    variant="ghost"
-                  >
-                    {historyOpen ? "Hide" : messages.length - 1}{" "}
-                    {messages.at(-1)?.id === queuedMessageId
-                      ? "earlier"
-                      : "other"}{" "}
-                    {messages.length === 2 ? "message" : "messages"}
-                    <Icon
-                      aria-hidden
-                      icon={ArrowDown01Icon}
-                      className={cn({ "rotate-180": historyOpen })}
-                    />
-                  </Button>
-                ) : null
-              }
-              onReply={
-                onReply &&
-                (() => {
-                  onReply(threadMessage);
-                })
-              }
-              bodyLoadState={bodyLoadState}
-              expanded={isExpanded}
-              isActionPending={
-                isMessageActionPending
-                  ? isMessageActionPending(threadMessage.id)
-                  : isActionPending
-              }
-              key={threadMessage.id}
-              linkedDraftMessage={linkedDraftMessage}
-              mailboxId={mailboxId}
-              mailboxProvider={mailboxProvider}
-              message={threadMessage}
-              onComposeDraftRequested={onComposeDraftRequested}
-              onRetry={onRetry}
-              onUnsubscribe={onUnsubscribe}
-              onToggleExpanded={
-                messages.length === 1 || queueTarget
-                  ? undefined
-                  : toggleMessageExpanded
-              }
-              verificationCode={verificationCodeByMessageId.get(
-                threadMessage.id
-              )}
-            />
-          );
-          return queuedMessageId && !queueTarget ? (
-            <MailLayoutRegion key={threadMessage.id}>{card}</MailLayoutRegion>
-          ) : (
-            card
-          );
-        })}
-      </AnimatePresence>
+        return (
+          <ThreadMessageCard
+            mailboxEmail={mailboxEmail}
+            focused={focused}
+            onReply={
+              onReply &&
+              (() => {
+                onReply(threadMessage);
+              })
+            }
+            bodyLoadState={bodyLoadState}
+            expanded={isExpanded}
+            isActionPending={
+              isMessageActionPending
+                ? isMessageActionPending(threadMessage.id)
+                : isActionPending
+            }
+            key={threadMessage.id}
+            linkedDraftMessage={linkedDraftMessage}
+            mailboxId={mailboxId}
+            mailboxProvider={mailboxProvider}
+            message={threadMessage}
+            onComposeDraftRequested={onComposeDraftRequested}
+            onRetry={onRetry}
+            onUnsubscribe={onUnsubscribe}
+            onToggleExpanded={
+              messages.length === 1 ? undefined : toggleMessageExpanded
+            }
+            verificationCode={verificationCodeByMessageId.get(threadMessage.id)}
+          />
+        );
+      })}
     </div>
   );
 };

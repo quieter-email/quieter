@@ -43,3 +43,40 @@ export const getReplyReferenceIds = (message: {
     ].filter(Boolean)
   ),
 ];
+
+export const buildReplyContext = (
+  message: {
+    threadId?: string;
+    messageHeaderId?: string;
+    inReplyTo?: string;
+    references?: string;
+  },
+  options?: { useInReplyTo?: boolean }
+): {
+  threadId: string;
+  messageHeaderId?: string;
+  references: string[];
+} | null => {
+  const threadId = message.threadId?.trim();
+  if (!threadId) {
+    return null;
+  }
+
+  const messageHeaderId =
+    (options?.useInReplyTo === true
+      ? message.inReplyTo
+      : message.messageHeaderId
+    )?.trim() || undefined;
+  const references = [
+    ...new Set([
+      ...extractMessageIds(message.references),
+      ...(messageHeaderId ? [messageHeaderId] : []),
+    ]),
+  ];
+
+  return {
+    messageHeaderId,
+    references,
+    threadId,
+  };
+};

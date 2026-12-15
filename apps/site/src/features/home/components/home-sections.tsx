@@ -10,10 +10,7 @@ import { cn } from "@quieter/ui/cn";
 import { Pill } from "@quieter/ui/pill";
 import type { ReactNode } from "react";
 
-import {
-  HomeAtmosphericBackground,
-  HomeFeatureDitherBackground,
-} from "./lazy-webgl-backgrounds";
+import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
 import {
   DeliveryPreview,
   KeyValueListPreview,
@@ -206,12 +203,12 @@ const apiCards = [
 const smallThingsRows = [
   [
     {
-      description: "See today’s mail, meetings and reminders together.",
-      title: "Today",
+      description: "Read a conversation with the inbox out of view.",
+      title: "Focus mode",
     },
     {
-      description: "Work through conversations waiting for a reply.",
-      title: "Reply queue",
+      description: "Write your reply right below the conversation.",
+      title: "Inline replies",
     },
     {
       description: "Preview an attachment beside its conversation.",
@@ -370,7 +367,7 @@ const FactList = ({
   className: string;
   facts: HomeFact[];
 }) => (
-  <Reveal className={className} stagger={0.05}>
+  <Reveal className={className} stagger={0.1}>
     {facts.map((fact) => (
       <RevealChild className="home-fact" key={fact.title}>
         <h3>{fact.title}</h3>
@@ -393,7 +390,7 @@ const TwoWaysIn = () => (
         Start with the mail you already have, or the mail you want to send.
       </p>
     </Reveal>
-    <Reveal className="home-paths" stagger={0.08}>
+    <Reveal className="home-paths" stagger={0.16}>
       {paths.map((path) => (
         <RevealChild className="home-tile home-path" key={path.title}>
           <div className="home-path-meta">
@@ -448,7 +445,7 @@ const GmailChapter = () => (
       tone="blue"
     />
     <div className="home-bento">
-      <Reveal className="home-bento-row home-bento-primary" stagger={0.08}>
+      <Reveal className="home-bento-row home-bento-primary" stagger={0.16}>
         <RevealChild className="home-tile home-stage-tile">
           <TileHeading
             badge={<Pill tone="purple">Pro</Pill>}
@@ -474,7 +471,7 @@ const GmailChapter = () => (
           </RevealChild>
         </div>
       </Reveal>
-      <Reveal className="home-bento-row home-bento-small" stagger={0.05}>
+      <Reveal className="home-bento-row home-bento-small" stagger={0.1}>
         {smallGmailTiles.map((tile) => (
           <RevealChild className="home-tile home-tile-small" key={tile.title}>
             <h3>{tile.title}</h3>
@@ -482,7 +479,7 @@ const GmailChapter = () => (
           </RevealChild>
         ))}
       </Reveal>
-      <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>
+      <Reveal className="home-bento-row home-bento-pair" stagger={0.16}>
         <RevealChild className="home-tile home-stage-tile">
           <TileHeading
             description="Type / to insert a snippet, dictate a reply or schedule it for later."
@@ -530,7 +527,7 @@ const ManagedChapter = () => (
     <div className="home-bento home-managed-bento">
       <Reveal
         className="home-bento-row home-bento-pair home-send-row"
-        stagger={0.08}
+        stagger={0.16}
       >
         <RevealChild className="home-tile home-code-tile">
           <SendCodePreview />
@@ -539,7 +536,7 @@ const ManagedChapter = () => (
           <DeliveryPreview />
         </RevealChild>
       </Reveal>
-      <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>
+      <Reveal className="home-bento-row home-bento-pair" stagger={0.16}>
         <RevealChild className="home-tile home-list-tile">
           <div className="home-list-heading">
             <h3>Shared inboxes on your domain</h3>
@@ -625,7 +622,7 @@ const ApiChapter = () => (
         </a>
       </p>
     </Reveal>
-    <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>
+    <Reveal className="home-bento-row home-bento-pair" stagger={0.16}>
       {apiCards.map((card) => (
         <RevealChild className="home-tile home-api-card" key={card.title}>
           <h3>{card.title}</h3>
@@ -657,7 +654,7 @@ const SmallThings = () => (
       <h2 id="home-details-title">The small things, done right.</h2>
       <p>Choose how you read, what you see and when to follow up.</p>
     </Reveal>
-    <Reveal className="home-details-list home-wide" stagger={0.05}>
+    <Reveal className="home-details-list home-wide" stagger={0.1}>
       {smallThingsRows.map((row) => (
         <div className="home-details-row" key={row[0].title}>
           {row.map((fact) => (
@@ -688,7 +685,7 @@ const Pricing = () => (
       </h2>
       <p>Start free. Paid plans include usage credits.</p>
     </Reveal>
-    <Reveal className="home-pricing-plans" stagger={0.06}>
+    <Reveal className="home-pricing-plans" stagger={0.14}>
       {tiers.map((tier) => (
         <RevealChild
           className={cn("home-tile home-plan", {
@@ -735,27 +732,21 @@ const Pricing = () => (
 
 const Closing = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-closing">
-    <div className="home-closing-card">
-      <div aria-hidden className="home-shader home-shader-contrast">
-        <HomeAtmosphericBackground fadeBottom />
-      </div>
-      <div className="home-closing-content">
-        <Reveal as="h2" className="home-closing-heading">
-          <span>Email can do more without</span>{" "}
-          <span>asking more from you.</span>
-        </Reveal>
-        <Reveal
-          className="home-waitlist-wrap"
-          delay={0.12}
-          id="closing-waitlist"
-        >
-          <WaitlistForm
-            className="home-waitlist"
-            initialOutcome={outcome}
-            source="closing"
-          />
-        </Reveal>
-      </div>
+    <div aria-hidden className="home-shader">
+      <HomeAtmosphericBackground />
+    </div>
+    <div className="home-closing-content">
+      <Reveal as="h2" className="home-closing-heading" stagger={0.2}>
+        <RevealChild as="span">Email can do more without</RevealChild>{" "}
+        <RevealChild as="span">asking more from you.</RevealChild>
+      </Reveal>
+      <Reveal className="home-waitlist-wrap" delay={0.4} id="closing-waitlist">
+        <WaitlistForm
+          className="home-waitlist"
+          initialOutcome={outcome}
+          source="closing"
+        />
+      </Reveal>
     </div>
   </section>
 );
@@ -765,8 +756,7 @@ export const HomeSections = ({
 }: {
   closingOutcome?: WaitlistOutcome;
 }) => (
-  <div className="home-features">
-    <HomeFeatureDitherBackground />
+  <>
     <TwoWaysIn />
     <GmailChapter />
     <ManagedChapter />
@@ -774,5 +764,5 @@ export const HomeSections = ({
     <SmallThings />
     <Pricing />
     <Closing outcome={closingOutcome} />
-  </div>
+  </>
 );

@@ -27,7 +27,11 @@ Opening an older Gmail thread retains its full messages through the same writer.
 
 Both providers use the same deterministic analysis contract. The analysis records its version, sender identity, mailing-list identity, and unsubscribe evidence. Standard header targets and links found in message content retain their source separately.
 
-Analysis only reads message content. It does not visit links, submit forms, send mail, or unsubscribe the user. A sender advertising one-click unsubscribe does not establish that the target is authenticated or safe to execute. Future actions need their own authorization and target validation. See [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.txt).
+Analysis only reads message content. It does not visit links, submit forms, send mail, or unsubscribe the user.
+
+When the user requests an unsubscribe, Quieter reads the message headers again from the authorized Gmail mailbox. For [one-click unsubscribe](https://www.rfc-editor.org/rfc/rfc8058.html#section-3), Quieter matches Gmail's first authentication result to a passing DKIM signature that covers both unsubscribe headers. It sends a form POST to the public HTTPS endpoint without credentials or redirects. Only a 2xx response records the request for that mailbox and list.
+
+The web and MCP Workers require [public fetch routing](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#global-fetch-strictly-public) for these requests. This setting affects all global fetches in both Workers. Local development disables external unsubscribe POSTs and retains the email option when available. To verify delivery in isolation, use a local Worker with synthetic Gmail metadata, a disposable loopback database, and a mock outbound service for every request. Never replay a subscriber's URL.
 
 Analysis lives with each provider's canonical message record. Deleting the record also removes its analysis. Existing managed bodies can be analyzed without a provider request. Future semantic search can consume retained text; this change does not generate embeddings or choose a search service.
 

@@ -65,7 +65,7 @@ export const MessageListSearchView = ({
     findRelated,
     focusSearch,
     handleTextInputKeyDown,
-    interpretNaturalLanguage,
+    convertToFilters,
     isDropdownOpen,
     isInterpretingSearch,
     isLoadingLabels,
@@ -112,6 +112,8 @@ export const MessageListSearchView = ({
       (!activeQuickFilter ||
         pendingFilterCount > 0 ||
         currentState.text !== ""));
+  const showPendingCount = pendingFilterCount > 0 && !isDropdownOpen;
+  const showFilterCount = filterCount > 0 || showPendingCount;
   const filterButtonLabel =
     pendingFilterCount > 0
       ? `Filters, ${filterCount} applied, ${pendingFilterCount} pending`
@@ -120,13 +122,17 @@ export const MessageListSearchView = ({
   return (
     <search className="block min-w-0 lg:@container">
       <div
-        className="flex min-w-0 items-center gap-1 lg:relative"
+        className={cn("flex min-w-0 items-center gap-1 lg:relative", {
+          "flex-wrap lg:-mx-1": expanded,
+        })}
         ref={fieldRef}
       >
         <AnimatePresence initial={false}>
           <m.div
             key={expanded ? "field" : "heading"}
-            className="flex min-w-0 flex-1 items-center gap-1"
+            className={cn("flex min-w-0 flex-1 items-center gap-1", {
+              "basis-50": expanded,
+            })}
             initial={
               reducedMotion ? false : { opacity: 0, x: expanded ? 8 : -8 }
             }
@@ -195,7 +201,6 @@ export const MessageListSearchView = ({
                 </div>
                 <Button
                   aria-label="Search mail"
-                  aria-haspopup={canOpenFilters ? "dialog" : undefined}
                   chrome="toolbar"
                   className={cn({ "@4xl:w-65": wide })}
                   onClick={focusSearch}
@@ -215,20 +220,6 @@ export const MessageListSearchView = ({
                     />
                   )}
                 </Button>
-                {canOpenFilters && (
-                  <IconButtonTooltip label="Search filters">
-                    <Button
-                      aria-haspopup="dialog"
-                      aria-label="Search filters"
-                      chrome="toolbar"
-                      onClick={focusSearch}
-                      size="icon-sm"
-                      variant="ghost"
-                    >
-                      <Icon aria-hidden icon={FilterHorizontalIcon} />
-                    </Button>
-                  </IconButtonTooltip>
-                )}
               </>
             )}
             {expanded && (
@@ -241,14 +232,10 @@ export const MessageListSearchView = ({
                   autoComplete="off"
                   autoCorrect="off"
                   chrome="attached"
+                  enterKeyHint="search"
                   className="min-w-0 flex-1"
                   onChange={(event) => {
                     updateSearchText(event.currentTarget.value);
-                  }}
-                  onClick={() => {
-                    if (!isDropdownOpen) {
-                      openFilter();
-                    }
                   }}
                   onKeyDown={handleTextInputKeyDown}
                   placeholder={`Search ${searchFolder === undefined ? "all mail" : searchScopeLabel}`}
@@ -258,68 +245,6 @@ export const MessageListSearchView = ({
                   value={currentState.text}
                 />
                 <div className="me-0.5 flex shrink-0 items-center gap-1">
-                  {canOpenFilters && (
-                    <IconButtonTooltip label="Search filters">
-                      <Button
-                        aria-controls={isDropdownOpen ? dropdownId : undefined}
-                        aria-expanded={isDropdownOpen}
-                        aria-haspopup="dialog"
-                        aria-label={filterButtonLabel}
-                        chrome="inset"
-                        onClick={(event) => {
-                          toggleDropdown(event.detail === 0);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === "Escape" && isDropdownOpen) {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            dismissSearch();
-                          }
-                        }}
-                        ref={filterButtonRef}
-                        size={
-                          filterCount === 0 &&
-                          (pendingFilterCount === 0 || isDropdownOpen)
-                            ? "icon-xs"
-                            : "xs"
-                        }
-                        variant="secondary"
-                      >
-                        <Icon aria-hidden icon={FilterHorizontalIcon} />
-                        {(filterCount > 0 ||
-                          (pendingFilterCount > 0 && !isDropdownOpen)) && (
-                          <span className="flex items-center gap-1">
-                            {filterCount}
-                            <span className="hidden @xs:inline">
-                              {filterCount === 1 ? "filter" : "filters"}
-                            </span>
-                            {pendingFilterCount > 0 && !isDropdownOpen && (
-                              <span className="text-muted-fg">
-                                +{pendingFilterCount}
-                              </span>
-                            )}
-                          </span>
-                        )}
-                      </Button>
-                    </IconButtonTooltip>
-                  )}
-                  {canInterpret && currentState.text.trim().length > 0 && (
-                    <IconButtonTooltip label="Convert to filters">
-                      <Button
-                        aria-label="Convert to filters"
-                        chrome="toolbar"
-                        onClick={interpretNaturalLanguage}
-                        onMouseDown={(event) => {
-                          event.preventDefault();
-                        }}
-                        pending={isInterpretingSearch}
-                        size="icon-xs"
-                        variant="ghost"
-                      >
-                        <Icon icon={SparklesIcon} />
-                      </Button>
-                    </IconButtonTooltip>
-                  )}
                   <IconButtonTooltip
                     label={hasSearch ? "Clear search" : "Close search"}
                   >
@@ -355,6 +280,68 @@ export const MessageListSearchView = ({
                 </div>
               </InputGroup>
             )}
+            {expanded && canOpenFilters && (
+              <IconButtonTooltip label="Search filters">
+                <Button
+                  aria-controls={isDropdownOpen ? dropdownId : undefined}
+                  aria-expanded={isDropdownOpen}
+                  aria-haspopup="dialog"
+                  aria-label={filterButtonLabel}
+                  chrome="toolbar"
+                  onClick={(event) => {
+                    toggleDropdown(event.detail === 0);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && isDropdownOpen) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      focusSearch();
+                    }
+                  }}
+                  ref={filterButtonRef}
+                  size={showFilterCount ? "default" : "icon"}
+                  variant="secondary"
+                >
+                  <Icon aria-hidden icon={FilterHorizontalIcon} />
+                  {showFilterCount && (
+                    <span className="flex items-center gap-1">
+                      {filterCount > 0 && (
+                        <>
+                          {filterCount}
+                          <span className="hidden @md:inline">
+                            {filterCount === 1 ? "filter" : "filters"}
+                          </span>
+                        </>
+                      )}
+                      {showPendingCount && (
+                        <span className="text-muted-fg">
+                          +{pendingFilterCount}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </Button>
+              </IconButtonTooltip>
+            )}
+            {expanded &&
+              canInterpret &&
+              currentState.text.trim().length > 0 && (
+                <IconButtonTooltip label="Convert to filters">
+                  <Button
+                    aria-label="Convert to filters"
+                    chrome="toolbar"
+                    onClick={convertToFilters}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                    }}
+                    pending={isInterpretingSearch}
+                    size="icon-sm"
+                    variant="ghost"
+                  >
+                    <Icon icon={SparklesIcon} />
+                  </Button>
+                </IconButtonTooltip>
+              )}
           </m.div>
         </AnimatePresence>
         <MessageListSearchDropdown
@@ -370,7 +357,7 @@ export const MessageListSearchView = ({
           mailboxId={suggestionMailboxId}
           onClearFilters={clearFilters}
           onCloseFilter={closeFilter}
-          onDismiss={dismissSearch}
+          onDismiss={focusSearch}
           onFindRelated={findRelated}
           onOpenFilter={openFilter}
           onRemoveFilter={removeFilter}
