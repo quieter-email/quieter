@@ -1,6 +1,7 @@
 "use client";
 
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
+import { useState } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
@@ -78,4 +79,121 @@ export const SliderThumb = ({
     )}
     {...props}
   />
+);
+
+/** A typed value that commits on Enter or blur and stays within its range. */
+export const SliderInput = ({
+  className,
+  label,
+  max,
+  min,
+  onValueChange,
+  step,
+  value,
+}: {
+  className?: string;
+  label: string;
+  max: number;
+  min: number;
+  onValueChange: (value: number) => void;
+  step: number;
+  value: number;
+}) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const decimals = String(step).split(".")[1]?.length ?? 0;
+  return (
+    <input
+      aria-label={label}
+      autoComplete="off"
+      className={cn(
+        "w-12 bg-transparent text-right text-body-sm text-fg tabular-nums outline-hidden",
+        className
+      )}
+      inputMode="decimal"
+      onBlur={() => {
+        const next = Number(draft?.replace(",", "."));
+        if (draft !== null && draft.trim() !== "" && Number.isFinite(next)) {
+          onValueChange(Math.min(max, Math.max(min, next)));
+        }
+        setDraft(null);
+      }}
+      onChange={(event) => {
+        setDraft(event.target.value);
+      }}
+      onFocus={(event) => {
+        event.target.select();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.currentTarget.blur();
+        }
+      }}
+      value={draft ?? value.toFixed(decimals)}
+    />
+  );
+};
+
+/** One row holds the label, the track and an editable value, for dense tuning panels. */
+export const SliderField = ({
+  defaultValue,
+  label,
+  max,
+  min,
+  onValueChange,
+  step,
+  value,
+}: {
+  /** Double-click returns to this value. */
+  defaultValue?: number;
+  label: string;
+  max: number;
+  min: number;
+  onValueChange: (value: number) => void;
+  step: number;
+  value: number;
+}) => (
+  <div className="group relative">
+    <SliderPrimitive.Root
+      max={max}
+      min={min}
+      onDoubleClick={() => {
+        if (defaultValue !== undefined) {
+          onValueChange(defaultValue);
+        }
+      }}
+      onValueChange={(next) => {
+        if (typeof next === "number") {
+          onValueChange(next);
+        }
+      }}
+      step={step}
+      thumbAlignment="edge"
+      value={value}
+    >
+      <SliderPrimitive.Control className="h-8 w-full cursor-ew-resize touch-none overflow-hidden rounded-md bg-section select-none has-focus-visible:ring-1 has-focus-visible:ring-ring">
+        <SliderPrimitive.Track className="h-full">
+          <SliderPrimitive.Indicator className="bg-fg/10 transition-[width,background-color] duration-150 ease-out group-hover:bg-fg/14 data-dragging:bg-fg/18 data-dragging:transition-none motion-reduce:transition-none" />
+          <SliderPrimitive.Thumb
+            aria-label={label}
+            className="h-4 w-0.5 rounded-full transition-[inset-inline-start,background-color] duration-150 ease-out group-hover:bg-fg/50 data-dragging:bg-fg data-dragging:transition-none motion-reduce:transition-none"
+          />
+        </SliderPrimitive.Track>
+      </SliderPrimitive.Control>
+    </SliderPrimitive.Root>
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-body-sm text-muted-fg"
+    >
+      {label}
+    </span>
+    <SliderInput
+      className="absolute inset-y-0 right-2.5"
+      label={`${label} value`}
+      max={max}
+      min={min}
+      onValueChange={onValueChange}
+      step={step}
+      value={value}
+    />
+  </div>
 );

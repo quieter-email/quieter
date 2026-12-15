@@ -3,6 +3,7 @@
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
 import { Add01Icon, ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { HexColorInput, HsvColorPicker } from "react-colorful";
 import type { HsvColor } from "react-colorful";
 
@@ -99,15 +100,10 @@ const readPickerColor = (value: string, fallbackHue: number) => {
   return { hex, hsv: hexToHsv(hex, fallbackHue), input: hex, value };
 };
 
-const ColorField = ({
-  onValueChange,
-  swatchShape,
-  value,
-}: {
-  onValueChange: (color: string) => void;
-  swatchShape: "circle" | "square";
-  value: string;
-}) => {
+const useColorField = (
+  value: string,
+  onValueChange: (color: string) => void
+) => {
   const [color, setColor] = useState<PickerColor>(() =>
     readPickerColor(value, 0)
   );
@@ -124,6 +120,79 @@ const ColorField = ({
     onValueChange(hex);
   };
 
+  return {
+    changeHsv: (hsv: HsvColor) => {
+      changeColor(hsvToHex(hsv), hsv);
+    },
+    color,
+    input: (
+      <HexColorInput
+        aria-label="Hex color"
+        className={cn(inputVariants({ chrome: "attached" }))}
+        color={color.input}
+        onBlur={() => {
+          if (color.input !== color.hex) {
+            setColor({ ...color, input: color.hex });
+          }
+        }}
+        onChange={(next) => {
+          const hex =
+            next.length === 4
+              ? `#${next
+                  .slice(1)
+                  .split("")
+                  .map((digit) => `${digit}${digit}`)
+                  .join("")}`
+              : next.toLowerCase();
+          changeColor(hex, hexToHsv(hex, color.hsv.h), next);
+        }}
+        prefixed
+        spellCheck={false}
+      />
+    ),
+  };
+};
+
+/** An always-open picker for editors where color is the main control. */
+export const InlineColorPicker = ({
+  children,
+  onValueChange,
+  value,
+}: {
+  /** Controls that share the hex field's row. */
+  children?: ReactNode;
+  onValueChange: (color: string) => void;
+  value: string;
+}) => {
+  const { changeHsv, color, input } = useColorField(value, onValueChange);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="h-40">
+        <HsvColorPicker
+          className="q-color-picker q-color-picker-inline"
+          color={color.hsv}
+          onChange={changeHsv}
+        />
+      </div>
+      <InputGroup>
+        {input}
+        {children}
+      </InputGroup>
+    </div>
+  );
+};
+
+const ColorField = ({
+  onValueChange,
+  swatchShape,
+  value,
+}: {
+  onValueChange: (color: string) => void;
+  swatchShape: "circle" | "square";
+  value: string;
+}) => {
+  const { changeHsv, color, input } = useColorField(value, onValueChange);
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
@@ -132,38 +201,14 @@ const ColorField = ({
           <InputAddon aria-hidden className="ms-2.5 shrink-0">
             HEX
           </InputAddon>
-          <HexColorInput
-            aria-label="Hex color"
-            className={cn(inputVariants({ chrome: "attached" }))}
-            color={color.input}
-            onBlur={() => {
-              if (color.input !== color.hex) {
-                setColor({ ...color, input: color.hex });
-              }
-            }}
-            onChange={(next) => {
-              const hex =
-                next.length === 4
-                  ? `#${next
-                      .slice(1)
-                      .split("")
-                      .map((digit) => `${digit}${digit}`)
-                      .join("")}`
-                  : next.toLowerCase();
-              changeColor(hex, hexToHsv(hex, color.hsv.h), next);
-            }}
-            prefixed
-            spellCheck={false}
-          />
+          {input}
         </InputGroup>
       </div>
       <div className="flex h-32 gap-3">
         <HsvColorPicker
           className="q-color-picker min-w-0 flex-1"
           color={color.hsv}
-          onChange={(hsv) => {
-            changeColor(hsvToHex(hsv), hsv);
-          }}
+          onChange={changeHsv}
         />
         {/* react-colorful only draws a horizontal hue bar, so the vertical
             rail is a slider with red at the top, inverted from its value. */}
@@ -172,8 +217,7 @@ const ColorField = ({
           max={360}
           min={0}
           onValueChange={(railValue) => {
-            const hsv = { ...color.hsv, h: 360 - railValue };
-            changeColor(hsvToHex(hsv), hsv);
+            changeHsv({ ...color.hsv, h: 360 - railValue });
           }}
           orientation="vertical"
           thumbAlignment="edge"

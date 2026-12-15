@@ -1,8 +1,4 @@
-import { landingColors } from "@quieter/landing/light-field/settings";
-import type {
-  LightFieldColors,
-  LightFieldSettings,
-} from "@quieter/landing/light-field/settings";
+import type { LightFieldSettings } from "@quieter/landing/light-field/settings";
 
 export type SliderOption = {
   key: keyof LightFieldSettings;
@@ -61,11 +57,6 @@ export const sliderGroups: readonly {
       { key: "bend", label: "Bend", max: 0.7, min: 0, step: 0.01 },
       { key: "warp", label: "Warp", max: 0.5, min: 0, step: 0.01 },
       { key: "angle", label: "Angle", max: 90, min: 0, step: 1 },
-    ],
-    title: "Shape",
-  },
-  {
-    options: [
       { key: "variation", label: "Variation", max: 1, min: 0, step: 0.01 },
       {
         key: "angleVariation",
@@ -75,72 +66,11 @@ export const sliderGroups: readonly {
         step: 1,
       },
     ],
-    title: "Randomness",
+    title: "Shape",
   },
   {
     options: [{ key: "speed", label: "Speed", max: 10, min: 0, step: 0.1 }],
     title: "Motion",
-  },
-];
-
-export const palettes: readonly { colors: LightFieldColors; name: string }[] = [
-  { colors: landingColors.hero, name: "Blue" },
-  { colors: landingColors.closing, name: "Purple" },
-  {
-    colors: {
-      stops: [
-        { at: 0, color: "#020308" },
-        { at: 0.24, color: "#0e1420" },
-        { at: 0.46, color: "#3a455a" },
-        { at: 0.74, color: "#97a3b8" },
-        { at: 1, color: "#e2eafa" },
-      ],
-      tintAmount: 0.1,
-      tints: ["#4a4f8f"],
-    },
-    name: "Slate",
-  },
-  {
-    colors: {
-      stops: [
-        { at: 0, color: "#070304" },
-        { at: 0.24, color: "#240a0c" },
-        { at: 0.46, color: "#7a1f1c" },
-        { at: 0.74, color: "#d9593a" },
-        { at: 1, color: "#ffc9a8" },
-      ],
-      tintAmount: 0.35,
-      tints: ["#d93a2a", "#8a3a7a"],
-    },
-    name: "Ember",
-  },
-  {
-    colors: {
-      stops: [
-        { at: 0, color: "#020607" },
-        { at: 0.24, color: "#08201f" },
-        { at: 0.46, color: "#1f5a55" },
-        { at: 0.74, color: "#7cc4ae" },
-        { at: 1, color: "#e0f7ea" },
-      ],
-      tintAmount: 0.75,
-      tints: ["#2fa58a", "#3f6fd0", "#8a5cc8"],
-    },
-    name: "Aurora",
-  },
-  {
-    colors: {
-      stops: [
-        { at: 0, color: "#040404" },
-        { at: 0.24, color: "#151515" },
-        { at: 0.46, color: "#454545" },
-        { at: 0.74, color: "#a3a3a3" },
-        { at: 1, color: "#f2f2f2" },
-      ],
-      tintAmount: 0,
-      tints: [],
-    },
-    name: "Mono",
   },
 ];
 
