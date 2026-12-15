@@ -124,7 +124,7 @@ const sampleScheduleItems: ScheduleItem[] = [
     endMinute: 660,
     id: "sample-design",
     startMinute: 570,
-    title: "Design review",
+    title: "Sync",
     tone: "primary",
   },
   {
@@ -133,7 +133,7 @@ const sampleScheduleItems: ScheduleItem[] = [
     endMinute: 690,
     id: "sample-overlap",
     startMinute: 630,
-    title: "Customer conversation",
+    title: "Call",
     tone: "warning",
   },
   {
@@ -152,7 +152,7 @@ const sampleScheduleItems: ScheduleItem[] = [
     endMinute: 630,
     id: "sample-planning",
     startMinute: 570,
-    title: "Weekly planning",
+    title: "Planning",
     tone: "primary",
   },
   {
@@ -161,7 +161,7 @@ const sampleScheduleItems: ScheduleItem[] = [
     endMinute: 720,
     id: "sample-walk",
     startMinute: 690,
-    title: "A walk outside",
+    title: "Walk",
     tone: "success",
   },
   {
@@ -170,7 +170,7 @@ const sampleScheduleItems: ScheduleItem[] = [
     endMinute: 810,
     id: "sample-lunch",
     startMinute: 750,
-    title: "Lunch with the team",
+    title: "Team lunch",
     tone: "warning",
   },
   {
@@ -189,7 +189,7 @@ const sampleScheduleItems: ScheduleItem[] = [
     endMinute: 555,
     id: "sample-short-black",
     startMinute: 540,
-    title: "Quick check-in",
+    title: "Check-in",
   },
   {
     allDay: false,
@@ -207,7 +207,7 @@ const sampleScheduleItems: ScheduleItem[] = [
     endMinute: 585,
     id: "sample-short-yellow",
     startMinute: 540,
-    title: "Project catch-up",
+    title: "Catch-up",
   },
   {
     allDay: false,
@@ -222,7 +222,12 @@ const sampleScheduleItems: ScheduleItem[] = [
 ];
 
 export const ScheduleShowcase = () => {
-  const [view, setView] = useState<ScheduleProps["view"]>("week");
+  const [view, setView] = useState<ScheduleProps["view"]>(() =>
+    typeof window !== "undefined" &&
+    window.matchMedia("(width < 48rem)").matches
+      ? "day"
+      : "week"
+  );
   const [items, setItems] = useState(sampleScheduleItems);
   const [selectedId, setSelectedId] = useState<string>();
   const [showPreview, setShowPreview] = useState(false);
@@ -240,43 +245,50 @@ export const ScheduleShowcase = () => {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {(
-          ["day", "week", "month", "agenda"] satisfies ScheduleProps["view"][]
-        ).map((option) => (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <fieldset
+          aria-label="Calendar view"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {(
+            ["day", "week", "month", "agenda"] satisfies ScheduleProps["view"][]
+          ).map((option) => (
+            <Button
+              aria-pressed={view === option}
+              key={option}
+              onClick={() => {
+                setView(option);
+              }}
+              size="sm"
+              variant="option"
+            >
+              {option.charAt(0).toUpperCase() + option.slice(1)}
+            </Button>
+          ))}
+        </fieldset>
+        <div className="flex items-center gap-2">
           <Button
-            aria-pressed={view === option}
-            key={option}
+            aria-pressed={showPreview}
             onClick={() => {
-              setView(option);
+              setShowPreview((previous) => !previous);
             }}
             size="sm"
             variant="option"
           >
-            {option.charAt(0).toUpperCase() + option.slice(1)}
+            Preview event
           </Button>
-        ))}
-        <Button
-          aria-pressed={showPreview}
-          onClick={() => {
-            setShowPreview((previous) => !previous);
-          }}
-          size="sm"
-          variant="option"
-        >
-          Preview a new event
-        </Button>
-        <Button
-          onClick={() => {
-            setItems(sampleScheduleItems);
-            setSelectedId(undefined);
-            setShowPreview(false);
-          }}
-          size="sm"
-          variant="secondary"
-        >
-          Reset example
-        </Button>
+          <Button
+            onClick={() => {
+              setItems(sampleScheduleItems);
+              setSelectedId(undefined);
+              setShowPreview(false);
+            }}
+            size="sm"
+            variant="secondary"
+          >
+            Reset
+          </Button>
+        </div>
       </div>
       <WorkspaceSection
         className={view === "month" ? "h-180" : "h-112"}
@@ -340,10 +352,10 @@ export const ScheduleShowcase = () => {
           key={view}
         />
       </WorkspaceSection>
-      <p className="text-caption text-muted-fg">
-        {selectedId
-          ? `Selected ${items.find((item) => item.id === selectedId)?.title ?? "event"}.`
-          : "Choose a slot to add an event. Drag events to move them, or use the bottom handle and arrow keys to resize."}
+      <p aria-live="polite" className="min-h-4 text-caption text-muted-fg">
+        {showPreview
+          ? creationPreview.title
+          : items.find((item) => item.id === selectedId)?.title}
       </p>
     </div>
   );

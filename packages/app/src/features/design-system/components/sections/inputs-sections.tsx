@@ -211,7 +211,7 @@ export const TextFieldsShowcase = () => {
               type="email"
             />
             <IconButtonTooltip label="Join">
-              <Button aria-label="Join" className="mr-0.5" size="icon">
+              <Button aria-label="Join" className="me-0.75" size="icon">
                 <Icon aria-hidden icon={ArrowRight02Icon} />
               </Button>
             </IconButtonTooltip>
@@ -751,7 +751,7 @@ export const ComposerFieldsShowcase = () => {
                 setSuggestionsOpen(nextValue.trim().length > 1);
               }}
               open={suggestionsOpen}
-              placeholder="Try ma"
+              placeholder="Add recipient"
               suggestions={recipientSuggestions.filter(({ label, value }) =>
                 `${label} ${value}`
                   .toLowerCase()

@@ -313,6 +313,9 @@ export const ToastsShowcase = () => (
       <SpinnerIcon paused size="sm" />
     </ShowcaseRow>
     <ShowcaseRow label="Steps">
+      <span className="text-caption text-muted-fg tabular-nums">
+        Step 2 of 3
+      </span>
       <FlowProgress label="Sample setup progress" max={3} value={2} />
     </ShowcaseRow>
     <ShowcaseRow label="Skeleton">

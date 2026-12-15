@@ -10,11 +10,11 @@ export const ShowcaseRow = ({
   children: ReactNode;
   label: string;
 }) => (
-  <div className="flex flex-col gap-2 py-3 @md:flex-row @md:gap-6">
-    <p className="flex shrink-0 items-center self-start text-body-sm text-muted-fg @md:min-h-8 @md:w-44">
+  <div className="flex flex-col gap-2 py-3 @2xl:flex-row @2xl:gap-6">
+    <p className="flex shrink-0 items-center self-start text-body-sm text-muted-fg @2xl:min-h-8 @2xl:w-44">
       {label}
     </p>
-    <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-3">
+    <div className="@container flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-3">
       {children}
     </div>
   </div>

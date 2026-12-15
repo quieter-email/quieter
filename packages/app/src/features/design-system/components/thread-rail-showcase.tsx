@@ -178,7 +178,7 @@ export const ThreadRailShowcase = () => {
 
   return (
     <div className="rounded-panel bg-canvas p-2" id="thread-rail">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3 pb-2">
+      <div className="px-4 pt-3 pb-2">
         <fieldset aria-label="Example conversation" className="flex gap-1">
           <Button
             aria-pressed={example === "mail"}
@@ -201,13 +201,10 @@ export const ThreadRailShowcase = () => {
             AI conversation
           </Button>
         </fieldset>
-        <Text size="caption" tone="muted">
-          {items.length} messages
-        </Text>
       </div>
       <Surface chrome="inset" padding="none">
         <div
-          className="relative flex min-h-64 items-center py-10 pl-8 sm:pl-16 pointer-coarse:pb-24"
+          className="group/rail relative flex min-h-52 items-center justify-center gap-3 px-4 py-6 sm:gap-6 sm:px-8"
           ref={interactionRef}
         >
           <ThreadRail
@@ -224,22 +221,22 @@ export const ThreadRailShowcase = () => {
             maxHeight={144}
             onSelect={setSelectedId}
           />
+          <div
+            aria-live="polite"
+            className="flex w-full max-w-md min-w-0 flex-col gap-1 transition-opacity duration-150 group-has-[[data-popup-open]]/rail:opacity-0 motion-reduce:transition-none"
+          >
+            <Text size="micro" tone="muted">
+              {selected.meta}
+            </Text>
+            <Text size="sm" weight="medium">
+              {selected.label}
+            </Text>
+            <Text size="sm" tone="muted">
+              {selected.description}
+            </Text>
+          </div>
         </div>
       </Surface>
-      <div
-        aria-live="polite"
-        className="flex min-h-28 flex-col justify-center gap-1 p-4"
-      >
-        <Text size="micro" tone="muted">
-          {selected.meta}
-        </Text>
-        <Text size="sm" weight="medium">
-          {selected.label}
-        </Text>
-        <Text size="sm" tone="muted">
-          {selected.description}
-        </Text>
-      </div>
     </div>
   );
 };

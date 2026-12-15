@@ -54,6 +54,7 @@ import { ShowcaseRow } from "../showcase-layout";
 
 export const TabsAndToolbarsShowcase = () => {
   const [bold, setBold] = useState(true);
+  const [italic, setItalic] = useState(false);
 
   return (
     <>
@@ -104,42 +105,51 @@ export const TabsAndToolbarsShowcase = () => {
         </Tabs>
       </ShowcaseRow>
       <ShowcaseRow label="Workspace navigation">
-        <div className="flex items-start gap-4">
-          <div className="flex w-48 flex-col gap-1">
-            <WorkspaceSidebarButton mode="expanded" treatment="switcher">
-              Studio
-              <Icon icon={ArrowDown01Icon} />
+        <div className="grid w-60 grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1">
+          <WorkspaceSidebarButton mode="expanded" treatment="switcher">
+            Studio
+            <Icon icon={ArrowDown01Icon} />
+          </WorkspaceSidebarButton>
+          <IconButtonTooltip label="Studio">
+            <WorkspaceSidebarButton
+              aria-label="Studio"
+              mode="rail"
+              treatment="switcher"
+            >
+              <Icon icon={UserSwitchIcon} />
             </WorkspaceSidebarButton>
-            <WorkspaceSidebarButton mode="expanded" treatment="primary">
+          </IconButtonTooltip>
+          <WorkspaceSidebarButton mode="expanded" treatment="primary">
+            <Icon icon={Edit01Icon} />
+            Compose
+          </WorkspaceSidebarButton>
+          <IconButtonTooltip label="Compose">
+            <WorkspaceSidebarButton
+              aria-label="Compose"
+              mode="rail"
+              treatment="primary"
+            >
               <Icon icon={Edit01Icon} />
-              Compose
             </WorkspaceSidebarButton>
-            <WorkspaceSidebarButton mode="expanded" treatment="navigation">
+          </IconButtonTooltip>
+          <WorkspaceSidebarButton
+            aria-current="page"
+            mode="expanded"
+            treatment="navigation"
+          >
+            <Icon icon={InboxIcon} />
+            Inbox
+          </WorkspaceSidebarButton>
+          <IconButtonTooltip label="Inbox">
+            <WorkspaceSidebarButton
+              aria-current="page"
+              aria-label="Inbox"
+              mode="rail"
+              treatment="navigation"
+            >
               <Icon icon={InboxIcon} />
-              Inbox
             </WorkspaceSidebarButton>
-          </div>
-          <div className="flex flex-col gap-1">
-            <IconButtonTooltip label="Compose">
-              <WorkspaceSidebarButton
-                aria-label="Compose"
-                mode="rail"
-                treatment="primary"
-              >
-                <Icon icon={Edit01Icon} />
-              </WorkspaceSidebarButton>
-            </IconButtonTooltip>
-            <IconButtonTooltip label="Inbox">
-              <WorkspaceSidebarButton
-                aria-current="page"
-                aria-label="Inbox"
-                mode="rail"
-                treatment="navigation"
-              >
-                <Icon icon={InboxIcon} />
-              </WorkspaceSidebarButton>
-            </IconButtonTooltip>
-          </div>
+          </IconButtonTooltip>
         </div>
       </ShowcaseRow>
       <ShowcaseRow label="Toolbar">
@@ -155,13 +165,21 @@ export const TabsAndToolbarsShowcase = () => {
           >
             <Icon aria-hidden icon={TextBoldIcon} />
           </ToolbarButton>
-          <ToolbarButton aria-label="Italic" size="icon">
+          <ToolbarButton
+            aria-label="Italic"
+            aria-pressed={italic}
+            onClick={() => {
+              setItalic((current) => !current);
+            }}
+            size="icon"
+            variant={italic ? "selected" : "default"}
+          >
             <Icon aria-hidden icon={TextItalicIcon} />
           </ToolbarButton>
           <ToolbarButton>Save draft</ToolbarButton>
         </Toolbar>
       </ShowcaseRow>
-      <ShowcaseRow label="Plain toolbar with split action">
+      <ShowcaseRow label="Split action">
         <Toolbar aria-label="Sample message actions" chrome="plain">
           <ToolbarButton aria-label="Attach files" size="icon">
             <Icon aria-hidden icon={Attachment01Icon} />
@@ -184,7 +202,7 @@ export const TabsAndToolbarsShowcase = () => {
         </Toolbar>
       </ShowcaseRow>
       <ShowcaseRow label="Inset toolbar">
-        <Surface className="w-full max-w-md" padding="none">
+        <Surface className="flex w-full max-w-md flex-col" padding="none">
           <div className="px-4 pt-4 pb-10">
             <Text size="sm" tone="muted">
               Thanks for the notes. I will send the files today.
@@ -436,7 +454,7 @@ export const CommandMenuShowcase = () => {
   }, []);
 
   return (
-    <div className="min-h-96">
+    <div className="min-h-84 sm:min-h-96">
       {open ? (
         <div
           ref={container}

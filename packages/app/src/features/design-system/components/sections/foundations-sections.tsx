@@ -265,15 +265,15 @@ export const TypographyShowcase = () => (
     <div className="py-3">
       {typeScale.map((token) => (
         <div
-          className="flex flex-col gap-1 py-1.5 @md:flex-row @md:items-baseline @md:gap-6"
+          className="flex flex-col gap-1 py-1.5 @2xl:flex-row @2xl:items-baseline @2xl:gap-6"
           key={token.name}
         >
-          <p className="flex shrink-0 gap-2 text-body-sm text-muted-fg @md:w-44">
+          <p className="flex shrink-0 gap-2 text-body-sm text-muted-fg @2xl:w-44">
             <span className="text-fg">{token.name}</span>
             {token.size}
           </p>
           <p className={cn("min-w-0 flex-1 truncate text-fg", token.cls)}>
-            Quiet structure
+            Quiet type
           </p>
         </div>
       ))}

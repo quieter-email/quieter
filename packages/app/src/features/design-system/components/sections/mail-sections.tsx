@@ -342,21 +342,23 @@ const logo = `data:image/svg+xml,${encodeURIComponent(brandIcon)}`;
 export const SenderAvatarsShowcase = () => (
   <>
     <ShowcaseRow label="Sizes">
-      {(
-        [
-          ["xs", "Mail rows"],
-          ["rail", "Collapsed mailbox"],
-          ["sm", "Message headers"],
-          ["default", "References"],
-        ] as const
-      ).map(([size, use]) => (
-        <div className="flex items-center gap-2 pe-4" key={size}>
-          <SenderAvatar avatarUrlLight={logo} fallbackLabel="Q" size={size} />
-          <Text as="span" size="caption" tone="muted">
-            {use}
-          </Text>
-        </div>
-      ))}
+      <div className="grid w-full grid-cols-2 items-center gap-3 @xl:grid-cols-4">
+        {(
+          [
+            ["xs", "Mail rows"],
+            ["rail", "Collapsed mailbox"],
+            ["sm", "Message headers"],
+            ["default", "References"],
+          ] as const
+        ).map(([size, use]) => (
+          <div className="flex min-w-0 items-center gap-2" key={size}>
+            <SenderAvatar avatarUrlLight={logo} fallbackLabel="Q" size={size} />
+            <Text as="span" size="caption" tone="muted">
+              {use}
+            </Text>
+          </div>
+        ))}
+      </div>
     </ShowcaseRow>
     <ShowcaseRow label="Fallback">
       {["N", "A", "M", "H"].map((letter) => (

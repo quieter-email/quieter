@@ -1,6 +1,11 @@
 "use client";
 
-import { File01Icon, LayoutRightIcon } from "@hugeicons/core-free-icons";
+import {
+  File01Icon,
+  LayoutRightIcon,
+  Mail01Icon,
+  UserAdd01Icon,
+} from "@hugeicons/core-free-icons";
 import { EmptyMessageState } from "@quieter/app/components/empty-message-state";
 import { MobileHeader } from "@quieter/app/components/mobile-header";
 import { Button } from "@quieter/ui/button";
@@ -300,22 +305,29 @@ export const SettingsLayoutsShowcase = () => {
         </SettingsSectionLayout>
         <SettingsSectionLayout title="Getting started">
           <SettingsCard>
-            <SettingsNavigationRow
-              variant="choice"
-              icon={<Icon icon={LayoutRightIcon} />}
-              description="Choose who can read and send email."
-              onClick={() => {
-                setDialogOpen(true);
-              }}
+            <SettingsRowLayout
+              variant="step"
+              icon={<Icon icon={Mail01Icon} />}
               title="Set up a shared inbox"
-            />
-          </SettingsCard>
-          <SettingsCard>
+              action={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setDialogOpen(true);
+                  }}
+                >
+                  Set up
+                </Button>
+              }
+            >
+              Choose who can read and send email.
+            </SettingsRowLayout>
             <SettingsRowLayout
               variant="step"
               muted
               title="Invite teammates"
-              icon={<Icon icon={LayoutRightIcon} />}
+              icon={<Icon icon={UserAdd01Icon} />}
             >
               Create the inbox before inviting people.
             </SettingsRowLayout>

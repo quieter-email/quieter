@@ -214,7 +214,7 @@ export const BarChart = ({
           ticks.has(index) ? (
             <span
               className={cn(
-                "col-start-(--chart-column) row-start-1 whitespace-nowrap",
+                "col-start-(--chart-column) row-start-1 min-w-full text-center whitespace-nowrap",
                 {
                   "justify-self-center":
                     data.length === 1 || (index > 0 && index < data.length - 1),
