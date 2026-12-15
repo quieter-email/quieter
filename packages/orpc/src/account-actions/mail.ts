@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { managedMailboxRuleDefinitionSchema } from "@quieter/mail/mailbox-organization";
 import { buildReplyContext } from "@quieter/mail/message-id";
-import { MAILBOX_LABELS } from "@quieter/mail/messages";
+import { getMessageWebUrl, MAILBOX_LABELS } from "@quieter/mail/messages";
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 import { z } from "zod";
 
@@ -344,15 +344,6 @@ const sentMessageReferenceSchema = z.looseObject({
   id: z.string().min(1),
   threadId: z.string().min(1),
 });
-
-const getMessageWebUrl = (
-  webOrigin: string,
-  reference: { mailboxId: string; messageId: string; threadId: string }
-) => {
-  const url = new URL("/", webOrigin);
-  url.search = new URLSearchParams(reference).toString();
-  return url.href;
-};
 
 export const withMailLinks = (
   action: string,

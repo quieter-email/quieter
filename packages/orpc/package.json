@@ -76,6 +76,7 @@
     "./mail-dispatch": "./src/mail-dispatch.ts",
     "./mail-bulk-jobs": "./src/mail/bulk-job-worker.ts",
     "./verification-codes": "./src/verification-codes.ts",
+    "./mail-webhooks": "./src/mail-webhooks/delivery.ts",
     "./mail-importance": "./src/mail-importance.ts",
     "./mail-command-retention": "./src/mail-command-retention.ts",
     "./scheduled-send/service": "./src/scheduled-send/service.ts",

@@ -19,12 +19,14 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { canAccessMailboxSettingsSection } from "@quieter/app/features/settings/domain/settings-destination";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import type { RouterOutputs } from "@quieter/orpc";
 import { LinkButton } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import type { ReactNode } from "react";
 
 import { MailboxSearchSettings } from "./mailbox-search-settings";
+import { MailboxWebhookSettings } from "./mailbox-webhook-settings";
 
 type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
@@ -142,6 +144,13 @@ export const MailboxDetailSettingsContent = ({
       )}
 
       {managedSettings}
+
+      {!isSandboxMailboxId(mailbox.id) && (isGmail || isManagedManager) && (
+        <MailboxWebhookSettings
+          key={`webhooks-${mailbox.id}`}
+          mailboxId={mailbox.id}
+        />
+      )}
 
       {canAccessMailboxSettingsSection(mailbox, "email-apps") && (
         <MailboxEmailAppsSettings

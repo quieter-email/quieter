@@ -27,6 +27,7 @@ import { bulkMailJobProcedures } from "./mail/bulk-jobs";
 import { mailboxProcedures } from "./mail/mailboxes";
 import { managedImapRouter } from "./mail/managed-imap";
 import { managedOrganizationMailRouter } from "./mail/managed-organization";
+import { mailWebhookProcedures } from "./mail/webhooks";
 
 const journaledMessageChanges = {
   trackedByGmail: true,
@@ -36,6 +37,7 @@ const managedMessageChanges = { trackedByManaged: true };
 
 export const mailRouter = {
   ...mailboxProcedures,
+  ...mailWebhookProcedures,
   ...managedImapRouter,
   ...managedOrganizationMailRouter,
   applyChanges: protectedProcedure.input(mailInputSchemas.applyChanges).handler(

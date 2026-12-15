@@ -45,7 +45,6 @@ import {
   gt,
   inArray,
   isNotNull,
-  isNull,
   lt,
   ne,
   not,
@@ -72,7 +71,10 @@ import {
 } from "../search/compiler";
 import { parseManagedSearchQuery } from "../search/normalization";
 import { getManagedDeliveredTo } from "./delivery-address";
-import { managedAllMailCondition } from "./visibility";
+import {
+  managedAllMailCondition,
+  managedVisibleAttachment,
+} from "./visibility";
 
 const MANAGED_MESSAGE_PAGE_SIZE = 15;
 
@@ -474,11 +476,7 @@ const projectManagedThreadAnchors = async (
         managedMailAttachment,
         and(
           eq(managedMailMessage.id, managedMailAttachment.messageId),
-          or(
-            eq(managedMailAttachment.inline, false),
-            isNull(managedMailAttachment.contentId),
-            eq(managedMailAttachment.contentId, "")
-          )
+          managedVisibleAttachment
         )
       )
       .where(where)
