@@ -1,3 +1,6 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- Load the ambient subpath declarations when another workspace checks this file through an inferred router type.
+/// <reference path="./css-tree.d.ts" />
+
 import type { CssNode } from "css-tree";
 import parse from "css-tree/parser";
 import { ident } from "css-tree/utils";
@@ -419,7 +422,8 @@ export const extractMessageContent = (
 
 export const extractMessageAttachments = (
   payload: MessagePart | undefined,
-  resolvedHtml?: string
+  resolvedHtml?: string,
+  onContentId?: () => void
 ): MessageAttachment[] => {
   const attachments: MessageAttachment[] = [];
   const seenAttachments = new Set<string>();
@@ -443,8 +447,11 @@ export const extractMessageAttachments = (
     }
 
     const contentId = normalizeContentId(getHeader(part, "Content-ID"));
-    if (contentId !== undefined && referencedInlineContentIds.has(contentId)) {
-      continue;
+    if (contentId !== undefined) {
+      if (referencedInlineContentIds.has(contentId)) {
+        continue;
+      }
+      onContentId?.();
     }
 
     const fileName = getAttachmentFileName(part, index);

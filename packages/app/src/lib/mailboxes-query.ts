@@ -1,6 +1,11 @@
 import { rpc } from "@quieter/app/lib/orpc";
 import { queryPersister } from "@quieter/app/lib/query-persister";
 import type { RouterOutputs } from "@quieter/orpc";
+import {
+  MAILBOX_ACCOUNT_HEALTH_CHECK_INTERVAL_MS,
+  MAILBOX_METADATA_STALE_MS,
+  mailboxRefreshOptions,
+} from "@quieter/orpc-client/query";
 import { queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -71,13 +76,9 @@ export const getMailboxSelectionQueryKey = ({
 export const getGmailUnreadCountsQueryKey = () =>
   ["gmail-unread-counts"] as const;
 
-const MAILBOX_ACCOUNT_HEALTH_CHECK_INTERVAL_MS = 1000 * 60 * 30;
-const MAILBOX_METADATA_STALE_MS = 1000 * 60;
-
 export const mailboxesQueryOptions = (enabled = true) =>
   queryOptions<MailboxManifest>({
     enabled,
-    meta: { clearOnAccessLoss: true },
     networkMode: "offlineFirst",
     persister: queryPersister.persisterFn,
     queryFn: async ({ client, signal }) => {
@@ -87,21 +88,7 @@ export const mailboxesQueryOptions = (enabled = true) =>
       return manifest;
     },
     queryKey: getMailboxesQueryKey(),
-    refetchInterval: ({ state: { data, dataUpdatedAt, status } }) =>
-      status === "error" || data?.refreshAfterMs === undefined
-        ? MAILBOX_ACCOUNT_HEALTH_CHECK_INTERVAL_MS
-        : Math.max(
-            1000,
-            Math.min(
-              MAILBOX_ACCOUNT_HEALTH_CHECK_INTERVAL_MS,
-              dataUpdatedAt + data.refreshAfterMs - Date.now()
-            )
-          ),
-    refetchIntervalInBackground: false,
-    refetchOnMount: "always",
-    refetchOnReconnect: "always",
-    refetchOnWindowFocus: true,
-    staleTime: MAILBOX_METADATA_STALE_MS,
+    ...mailboxRefreshOptions,
   });
 
 export const gmailUnreadCountsQueryOptions = (enabled = true) =>

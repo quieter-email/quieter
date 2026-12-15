@@ -1171,6 +1171,7 @@ export const queriesMailOperations = {
                 excludeProtected:
                   input.scope === "all_mail" || searchesAllFolders,
                 includeDrafts: searchesAllFolders && input.scope !== "all_mail",
+                includeThreadFiles: input.includeThreadFiles,
                 mailbox: category,
                 maxResults: input.maxResults,
                 pageToken: currentPageToken,

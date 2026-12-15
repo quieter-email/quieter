@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/client";
-import { mailProviderUnavailableErrorDataSchema } from "@quieter/orpc/errors";
-import type { MailboxScopeRepairRequiredErrorData } from "@quieter/orpc/errors";
+
+import { mailProviderUnavailableErrorDataSchema } from "./errors";
+import type { MailboxScopeRepairRequiredErrorData } from "./errors";
 
 type OrpcErrorLike = {
   code?: unknown;

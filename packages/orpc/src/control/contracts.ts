@@ -314,6 +314,7 @@ export const controlContracts = {
   },
   "mail.search": {
     input: mailInputSchemas.listThreads
+      .omit({ includeThreadFiles: true })
       .extend({ organizationId: identifierSchema })
       .strict(),
     output: z.object({

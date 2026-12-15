@@ -98,6 +98,44 @@ export const isMailSearchFilterSupported = (
     category === "important" &&
     filter.type === "content");
 
+export const getConflictingSearchScope = (
+  category: MailCategory | undefined,
+  filter: MailSearchFilter
+): MailCategory | null => {
+  if (filter.type !== "is" || filter.negated === true) {
+    return null;
+  }
+  switch (filter.value) {
+    case "spam":
+    case "trash":
+    case "inbox": {
+      return category === filter.value ||
+        (filter.value === "inbox" &&
+          (category === undefined ||
+            category === "unread" ||
+            category === "important"))
+        ? null
+        : filter.value;
+    }
+    case "outbound":
+    case "sent": {
+      return category === undefined ||
+        ["sent", "spam", "trash"].includes(category)
+        ? null
+        : "sent";
+    }
+    case "inbound": {
+      return category === "sent" ? "inbox" : null;
+    }
+    case "read": {
+      return category === "unread" ? "inbox" : null;
+    }
+    default: {
+      return null;
+    }
+  }
+};
+
 export const parseAbsoluteDate = (value: string): Date | null => {
   if (/^-?\d{1,12}$/u.test(value.trim())) {
     const date = new Date(Number(value) * 1000);
@@ -407,4 +445,18 @@ export const serializeStructuredSearchState = (
     .filter(Boolean)
     .join(" ")
     .trim();
+};
+
+export const buildFilesQuery = (fileName: string): string => {
+  const name = fileName.trim();
+  if (!name) {
+    return "has:attachment";
+  }
+  return serializeStructuredSearchState({
+    filters: [
+      { type: "has", value: "attachment" },
+      { type: "filename", value: name },
+    ],
+    text: "",
+  });
 };

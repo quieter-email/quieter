@@ -18,7 +18,7 @@ import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
+import { getErrorMessage } from "@quieter/orpc-client/client-errors";
 import {
   AlertDialog,
   AlertDialogBody,

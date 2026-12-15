@@ -1,5 +1,5 @@
 import { authClient } from "@quieter/app/lib/auth";
-import { rethrowClassified } from "@quieter/app/lib/orpc-errors";
+import { rethrowClassified } from "@quieter/orpc-client/client-errors";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 

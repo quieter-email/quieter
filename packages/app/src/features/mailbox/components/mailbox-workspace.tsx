@@ -44,11 +44,11 @@ import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import { isWorkspaceStart, resolveWorkspace } from "@quieter/app/route-search";
 import { appRuntime } from "@quieter/app/runtime";
+import { getErrorMessage } from "@quieter/orpc-client/client-errors";
 import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import {

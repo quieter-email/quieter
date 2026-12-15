@@ -18,9 +18,11 @@ import {
 } from "@quieter/mail/message-content";
 import {
   isIncomingInboxMessage,
+  FILE_METADATA_PAGE_LIMIT,
   MAILBOX_LABELS,
   MAIL_UNREAD_LABEL,
   getLatestConversationMessageId,
+  getMessageSortTimestamp,
   getMailConversationFolder,
   isIncomingConversationMessage,
 } from "@quieter/mail/messages";
@@ -1912,6 +1914,7 @@ const buildMailboxThreadRows = async (
     correspondentEmail?: string;
     draftIds?: ReadonlyMap<string, string>;
     excludeProtected?: boolean;
+    includeThreadFiles?: boolean;
     mailbox?: MailboxCategory;
     preferredAnchorIds?: ReadonlyMap<string, string>;
     matchingMessageIds?: ReadonlySet<string>;
@@ -1927,6 +1930,7 @@ const buildMailboxThreadRows = async (
     preferredAnchorIds,
     signal,
   } = options ?? {};
+  let remainingFiles = FILE_METADATA_PAGE_LIMIT;
   const rows = threads.flatMap((thread) => {
     if (!thread) {
       return [];
@@ -1983,9 +1987,40 @@ const buildMailboxThreadRows = async (
     const folder = getMailConversationFolder(anchor);
     const summaryMessages =
       draftIds?.has(anchor.id) === true ? threadMessages : messages;
-    const attachments = summaryMessages.flatMap((message) =>
-      extractMessageAttachments(message.payload)
-    );
+    let threadFiles: MessageListItem["threadFiles"] =
+      options?.includeThreadFiles === true ? [] : undefined;
+    const attachments = summaryMessages.flatMap((message) => {
+      if (!threadFiles || getMailConversationFolder(message) !== "active") {
+        return extractMessageAttachments(message.payload);
+      }
+      // Only a full conversation has HTML to distinguish referenced inline
+      // parts from named downloads with a Content-ID. Omit incomplete lists.
+      let needsBody = false;
+      const files = extractMessageAttachments(
+        message.payload,
+        undefined,
+        () => {
+          needsBody = true;
+        }
+      );
+      if (needsBody || threadFiles.length + files.length > remainingFiles) {
+        threadFiles = undefined;
+        return files;
+      }
+      for (const file of files) {
+        threadFiles.push({
+          ...file,
+          from: getHeader(message, "From"),
+          messageId: message.id,
+          timestamp: getMessageSortTimestamp({
+            date: getHeader(message, "Date"),
+            internalDate: message.internalDate,
+          }),
+        });
+      }
+      return files;
+    });
+    remainingFiles -= threadFiles?.length ?? 0;
     return [
       {
         anchor,
@@ -2005,6 +2040,7 @@ const buildMailboxThreadRows = async (
           latestMessageId: getLatestConversationMessageId(messages),
           messageCount: summaryMessages.length,
         },
+        threadFiles,
         threadHasIncoming: messages.some(isIncomingConversationMessage),
         threadUnreadMessageIds: messages
           .filter(
@@ -2021,6 +2057,7 @@ const buildMailboxThreadRows = async (
       async ({
         anchor,
         summary,
+        threadFiles,
         threadHasIncoming,
         threadUnreadMessageIds,
       }) => {
@@ -2048,6 +2085,7 @@ const buildMailboxThreadRows = async (
             signal
           )),
           draftId,
+          ...(threadFiles && { threadFiles }),
           threadHasIncoming,
           threadUnreadMessageIds,
         };
@@ -2105,6 +2143,7 @@ export const listMessagesWithDetails = async (
   options?: {
     correspondentEmail?: string;
     excludeProtected?: boolean;
+    includeThreadFiles?: boolean;
     includeDrafts?: boolean;
     pageToken?: string;
     maxResults?: number;

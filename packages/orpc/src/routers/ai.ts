@@ -25,6 +25,7 @@ import {
 } from "@quieter/mail/search";
 import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { reportError } from "@quieter/observability";
+import { AI_MEMORY_BULK_DELETE_LIMIT } from "@quieter/orpc-client/ai-memory-contract";
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -49,7 +50,6 @@ import {
   listMailboxMemoryBootstraps,
   retryMailboxMemoryBootstrap,
 } from "../ai-memory-capture";
-import { AI_MEMORY_BULK_DELETE_LIMIT } from "../ai-memory-contract";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import {
   replySuggestionInputSchema,

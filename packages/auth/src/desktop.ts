@@ -12,4 +12,8 @@ export const desktopAuthQuerySchema = z.object({
   state: z.string().regex(/^[A-Za-z0-9]{16}$/u),
 });
 
+export const mobileAuthQuerySchema = desktopAuthQuerySchema.extend({
+  state: z.string().regex(/^[a-f0-9]{32}$/u),
+});
+
 export type DesktopAuthQuery = z.infer<typeof desktopAuthQuerySchema>;

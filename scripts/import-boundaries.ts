@@ -26,12 +26,23 @@ export const findImportBoundaryViolations = (
     return parsed.errors.map((error) => `${file}: ${error.message}`);
   }
   const violations: string[] = [];
-  const check = (specifier: string, start: number, bindings: string[] = []) => {
+  const check = (
+    specifier: string,
+    start: number,
+    {
+      bindings = [],
+      typeOnly = false,
+    }: { bindings?: string[]; typeOnly?: boolean } = {}
+  ) => {
     const target = specifier.startsWith(".")
       ? path.posix.normalize(
           path.posix.join(path.posix.dirname(file), specifier)
         )
       : specifier;
+    const orpcServerImport =
+      specifier === "@quieter/orpc" ||
+      specifier.startsWith("@quieter/orpc/") ||
+      target.startsWith("packages/orpc/");
     let reason: string | undefined;
     if (
       file.startsWith("packages/") &&
@@ -69,12 +80,19 @@ export const findImportBoundaryViolations = (
     }
     if (
       file.startsWith("packages/aws/src/") &&
-      (specifier === "@quieter/orpc" ||
-        specifier.startsWith("@quieter/orpc/") ||
-        target.startsWith("packages/orpc/")) &&
+      orpcServerImport &&
       !awsOrpcEntrypoints.has(specifier)
     ) {
       reason = "AWS handlers must use deployment-safe oRPC entrypoints.";
+    }
+    if (
+      !typeOnly &&
+      orpcServerImport &&
+      (file.startsWith("packages/orpc-client/") ||
+        file.startsWith("apps/mobile/"))
+    ) {
+      reason =
+        "Use type-only declarations for oRPC server imports in the mobile client.";
     }
     if (reason !== undefined) {
       const line = source.slice(0, start).split("\n").length;
@@ -94,26 +112,29 @@ export const findImportBoundaryViolations = (
       }
     },
     ExportAllDeclaration(node) {
-      check(node.source.value, node.start);
+      check(node.source.value, node.start, {
+        typeOnly: node.exportKind === "type",
+      });
     },
     ExportNamedDeclaration(node) {
       if (node.source !== null) {
-        check(node.source.value, node.start);
+        check(node.source.value, node.start, {
+          typeOnly: node.exportKind === "type",
+        });
       }
     },
     ImportDeclaration(node) {
-      check(
-        node.source.value,
-        node.start,
-        node.specifiers.map((specifier) => {
+      check(node.source.value, node.start, {
+        bindings: node.specifiers.map((specifier) => {
           if (specifier.type !== "ImportSpecifier") {
             return "*";
           }
           return specifier.imported.type === "Identifier"
             ? specifier.imported.name
             : specifier.imported.value;
-        })
-      );
+        }),
+        typeOnly: node.importKind === "type",
+      });
     },
     ImportExpression(node) {
       if (
@@ -127,8 +148,15 @@ export const findImportBoundaryViolations = (
         );
       }
     },
+    TSImportEqualsDeclaration(node) {
+      if (node.moduleReference.type === "TSExternalModuleReference") {
+        check(node.moduleReference.expression.value, node.start, {
+          typeOnly: node.importKind === "type",
+        });
+      }
+    },
     TSImportType(node) {
-      check(node.source.value, node.start);
+      check(node.source.value, node.start, { typeOnly: true });
     },
   }).visit(parsed.program);
   return violations;

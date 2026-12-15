@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  getConflictingSearchScope,
-  searchFilterOptions,
-} from "@quieter/app/features/message-search/components/message-list-search-filter-options";
+import { searchFilterOptions } from "@quieter/app/features/message-search/components/message-list-search-filter-options";
 import type {
   MessageListSearchProps,
   SearchFilterRow,
@@ -34,6 +31,7 @@ import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { parseNaturalLanguageMailSearch } from "@quieter/mail/natural-language-search";
 import {
+  getConflictingSearchScope,
   hasGroupedMailSearch,
   isMailSearchFilterSupported,
 } from "@quieter/mail/search";

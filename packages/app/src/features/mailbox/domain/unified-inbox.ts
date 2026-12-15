@@ -1,11 +1,13 @@
-import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
-import { getMessageSortTimestamp } from "@quieter/app/lib/mail/inbox-query/data";
-import {
-  mailboxLabelColorSchema,
-  mailboxLabelNamedColorSchema,
-} from "@quieter/mail/mailbox-organization";
+import type { MailboxCategory } from "@quieter/app/lib/mail";
+import { mailboxLabelColorSchema } from "@quieter/mail/mailbox-organization";
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
 import { useMemo, useSyncExternalStore } from "react";
+
+export {
+  buildUnifiedInboxEntries,
+  assignMailboxColors,
+  getMailPageBoundary,
+} from "@quieter/mail/unified-inbox";
 
 export type MixedMailScope = "all" | "inbox-and-sent";
 
@@ -39,41 +41,6 @@ export type UnifiedInboxPreferences = {
 };
 
 const volatilePreferences = new Map<string, string>();
-
-export const assignMailboxColors = (
-  mailboxIds: readonly string[],
-  overrides: UnifiedInboxPreferences["colors"]
-) => {
-  const palette = mailboxLabelNamedColorSchema.options.map((color) => ({
-    color,
-    count: 0,
-  }));
-  const colors = new Map<string, MailboxLabelColor>();
-  for (const id of mailboxIds) {
-    const override = overrides[id];
-    if (override) {
-      colors.set(id, override);
-      const entry = palette.find(({ color }) => color === override);
-      if (entry) {
-        entry.count += 1;
-      }
-    }
-  }
-  // Sorting keeps the assignment independent of sidebar order and the active filter.
-  for (const id of mailboxIds.toSorted()) {
-    if (!colors.has(id)) {
-      let [entry] = palette;
-      for (const candidate of palette) {
-        if (candidate.count < entry.count) {
-          entry = candidate;
-        }
-      }
-      colors.set(id, entry.color);
-      entry.count += 1;
-    }
-  }
-  return colors;
-};
 
 export const readUnifiedInboxPreferences = (
   userId: string,
@@ -184,88 +151,4 @@ export const useUnifiedInboxPreferences = (userId: string) => {
     () => null
   );
   return useMemo(() => readUnifiedInboxPreferences(userId, raw), [raw, userId]);
-};
-
-export type UnifiedInboxEntry = {
-  mailboxId: string;
-  message: MessageListItem;
-  timestamp: number;
-};
-
-type MailPageSource = {
-  messages: readonly MessageListItem[];
-  paginationMessages?: readonly MessageListItem[];
-  retainedMessageId?: string | null;
-  hasNextPage: boolean;
-};
-
-type UnifiedInboxSource = MailPageSource & { mailboxId: string };
-
-export const getMailPageBoundary = <Source extends MailPageSource>(
-  sources: readonly Source[]
-) => {
-  let safeOldestTimestamp = 0;
-  let blockingSources: Source[] = [];
-  const emptySources: Source[] = [];
-  for (const source of sources) {
-    if (!source.hasNextPage) {
-      continue;
-    }
-    const rows =
-      source.paginationMessages ??
-      source.messages.filter(({ id }) => id !== source.retainedMessageId);
-    if (rows.length === 0) {
-      emptySources.push(source);
-      continue;
-    }
-    let oldest = Number.POSITIVE_INFINITY;
-    for (const message of rows) {
-      oldest = Math.min(oldest, getMessageSortTimestamp(message));
-    }
-    if (oldest > safeOldestTimestamp || blockingSources.length === 0) {
-      safeOldestTimestamp = oldest;
-      blockingSources = [source];
-    } else if (oldest === safeOldestTimestamp) {
-      blockingSources.push(source);
-    }
-  }
-  return {
-    blockingSources: emptySources.length > 0 ? emptySources : blockingSources,
-    safeOldestTimestamp,
-  };
-};
-
-export const buildUnifiedInboxEntries = (
-  sources: readonly UnifiedInboxSource[],
-  seenThreads: ReadonlySet<string>
-): UnifiedInboxEntry[] => {
-  const { safeOldestTimestamp } = getMailPageBoundary(sources);
-  return sources
-    .flatMap((source) => {
-      const paginationThreadIds = new Set(
-        source.paginationMessages?.map((message) => message.threadId)
-      );
-      return source.messages.flatMap((message) => {
-        const timestamp = getMessageSortTimestamp(message);
-        const retained =
-          source.paginationMessages !== undefined &&
-          !paginationThreadIds.has(message.threadId);
-        const visible =
-          message.id === source.retainedMessageId ||
-          (retained
-            ? seenThreads.has(
-                JSON.stringify([source.mailboxId, message.threadId])
-              )
-            : timestamp === 0 || timestamp >= safeOldestTimestamp);
-        return visible
-          ? [{ mailboxId: source.mailboxId, message, timestamp }]
-          : [];
-      });
-    })
-    .toSorted(
-      (left, right) =>
-        right.timestamp - left.timestamp ||
-        left.mailboxId.localeCompare(right.mailboxId) ||
-        left.message.id.localeCompare(right.message.id)
-    );
 };

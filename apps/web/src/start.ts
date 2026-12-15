@@ -37,6 +37,7 @@ const sitePasswordPaths = new Set([
   "/api/auth/electron/token",
   "/api/auth/get-session",
   "/api/auth/polar/webhooks",
+  "/api/auth/retire-session",
   "/api/internal/gmail-credentials/rotate",
   "/api/internal/imap",
   "/api/internal/scheduled-send",

@@ -17,8 +17,8 @@ import {
   mailboxesQueryOptions,
 } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
 import { resolveWorkspace } from "@quieter/app/route-search";
+import { getBlockingQueryError } from "@quieter/orpc-client/client-errors";
 import {
   Select,
   SelectContent,

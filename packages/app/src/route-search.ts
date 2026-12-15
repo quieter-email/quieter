@@ -152,40 +152,7 @@ export const mailboxSearchSchema = mailboxSearchFields.transform((search) => {
   return { ...search, mailbox: search.mailbox ?? "inbox" };
 });
 
-export const isWorkspaceStart = (
-  search: string,
-  { includeMailSwitch = false }: { includeMailSwitch?: boolean } = {}
-) => {
-  const params = new URLSearchParams(search);
-  return [...params].every(
-    ([key, value]) =>
-      (key === "mailbox" && value === "inbox") ||
-      (includeMailSwitch && key === "open" && value === "mail") ||
-      (key === "query" && value === "")
-  );
-};
-
-export const resolveWorkspace = ({
-  preference,
-  groups = [],
-  search = "",
-}: {
-  preference: "mail" | "console" | null | undefined;
-  groups?: readonly { mailboxes: readonly { provider: string }[] }[];
-  search?: string;
-}) => {
-  if (!isWorkspaceStart(search)) {
-    return "mail";
-  }
-  if (preference) {
-    return preference;
-  }
-  const mailboxes = groups.flatMap((group) => group.mailboxes);
-  return mailboxes.length > 0 &&
-    mailboxes.every((mailbox) => mailbox.provider === "api")
-    ? "console"
-    : "mail";
-};
+export { isWorkspaceStart, resolveWorkspace } from "@quieter/mail/workspace";
 
 const domainConnectResult = z
   .enum(["canceled", "error", "needs_dns", "verified"])

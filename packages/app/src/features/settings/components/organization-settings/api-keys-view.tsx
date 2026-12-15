@@ -29,14 +29,14 @@ import {
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import {
-  getBlockingQueryError,
-  rethrowClassified,
-} from "@quieter/app/lib/orpc-errors";
-import {
   ORGANIZATION_API_KEY_CONFIG_ID,
   ORGANIZATION_API_KEY_MAX_EXPIRATION_DAYS,
 } from "@quieter/auth/organization-api-key";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
+import {
+  getBlockingQueryError,
+  rethrowClassified,
+} from "@quieter/orpc-client/client-errors";
 import {
   AlertDialog,
   AlertDialogBody,

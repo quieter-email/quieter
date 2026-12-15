@@ -1,9 +1,9 @@
 import { authClient } from "@quieter/app/lib/auth";
-import { rethrowClassified } from "@quieter/app/lib/orpc-errors";
 import {
   ORGANIZATION_API_KEY_CONFIG_ID,
   ORGANIZATION_API_KEY_MIN_EXPIRATION_DAYS,
 } from "@quieter/auth/organization-api-key";
+import { rethrowClassified } from "@quieter/orpc-client/client-errors";
 import { queryOptions } from "@tanstack/react-query";
 
 export const getOrganizationApiKeysQueryKey = (organizationId: string) =>

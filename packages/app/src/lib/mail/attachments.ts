@@ -5,34 +5,10 @@ import type { QueryClient } from "@tanstack/react-query";
 
 export const MESSAGE_ATTACHMENT_DRAG_TYPE = "application/x-quieter-attachment";
 
-export const describeMailAttachments = <T extends MessageAttachment | string>(
-  attachments: readonly T[]
-) => {
-  const items = attachments.map((attachment) => {
-    const { fileName, mimeType } =
-      typeof attachment === "string"
-        ? { fileName: attachment, mimeType: "" }
-        : attachment;
-    const mime = mimeType.split(";")[0]?.trim().toLowerCase();
-    const invitation =
-      mime === "text/calendar" ||
-      fileName.trim().toLowerCase().endsWith(".ics");
-    return {
-      attachment,
-      invitation,
-      title: invitation ? "Calendar invitation" : fileName,
-    };
-  });
-  const invitations = items.filter((item) => item.invitation);
-  if (invitations.length > 1) {
-    for (const [index, item] of invitations.entries()) {
-      item.title = `Calendar invitation ${index + 1}`;
-    }
-  }
-  return items;
-};
-
-export { formatAttachmentSize } from "@quieter/mail/messages";
+export {
+  describeMailAttachments,
+  formatAttachmentSize,
+} from "@quieter/mail/messages";
 
 type DraggedMessageAttachment = {
   attachment: MessageAttachment;

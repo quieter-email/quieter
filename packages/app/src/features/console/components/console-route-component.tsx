@@ -20,10 +20,10 @@ import {
 import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { subscribeMailboxAccessLoss } from "@quieter/app/lib/mail-cache-lifecycle";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
-import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import type { ConsoleView } from "@quieter/app/route-search";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
+import { getBlockingQueryError } from "@quieter/orpc-client/client-errors";
 import { Button, LinkButton } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";

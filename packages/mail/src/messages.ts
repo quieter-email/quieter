@@ -100,6 +100,7 @@ export type MessageListItem = {
   threadMessageCount?: number;
   threadAttachmentCount?: number;
   threadAttachmentNames?: string[];
+  threadFiles?: ThreadFile[];
   draftId?: string;
   baseRevision?: string;
   sourceRevision?: string;
@@ -188,6 +189,26 @@ export type MessageAttachment = {
   fileName: string;
   mimeType: string;
   size: number;
+};
+
+export const formatAttachmentSize = (size: number): string => {
+  if (size < 1024) {
+    return `${size} B`;
+  }
+  if (size < 1024 * 1024) {
+    return `${Math.max(1, Math.round(size / 1024))} KB`;
+  }
+
+  const megabytes = size / (1024 * 1024);
+  return `${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`;
+};
+
+export const FILE_METADATA_PAGE_LIMIT = 500;
+
+export type ThreadFile = MessageAttachment & {
+  messageId: string;
+  from?: string;
+  timestamp: number;
 };
 
 export type MessageInspectorResult = {
@@ -463,14 +484,37 @@ export const getMessageWebUrl = (
   return url.href;
 };
 
-export const formatAttachmentSize = (size: number): string => {
-  if (size < 1024) {
-    return `${size} B`;
+export const describeMailAttachments = <T extends MessageAttachment | string>(
+  attachments: readonly T[]
+): { attachment: T; invitation: boolean; title: string }[] => {
+  const items = attachments.map((attachment) => {
+    const { fileName, mimeType } =
+      typeof attachment === "string"
+        ? { fileName: attachment, mimeType: "" }
+        : attachment;
+    const mime = mimeType.split(";")[0]?.trim().toLowerCase();
+    const invitation =
+      mime === "text/calendar" ||
+      fileName.trim().toLowerCase().endsWith(".ics");
+    return {
+      attachment,
+      invitation,
+      title: invitation ? "Calendar invitation" : fileName,
+    };
+  });
+  const invitations = items.filter((item) => item.invitation);
+  if (invitations.length > 1) {
+    for (const [index, item] of invitations.entries()) {
+      item.title = `Calendar invitation ${index + 1}`;
+    }
   }
-  if (size < 1024 * 1024) {
-    return `${Math.max(1, Math.round(size / 1024))} KB`;
-  }
+  return items;
+};
 
-  const megabytes = size / (1024 * 1024);
-  return `${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`;
+export const isPdfAttachment = (
+  mimeType: string,
+  fileName: string
+): boolean => {
+  const mime = mimeType.split(";")[0]?.trim().toLowerCase();
+  return mime === "application/pdf" || /\.pdf$/iu.test(fileName.trim());
 };

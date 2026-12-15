@@ -8,9 +8,11 @@ import { z } from "zod";
 import { mailInputSchemas } from "../mail/inputs";
 import { parseActionInput } from "./catalog";
 
-export const listThreadsInputSchema = mailInputSchemas.listThreads.extend({
-  category: mailInputSchemas.listThreads.shape.category.default("inbox"),
-});
+export const listThreadsInputSchema = mailInputSchemas.listThreads
+  .omit({ includeThreadFiles: true })
+  .extend({
+    category: mailInputSchemas.listThreads.shape.category.default("inbox"),
+  });
 
 export const composeFields = new Map([
   ["mail.saveDraft", "draft"],

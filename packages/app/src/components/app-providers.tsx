@@ -10,10 +10,6 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { bindMailCache } from "@quieter/app/lib/mail-cache-lifecycle";
 import { disposeMailMutations } from "@quieter/app/lib/mail-mutations";
 import { useMailUpdates } from "@quieter/app/lib/mail-updates";
-import {
-  isNonTransientClientError,
-  shouldRetryOrpcError,
-} from "@quieter/app/lib/orpc-errors";
 import { bindPreviewSession } from "@quieter/app/lib/preview-session";
 import {
   clearQueryPersistence,
@@ -32,6 +28,8 @@ import {
   syncAuthorizedSessionUser,
 } from "@quieter/app/session-user";
 import type { SessionUser } from "@quieter/app/session-user";
+import { isNonTransientClientError } from "@quieter/orpc-client/client-errors";
+import { orpcQueryDefaults } from "@quieter/orpc-client/query";
 import { LinkButton } from "@quieter/ui/button";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import {
@@ -63,13 +61,7 @@ const SessionQueryProvider = ({
   // oxlint-disable-next-line react/hook-use-state
   const [queryClient] = useState(() => {
     const client = new QueryClient({
-      defaultOptions: {
-        mutations: { retry: false },
-        queries: {
-          gcTime: 1000 * 60 * 30,
-          retry: shouldRetryOrpcError,
-        },
-      },
+      defaultOptions: orpcQueryDefaults,
       queryCache: new QueryCache({
         onError(error, query) {
           if (

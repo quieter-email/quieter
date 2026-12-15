@@ -1,14 +1,12 @@
 import { toastError } from "@quieter/app/lib/error-toast";
+import { isPdfAttachment } from "@quieter/mail/messages";
 
 import { createPdfSurface } from "./attachment-pdf";
 
 export const attachmentPreviewDocument =
   "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><body>Loading attachment…</body>";
 
-export const isPdfAttachment = (mimeType: string, fileName: string) => {
-  const mime = mimeType.split(";")[0]?.trim().toLowerCase();
-  return mime === "application/pdf" || /\.pdf$/iu.test(fileName.trim());
-};
+export { isPdfAttachment } from "@quieter/mail/messages";
 
 // Browsers can hide canvas pixels in frames that disallow scripts.
 export const attachmentPreviewImage = async (

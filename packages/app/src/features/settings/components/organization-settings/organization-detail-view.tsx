@@ -34,7 +34,7 @@ import {
   userBillingQueryOptions,
 } from "@quieter/app/features/settings/domain/billing";
 import type { OrganizationSettingsView } from "@quieter/app/features/settings/domain/organization-settings-view";
-import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
+import { getBlockingQueryError } from "@quieter/orpc-client/client-errors";
 import { useQuery } from "@tanstack/react-query";
 
 import { PictureSettingsRow } from "../picture-settings-row";

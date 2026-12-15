@@ -26,6 +26,7 @@ import type {
   MailListCategory,
 } from "@quieter/mail/data-plane";
 import {
+  FILE_METADATA_PAGE_LIMIT,
   MAILBOX_LABELS,
   getLatestConversationMessageId,
   getMailConversationFolder,
@@ -439,9 +440,11 @@ const projectManagedThreadAnchors = async (
   pageRecords: ManagedMessagePresentationRecord[],
   {
     correspondentEmail,
+    includeThreadFiles,
     preferredAnchorIds,
   }: {
     correspondentEmail?: string;
+    includeThreadFiles?: boolean;
     preferredAnchorIds?: ReadonlyMap<string, string>;
   }
 ): Promise<MessageListItem[]> => {
@@ -453,7 +456,7 @@ const projectManagedThreadAnchors = async (
     eq(managedMailMessage.mailboxId, mailboxId),
     inArray(managedMailMessage.threadId, threadIds)
   );
-  const [aggregates, threadStates] = await Promise.all([
+  const [aggregates, threadStates, files] = await Promise.all([
     db
       .select({
         attachmentCount: countDistinct(managedMailAttachment.id),
@@ -490,7 +493,37 @@ const projectManagedThreadAnchors = async (
       .select(managedMessagePresentationSelection)
       .from(managedMailMessage)
       .where(where),
+    includeThreadFiles === true
+      ? db
+          .select({
+            attachmentId: managedMailAttachment.id,
+            fileName: managedMailAttachment.fileName,
+            from: managedMailMessage.from,
+            messageId: managedMailMessage.id,
+            mimeType: managedMailAttachment.mimeType,
+            sentAt: managedMailMessage.sentAt,
+            size: managedMailAttachment.size,
+            threadId: managedMailMessage.threadId,
+          })
+          .from(managedMailMessage)
+          .innerJoin(
+            managedMailAttachment,
+            and(
+              eq(managedMailMessage.id, managedMailAttachment.messageId),
+              eq(managedMailAttachment.mailboxId, mailboxId)
+            )
+          )
+          .where(and(where, managedAllMailCondition, managedVisibleAttachment))
+          .orderBy(asc(managedMailMessage.threadId))
+          .limit(FILE_METADATA_PAGE_LIMIT + 1)
+      : undefined,
   ]);
+  const filesByThread = files && Map.groupBy(files, ({ threadId }) => threadId);
+  // Ordered by thread, so the final group may be partial. Resolve it on demand.
+  const overflow = files?.[FILE_METADATA_PAGE_LIMIT];
+  if (overflow) {
+    filesByThread?.delete(overflow.threadId);
+  }
   const labelIdsByThreadId = new Map<string, string[]>();
   const threadLabelIdsByThreadId = new Map<string, Set<string>>();
   for (const aggregate of aggregates) {
@@ -604,6 +637,22 @@ const projectManagedThreadAnchors = async (
         const folder = getMailConversationFolder(row);
         return {
           ...row,
+          ...(filesByThread &&
+            (!overflow ||
+              row.threadAttachmentCount === 0 ||
+              filesByThread.has(record.threadId)) && {
+              threadFiles: (filesByThread.get(record.threadId) ?? []).map(
+                (file) => ({
+                  attachmentId: file.attachmentId,
+                  fileName: file.fileName,
+                  from: file.from,
+                  messageId: file.messageId,
+                  mimeType: file.mimeType,
+                  size: file.size,
+                  timestamp: file.sentAt.getTime(),
+                })
+              ),
+            }),
           threadHasIncoming: members.some(
             (member) =>
               member.direction === "inbound" && member.mailboxState !== "draft"
@@ -633,6 +682,7 @@ const projectManagedThreadAnchors = async (
 
 export const listManagedMessages = async (input: {
   category: MailListCategory;
+  includeThreadFiles?: boolean;
   correspondentEmail?: string;
   mailboxId: string;
   maxResults?: number;
@@ -708,7 +758,7 @@ export const listManagedMessages = async (input: {
     project: (
       mailboxId: string,
       rows: T[],
-      options: { correspondentEmail?: string }
+      options: { correspondentEmail?: string; includeThreadFiles?: boolean }
     ) => Promise<MessageListItem[]>
   ) => {
     const pageRecords = records.slice(0, limit);
@@ -717,6 +767,7 @@ export const listManagedMessages = async (input: {
       historyId: String(selectedMailbox.contentRevision),
       messages: await project(input.mailboxId, pageRecords, {
         correspondentEmail,
+        includeThreadFiles: input.includeThreadFiles,
       }),
       nextPageToken:
         records.length > limit && last !== undefined
@@ -726,6 +777,7 @@ export const listManagedMessages = async (input: {
   };
   if (
     !listDrafts &&
+    input.includeThreadFiles !== true &&
     input.projection === "summary" &&
     correspondentEmail === undefined
   ) {
