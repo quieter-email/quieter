@@ -34,6 +34,7 @@ export type MailboxListItem = MailboxGroupMetadata & {
   includeApiSentMessages: boolean;
   organizationId: string;
   ownerUserId: string | null;
+  pictureId?: string;
   provider: "api" | PersistedMailboxProvider;
   senderDomain: string | null;
   unreadNonSpamCount: number;

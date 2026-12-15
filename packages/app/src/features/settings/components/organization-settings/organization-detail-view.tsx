@@ -37,6 +37,8 @@ import type { OrganizationSettingsView } from "@quieter/app/features/settings/do
 import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
 import { useQuery } from "@tanstack/react-query";
 
+import { PictureSettingsRow } from "../picture-settings-row";
+
 export const OrganizationDetailView = ({
   consoleMode = false,
   domainId,
@@ -264,6 +266,13 @@ export const OrganizationDetailView = ({
         title="General"
       />
       <SettingsCard>
+        {canUpdateOrganization && (
+          <PictureSettingsRow
+            key={fullOrganization.id}
+            name={fullOrganization.name}
+            target={{ kind: "team", organizationId: fullOrganization.id }}
+          />
+        )}
         <SettingsRow title="Team name">
           <div className="wrap-anywhere">{fullOrganization.name}</div>
         </SettingsRow>

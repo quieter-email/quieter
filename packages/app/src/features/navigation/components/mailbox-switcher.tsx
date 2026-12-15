@@ -72,6 +72,7 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { ProfileAvatar } from "../../../components/profile-avatar";
 import { SidebarMode } from "./sidebar-nav-item";
 
 type MailboxSwitcherMailbox = {
@@ -82,6 +83,7 @@ type MailboxSwitcherMailbox = {
   emailAddress: string;
   groupName: string;
   id: string;
+  pictureId?: string;
   provider: "api" | "gmail" | "managed";
   grantRole?: "manager" | "reader" | "responder" | null;
   unreadNonSpamCount: number;
@@ -1071,16 +1073,19 @@ export const MailboxSwitcherDropdown = ({
       </span>
       <AnimatePresence initial={false} mode="popLayout">
         {rail ? (
-          <m.span
-            key="avatar"
-            {...switcherMotion}
-            aria-hidden
-            className="flex size-7.5 items-center justify-center rounded-md bg-fg text-body-lg font-semibold text-bg"
-          >
-            {new Intl.Segmenter()
-              .segment(currentLabel)
-              .containing(0)
-              ?.segment.toUpperCase()}
+          <m.span key="avatar" {...switcherMotion} aria-hidden>
+            <ProfileAvatar
+              size="rail"
+              pictureId={
+                allInboxesActive ? undefined : selectedMailbox?.pictureId
+              }
+              fallbackLabel={
+                new Intl.Segmenter()
+                  .segment(currentLabel)
+                  .containing(0)
+                  ?.segment.toUpperCase() ?? "?"
+              }
+            />
           </m.span>
         ) : (
           <m.div

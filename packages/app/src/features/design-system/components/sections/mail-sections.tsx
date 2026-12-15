@@ -225,6 +225,7 @@ export const SenderAvatarsShowcase = () => (
     {(
       [
         ["xs", "S", "Mail rows"],
+        ["rail", "M", "Collapsed mailbox"],
         ["sm", "N", "Message headers"],
         ["default", "A", "References"],
       ] as const

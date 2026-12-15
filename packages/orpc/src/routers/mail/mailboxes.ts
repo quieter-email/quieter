@@ -46,6 +46,7 @@ import {
   backfillApiMessagesForManagedMailbox,
   createManagedMailboxForApiMessage,
 } from "../../organization-api-mail";
+import { attachMailboxPictures } from "../../sender-pictures";
 import {
   mailboxIdSchema,
   mailboxSwitcherOrderSchema,
@@ -223,6 +224,9 @@ export const mailboxProcedures = {
       const allMailboxes: MailboxListItem[] = orderedGroups.flatMap(
         (group) => group.mailboxes
       );
+      if (context.mcpUser === undefined) {
+        await attachMailboxPictures(allMailboxes);
+      }
       return {
         defaultMailboxId: resolveDefaultMailboxId(
           allMailboxes,

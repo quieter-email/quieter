@@ -1,9 +1,9 @@
 "use client";
 
-import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import type { ComponentProps } from "react";
 
 import { useExternalImagesPreference } from "../features/settings/domain/external-images-setting";
+import { ProfileAvatar } from "./profile-avatar";
 
 const graphemes = new Intl.Segmenter();
 
@@ -18,8 +18,8 @@ export const getSenderInitials = (label: string) => {
 };
 
 export const MailSenderAvatar = (
-  props: Omit<ComponentProps<typeof SenderAvatar>, "allowExternalImages">
+  props: Omit<ComponentProps<typeof ProfileAvatar>, "allowExternalImages">
 ) => {
   const { enabled } = useExternalImagesPreference();
-  return <SenderAvatar {...props} allowExternalImages={enabled} />;
+  return <ProfileAvatar {...props} allowExternalImages={enabled} />;
 };

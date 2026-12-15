@@ -14,6 +14,7 @@ const senderAvatarVariants = cva(
     variants: {
       size: {
         default: "size-9 text-body",
+        rail: "size-7.5 rounded-md bg-fg text-body-lg font-semibold text-bg",
         sm: "size-8 text-body-sm",
         xs: "size-6.5 rounded-sm text-micro",
       },
@@ -47,6 +48,7 @@ const getAllowedAvatarUrl = (
   const allowed =
     url !== undefined &&
     (url.startsWith("data:image/svg+xml,") ||
+      url.startsWith("data:image/jpeg;base64,") ||
       url.startsWith("blob:") ||
       (allowExternalImages && url.startsWith("https://")));
   return allowed ? url : undefined;
@@ -89,7 +91,7 @@ export const SenderAvatar = ({
     <div
       className={cn(
         senderAvatarVariants({ size }),
-        showFallback && fallbackTones[toneIndex],
+        showFallback && size !== "rail" && fallbackTones[toneIndex],
         className
       )}
     >

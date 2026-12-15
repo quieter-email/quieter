@@ -3,6 +3,9 @@ import { publicEnv } from "@quieter/env/public";
 import type { createBimiResolver } from "./bimi";
 import { extractMailAddress } from "./compose/schema";
 
+export const PROFILE_PICTURE_SIZE = 96;
+export const PROFILE_PICTURE_MAX_BYTES = 32 * 1024;
+
 const EMAIL_ADDRESS_PATTERN =
   /(?<email>[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)/iu;
 const PERSONAL_EMAIL_DOMAINS = new Set([
@@ -37,6 +40,7 @@ const getClampedAvatarSize = (size: number | undefined = 64): number =>
 
 export type ResolvedColorScheme = "light" | "dark";
 export type SenderAvatarUrls = {
+  pictureId?: string;
   light: string;
   dark: string;
 };

@@ -143,6 +143,7 @@ const CorrespondentIdentity = ({
 }) => (
   <span className="flex min-w-0 flex-1 items-center gap-3 text-left">
     <MailSenderAvatar
+      pictureId={person.avatarUrls?.pictureId}
       avatarUrlDark={person.avatarUrls?.dark}
       avatarUrlLight={person.avatarUrls?.light}
       fallbackLabel={(person.name ?? person.email).charAt(0).toUpperCase()}
@@ -642,12 +643,13 @@ const CorrespondentHistoryOwner = ({
   const messages = props.messages.filter(
     (message) => message.threadId === props.threadId
   );
-  const avatars = new Map(
-    messages.map((message) => [
-      parseSender(message.from).email.toLowerCase(),
-      message.senderAvatarUrls,
-    ])
-  );
+  const avatars = new Map<string, Correspondent["avatarUrls"]>();
+  for (const message of messages) {
+    const email = parseSender(message.from).email.toLowerCase();
+    if (message.senderAvatarUrls?.pictureId || !avatars.get(email)?.pictureId) {
+      avatars.set(email, message.senderAvatarUrls);
+    }
+  }
   const choices: Correspondent[] = getHistoryCorrespondents(messages)
     .filter((person) => person.email !== mailboxEmail)
     .map((person) => ({ ...person, avatarUrls: avatars.get(person.email) }));

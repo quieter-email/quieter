@@ -190,6 +190,7 @@ export type ManagedMailRuleBackfillStatus =
   | "running";
 export type ManagedMailRuleMatchMode = "all" | "any";
 export type ManagedMailHeader = {
+  dmarcPassed?: true;
   name: string;
   source?: "envelope";
   value: string;
@@ -723,6 +724,29 @@ export const mailbox = pgTable(
     index("mailbox_organization_id_idx").on(table.organizationId),
     index("mailbox_division_id_idx").on(table.divisionId),
     unique("mailbox_email_address_unique").on(table.emailAddress),
+  ]
+);
+
+export const profilePicture = pgTable(
+  "profilePicture",
+  {
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .unique()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    objectId: text("image").notNull(),
+    organizationId: text("organizationId")
+      .unique()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text("userId")
+      .unique()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    check(
+      "profile_picture_owner_check",
+      sql`num_nonnulls(${table.mailboxId}, ${table.organizationId}, ${table.userId}) = 1`
+    ),
   ]
 );
 

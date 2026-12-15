@@ -1,6 +1,7 @@
 import type { ComposeDraftAnchor } from "./compose/schema";
 import type { MailCategory, MailListCategory } from "./data-plane";
 import type { OtpToken } from "./otp-token";
+import type { SenderAvatarUrls } from "./sender-avatar";
 import { isMailSnoozeLiveStatus } from "./snooze";
 import type { MailSnoozeState } from "./snooze";
 
@@ -134,7 +135,8 @@ export type MessageListItem = {
   unsubscribeMailto?: string;
   unsubscribeOneClick?: boolean;
   unsubscribeUrl?: string;
-  senderAvatarUrls?: { light: string; dark: string };
+  senderAvatarUrls?: SenderAvatarUrls;
+  senderDomainAuthenticated?: boolean;
   labelIds?: string[];
   isUnread?: boolean;
 };

@@ -1,4 +1,5 @@
 import { serverEnv } from "@quieter/env/server";
+import { hasAuthenticatedFrom } from "@quieter/mail/authentication-results";
 import {
   boundMailCaptureContent,
   truncateMailCaptureText,
@@ -1081,6 +1082,11 @@ const toMessageListItem = async (
     senderAvatarUrls: await getSenderAvatarUrls(from, {
       headers: message.payload?.headers ?? [],
     }),
+    senderDomainAuthenticated: hasAuthenticatedFrom(
+      from,
+      message.payload?.headers ?? [],
+      "mx.google.com"
+    ),
     snippet: snippet === undefined ? undefined : decodeHTML(snippet),
     sourceRevision: message.historyId,
     subject: getHeader(message, "Subject"),

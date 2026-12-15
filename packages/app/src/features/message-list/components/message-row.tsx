@@ -358,6 +358,7 @@ const MessageRowAvatar = ({
 }) => {
   const avatar = (
     <MailSenderAvatar
+      pictureId={thread.anchorMessage.senderAvatarUrls?.pictureId}
       avatarUrlDark={thread.anchorMessage.senderAvatarUrls?.dark}
       avatarUrlLight={thread.anchorMessage.senderAvatarUrls?.light}
       size="xs"
