@@ -234,6 +234,7 @@ const MessageHeaderContent = ({
   const fullDate = formatMessageDate(message, "full", timeFormat);
   const avatar = (
     <MailSenderAvatar
+      pictureId={message.senderAvatarUrls?.pictureId}
       avatarUrlDark={message.senderAvatarUrls?.dark}
       avatarUrlLight={message.senderAvatarUrls?.light}
       size={isExpanded ? "sm" : "xs"}

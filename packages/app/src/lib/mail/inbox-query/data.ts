@@ -84,7 +84,10 @@ export const mergeMessagePreservingLoadedDetails = (
   inlineImages: syncedMessage.inlineImages ?? currentMessage.inlineImages,
   isImportant: syncedMessage.isImportant ?? currentMessage.isImportant,
   senderAvatarUrls:
-    syncedMessage.senderAvatarUrls ?? currentMessage.senderAvatarUrls,
+    syncedMessage.senderAvatarUrls ??
+    (currentMessage.senderAvatarUrls?.pictureId
+      ? undefined
+      : currentMessage.senderAvatarUrls),
   snooze: syncedMessage.snooze ?? currentMessage.snooze,
   threadAttachmentCount:
     syncedMessage.threadAttachmentCount ?? currentMessage.threadAttachmentCount,

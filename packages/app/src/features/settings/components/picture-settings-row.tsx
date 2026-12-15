@@ -1,0 +1,263 @@
+"use client";
+
+import { convertUint8ArrayToBase64 } from "@ai-sdk/provider-utils";
+import { ORPCError } from "@orpc/client";
+import { getAppPresenceMotion } from "@quieter/app/features/motion/app-motion";
+import { toastError } from "@quieter/app/lib/error-toast";
+import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
+import { orpc, rpc } from "@quieter/app/lib/orpc";
+import { PROFILE_PICTURE_SIZE as pictureSize } from "@quieter/mail/sender-avatar";
+import type { RouterInputs } from "@quieter/orpc";
+import { Button } from "@quieter/ui/button";
+import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  AnimatePresence,
+  domMax,
+  LazyMotion,
+  m,
+  useReducedMotion,
+} from "motion/react";
+import { useRef } from "react";
+
+import { getSenderInitials } from "../../../components/mail-sender-avatar";
+import { ProfileAvatar } from "../../../components/profile-avatar";
+import { SettingsInsetFieldRow, SettingsRowText } from "./settings-layout";
+
+const pictureTypes = ["image/jpeg", "image/png", "image/webp"];
+
+// Animate the actual row height so rewrapping the description also moves the following settings.
+const followRowHeight = (row: HTMLDivElement) => {
+  const observer = new ResizeObserver(([entry]) => {
+    const height = entry?.borderBoxSize[0]?.blockSize;
+    if (height !== undefined && row.parentElement) {
+      row.parentElement.style.height = `${height}px`;
+    }
+  });
+  observer.observe(row);
+  return () => {
+    observer.disconnect();
+  };
+};
+
+const readPicturePixels = async (file: File) => {
+  if (!pictureTypes.includes(file.type) || file.size > 5 * 1024 * 1024) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose a JPG, PNG or WebP image up to 5 MB.",
+    });
+  }
+  const image = await createImageBitmap(file).catch(() => {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Couldn’t open this image. Choose a different picture.",
+    });
+  });
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = pictureSize;
+    canvas.height = pictureSize;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("Could not create a canvas for the profile picture.");
+    }
+    const side = Math.min(image.width, image.height);
+    context.fillStyle = "white";
+    context.fillRect(0, 0, pictureSize, pictureSize);
+    context.imageSmoothingQuality = "high";
+    context.drawImage(
+      image,
+      (image.width - side) / 2,
+      (image.height - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      pictureSize,
+      pictureSize
+    );
+    const { data } = context.getImageData(0, 0, pictureSize, pictureSize);
+    return convertUint8ArrayToBase64(new Uint8Array(data.buffer));
+  } finally {
+    image.close();
+  }
+};
+
+export const PictureSettingsRow = ({
+  name,
+  target,
+}: {
+  name: string;
+  target: RouterInputs["profilePictures"]["set"]["target"];
+}) => {
+  const input = useRef<HTMLInputElement>(null);
+  const upload = useRef<HTMLButtonElement>(null);
+  const remove = useRef<HTMLButtonElement>(null);
+  const reducedMotion = useReducedMotion();
+  const presence = getAppPresenceMotion({ reducedMotion });
+  const queryClient = useQueryClient();
+  const profiles = useQuery(
+    orpc.profilePictures.list.queryOptions({
+      enabled: target.kind !== "mailbox",
+    })
+  );
+  const mailbox = useQuery(
+    orpc.profilePictures.mailbox.queryOptions({
+      input:
+        target.kind === "mailbox" ? { mailboxId: target.mailboxId } : skipToken,
+    })
+  );
+  const query = target.kind === "mailbox" ? mailbox : profiles;
+  let inheritedPictureId: string | null | undefined;
+  let title = "Profile picture";
+  let description =
+    "People who receive your mail in Quieter can see this picture.";
+  let pictureId: string | null | undefined = profiles.data?.accountPictureId;
+  if (target.kind === "mailbox") {
+    title = "Mailbox picture";
+    pictureId = mailbox.data?.pictureId;
+    inheritedPictureId = mailbox.data?.accountPictureId;
+    description = inheritedPictureId
+      ? "A mailbox picture replaces the account picture for mail from this address in Quieter."
+      : "People who receive mail from this address in Quieter can see this picture.";
+  } else if (target.kind === "team") {
+    const team = profiles.data?.teams.find(
+      (entry) => entry.organizationId === target.organizationId
+    );
+    pictureId = team?.pictureId;
+    inheritedPictureId =
+      team?.solo === true ? profiles.data?.accountPictureId : null;
+    title = "Team picture";
+    description = inheritedPictureId
+      ? "A team picture replaces your account picture in the Console team picker."
+      : "Team members see this picture in the Console team picker.";
+  }
+
+  const update = useMutation({
+    mutationFn: async (file: File | null) =>
+      await rpc.profilePictures.set({
+        pixels: file ? await readPicturePixels(file) : null,
+        target,
+      }),
+    mutationKey: ["profile-picture", target],
+    onError: (error) => {
+      toastError(error, { boundary: "profile-picture" });
+    },
+    onSuccess: async ({ pictureId: nextId }) => {
+      if (nextId === null && remove.current === document.activeElement) {
+        upload.current?.focus({ preventScroll: true });
+      }
+      if (target.kind !== "team" && nextId !== pictureId) {
+        void queryClient.invalidateQueries({
+          predicate: ({ queryKey: [scope] }) =>
+            scope === "messages" ||
+            scope === "message-thread" ||
+            scope === "mail-retained-conversation",
+        });
+      }
+      await Promise.all([
+        pictureId &&
+          queryClient.invalidateQueries({
+            queryKey: orpc.profilePictures.read.queryKey({
+              input: { id: pictureId },
+            }),
+          }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.profilePictures.list.key(),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.profilePictures.mailbox.key(),
+        }),
+        queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+      ]);
+    },
+  });
+
+  return (
+    <LazyMotion features={domMax}>
+      {/* oxlint-disable-next-line shadcn/no-arbitrary-values -- Only the measured row height should transition. */}
+      <div className="overflow-clip transition-[height] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none">
+        <div ref={followRowHeight}>
+          <SettingsInsetFieldRow>
+            <m.div
+              className="flex min-w-0 items-center gap-3"
+              layout={reducedMotion === true ? false : "position"}
+              transition={reorderLayoutTransition}
+            >
+              <ProfileAvatar
+                fallbackLabel={getSenderInitials(name)}
+                pictureId={pictureId ?? inheritedPictureId}
+              />
+              <SettingsRowText title={title}>
+                {query.isError ? "Couldn’t load the picture." : description}
+              </SettingsRowText>
+            </m.div>
+            <div className="relative flex shrink-0 flex-wrap gap-2">
+              <input
+                accept={pictureTypes.join(",")}
+                aria-label={title}
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) {
+                    update.mutate(file);
+                  }
+                }}
+                ref={input}
+                type="file"
+              />
+              <m.div
+                layout={reducedMotion === true ? false : "position"}
+                transition={reorderLayoutTransition}
+              >
+                {query.isError ? (
+                  <Button
+                    onClick={() => void query.refetch()}
+                    variant="secondary"
+                  >
+                    Try again
+                  </Button>
+                ) : (
+                  <Button
+                    disabled={query.isPending || update.isPending}
+                    focusableWhenDisabled
+                    onClick={() => {
+                      input.current?.click();
+                    }}
+                    pending={update.isPending && update.variables !== null}
+                    ref={upload}
+                    variant="secondary"
+                  >
+                    {pictureId ? "Change" : "Upload picture"}
+                  </Button>
+                )}
+              </m.div>
+              <AnimatePresence initial={false} mode="popLayout">
+                {!query.isError && pictureId && (
+                  <m.div key="remove" {...presence}>
+                    <Button
+                      disabled={update.isPending}
+                      focusableWhenDisabled
+                      onClick={() => {
+                        update.mutate(null);
+                      }}
+                      pending={update.isPending && update.variables === null}
+                      ref={remove}
+                      variant="destructive"
+                    >
+                      Remove
+                    </Button>
+                  </m.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </SettingsInsetFieldRow>
+        </div>
+      </div>
+    </LazyMotion>
+  );
+};

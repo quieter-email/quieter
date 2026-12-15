@@ -26,6 +26,7 @@ import {
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import type { OrganizationSummary } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
+import { orpc } from "@quieter/app/lib/orpc";
 import type { ConsoleView } from "@quieter/app/route-search";
 import { DOCS_ORIGIN } from "@quieter/env/public";
 import { Button } from "@quieter/ui/button";
@@ -45,15 +46,16 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import type { DesktopSidebarMode } from "@quieter/ui/workspace-sidebar";
 import {
   WorkspaceSidebar,
   WorkspaceSidebarButton,
 } from "@quieter/ui/workspace-sidebar";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
+import { ProfileAvatar } from "../../../components/profile-avatar";
 import { useSidebarPreferences } from "../../navigation/domain/sidebar-preferences";
 import { consoleAccess } from "../domain/console-access";
 import { useWorkspacePreference } from "../domain/workspace-preference";
@@ -113,6 +115,14 @@ export const ConsoleSidebar = ({
   isMobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
 }) => {
+  const pictures = useQuery(orpc.profilePictures.list.queryOptions());
+  const teamPictures = new Map(
+    pictures.data?.teams.map((team) => [
+      team.organizationId,
+      team.pictureId ?? (team.solo ? pictures.data?.accountPictureId : null),
+    ])
+  );
+  const activePictureId = organization && teamPictures.get(organization.id);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [creating, setCreating] = useState(false);
   const { preferences, updatePreferences } = useSidebarPreferences(userId);
@@ -142,6 +152,22 @@ export const ConsoleSidebar = ({
       >
         {(close, mode: DesktopSidebarMode | "standard" = "standard") => {
           const rail = mode === "rail";
+          const teamIcon = organization ? (
+            <ProfileAvatar
+              size={rail ? "rail" : "xs"}
+              pictureId={activePictureId}
+              fallbackLabel={
+                new Intl.Segmenter()
+                  .segment(organization.name.trim())
+                  .containing(0)
+                  ?.segment.toUpperCase() ?? "?"
+              }
+            />
+          ) : (
+            <span className="grid size-6.5 place-items-center">
+              <Icon icon={ComputerTerminal01Icon} />
+            </span>
+          );
           const trigger = (
             <DropdownMenuTrigger
               nativeButton
@@ -150,12 +176,11 @@ export const ConsoleSidebar = ({
                 <WorkspaceSidebarButton mode={mode} treatment="switcher" />
               }
             >
-              {rail ? (
-                <Icon icon={ComputerTerminal01Icon} />
-              ) : (
+              {rail && teamIcon}
+              {!rail && (
                 <span className="flex min-w-0 flex-col items-start gap-0.5">
                   <span className="flex items-center gap-1">
-                    <Icon icon={ComputerTerminal01Icon} />
+                    {teamIcon}
                     Console
                     <Icon icon={ArrowDown01Icon} tone="muted" size={12} />
                   </span>
@@ -231,7 +256,8 @@ export const ConsoleSidebar = ({
                             }
                             onClick={close}
                           >
-                            <SenderAvatar
+                            <ProfileAvatar
+                              pictureId={teamPictures.get(team.id)}
                               size="xs"
                               fallbackLabel={
                                 new Intl.Segmenter()

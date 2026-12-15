@@ -4,7 +4,10 @@ import { Loading03Icon, Mail01Icon } from "@hugeicons/core-free-icons";
 import { MailboxAccessPill } from "@quieter/app/features/mailbox/components/mailbox-access-pill";
 import type { MailboxGrantRole } from "@quieter/app/features/mailbox/components/mailbox-access-pill";
 import { GmailCalendarConnectionRow } from "@quieter/app/features/settings/components/gmail-mailbox-detail-sections";
-import { runDetached } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
+import {
+  getMailboxDisplayTitle,
+  runDetached,
+} from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import {
   SettingsRow,
   SettingsRows,
@@ -23,6 +26,8 @@ import {
   SelectValue,
 } from "@quieter/ui/select";
 import { useQuery } from "@tanstack/react-query";
+
+import { PictureSettingsRow } from "./picture-settings-row";
 
 const getGrantRoleDescription = (grantRole: MailboxGrantRole) => {
   if (grantRole === "manager") {
@@ -123,6 +128,7 @@ export const MailboxDetailGeneralSection = ({
   isStartingGmail: boolean;
   mailbox: {
     connectionStatus: string;
+    displayName: string | null;
     emailAddress: string;
     grantRole?: MailboxGrantRole | null;
     id: string;
@@ -148,6 +154,18 @@ export const MailboxDetailGeneralSection = ({
     title="General"
   >
     <SettingsRows>
+      {(mailbox.provider === "gmail" ||
+        (mailbox.provider === "managed" &&
+          mailbox.grantRole === "manager")) && (
+        <PictureSettingsRow
+          key={mailbox.id}
+          name={getMailboxDisplayTitle(
+            mailbox.displayName,
+            mailbox.emailAddress
+          )}
+          target={{ kind: "mailbox", mailboxId: mailbox.id }}
+        />
+      )}
       {mailbox.provider === "gmail" && (
         <SettingsRow
           action={

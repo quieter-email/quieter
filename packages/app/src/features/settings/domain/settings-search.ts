@@ -49,7 +49,8 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     description: "Profile and account security",
     id: "account",
-    keywords: "name email password passkey sign out delete account",
+    keywords:
+      "name email profile picture avatar photo upload password passkey sign out delete account",
     scope: "personal",
     tab: "account",
     title: "Account",
@@ -231,7 +232,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     description: "General / Team name and address",
     id: "general",
-    keywords: "team name slug leave delete",
+    keywords: "team name slug picture avatar logo photo upload leave delete",
     organizationView: "overview",
     scope: "team",
     tab: "organization",
@@ -321,7 +322,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     description: "Mailboxes / Connections and access",
     id: "mailboxes",
-    keywords: "gmail mailbox inbox add connect",
+    keywords: "gmail mailbox inbox picture avatar photo upload add connect",
     scope: "team",
     tab: "mailboxes",
     title: "Mailboxes",

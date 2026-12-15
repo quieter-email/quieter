@@ -957,8 +957,12 @@ export const messagesQueryOptions = (
       return page;
     },
     queryKey: getMessagesQueryKey(mailboxId, mailbox, searchQuery),
-    refetchOnMount: (query) =>
-      isSearch ? query.getObserversCount() <= 1 : refreshVolatileMailbox,
+    refetchOnMount: (query) => {
+      if (isSearch) {
+        return query.getObserversCount() <= 1;
+      }
+      return query.state.isInvalidated ? true : refreshVolatileMailbox;
+    },
     refetchOnReconnect: refreshVolatileMailbox,
     refetchOnWindowFocus: refreshVolatileMailbox,
     retry: shouldRetryOrpcError,

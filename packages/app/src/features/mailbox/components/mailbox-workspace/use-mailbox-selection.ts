@@ -70,6 +70,7 @@ const toMailboxGroup = (
     importantMailEnabled:
       mailbox.provider !== "api" &&
       (!("importantMailEnabled" in mailbox) || mailbox.importantMailEnabled),
+    pictureId: "pictureId" in mailbox ? mailbox.pictureId : undefined,
     provider: mailbox.provider,
     senderDomain: "senderDomain" in mailbox ? mailbox.senderDomain : null,
     unreadNonSpamCount:

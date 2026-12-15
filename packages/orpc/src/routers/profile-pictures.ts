@@ -234,11 +234,11 @@ export const profilePicturesRouter = {
           await tx.delete(profilePicture).where(eq(profilePicture[key], id));
           return { pictureId: null };
         }
-        const picture = { id: randomUUID(), image };
-        await tx
+        const [picture] = await tx
           .insert(profilePicture)
-          .values({ ...picture, [key]: id })
-          .onConflictDoUpdate({ set: picture, target: profilePicture[key] });
+          .values({ id: randomUUID(), image, [key]: id })
+          .onConflictDoUpdate({ set: { image }, target: profilePicture[key] })
+          .returning({ id: profilePicture.id });
         return { pictureId: picture.id };
       });
     }),
