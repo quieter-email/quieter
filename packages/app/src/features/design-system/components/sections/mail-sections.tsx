@@ -251,7 +251,7 @@ export const MailListRowsShowcase = () => {
             <div className="@container p-2">
               {groups.map(({ day, rows }) => (
                 <div key={day}>
-                  <div className="px-4 py-2">
+                  <div className={cn(mailListRowParts.defaultInset, "py-2")}>
                     <Text size="caption" tone="muted">
                       {day}
                     </Text>
@@ -290,7 +290,9 @@ export const MailListRowsShowcase = () => {
                       done.includes(message.subject)
                     ) && (
                       <MailLayoutRegion key="empty">
-                        <div className="px-4 py-3">
+                        <div
+                          className={cn(mailListRowParts.defaultInset, "py-3")}
+                        >
                           <Text size="sm" tone="muted">
                             All done
                           </Text>
@@ -303,7 +305,7 @@ export const MailListRowsShowcase = () => {
                   </div>
                 </div>
               ))}
-              <div className="px-4 py-2">
+              <div className={cn(mailListRowParts.defaultInset, "py-2")}>
                 <Text size="caption" tone="muted">
                   Scheduled
                 </Text>
