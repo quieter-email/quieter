@@ -2,3 +2,20 @@
 @import "@quieter/ui/fonts-swap.css";
 @source "./**/*.{ts,tsx}";
 @source "../../../packages/landing/src/**/*.{ts,tsx}";
+
+.studio-panel-body {
+  @apply overflow-clip transition-[height] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none;
+}
+
+.studio-artwork {
+  @apply transition-[padding] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none;
+}
+
+/* Handles center on their position and stay inside the bar. */
+.studio-gradient-stop {
+  left: calc(var(--edge) + (100% - var(--edge) * 2) * var(--at));
+}
+
+.studio-gradient-stop-thumb {
+  @apply transition-[width,height,opacity,scale,border-color] duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) motion-reduce:transition-none motion-safe:starting:scale-50 motion-safe:starting:opacity-0;
+}

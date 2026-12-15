@@ -16,6 +16,7 @@ import { Button } from "@quieter/ui/button";
 import { Calendar } from "@quieter/ui/calendar";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
+import { InlineColorPicker } from "@quieter/ui/color-picker";
 import {
   ComposerActionBar,
   ComposerContextChip,
@@ -51,6 +52,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@quieter/ui/select";
+import { SliderField } from "@quieter/ui/slider";
 import { surfaceVariants } from "@quieter/ui/surface";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
@@ -343,6 +345,8 @@ export const PickersShowcase = () => {
   const [time, setTime] = useState("14:35");
   const [day, setDay] = useState<Date | undefined>(new Date(2026, 10, 18));
   const [location, setLocation] = useState("");
+  const [inlineColor, setInlineColor] = useState("#86a9ca");
+  const [softness, setSoftness] = useState(0.5);
   const [labelColor, setLabelColor] = useState<MailboxLabelColor>("blue");
   const [chatModel, setChatModel] = useState<ChatModel | "auto">("auto");
   const availabilityItems = [
@@ -551,6 +555,27 @@ export const PickersShowcase = () => {
           trigger="swatch"
           value={labelColor}
         />
+      </ShowcaseRow>
+      <ShowcaseRow label="Inline color">
+        <div className="w-58">
+          <InlineColorPicker
+            onValueChange={setInlineColor}
+            value={inlineColor}
+          />
+        </div>
+      </ShowcaseRow>
+      <ShowcaseRow label="Slider field">
+        <div className="w-58">
+          <SliderField
+            defaultValue={0.5}
+            label="Softness"
+            max={1}
+            min={0}
+            onValueChange={setSoftness}
+            step={0.01}
+            value={softness}
+          />
+        </div>
       </ShowcaseRow>
       <ShowcaseRow label="Model picker">
         <ChatModelPicker model={chatModel} onModelChange={setChatModel} />
