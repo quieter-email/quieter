@@ -448,3 +448,24 @@ export const isMessageExcludedFromMailbox = (
 
   return inSpam || inTrash;
 };
+
+export const getMessageWebUrl = (
+  webOrigin: string,
+  reference: { mailboxId: string; messageId: string; threadId: string }
+): string => {
+  const url = new URL("/", webOrigin);
+  url.search = new URLSearchParams(reference).toString();
+  return url.href;
+};
+
+export const formatAttachmentSize = (size: number): string => {
+  if (size < 1024) {
+    return `${size} B`;
+  }
+  if (size < 1024 * 1024) {
+    return `${Math.max(1, Math.round(size / 1024))} KB`;
+  }
+
+  const megabytes = size / (1024 * 1024);
+  return `${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`;
+};

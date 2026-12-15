@@ -267,6 +267,7 @@ export const orpcActions = {
     listGmailUsefulDetails: ["read", "List extracted details from Gmail."],
     listLabelSuggestions: "internal",
     listLabels: ["read", "List mailbox labels and their IDs."],
+    listMailWebhooks: "internal",
     listMailboxRowIds: "internal",
     listMailboxes: [
       "read",
@@ -345,6 +346,7 @@ export const orpcActions = {
       "write",
       "Change automatic extraction of useful details from Gmail.",
     ],
+    setMailWebhook: "internal",
     setMailboxVerificationCodeExtraction: "internal",
     setManagedImapEnabled: "internal",
     setManagedMailboxPreference: "internal",
@@ -358,6 +360,7 @@ export const orpcActions = {
       "Apply a managed mailbox rule to existing mail.",
     ],
     syncMailbox: ["read", "Read mailbox changes since a specific revision."],
+    testMailWebhook: "internal",
     undoChanges: "internal",
     undoSend: ["write", "Undo a send during its hold period."],
     unsubscribeFromMessage: [

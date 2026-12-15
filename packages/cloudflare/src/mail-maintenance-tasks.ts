@@ -3,6 +3,7 @@ import { syncUnreportedBillingCreditUsage } from "@quieter/billing/credits";
 import { db } from "@quieter/database/client";
 import {
   agentWebhookDelivery,
+  mailWebhookDelivery,
   mailbox,
   mailReminder,
   scheduledMailSend,
@@ -36,6 +37,10 @@ import {
   resumeMailboxImportance,
 } from "@quieter/orpc/mail-importance";
 import { recoverMailSends } from "@quieter/orpc/mail-send";
+import {
+  deliverMailWebhook,
+  expireMailWebhookDeliveries,
+} from "@quieter/orpc/mail-webhooks";
 import {
   cleanupExpiredImapSessions,
   readNextImapSessionRetentionWake,
@@ -105,6 +110,7 @@ export const mailMaintenanceDispatchSchema = z
     scopeKey: mailMaintenanceScopeKeySchema,
     task: z.enum([
       ...globalTasks,
+      "mail-webhooks",
       "scheduled-send",
       "reminder-clock",
       "memory-enroll",
@@ -117,6 +123,7 @@ export const mailMaintenanceDispatchSchema = z
       ? scopeKey !== "global"
       : task === "scheduled-send" ||
         task === "agent-webhooks" ||
+        task === "mail-webhooks" ||
         task === "mcp-events" ||
         task === "reminder-clock" ||
         task === "memory-enroll" ||
@@ -317,39 +324,56 @@ export const runMailMaintenance = async (
       await retryPendingManagedVerificationCodes();
       break;
     }
+    case "mail-webhooks":
     case "agent-webhooks":
     case "mcp-events": {
+      const channels = task === "mail-webhooks";
       const mcp = task === "mcp-events";
       if (mcp && !serverEnv.AGENT_WEBHOOK_ENCRYPTION_KEY) {
         return { nextWakeAt: null };
       }
       if (scopeKey !== "global") {
-        return mcp
-          ? await deliverMcpEvents(scopeKey)
+        if (mcp) {
+          return await deliverMcpEvents(scopeKey);
+        }
+        return channels
+          ? await deliverMailWebhook(scopeKey)
           : await deliverAgentWebhooks(scopeKey);
       }
-      const removeExpired = mcp
-        ? removeExpiredMcpEvents
-        : removeExpiredAgentWebhooks;
-      if (cursor === null && (await removeExpired())) {
-        return { nextWakeAt: Date.now() };
+      if (cursor === null) {
+        if (channels) {
+          await expireMailWebhookDeliveries();
+        } else if (mcp) {
+          if (await removeExpiredMcpEvents()) {
+            return { nextWakeAt: Date.now() };
+          }
+        } else {
+          if (await removeExpiredAgentWebhooks()) {
+            return { nextWakeAt: Date.now() };
+          }
+          await wakeMaintenance(env, {
+            scopeKey: "global",
+            task: "mail-webhooks",
+          });
+        }
       }
-      // Bootstrap and cron recover missed wakeups. Each subscription drains independently.
+      const deliveries = channels ? mailWebhookDelivery : agentWebhookDelivery;
       const rows = mcp
         ? await listMcpEventWakes(cursor, wakePageSize)
         : await db
             .select({
-              dueAt: min(agentWebhookDelivery.dueAt),
-              webhookId: agentWebhookDelivery.webhookId,
+              dueAt: min(deliveries.dueAt),
+              webhookId: deliveries.webhookId,
             })
-            .from(agentWebhookDelivery)
+            .from(deliveries)
             .where(
-              cursor === null
-                ? undefined
-                : gt(agentWebhookDelivery.webhookId, cursor)
+              and(
+                isNotNull(deliveries.dueAt),
+                cursor === null ? undefined : gt(deliveries.webhookId, cursor)
+              )
             )
-            .groupBy(agentWebhookDelivery.webhookId)
-            .orderBy(agentWebhookDelivery.webhookId)
+            .groupBy(deliveries.webhookId)
+            .orderBy(deliveries.webhookId)
             .limit(wakePageSize);
       await Promise.all(
         rows.map(async ({ dueAt, webhookId }) => {
@@ -363,7 +387,10 @@ export const runMailMaintenance = async (
       const last = rows.at(-1);
       return rows.length === wakePageSize && last
         ? { cursor: last.webhookId, nextWakeAt: Date.now() }
-        : { cursor: null, nextWakeAt: local ? null : Date.now() + 60 * 60_000 };
+        : {
+            cursor: null,
+            nextWakeAt: local || channels ? null : Date.now() + 60 * 60_000,
+          };
     }
     case "agent-runs": {
       await drainMailAgentRuns({ concurrency: 2, limit: 8, ...scope });

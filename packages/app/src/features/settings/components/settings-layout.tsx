@@ -28,11 +28,13 @@ export {
 } from "@quieter/ui/settings-layout";
 
 export const SettingsSection = ({
+  action,
   anchor,
   children,
   description,
   title,
 }: {
+  action?: ReactNode;
   anchor?: SettingsSectionId;
   children: ReactNode;
   description?: ReactNode;
@@ -41,6 +43,7 @@ export const SettingsSection = ({
   const { ref } = useSettingsAnchor(anchor);
   return (
     <SettingsSectionLayout
+      action={action}
       anchorRef={ref}
       description={description}
       title={title}

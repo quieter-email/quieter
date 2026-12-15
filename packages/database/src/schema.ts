@@ -5452,6 +5452,60 @@ export const agentInbox = pgTable(
   ]
 );
 
+export type MailWebhookFields = {
+  attachments: boolean;
+  body: boolean;
+  link: boolean;
+  sender: boolean;
+  subject: boolean;
+};
+
+export const mailWebhook = pgTable(
+  "mailWebhook",
+  {
+    createdAt: timestamp("createdAt").notNull(),
+    encryptedUrl: text("encryptedUrl").notNull(),
+    failed: boolean("failed").notNull().default(false),
+    fields: jsonb("fields").$type<MailWebhookFields>().notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<"discord" | "slack">().notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    unique("mail_webhook_destination").on(table.mailboxId, table.provider),
+    index("mail_webhook_user_idx").on(table.userId),
+    check(
+      "mail_webhook_provider_check",
+      sql`${table.provider} in ('slack', 'discord')`
+    ),
+  ]
+);
+
+export const mailWebhookDelivery = pgTable(
+  "mailWebhookDelivery",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: timestamp("createdAt").notNull(),
+    dueAt: timestamp("dueAt"),
+    messageId: text("messageId").notNull(),
+    webhookId: text("webhookId")
+      .notNull()
+      .references(() => mailWebhook.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.webhookId, table.messageId] }),
+    index("mail_webhook_pending_idx")
+      .on(table.webhookId, table.dueAt)
+      .where(sql`${table.dueAt} is not null`),
+    index("mail_webhook_retention_idx").on(table.createdAt),
+  ]
+);
+
 export const agentWebhook = pgTable(
   "agentWebhook",
   {
@@ -5600,6 +5654,8 @@ export const tables = {
   mailSnippet,
   mailSnooze,
   mailSnoozeOperation,
+  mailWebhook,
+  mailWebhookDelivery,
   mailbox,
   mailboxAction,
   mailboxActionExternalEffect,

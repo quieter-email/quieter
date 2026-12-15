@@ -828,6 +828,9 @@ export const processGmailMessage = async ({
                   threadId: message.threadId,
                 }
               : undefined;
+          const trigger =
+            triggerActions &&
+            (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS);
           await writeGmailCapturedMessage({
             mailboxId,
             newMail:
@@ -837,6 +840,7 @@ export const processGmailMessage = async ({
                     receivedAt: incoming.receivedAt,
                   }
                 : undefined,
+            notify: incoming !== undefined && trigger,
             snapshot,
             source: "history",
           });
@@ -850,9 +854,7 @@ export const processGmailMessage = async ({
               ? observeReminderMail({
                   ...incoming,
                   mailboxId,
-                  suggest:
-                    triggerActions &&
-                    (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS),
+                  suggest: trigger,
                 })
               : undefined,
           ]);
