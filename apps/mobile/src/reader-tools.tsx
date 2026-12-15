@@ -14,7 +14,7 @@ import type { MobileClient } from "./data";
 import { MailLabel } from "./mail-label";
 import { mailErrorMessage } from "./reader-error";
 import { ReminderEditor } from "./reminders";
-import { DateField, Sheet } from "./schedule-controls";
+import { DateField, Sheet, SheetFlow } from "./schedule-controls";
 
 export const ReaderLabels = ({
   client,
@@ -145,7 +145,7 @@ export const ReaderLabels = ({
   );
 };
 
-export const ReaderReminder = ({
+const ReminderFlow = ({
   client,
   mailboxId,
   threadId,
@@ -210,6 +210,12 @@ export const ReaderReminder = ({
     />
   );
 };
+
+export const ReaderReminder = (props: Parameters<typeof ReminderFlow>[0]) => (
+  <SheetFlow>
+    <ReminderFlow {...props} />
+  </SheetFlow>
+);
 
 export const ReaderSnooze = ({
   close,

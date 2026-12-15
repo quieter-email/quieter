@@ -209,13 +209,10 @@ export const Workspace = ({
       setSearching(false);
     } else if (tab !== "Mail") {
       select("Mail");
-    } else if (
-      location.view !== "mail" &&
-      mailbox.capabilities.categories.includes("inbox")
-    ) {
-      setLocation({ folder: "inbox", view: "mail" });
-    } else {
+    } else if (location.view === "mail") {
       return false;
+    } else {
+      setLocation({ folder: defaultFolder, view: "mail" });
     }
     return true;
   });

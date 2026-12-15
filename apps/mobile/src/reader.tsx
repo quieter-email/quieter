@@ -66,7 +66,6 @@ import { ReaderMenu } from "./reader-menu";
 import type { ReaderMenuItem } from "./reader-menu";
 import { ReaderLabels, ReaderReminder, ReaderSnooze } from "./reader-tools";
 import { ReaderUnsubscribe } from "./reader-unsubscribe";
-import { SheetFlow } from "./schedule-controls";
 
 type ReaderProps = {
   backLabel: string;
@@ -1045,16 +1044,14 @@ const Conversation = ({
         <ReaderSnooze close={closeTool} onConfirm={snoozeUntil} />
       )}
       {typeof tool === "object" && latest && (
-        <SheetFlow>
-          <ReaderReminder
-            client={client}
-            mailboxId={mailboxId}
-            threadId={threadId}
-            messageId={tool.messageId}
-            subject={tool.subject}
-            close={closeTool}
-          />
-        </SheetFlow>
+        <ReaderReminder
+          client={client}
+          mailboxId={mailboxId}
+          threadId={threadId}
+          messageId={tool.messageId}
+          subject={tool.subject}
+          close={closeTool}
+        />
       )}
       {showBar ? (
         <View style={[styles.bar, { bottom: insets.bottom + 12 }]}>
