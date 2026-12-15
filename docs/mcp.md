@@ -21,6 +21,26 @@ Use `mail.listMailboxes` to get the `mailboxId`. The `mail.listThreads` action d
 
 The resource `quieter://guide/workflows` and prompt `quieter-workflows` provide agent guidance for links, drafts, and approvals. Clients that only support tools can get the same guide from `quieter_find_actions`.
 
+## Watch a mailbox
+
+OAuth clients that support [MCP 2026-07-28 subscriptions](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions) can listen for mailbox changes. Check for `capabilities.resources.subscribe` in `server/discover`. Call `resources/list` and copy the change URI for each mailbox you want to watch.
+
+Send a `subscriptions/listen` request with these notification settings in `params`, alongside your client's usual `_meta`. Replace the example URI with the URIs you want to watch. Group mailboxes in one request. Quieter accepts up to 12 listen requests per account per minute and limits each request body to 64 KiB.
+
+```json
+{
+  "notifications": {
+    "resourceSubscriptions": ["quieter://mailboxes/my-mailbox/changes"]
+  }
+}
+```
+
+Check which URIs appear in `notifications/subscriptions/acknowledged`. Quieter only accepts mailboxes that both you and the connected app can access. Each `notifications/resources/updated` event identifies the changed resource by URI. It contains no message content. A change can mean new mail, a label edit, or another mailbox update.
+
+Read the resource with `resources/read` after acknowledgement and after each update. It returns the mailbox ID and revision counters. Use `mail.listThreads` to refresh the inbox. Your client decides whether to notify you or start a task.
+
+Close the response stream to stop listening. If the acknowledgement is empty, check access and list resources again before retrying. Each stream lasts about five minutes and can end sooner if the connection drops or access changes. Subscribe again and refresh the mailbox to catch up. Quieter does not replay missed events.
+
 ## Preview and send mail
 
 For mail to another person, call `quieter_sensitive_change` without `authorization` first. Replace the sample mailbox and addresses. Generate a UUID for each new send.

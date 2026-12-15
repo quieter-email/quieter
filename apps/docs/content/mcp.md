@@ -27,6 +27,14 @@ After OAuth approval, ask your client to call `quieter_read` with this input. Us
 { "action": "mail.listMailboxes", "input": {} }
 ```
 
+## Receive mailbox updates
+
+With OAuth and a client that supports [MCP subscriptions](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions), call `resources/list` to find each mailbox's change URI. Pass the URIs you want to watch in `notifications.resourceSubscriptions` on a `subscriptions/listen` request.
+
+Check the acknowledgement for the URIs Quieter accepted. If none were accepted, check access before retrying. Each `notifications/resources/updated` event identifies a mailbox without including message content. Refresh the inbox with `mail.listThreads` after acknowledgement and after each update.
+
+Streams last about five minutes. When a stream ends, subscribe again and refresh to catch up on missed changes.
+
 ## Connect with a key
 
 Configure both headers through your client's secret store.
