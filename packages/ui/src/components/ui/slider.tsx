@@ -81,7 +81,7 @@ export const SliderThumb = ({
   />
 );
 
-/** A typed value that commits on Enter or blur and stays within its range. */
+/** Typed values apply right away, snapped to the step and kept in range. */
 export const SliderInput = ({
   className,
   label,
@@ -111,14 +111,18 @@ export const SliderInput = ({
       )}
       inputMode="decimal"
       onBlur={() => {
-        const next = Number(draft?.replace(",", "."));
-        if (draft !== null && draft.trim() !== "" && Number.isFinite(next)) {
-          onValueChange(Math.min(max, Math.max(min, next)));
-        }
         setDraft(null);
       }}
       onChange={(event) => {
-        setDraft(event.target.value);
+        const text = event.target.value;
+        setDraft(text);
+        const typed = Number(text.replace(",", "."));
+        if (text.trim() !== "" && Number.isFinite(typed)) {
+          const snapped = min + Math.round((typed - min) / step) * step;
+          onValueChange(
+            Math.min(max, Math.max(min, Number(snapped.toFixed(decimals))))
+          );
+        }
       }}
       onFocus={(event) => {
         event.target.select();
