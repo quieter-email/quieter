@@ -76,6 +76,9 @@ const EditNote = ({
     networkMode: "always",
     onSuccess: () => {
       void client.queryClient.invalidateQueries({
+        queryKey: ["correspondent-history", mailboxId],
+      });
+      void client.queryClient.invalidateQueries({
         queryKey: client.orpc.ai.memories.key(),
       });
       void client.queryClient.invalidateQueries({
@@ -258,7 +261,7 @@ const HistoryRows = ({
   );
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      {history.isFetching && (
+      {history.isPending && (
         <ActivityIndicator
           accessibilityLabel="Loading contact history"
           color={colors.muted}
@@ -437,15 +440,6 @@ const HistoryFlow = ({
   }
   const finish = () => {
     setEditing(undefined);
-    void props.client.queryClient.invalidateQueries({
-      queryKey: [
-        "correspondent-history",
-        props.mailboxId,
-        props.threadId,
-        person.email,
-        section,
-      ],
-    });
   };
   return (
     <>

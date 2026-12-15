@@ -162,6 +162,9 @@ const useReminderSave = (
       ]);
     },
     onSuccess: () => {
+      void client.queryClient.invalidateQueries({
+        queryKey: ["correspondent-history", mailboxId],
+      });
       editor?.close();
     },
   });
