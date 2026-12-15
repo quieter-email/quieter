@@ -395,6 +395,48 @@ const changeInputSchema = actionInputSchema.extend({
     ),
 });
 
+export const permitsAccountActionInput = (
+  access: McpAccess | undefined,
+  action: string,
+  input: unknown
+) => {
+  if (
+    !access ||
+    access.mailboxes.kind === "all" ||
+    scopedMailboxLists.has(action)
+  ) {
+    return true;
+  }
+  const id = mailboxInputSchema.safeParse(input).data?.mailboxId;
+  if (typeof id === "string") {
+    return filterMcpMailboxes(access, [{ id }]).length > 0;
+  }
+  const entry = catalog.get(action);
+  return (
+    entry !== undefined &&
+    accountOnlyDomains.has(entry.domain) &&
+    action !== "organization.getMailDeliveryMetrics"
+  );
+};
+
+export const getAccountActionCatalog = (access?: McpAccess, mailOnly = false) =>
+  new Map(
+    [...catalog].filter(
+      ([action, entry]) =>
+        (!mailOnly || mailOnlyActions.has(action)) &&
+        permitsMcpAction(access, entry)
+    )
+  );
+
+export const getAccountActionInput = async (action: string) => {
+  const operation =
+    accountActions.get(action) ?? (await resolveOrpcAction(action));
+  return describeInput(
+    action,
+    actionInputOverrides.get(action) ?? operation.schema
+  );
+};
+
 export const registerAccountActionTools = (
   registrar: AccountActionRegistrar,
   options: AccountActionApproval & {
@@ -409,13 +451,7 @@ export const registerAccountActionTools = (
   const canUseTransactionalTools =
     mailOnly !== true &&
     (access === undefined || access.mailboxes.kind === "all");
-  const availableActions = new Map(
-    [...catalog].filter(
-      ([action, entry]) =>
-        (mailOnly !== true || mailOnlyActions.has(action)) &&
-        permitsMcpAction(access, entry)
-    )
-  );
+  const availableActions = getAccountActionCatalog(access, mailOnly);
   const usesAppConfirmation = options.confirmChange !== undefined;
   const directActions = new Map<
     string,
@@ -497,14 +533,9 @@ export const registerAccountActionTools = (
     if (entry === undefined) {
       return null;
     }
-    const operation =
-      accountActions.get(action) ?? (await resolveOrpcAction(action));
     return {
       ...entry,
-      inputSchema: describeInput(
-        action,
-        actionInputOverrides.get(action) ?? operation.schema
-      ),
+      inputSchema: await getAccountActionInput(action),
       ...(!usesAppConfirmation && entry.policy === "send"
         ? { approval: mcpSendApproval }
         : {}),
@@ -652,24 +683,10 @@ export const registerAccountActionTools = (
         actionInputOverrides.get(args.action) ?? operation.schema,
         input
       );
-      if (
-        access !== undefined &&
-        access.mailboxes.kind !== "all" &&
-        !scopedMailboxLists.has(args.action)
-      ) {
-        const id = mailboxInputSchema.safeParse(parsed).data?.mailboxId;
-        const allowed =
-          typeof id === "string" ? filterMcpMailboxes(access, [{ id }]) : null;
-        if (
-          allowed === null
-            ? !accountOnlyDomains.has(entry.domain) ||
-              args.action === "organization.getMailDeliveryMetrics"
-            : allowed.length === 0
-        ) {
-          return errorResult(
-            "This app does not have access to that mailbox or action."
-          );
-        }
+      if (!permitsAccountActionInput(access, args.action, parsed)) {
+        return errorResult(
+          "This app does not have access to that mailbox or action."
+        );
       }
       if (
         access?.permissions.delete === false &&

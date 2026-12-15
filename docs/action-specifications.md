@@ -21,7 +21,7 @@ All fields except `automation`, `eligibility` and each grant's `argumentTemplate
 | `connectors` | Stable `referenceId` and exact `connectionId` pairs, independent of provider names. |
 | `permissions` | Named declarations with a scope and operation. Connector permissions also reference a declared connection. |
 | `toolGrants` | Exact tool IDs linked to a declared permission and an explicit confirmation policy. Connector writes also require an `argumentTemplate` JSON object string. |
-| `automation` | Server-selected tools and effects for an incoming quick action, exact account IDs, fixed send and forward recipients, and whether forwards include files. |
+| `automation` | Server-selected tools, account and team bindings, input schema digests, fixed delivery addresses and attachment handling for incoming quick actions. |
 | `review` | Human-readable parsed summary, assumptions, and questions. |
 
 Mailbox and connector permissions support `read`, `write`, `send`, and `delete`. Memory permissions support `read`, `write`, and `delete`, scoped to this mailbox. Permission IDs, connector references, connection IDs, and each permission's target/operation must be unique. A tool can be granted separately for different connections, but conflicting grants for the same tool and target are rejected. Reviewed grants for sending and deleting require `confirmation: "required"`.
@@ -86,9 +86,13 @@ Assistant and account-scoped MCP clients use `mailAgent.create` with a fresh `re
 
 When you save an instruction, the server selects the tools it needs and binds them to the revision. The server checks that every send and forward address appears in the instruction. Incoming messages and tool arguments cannot change those recipients. Name the connected service and the destination for an app change. When several accounts match, use an exact account mention. Disconnecting an account pauses dependent Actions.
 
-The worker checks the mailbox, active revision and grants before running. A separate System 1 call checks each proposed operation, including the actual recipients or app destination, against the saved instruction and triggering message. An uncertain or unavailable decision stops the run. Check the Action's activity for any changes already made. A run can make up to three changes, each once. The worker records each change before dispatch and does not automatically retry uncertain changes.
+The worker checks the mailbox, active revision and grants before running. A separate System 1 call checks each proposed operation, including the actual recipients or app destination, against the saved instruction and triggering message. An uncertain or unavailable decision stops the run. Check the Action's activity for any changes already made. Each Action can grant up to 16 tools. Each change can run once per incoming message. If a matching run skips a change, a separate check verifies that the skipped step was unnecessary for this message. The worker records each change before dispatch and does not automatically retry uncertain changes.
 
-The worker exposes selected mail and connected-app operations. It cannot run arbitrary MCP commands, change account settings, perform bulk changes or permanently delete messages. Moving a message to Trash or Spam still subjects it to the mailbox's retention policy. The reviewed editor cannot grant automatic tools. Existing Actions retain their permissions until their instructions change.
+The planner uses the Assistant account catalog, its registered inputs, and the same mail, scheduling, bulk, transactional and connected-app services. The worker only loads the saved grants. It injects mailbox and team identifiers, checks schema digests and verifies that the final change matches the preview checked by System 1. Account operation handlers still enforce permissions. Background tasks cannot open browser controls, complete sign-in, grant access, create further automations or permanently delete mail. Unknown remote tools are unavailable.
+
+For a new draft, specify the recipients or leave them blank. A scheduled message needs explicit recipients and a time. Pausing an Action stops future runs. To cancel a message already queued, use Scheduled. For transactional sends, include a verified sender and all recipients, and use a mailbox in the same team. Transactional operations require all-mailbox access when setting up through MCP.
+
+Bulk jobs can organize existing messages when new mail arrives. Quote the exact search query or name the custom label in the saved instruction. Broader jobs produce a preview. Check job status for actual progress. Bulk jobs cannot move mail to Trash or Spam. Moving a message to Trash or Spam still subjects it to the mailbox's retention policy. The reviewed editor cannot grant automatic tools. Existing Actions retain their permissions until their instructions change.
 
 ### Reviewed mailbox actions
 

@@ -8,6 +8,7 @@ import {
   classifyQuickMailAction,
   MAIL_ACTION_DECISION_MODEL,
 } from "@quieter/ai/mail-action-decisions";
+import type { McpAccess } from "@quieter/auth/mcp";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
@@ -32,6 +33,7 @@ import { publishMailUpdate } from "../mail-updates";
 import { signalGmailMailbox } from "../mailbox/gmail-mailbox-signal";
 import { assertAgentMailboxAccess } from "./access";
 import { assertPersonalAgentSettingAccess } from "./authority";
+import { assertAutomationScope } from "./autonomous-account";
 import { planAutonomousAction } from "./autonomous-plan";
 import { getAutonomousToolLabel } from "./autonomous-tools";
 import { compileAgentManifest, loadAgentCatalog } from "./catalog";
@@ -423,6 +425,7 @@ const buildQuickRevision = async (
   input: ActionScope & {
     access: Awaited<ReturnType<typeof assertAgentMailboxAccess>>;
     allowNewAutomation: boolean;
+    mcpAccess?: McpAccess;
     instruction: string;
     restrictions: QuickActionRestrictions;
     signal?: AbortSignal;
@@ -446,7 +449,7 @@ const buildQuickRevision = async (
   if (mode === "unsupported") {
     throw new ORPCError("BAD_REQUEST", {
       message:
-        "Describe what to do when a new message arrives. Actions cannot make bulk changes, permanently delete mail, or manage account settings.",
+        "Describe what to do when a new message arrives. Include the exact destinations and avoid permanent deletion or changes to access.",
     });
   }
   if (mode === "automate") {
@@ -457,7 +460,15 @@ const buildQuickRevision = async (
       });
     }
     assertAutomationAccess(input.access);
-    const automation = await planAutonomousAction({ ...input, revisionId: id });
+    const automation = await planAutonomousAction({
+      ...input,
+      organizationId: input.access.organizationId,
+      provider: input.access.provider,
+      revisionId: id,
+    });
+    if (input.mcpAccess) {
+      await assertAutomationScope(automation, input.mcpAccess, input.mailboxId);
+    }
     return await compileQuickRevision({ ...input, id, mode: automation });
   }
   if (
@@ -572,7 +583,7 @@ export const installStarterMailActions = async (
 };
 
 export const createQuickMailAction = async (
-  input: ActionInput<"create"> & { signal?: AbortSignal }
+  input: ActionInput<"create"> & { mcpAccess?: McpAccess; signal?: AbortSignal }
 ) => {
   const access = await assertAgentMailboxAccess(input);
   const id = input.requestId ?? randomUUID();
@@ -647,7 +658,7 @@ export const createQuickMailAction = async (
 };
 
 export const updateQuickMailAction = async (
-  input: ActionInput<"update"> & { signal?: AbortSignal }
+  input: ActionInput<"update"> & { mcpAccess?: McpAccess; signal?: AbortSignal }
 ) => {
   const access = await assertAgentMailboxAccess(input);
   if (input.actionId === "reviewed") {
@@ -730,6 +741,18 @@ export const updateQuickMailAction = async (
     action.instructionVersion + Number(instructionChanged);
   const titlePending = instructionChanged || action.titlePending;
   const specification = revision?.specification ?? current;
+  if (
+    enabled &&
+    input.mcpAccess &&
+    specification.automation &&
+    !instructionChanged
+  ) {
+    await assertAutomationScope(
+      specification.automation,
+      input.mcpAccess,
+      input.mailboxId
+    );
+  }
   const requiresAutomationAccess =
     !!specification.automation && (enabled || instructionChanged);
   const savesDraft =

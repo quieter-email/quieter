@@ -144,6 +144,10 @@ export const getAgentAccounts = async (userId: string) => {
 };
 
 export const loadAgentCatalog = async (input: {
+  autonomous?: {
+    linearReads: ReadonlySet<string>;
+    writes: ReadonlyMap<string, readonly string[]>;
+  };
   connectionIds: string[];
   linearScope?: LinearMcpScope;
   refreshLinearTools?: boolean;
@@ -310,14 +314,17 @@ export const loadAgentCatalog = async (input: {
     const registry = connectorToolRegistry[account.provider];
     if (registry) {
       for (const descriptor of registry.tools) {
+        const toolId = `${account.provider}.${descriptor.name}`;
         if (
           descriptor.effect === "write" &&
-          ![
-            "notion_create_page",
-            "notion_append_blocks",
-            "create_task",
-            "update_task",
-          ].includes(descriptor.name)
+          !(input.autonomous
+            ? input.autonomous.writes.has(toolId)
+            : [
+                "notion_create_page",
+                "notion_append_blocks",
+                "create_task",
+                "update_task",
+              ].includes(descriptor.name))
         ) {
           continue;
         }
@@ -328,7 +335,7 @@ export const loadAgentCatalog = async (input: {
           label: descriptor.name.replaceAll("_", " "),
           operation: descriptor.effect,
           providerToolName: descriptor.name,
-          toolId: `${account.provider}.${descriptor.name}`,
+          toolId,
         });
       }
       continue;
@@ -357,20 +364,30 @@ export const loadAgentCatalog = async (input: {
       });
     });
     for (const tool of discovered) {
-      if (
-        (!linearReadTools.has(tool.name) && !linearWriteTools.has(tool.name)) ||
-        tool.inputSchema === undefined
-      ) {
+      const name = input.autonomous
+        ? tool.name
+            .trim()
+            .toLowerCase()
+            .replace(/^linear[-_:](?:linear_)?/u, "")
+        : tool.name;
+      const toolId = `linear.${name}`;
+      const read =
+        linearReadTools.has(name) ||
+        input.autonomous?.linearReads.has(name) === true;
+      const write = input.autonomous
+        ? input.autonomous.writes.has(toolId)
+        : linearWriteTools.has(name);
+      if ((!read && !write) || tool.inputSchema === undefined) {
         continue;
       }
       tools.push({
         ...base,
         description: (tool.description ?? tool.name).slice(0, 2000),
         inputSchema: tool.inputSchema,
-        label: tool.name.replaceAll("_", " "),
-        operation: linearReadTools.has(tool.name) ? "read" : "write",
+        label: name.replaceAll("_", " "),
+        operation: read ? "read" : "write",
         providerToolName: tool.name,
-        toolId: `linear.${tool.name}`,
+        toolId,
       });
     }
   }

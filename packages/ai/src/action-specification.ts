@@ -238,25 +238,72 @@ export const reviewedActionSpecificationSchema = z
     }
   });
 
+const automationSchema = z
+  .strictObject({
+    connectionIds: z.array(nonEmptyTextSchema.max(128)).max(16),
+    forwardTo: z.array(z.email().max(254)).max(5),
+    includeAttachments: z.boolean(),
+    organizationId: nonEmptyTextSchema.max(128).optional(),
+    sendTo: z.array(z.email().max(254)).max(5),
+    tools: z
+      .array(
+        z.strictObject({
+          effect: z.enum(["read", "write", "send", "trash"]),
+          id: identifierSchema,
+          schemaDigest: z
+            .string()
+            .regex(/^[\da-f]{64}$/u)
+            .optional(),
+        })
+      )
+      .min(1)
+      .max(16),
+    transactionalFrom: z.email().max(254).optional(),
+  })
+  .superRefine((automation, context) => {
+    const { connectionIds, tools, forwardTo, sendTo } = automation;
+    if (
+      tools.some((tool) => tool.id === "forward_mail") !==
+        forwardTo.length > 0 ||
+      (tools.some(({ id }) =>
+        ["send_mail", "schedule_mail", "transactional_send_email"].includes(id)
+      ) &&
+        !sendTo.length) ||
+      (sendTo.length > 0 &&
+        !tools.some(({ id }) =>
+          [
+            "send_mail",
+            "schedule_mail",
+            "transactional_send_email",
+            "draft_mail",
+          ].includes(id)
+        )) ||
+      tools.some(({ id }) => id === "transactional_send_email") !==
+        !!automation.transactionalFrom ||
+      (tools.some(({ id }) => id.startsWith("transactional_")) &&
+        !automation.organizationId)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Every delivery needs a fixed destination.",
+        path: ["tools"],
+      });
+    }
+    if (
+      new Set(connectionIds).size !== connectionIds.length ||
+      new Set(tools.map((tool) => tool.id)).size !== tools.length
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Use unique accounts and tools.",
+        path: ["tools"],
+      });
+    }
+  });
+
 export const actionSpecificationSchema = reviewedActionSpecificationSchema
   .safeExtend({
-    automation: z
-      .strictObject({
-        connectionIds: z.array(nonEmptyTextSchema.max(128)).max(16),
-        forwardTo: z.array(z.email().max(254)).max(5),
-        includeAttachments: z.boolean(),
-        sendTo: z.array(z.email().max(254)).max(5),
-        tools: z
-          .array(
-            z.strictObject({
-              effect: z.enum(["read", "write", "send", "trash"]),
-              id: identifierSchema,
-            })
-          )
-          .min(1)
-          .max(16),
-      })
-      .optional(),
+    automation: automationSchema.optional(),
   })
   .superRefine((specification, context) => {
     const { automation, permissions, toolGrants } = specification;
@@ -278,29 +325,6 @@ export const actionSpecificationSchema = reviewedActionSpecificationSchema
       context.addIssue({
         code: "custom",
         message: "Automatic tools require a single incoming thread grant.",
-        path: ["automation"],
-      });
-    }
-    const { connectionIds, tools, forwardTo, sendTo } = automation;
-    if (
-      tools.some((tool) => tool.id === "forward_mail") !==
-        forwardTo.length > 0 ||
-      tools.some((tool) => tool.id === "send_mail") !== sendTo.length > 0
-    ) {
-      context.addIssue({
-        code: "custom",
-        message: "Every delivery needs a fixed destination.",
-        path: ["automation"],
-      });
-    }
-    if (
-      new Set(connectionIds).size !== connectionIds.length ||
-      new Set(tools.map((tool) => tool.id)).size !== tools.length ||
-      tools.filter((tool) => tool.effect !== "read").length > 3
-    ) {
-      context.addIssue({
-        code: "custom",
-        message: "Use unique accounts and tools with at most three changes.",
         path: ["automation"],
       });
     }

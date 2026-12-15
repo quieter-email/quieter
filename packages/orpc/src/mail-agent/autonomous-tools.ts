@@ -1,10 +1,24 @@
 import { ORPCError } from "@orpc/server";
 import type { ActionSpecification } from "@quieter/ai/action-specification";
+import type { McpAccess } from "@quieter/auth/mcp";
 import type { z } from "zod";
 
 import type { LinearMcpScope } from "../connectors/linear-mcp";
 import type { MailRequestContext } from "../gmail-request";
 import type { queriesMailOperations } from "../mail/queries";
+import {
+  createAutonomousAccountTools,
+  getAutonomousAccountActions,
+} from "./autonomous-account";
+import {
+  createAutonomousAssistantTools,
+  autonomousAssistantCapabilities,
+  gmailOnlyAssistantTools,
+} from "./autonomous-assistant";
+import {
+  createAutonomousBulkTools,
+  autonomousBulkCapabilities,
+} from "./autonomous-bulk";
 import {
   createAutonomousConnectorTools,
   loadAutonomousConnectorCapabilities,
@@ -18,6 +32,10 @@ import {
   autonomousSendCapabilities,
   createAutonomousSendTools,
 } from "./autonomous-send";
+import {
+  createAutonomousTransactionalTools,
+  autonomousTransactionalCapabilities,
+} from "./autonomous-transactional";
 
 export type AutonomousContext = {
   assertActive: () => Promise<void>;
@@ -25,6 +43,8 @@ export type AutonomousContext = {
   instruction: string;
   mailboxAddress: string;
   mailboxId: string;
+  organizationId: string | null;
+  provider: "gmail" | "managed";
   message: Awaited<
     ReturnType<typeof queriesMailOperations.getThread>
   >["messages"][number];
@@ -34,16 +54,28 @@ export type AutonomousContext = {
 };
 
 type Automation = NonNullable<ActionSpecification["automation"]>;
+type PreparedOperation = {
+  review: unknown;
+  execute: () => Promise<unknown>;
+};
+
 export type AutonomousTool = Automation["tools"][number] & {
   description: string;
-  prepare: (args: Record<string, unknown>) => {
-    review: unknown;
-    execute: () => Promise<unknown>;
-  };
+  prepare: (
+    args: Record<string, unknown>
+  ) => PreparedOperation | Promise<PreparedOperation>;
   schema: z.ZodObject;
 };
 
 const operationLabels = new Map([
+  ["draft_mail", "Save draft"],
+  ["draft_reply", "Save reply draft"],
+  ["schedule_mail", "Schedule email"],
+  ["set_starred", "Change star"],
+  ["prepare_bulk_mail", "Prepare bulk change"],
+  ["stop_bulk_mail", "Stop bulk change"],
+  ["transactional_send_email", "Send transactional email"],
+  ["transactional_add_suppression", "Suppress recipient"],
   ["create_label", "Create label"],
   ["create_reminder", "Create reminder"],
   ["forward_mail", "Forward email"],
@@ -63,6 +95,13 @@ export const getAutonomousToolLabel = (tool: Automation["tools"][number]) => {
   if (label) {
     return label;
   }
+  if (tool.id.startsWith("quieter_")) {
+    const words = tool.id
+      .replace(/^quieter_/u, "")
+      .replace(/_[a-f0-9]{16}$/u, "")
+      .replaceAll("_", " ");
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
   return tool.effect === "read"
     ? "Look up information"
     : "Update connected account";
@@ -71,18 +110,50 @@ export const getAutonomousToolLabel = (tool: Automation["tools"][number]) => {
 export const getAutonomousCapabilities = async (input: {
   instruction: string;
   userId: string;
+  organizationId: string | null;
+  provider: AutonomousContext["provider"];
+  mcpAccess?: McpAccess;
 }) => {
   const connectionIds = await resolveAutonomousConnections(input);
+  const connectors = await loadAutonomousConnectorCapabilities({
+    connectionIds,
+    userId: input.userId,
+  });
+  const calendarIds = [
+    ...new Set(
+      Object.entries(connectors).flatMap(([id, tool]) =>
+        id.startsWith("calendar_") ? [tool.connectionId] : []
+      )
+    ),
+  ];
   const capabilities: Record<
     string,
-    Pick<AutonomousTool, "description" | "effect"> & { connectionId?: string }
+    Pick<AutonomousTool, "description" | "effect"> & {
+      connectionId?: string;
+      action?: string;
+    }
   > = {
     ...autonomousMailCapabilities,
     ...autonomousSendCapabilities,
-    ...(await loadAutonomousConnectorCapabilities({
-      connectionIds,
-      userId: input.userId,
-    })),
+    ...autonomousBulkCapabilities,
+    ...(input.organizationId &&
+      (!input.mcpAccess || input.mcpAccess.mailboxes.kind === "all") &&
+      autonomousTransactionalCapabilities),
+    ...Object.fromEntries(
+      Object.entries(autonomousAssistantCapabilities).filter(
+        ([id]) =>
+          (input.provider === "gmail" || !gmailOnlyAssistantTools.has(id)) &&
+          (id !== "list_calendar_availability" || calendarIds.length > 0)
+      )
+    ),
+    ...Object.fromEntries(
+      getAutonomousAccountActions(
+        calendarIds,
+        input.mcpAccess,
+        input.organizationId
+      )
+    ),
+    ...connectors,
   };
   return capabilities;
 };
@@ -94,6 +165,13 @@ export const loadAutonomousTools = async (
   }
 ) => {
   const available = [
+    ...createAutonomousAssistantTools(input),
+    ...createAutonomousBulkTools(input),
+    ...createAutonomousTransactionalTools(input),
+    ...(await createAutonomousAccountTools(
+      input,
+      input.automation.connectionIds
+    )),
     ...createAutonomousMailTools(input),
     ...createAutonomousSendTools(input),
     ...(await createAutonomousConnectorTools({
