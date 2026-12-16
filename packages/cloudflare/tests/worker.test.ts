@@ -18,7 +18,8 @@ import {
 import { runGmailMaintenance } from "../src/gmail-maintenance-worker";
 import type { acceptGmailNotification } from "../src/gmail-processing";
 import { broadcastMailUpdate, handleMailUpdates } from "../src/mail-updates";
-import worker from "../src/worker";
+// Load the configured entry point before the first timed Durable Object request.
+import worker from "../src/type-generation-worker";
 import { handlePubSub, requestErrorResponse } from "../src/worker-utils";
 
 vi.mock(import("@quieter/orpc/mail-updates"), () => ({
