@@ -5,6 +5,7 @@ import {
   APP_SHORTCUT_EVENT_OPTIONS,
   claimAppShortcut,
 } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
+import { SHOW_KEYBOARD_SHORTCUTS } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
 import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import {
@@ -50,7 +51,7 @@ export const KeyboardShortcutsProvider = ({ children }: PropsWithChildren) => {
   }, []);
 
   useHotkey(
-    { key: "/", shift: true },
+    SHOW_KEYBOARD_SHORTCUTS,
     (event) => {
       if (!claimAppShortcut(event)) {
         return;
@@ -60,7 +61,6 @@ export const KeyboardShortcutsProvider = ({ children }: PropsWithChildren) => {
     {
       ...APP_SHORTCUT_EVENT_OPTIONS,
       enabled: characterShortcutsEnabled,
-      ignoreInputs: true,
     }
   );
 

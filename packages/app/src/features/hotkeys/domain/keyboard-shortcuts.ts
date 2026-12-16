@@ -1,9 +1,9 @@
-import { parseHotkey } from "@tanstack/hotkeys";
+import { hotkey, parseHotkey } from "@tanstack/react-hotkeys";
 import type {
   HotkeySequence,
-  formatForDisplay,
+  useFormatForDisplay,
   RegisterableHotkeyChord,
-} from "@tanstack/hotkeys";
+} from "@tanstack/react-hotkeys";
 
 export type KeyboardShortcutCategory =
   | "Global"
@@ -31,6 +31,8 @@ export type KeyboardShortcut =
       sequence: HotkeySequence;
     });
 
+export const SHOW_KEYBOARD_SHORTCUTS = hotkey("?");
+
 export const KEYBOARD_SHORTCUTS = [
   {
     category: "Global",
@@ -44,7 +46,7 @@ export const KEYBOARD_SHORTCUTS = [
   {
     category: "Global",
     id: "show-keyboard-shortcuts",
-    keys: [{ key: "/", shift: true }],
+    keys: [SHOW_KEYBOARD_SHORTCUTS],
     label: "Show keyboard shortcuts",
     scope: "global",
   },
@@ -333,14 +335,14 @@ export const KEYBOARD_SHORTCUTS = [
 
 export type KeyboardShortcutId = (typeof KEYBOARD_SHORTCUTS)[number]["id"];
 
-export const isCharacterShortcut = (hotkey: RegisterableHotkeyChord) => {
-  const { alt, ctrl, key, meta } = parseHotkey(hotkey);
+export const isCharacterShortcut = (chord: RegisterableHotkeyChord) => {
+  const { alt, ctrl, key, meta } = parseHotkey(chord);
   return key?.length === 1 && !alt && !ctrl && !meta;
 };
 
 export const getShortcutDisplay = (
   shortcut: KeyboardShortcut,
-  format: typeof formatForDisplay,
+  format: ReturnType<typeof useFormatForDisplay>,
   characterShortcutsEnabled = true
 ): string[][] => {
   const bindings = shortcut.sequence
@@ -352,12 +354,6 @@ export const getShortcutDisplay = (
         characterShortcutsEnabled || !binding.some(isCharacterShortcut)
     )
     .map((binding) =>
-      binding.map((hotkey) =>
-        typeof hotkey === "object" &&
-        hotkey.key === "/" &&
-        hotkey.shift === true
-          ? "?"
-          : format(hotkey, { separatorToken: "+" })
-      )
+      binding.map((chord) => format(chord, { separatorToken: "+" }))
     );
 };
