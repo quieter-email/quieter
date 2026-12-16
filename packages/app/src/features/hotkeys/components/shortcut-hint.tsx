@@ -10,8 +10,7 @@ import {
   useShortcutHintsEnabled,
 } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { Kbd } from "@quieter/ui/kbd";
-import { detectPlatform } from "@tanstack/hotkeys";
-import { useSyncExternalStore } from "react";
+import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 
 export const ShortcutHint = ({
   className,
@@ -23,14 +22,8 @@ export const ShortcutHint = ({
   variant?: "hint" | "keycap";
 }) => {
   const enabled = useShortcutHintsEnabled();
+  const format = useFormatForDisplay();
   const characterShortcutsEnabled = useCharacterShortcutsEnabled();
-  const platform = useSyncExternalStore(
-    () => () => {
-      // The operating system has no change event during this page's lifetime.
-    },
-    detectPlatform,
-    () => "windows" as const
-  );
   const shortcut = KEYBOARD_SHORTCUTS.find((item) => item.id === shortcutId);
   if (!enabled || shortcut === undefined) {
     return null;
@@ -38,7 +31,7 @@ export const ShortcutHint = ({
 
   const [binding] = getShortcutDisplay(
     shortcut,
-    platform,
+    format,
     characterShortcutsEnabled
   );
   if (binding === undefined) {

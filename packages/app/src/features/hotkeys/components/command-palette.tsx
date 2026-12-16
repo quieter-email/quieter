@@ -360,7 +360,7 @@ export const CommandPalette = ({
   useHotkey(
     commandPaletteHotkey,
     (event) => {
-      if (event.isComposing || event.defaultPrevented) {
+      if (event.defaultPrevented) {
         return;
       }
       if (open) {

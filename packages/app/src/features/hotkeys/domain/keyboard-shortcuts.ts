@@ -1,7 +1,7 @@
-import { formatForDisplay, parseHotkey } from "@tanstack/hotkeys";
+import { parseHotkey } from "@tanstack/hotkeys";
 import type {
   HotkeySequence,
-  RegisterableHotkey,
+  formatForDisplay,
   RegisterableHotkeyChord,
 } from "@tanstack/hotkeys";
 
@@ -333,17 +333,14 @@ export const KEYBOARD_SHORTCUTS = [
 
 export type KeyboardShortcutId = (typeof KEYBOARD_SHORTCUTS)[number]["id"];
 
-export const isCharacterShortcut = (hotkey: RegisterableHotkey) => {
-  const parsed = parseHotkey(hotkey);
-  const chords = Array.isArray(parsed) ? parsed : [parsed];
-  return chords.some(
-    ({ alt, ctrl, key, meta }) => key?.length === 1 && !alt && !ctrl && !meta
-  );
+export const isCharacterShortcut = (hotkey: RegisterableHotkeyChord) => {
+  const { alt, ctrl, key, meta } = parseHotkey(hotkey);
+  return key?.length === 1 && !alt && !ctrl && !meta;
 };
 
 export const getShortcutDisplay = (
   shortcut: KeyboardShortcut,
-  platform?: "mac" | "windows" | "linux",
+  format: typeof formatForDisplay,
   characterShortcutsEnabled = true
 ): string[][] => {
   const bindings = shortcut.sequence
@@ -360,7 +357,7 @@ export const getShortcutDisplay = (
         hotkey.key === "/" &&
         hotkey.shift === true
           ? "?"
-          : formatForDisplay(hotkey, { platform, separatorToken: "+" })
+          : format(hotkey, { separatorToken: "+" })
       )
     );
 };
