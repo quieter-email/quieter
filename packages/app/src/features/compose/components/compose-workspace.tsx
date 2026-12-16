@@ -932,7 +932,6 @@ const ReadyComposeSurface = ({
     (event) => {
       if (
         event.defaultPrevented ||
-        event.isComposing ||
         hasOpenBlockingOverlay() ||
         document.querySelector('[role="listbox"][id^="compose-commands-"]')
       ) {
@@ -971,7 +970,6 @@ const ReadyComposeSurface = ({
           null;
       if (
         (event.defaultPrevented && !fromBody) ||
-        event.isComposing ||
         hasOpenBlockingOverlay() ||
         document.querySelector('[role="listbox"][id^="compose-commands-"]') ||
         snippetDraft !== null ||

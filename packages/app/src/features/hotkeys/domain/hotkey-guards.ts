@@ -42,7 +42,6 @@ export const APP_SHORTCUT_EVENT_OPTIONS = {
 export const claimAppShortcut = (event: KeyboardEvent) => {
   if (
     event.defaultPrevented ||
-    event.isComposing ||
     isEditableShortcutTarget(event.target) ||
     hasOpenBlockingOverlay()
   ) {

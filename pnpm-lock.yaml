@@ -246,8 +246,8 @@ catalogs:
       specifier: ^4.3.5
       version: 4.3.5
     '@tanstack/hotkeys':
-      specifier: 0.33.1
-      version: 0.33.1
+      specifier: 1.0.0
+      version: 1.0.0
     '@tanstack/query-core':
       specifier: ^5.108.2
       version: 5.108.2
@@ -258,8 +258,8 @@ catalogs:
       specifier: ^1.33.5
       version: 1.33.5
     '@tanstack/react-hotkeys':
-      specifier: ^0.27.2
-      version: 0.27.2
+      specifier: 1.0.0
+      version: 1.0.0
     '@tanstack/react-query':
       specifier: ^5.108.2
       version: 5.108.2
@@ -939,7 +939,7 @@ importers:
         version: 11.16.0(react@19.3.1)
       '@tanstack/hotkeys':
         specifier: 'catalog:'
-        version: 0.33.1
+        version: 1.0.0
       '@tanstack/query-core':
         specifier: 'catalog:'
         version: 5.108.2
@@ -951,7 +951,7 @@ importers:
         version: 1.33.5(@tanstack/react-start@1.169.7(@types/react@19.3.0)(@voidzero-dev/vite-plus-core@8.3.8000(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.3.3)(supports-color@10.2.2))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-hotkeys':
         specifier: 'catalog:'
-        version: 0.27.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.0.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.2(@types/react@19.3.0)(react@19.3.1)
@@ -1223,7 +1223,7 @@ importers:
         version: 11.16.0(react@19.3.1)
       '@tanstack/hotkeys':
         specifier: 'catalog:'
-        version: 0.33.1
+        version: 1.0.0
       '@tanstack/query-core':
         specifier: 'catalog:'
         version: 5.108.2
@@ -1235,7 +1235,7 @@ importers:
         version: 1.33.5(@tanstack/react-start@1.169.7(@types/react@19.3.0)(@voidzero-dev/vite-plus-core@8.3.8000(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.13)(supports-color@10.2.2))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-hotkeys':
         specifier: 'catalog:'
-        version: 0.27.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.0.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.2(@types/react@19.3.0)(react@19.3.1)
@@ -5140,8 +5140,8 @@ packages:
     resolution: {integrity: sha512-w1+YvwmTkwt5n8yUqEH3IWZ9DsmorCZW/EQ3KYHnqEgIkOZpH54NvW6/Epq3Dzb8H0ifIeYX8PExvrNLIH5FIA==}
     engines: {node: '>=20.19'}
 
-  '@tanstack/hotkeys@0.33.1':
-    resolution: {integrity: sha512-8lTyzrwAKIQm/8Ml938RXMSDBy/6wsIlavczmjDec4hsXkSPys0SbQ59kYboC6cBOfR2T1jFBQ1P0J3A06szsA==}
+  '@tanstack/hotkeys@1.0.0':
+    resolution: {integrity: sha512-EiIszTYLfrJOTLAE0TbN/W3a+1nnB/va8HaobUQbNYZy9oxh/cJ7lzC8JT98QPJFzoskWLpNOIjTb3pJvYGCrw==}
     engines: {node: '>=20'}
 
   '@tanstack/pacer-lite@0.1.1':
@@ -5163,8 +5163,8 @@ packages:
       '@tanstack/react-start':
         optional: true
 
-  '@tanstack/react-hotkeys@0.27.2':
-    resolution: {integrity: sha512-VpnIlDQ1t21G2scxjsvdxsg4hhj9R1gZMjJxEitVS6f4+PAz78fA5W/Q0iBythZH/gBSvqp0Aj2HLRyEvHcm/g==}
+  '@tanstack/react-hotkeys@1.0.0':
+    resolution: {integrity: sha512-/CCHaKmTHixY6owOHiFaI3spIGTATKW9eCbCdWu6C6CY/DzHPLYNLt2UWnIO7fPLR1ySOLHCw1GAcBLmxPTPYQ==}
     engines: {node: '>=20'}
     peerDependencies:
       react: '>=18.0.0'
@@ -12330,7 +12330,7 @@ snapshots:
 
   '@tanstack/history@1.162.5': {}
 
-  '@tanstack/hotkeys@0.33.1': {}
+  '@tanstack/hotkeys@1.0.0': {}
 
   '@tanstack/pacer-lite@0.1.1': {}
 
@@ -12362,9 +12362,9 @@ snapshots:
       - '@types/react'
       - react-dom
 
-  '@tanstack/react-hotkeys@0.27.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@tanstack/react-hotkeys@1.0.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@tanstack/hotkeys': 0.33.1
+      '@tanstack/hotkeys': 1.0.0
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 

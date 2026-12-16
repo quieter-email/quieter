@@ -23,6 +23,7 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Kbd } from "@quieter/ui/kbd";
+import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 
 import type { AppCommand } from "../domain/app-commands";
 
@@ -150,10 +151,11 @@ const ShortcutKeys = ({
   shortcut: KeyboardShortcut;
   unavailable: boolean;
 }) => {
+  const format = useFormatForDisplay();
   const characterShortcutsEnabled = useCharacterShortcutsEnabled();
   const activeBindings = getShortcutDisplay(
     shortcut,
-    undefined,
+    format,
     characterShortcutsEnabled
   );
   if (activeBindings.length === 0) {
