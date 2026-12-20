@@ -8,6 +8,7 @@ import {
   withAgentInboxAccess,
 } from "../public-http/agent-inboxes";
 import { reportServerError } from "../public-http/runtime";
+import { serverIcons } from "./server-icons";
 import { mcpToolRegistrar } from "./tool-registrar";
 import { isReportableMcpError } from "./transactional-mail-mcp.server";
 
@@ -18,6 +19,7 @@ export const handleAgentInboxMcpRequest = async (
   await withAgentInboxAccess(request, key, async (actor, execute) => {
     const server = new McpServer(
       {
+        icons: serverIcons,
         name: "quieter-agent-inboxes",
         title: "Quieter agent inboxes",
         version: "1.0.0",

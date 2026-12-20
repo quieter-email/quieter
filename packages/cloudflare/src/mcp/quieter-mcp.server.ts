@@ -25,6 +25,7 @@ import {
   MailboxSubscription,
   registerMailboxChanges,
 } from "./mailbox-changes.server";
+import { serverIcons } from "./server-icons";
 import {
   handleTransactionalMailMcpRequest,
   isReportableMcpError,
@@ -43,7 +44,12 @@ const createAccountMcpHandler = (
       }
       const principal = JSON.stringify([account.id, account.clientId]);
       const server = new McpServer(
-        { name: "quieter", title: "Quieter", version: "2.0.0" },
+        {
+          icons: serverIcons,
+          name: "quieter",
+          title: "Quieter",
+          version: "2.0.0",
+        },
         {
           capabilities:
             era === "modern"
