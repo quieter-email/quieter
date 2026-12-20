@@ -12,7 +12,11 @@ import {
   getDemoMailThread,
   listDemoMail,
 } from "@quieter/app/lib/demo-mail/queries";
-import { isMessageUnread, MAILBOX_LABELS } from "@quieter/app/lib/mail";
+import {
+  isMessageInMailbox,
+  isMessageUnread,
+  MAILBOX_LABELS,
+} from "@quieter/app/lib/mail";
 import type {
   MailLabelListItem,
   ListMessagesPageResult,
@@ -502,12 +506,10 @@ const getSortedMessages = (mailboxId: string) =>
       Number(new Date(left.internalDate ?? left.date ?? 0))
   );
 
-const getUnreadNonSpamCount = (mailboxId: string) =>
+const getUnreadInboxCount = (mailboxId: string) =>
   readSandboxState(mailboxId).messages.filter(
     (message) =>
-      isMessageUnread(message) &&
-      message.labelIds?.includes(MAILBOX_LABELS.spam) !== true &&
-      message.labelIds?.includes(MAILBOX_LABELS.trash) !== true
+      isMessageUnread(message) && isMessageInMailbox(message, "inbox")
   ).length;
 
 export const getDemoMailboxes = () => ({
@@ -531,7 +533,7 @@ export const getDemoMailboxes = () => ({
           organizationId: "demo-team",
           ownerUserId: "demo-user",
           provider: "gmail" as const,
-          unreadNonSpamCount: getUnreadNonSpamCount(DEMO_MAILBOX_ID),
+          unreadNonSpamCount: getUnreadInboxCount(DEMO_MAILBOX_ID),
         },
       ],
       name: "Demo",
