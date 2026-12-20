@@ -205,6 +205,7 @@ export const ConnectionPermissions = ({
             <div className="flex items-center gap-3">
               <AccessCheckbox
                 checked={allMailboxesSelected}
+                description="Read and organize mail"
                 disabled={isBusy}
                 indeterminate={!allMailboxesSelected && selectedIds.size > 0}
                 label="All mailboxes"
@@ -281,6 +282,11 @@ export const ConnectionPermissions = ({
       <div>
         <AccessCheckbox
           checked={access.permissions.send}
+          description={
+            !mailOnly && includesAllMailboxes
+              ? "Includes transactional mail"
+              : null
+          }
           disabled={isBusy}
           label="Send mail"
           onCheckedChange={(checked) => {
@@ -289,6 +295,7 @@ export const ConnectionPermissions = ({
         />
         <AccessCheckbox
           checked={access.permissions.delete}
+          description="Trash, spam, and permanent deletion"
           disabled={isBusy}
           label="Delete mail"
           onCheckedChange={(checked) => {
@@ -300,6 +307,7 @@ export const ConnectionPermissions = ({
       <div>
         <AccessCheckbox
           checked={!mailOnly}
+          description="Profile, calendars, chats, reminders, and teams"
           label="Read account data"
           disabled={isBusy}
           onCheckedChange={(checked) => {
@@ -316,6 +324,7 @@ export const ConnectionPermissions = ({
         />
         <AccessCheckbox
           checked={access.permissions.manage}
+          description="Settings, team access, and automatic forwarding. Actions keep running after you disconnect."
           label="Manage account and Actions"
           disabled={isBusy || mailOnly}
           onCheckedChange={(checked) => {
@@ -331,32 +340,6 @@ export const ConnectionPermissions = ({
           }}
         />
       </div>
-      <Collapsible>
-        <CollapsibleTrigger variant="text">
-          Permission details
-        </CollapsibleTrigger>
-        <CollapsiblePanel>
-          <div className="grid gap-2 pt-2">
-            <Text size="caption" tone="muted">
-              Apps can read and organize selected mailboxes. Delete includes
-              spam, trash, and permanent deletion.{" "}
-              {!mailOnly && includesAllMailboxes
-                ? "Send includes transactional mail."
-                : null}
-            </Text>
-            <Text size="caption" tone="muted">
-              Account data includes your profile, calendars, chats, reminders,
-              Actions, connected apps, and team details. Management lets apps
-              change settings and team access. Billing includes your plan,
-              usage, and billing links.
-            </Text>
-            <Text size="caption" tone="muted">
-              With Send, Delete, and Manage enabled, apps can set up automatic
-              forwarding. Saved Actions keep running after you disconnect.
-            </Text>
-          </div>
-        </CollapsiblePanel>
-      </Collapsible>
     </Fieldset>
   );
 };
