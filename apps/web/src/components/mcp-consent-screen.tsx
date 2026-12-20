@@ -105,12 +105,14 @@ const McpConsentForm = ({ consent }: { consent: Consent }) => {
         <ConnectionPermissions fields={permissions.fields} isBusy={isBusy} />
       </div>
       <p className="mt-4 text-caption text-muted-fg">
-        Unverified app. Only continue if you started this. You will go to{" "}
+        Unverified app. Continue only if you trust{" "}
         <span className="font-medium wrap-anywhere text-fg">
           {consent.destination}
-        </span>{" "}
-        and stay connected until you{" "}
-        {consent.staysConnected ? "disconnect it in settings" : "sign out"}.
+        </span>
+        .{" "}
+        {consent.staysConnected
+          ? "Access lasts until you disconnect."
+          : "Access ends at sign-out."}
       </p>
       <ActionFooter className="mt-6">
         <Button

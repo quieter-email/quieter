@@ -197,8 +197,7 @@ export const ConnectionPermissions = ({
         Full account access
       </Button>
       <Text size="caption" tone="muted">
-        Includes every current and future permission available to connected apps
-        and all current and future mailboxes.
+        All permissions and mailboxes, now and in the future.
       </Text>
       <div>
         {mailboxes.length > 0 ? (
@@ -282,11 +281,6 @@ export const ConnectionPermissions = ({
       <div>
         <AccessCheckbox
           checked={access.permissions.send}
-          description={
-            !mailOnly && includesAllMailboxes
-              ? "Including transactional mail"
-              : null
-          }
           disabled={isBusy}
           label="Send mail"
           onCheckedChange={(checked) => {
@@ -295,18 +289,18 @@ export const ConnectionPermissions = ({
         />
         <AccessCheckbox
           checked={access.permissions.delete}
-          description="Trash, spam, and permanent deletion"
           disabled={isBusy}
           label="Delete mail"
           onCheckedChange={(checked) => {
             setPermission("delete", checked);
           }}
         />
-        <Separator />
+      </div>
+      <Separator />
+      <div>
         <AccessCheckbox
           checked={!mailOnly}
           label="Read account data"
-          description="Profile, calendars, chats, reminders, Actions, connected apps, and team details"
           disabled={isBusy}
           onCheckedChange={(checked) => {
             setAccess((current) => ({
@@ -323,7 +317,6 @@ export const ConnectionPermissions = ({
         <AccessCheckbox
           checked={access.permissions.manage}
           label="Manage account and Actions"
-          description="Edit settings, team access, connected apps, calendars, chats, and reminders. With Send and Delete, Actions can automatically forward mail."
           disabled={isBusy || mailOnly}
           onCheckedChange={(checked) => {
             setPermission("manage", checked);
@@ -332,17 +325,38 @@ export const ConnectionPermissions = ({
         <AccessCheckbox
           checked={access.permissions.billing}
           label="Billing details"
-          description="Plan, usage, and billing links"
           disabled={isBusy || mailOnly}
           onCheckedChange={(checked) => {
             setPermission("billing", checked);
           }}
         />
       </div>
-      <Text size="caption" tone="muted">
-        Apps can read and organize selected mailboxes. Saved Actions keep
-        running after you disconnect.
-      </Text>
+      <Collapsible>
+        <CollapsibleTrigger variant="text">
+          Permission details
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="grid gap-2 pt-2">
+            <Text size="caption" tone="muted">
+              Apps can read and organize selected mailboxes. Delete includes
+              spam, trash, and permanent deletion.{" "}
+              {!mailOnly && includesAllMailboxes
+                ? "Send includes transactional mail."
+                : null}
+            </Text>
+            <Text size="caption" tone="muted">
+              Account data includes your profile, calendars, chats, reminders,
+              Actions, connected apps, and team details. Management lets apps
+              change settings and team access. Billing includes your plan,
+              usage, and billing links.
+            </Text>
+            <Text size="caption" tone="muted">
+              With Send, Delete, and Manage enabled, apps can set up automatic
+              forwarding. Saved Actions keep running after you disconnect.
+            </Text>
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
     </Fieldset>
   );
 };
