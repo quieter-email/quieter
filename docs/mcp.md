@@ -1,6 +1,6 @@
 # Connect an MCP client
 
-Add `https://quieter.email/api/mcp` as a remote Streamable HTTP server in your MCP client. Select OAuth and sign in to Quieter when the client opens your browser. Review the app name, callback destination, and access before connecting. You can disconnect the client under **Settings → Account → Connected apps**.
+Add `https://quieter.email/api/mcp` as a remote Streamable HTTP server in your MCP client. Select OAuth and sign in to Quieter when the client opens your browser. Review the app name, callback destination, and access before connecting. You can disconnect the client under **Settings → Connected apps**.
 
 For Codex, use:
 
@@ -11,7 +11,11 @@ codex mcp login quieter
 
 Quieter uses resource-bound OAuth tokens, PKCE, and dynamic client registration. The connected client acts with your current Quieter access. Gmail stays private to its owner, and managed mailboxes use the same grants as the web app. Team settings and transactional sending require the relevant team permissions.
 
-New connections start with full access to the requested features and all current and future mailboxes. Use **All mailboxes** or search the mailbox picker to change the selection. You can turn off sending and deleting mail, plus account management and billing details for apps that request broader access. Team-wide transactional tools require access to all current and future mailboxes. Reconnect from the same app to edit its saved selection. Confirming updates the access used by its existing tokens.
+The app’s OAuth request sets the initial selection. Review it when connecting or choose **Edit permissions** beside the app in **Settings → Connected apps**. Saving changes what the app can do with its existing tokens. Older connections keep their original limits until you edit them.
+
+**Full account access** grants all present and future connected-app permissions across all current and future mailboxes, even if the app initially requested only mail. Choose it only for apps you trust. To limit access, change individual checkboxes. Team-wide transactional tools require account access and all current and future mailboxes.
+
+To let an app create forwarding Actions, enable **Read account data**, **Manage account and Actions**, **Send mail**, and **Delete mail**. Confirm the trigger and destination during setup. Saved Actions keep running after you disconnect the app. Manage them in **Actions**.
 
 ## Find and run actions
 
