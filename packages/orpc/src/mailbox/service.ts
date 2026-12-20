@@ -242,7 +242,7 @@ const toMailboxListItem = (
   usefulDetailsEnabled: false,
 });
 
-const listManagedUnreadNonSpamCounts = async (mailboxIds: string[]) => {
+const listManagedUnreadInboxCounts = async (mailboxIds: string[]) => {
   if (mailboxIds.length === 0) {
     return new Map<string, number>();
   }
@@ -258,7 +258,7 @@ const listManagedUnreadNonSpamCounts = async (mailboxIds: string[]) => {
         inArray(managedMailMessage.mailboxId, mailboxIds),
         eq(managedMailMessage.direction, "inbound"),
         eq(managedMailMessage.isRead, false),
-        inArray(managedMailMessage.mailboxState, ["active", "done"])
+        eq(managedMailMessage.mailboxState, "active")
       )
     )
     .groupBy(managedMailMessage.mailboxId);
@@ -640,7 +640,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
     (left, right) => left.emailAddress.localeCompare(right.emailAddress)
   );
 
-  const managedUnreadCountsByMailboxId = await listManagedUnreadNonSpamCounts(
+  const managedUnreadCountsByMailboxId = await listManagedUnreadInboxCounts(
     managedMailboxes
       .filter((record) => !record.archived)
       .map((record) => record.id)
@@ -794,6 +794,7 @@ export const listAccessibleGmailUnreadCounts = async (input: {
                 await getGmailMessageCount(accessToken, {
                   accurateUpTo: 99,
                   countBy: "threads",
+                  mailbox: "inbox",
                   query: "is:unread -in:spam -in:trash",
                   signal,
                 })
