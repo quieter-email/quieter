@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { MCP_MAIL_SCOPE } from "@quieter/auth/mcp";
+import { isMailOnlyConnection } from "@quieter/auth/mcp";
 import type { McpAccount } from "@quieter/auth/mcp";
 import {
   mcpMailWorkflowGuide,
@@ -24,7 +24,7 @@ export const registerAccountTools = (
 ) => {
   const { account, principal, request, scheduleBackgroundTask, webOrigin } =
     options;
-  const mailOnly = account.scope === MCP_MAIL_SCOPE;
+  const mailOnly = isMailOnlyConnection(account);
   const guide = mailOnly ? mcpMailWorkflowGuide : mcpWorkflowGuide;
   server.registerResource(
     "quieter-workflow-guide",

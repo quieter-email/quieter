@@ -10,6 +10,7 @@
     "./components/app-providers": "./src/components/app-providers.tsx",
     "./components/arrow-interaction-button": "./src/components/arrow-interaction-button.tsx",
     "./components/atmospheric-background": "./src/components/atmospheric-background.tsx",
+    "./components/connection-permissions": "./src/components/connection-permissions.tsx",
     "./components/auth-layout": "./src/components/auth-layout.tsx",
     "./components/consent-manager": "./src/components/consent-manager.tsx",
     "./components/consent-preferences-link": "./src/components/consent-preferences-link.tsx",

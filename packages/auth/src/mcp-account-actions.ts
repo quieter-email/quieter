@@ -140,7 +140,14 @@ export const mcpAccountActions = {
     emptyInput,
     "List apps authorized to act as this account.",
     "read",
-    async (principal) => await listMcpConnections(principal.id)
+    async (principal) => {
+      const clients = await listMcpConnections(principal.id);
+      return clients.map(({ clientId, connectedAt, name }) => ({
+        clientId,
+        connectedAt,
+        name,
+      }));
+    }
   ),
   account_settings_link: accountAction(
     emptyInput,
