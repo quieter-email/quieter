@@ -79,7 +79,6 @@ export const useConnectionPermissions = (
     fields: {
       access,
       allMailboxesSelected,
-      includesAllMailboxes,
       initial,
       mailboxes,
       selectedIds,
@@ -145,7 +144,6 @@ export const ConnectionPermissions = ({
     mailboxes,
     selectedIds,
     allMailboxesSelected,
-    includesAllMailboxes,
     initial,
   } = fields;
   const [mailboxSearch, setMailboxSearch] = useState("");
@@ -305,11 +303,6 @@ export const ConnectionPermissions = ({
       <div>
         <AccessCheckbox
           checked={access.permissions.send}
-          description={
-            !mailOnly && includesAllMailboxes
-              ? "Includes transactional mail"
-              : null
-          }
           disabled={isBusy}
           label="Send mail"
           onCheckedChange={(checked) => {
@@ -318,7 +311,6 @@ export const ConnectionPermissions = ({
         />
         <AccessCheckbox
           checked={access.permissions.delete}
-          description="Trash, spam, and permanent deletion"
           disabled={isBusy}
           label="Delete mail"
           onCheckedChange={(checked) => {
@@ -328,13 +320,12 @@ export const ConnectionPermissions = ({
         <AccessCheckbox
           checked={access.features.calendar === "manage"}
           indeterminate={access.features.calendar === "read"}
-          description={
-            access.features.calendar === "read"
-              ? "Read only"
-              : "View, create, edit, and delete events"
-          }
           disabled={isBusy}
-          label="Calendar"
+          label={
+            access.features.calendar === "read"
+              ? "Calendar (read only)"
+              : "Calendar"
+          }
           onCheckedChange={(checked) => {
             setFeature("calendar", checked);
           }}
@@ -342,13 +333,12 @@ export const ConnectionPermissions = ({
         <AccessCheckbox
           checked={access.features.actions === "manage"}
           indeterminate={access.features.actions === "read"}
-          description={
-            access.features.actions === "read"
-              ? "Read only"
-              : "Automatic forwarding requires Send and Delete. Actions keep running after you disconnect."
-          }
           disabled={isBusy}
-          label="Actions"
+          label={
+            access.features.actions === "read"
+              ? "Actions (read only)"
+              : "Actions"
+          }
           onCheckedChange={(checked) => {
             setFeature("actions", checked);
           }}
