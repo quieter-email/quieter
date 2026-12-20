@@ -13,6 +13,7 @@ const AUTH_ENDPOINTS = new Set([
   "get-session",
   "list-accounts",
   "oauth2/connections",
+  "oauth2/permissions",
   "oauth2/disconnect",
   "revoke-other-sessions",
   "unlink-account",

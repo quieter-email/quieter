@@ -11,7 +11,9 @@ codex mcp add quieter --url https://quieter.email/api/mcp
 codex mcp login quieter
 ```
 
-Sign in and approve only the mailboxes and permissions you need. Revoke access under [Settings](https://quieter.email/settings), **Account**, **Connected apps**.
+Sign in and approve only the mailboxes and permissions you need. **Full account access** includes all current and future permissions available to connected apps and all current and future mailboxes.
+
+In [Settings](https://quieter.email/settings), open **Connected apps** and choose **Edit permissions** beside the app. Saving changes access without reconnecting. To revoke access, choose **Disconnect**. Saved Actions continue running until you pause or remove them in **Actions**.
 
 ## Ask your agent
 

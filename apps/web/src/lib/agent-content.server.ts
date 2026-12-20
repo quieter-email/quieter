@@ -47,6 +47,8 @@ mail; suppressed recipients and domain verification are enforced.
   with Quieter OAuth. Request \`quieter:mail\` for Gmail and managed mailboxes
   or register and request \`quieter:account\` for broader account access,
   including transactional mail, teams, calendar, settings, and billing.
+  Users can change those permissions in Settings under Connected apps.
+  Full account access includes future permissions and mailboxes.
   Start with \`quieter_find_actions\`
   for available actions and their input schemas. The resource
   \`quieter://guide/workflows\` covers mail links and approvals.

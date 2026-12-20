@@ -404,7 +404,7 @@ export const orpcActions = {
     ],
     create: [
       "automation",
-      "Create and enable an automatic Action for future incoming mail. Give the instruction, including exact addresses for forwarding or sending, and a new requestId UUID. Reuse it for retries. Matching messages run without further confirmation.",
+      "Create and enable an automatic Action for future incoming mail. Use this for forwarding rules. To forward or send mail, include exact recipient addresses in the instruction. Use a new requestId UUID and reuse it for retries. Matching messages run without further confirmation.",
     ],
     deleteAction: "internal",
     discardReview: "internal",

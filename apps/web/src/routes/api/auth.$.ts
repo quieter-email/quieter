@@ -25,7 +25,11 @@ const handleAuthRequest = async (request: Request) => {
 
   if (pathname.startsWith("/api/auth/oauth2")) {
     const { handleMcpOAuthRequest } = await import("@quieter/auth/mcp-oauth");
-    const response = await handleMcpOAuthRequest(request);
+    const { listMcpConsentMailboxes } = await import("#/lib/mcp-oauth.server");
+    const response = await handleMcpOAuthRequest(
+      request,
+      listMcpConsentMailboxes
+    );
     if (response !== null) {
       return response;
     }

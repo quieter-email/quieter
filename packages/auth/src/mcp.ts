@@ -23,6 +23,15 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
+import { fullMcpAccess, mcpAccessSchema } from "./mcp-access";
+import type { McpAccess } from "./mcp-access";
+
+export {
+  filterMcpMailboxes,
+  fullMcpAccess,
+  mcpAccessSchema,
+  type McpAccess,
+} from "./mcp-access";
 export const MCP_ACCOUNT_SCOPE = "quieter:account";
 export const MCP_MAIL_SCOPE = "quieter:mail";
 export const MCP_OFFLINE_SCOPE = "offline_access";
@@ -36,30 +45,6 @@ export const resolveMcpScope = (scopes: string[]): McpScope | null => {
   }
   return scopes.includes(MCP_MAIL_SCOPE) ? MCP_MAIL_SCOPE : null;
 };
-
-const mcpPermissionsSchema = z.strictObject({
-  billing: z.boolean(),
-  delete: z.boolean(),
-  manage: z.boolean(),
-  send: z.boolean(),
-});
-const mailboxIdsSchema = z.array(z.string().trim().min(1));
-
-export const mcpAccessSchema = z.object({
-  mailboxes: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("all") }),
-    z.object({ ids: mailboxIdsSchema, kind: z.literal("selected") }),
-    z.object({ ids: mailboxIdsSchema, kind: z.literal("all-except") }),
-  ]),
-  permissions: mcpPermissionsSchema,
-});
-
-export type McpAccess = z.infer<typeof mcpAccessSchema>;
-
-export const fullMcpAccess = {
-  mailboxes: { kind: "all" },
-  permissions: { billing: true, delete: true, manage: true, send: true },
-} satisfies McpAccess;
 
 export const mcpAccountSchema = z.object({
   access: mcpAccessSchema,
@@ -76,21 +61,22 @@ export const mcpAccountSchema = z.object({
 
 export type McpAccount = z.infer<typeof mcpAccountSchema>;
 
-export const filterMcpMailboxes = <Item extends { id: string }>(
-  access: McpAccess,
-  items: Item[]
-) => {
-  const { mailboxes } = access;
-  if (mailboxes.kind === "all") {
-    return items;
+// The OAuth scope remains the default for grants created before the user chose an access level.
+export const isMailOnlyConnection = ({
+  access,
+  scope,
+}: Pick<McpAccount, "access" | "scope">) => {
+  if (access.level === undefined) {
+    return scope === MCP_MAIL_SCOPE;
   }
-  const ids = new Set(mailboxes.ids);
-  return items.filter(
-    ({ id }) => ids.has(id) === (mailboxes.kind === "selected")
-  );
+  return access.level === "mail";
 };
 
 export type McpConnection = {
+  access: McpAccess;
+  consentId: string;
+  updatedAt: Date;
+  mailOnly: boolean;
   clientId: string;
   connectedAt: Date;
   name: string;
@@ -287,16 +273,22 @@ export const listMcpConnections = async (
 ): Promise<McpConnection[]> => {
   const connections = await db
     .select({
+      access: oauthConsent.mcpAccess,
       clientId: oauthConsent.clientId,
       connectedAt: oauthConsent.createdAt,
+      consentId: oauthConsent.id,
       name: oauthClient.name,
+      scopes: oauthConsent.scopes,
+      updatedAt: oauthConsent.updatedAt,
     })
     .from(oauthConsent)
     .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
     .where(eq(oauthConsent.userId, userId))
     .orderBy(desc(oauthConsent.createdAt));
 
-  return connections.map((connection) => ({
+  return connections.map(({ scopes, access, ...connection }) => ({
+    access: mcpAccessSchema.nullable().parse(access) ?? fullMcpAccess,
+    mailOnly: resolveMcpScope(scopes) !== MCP_ACCOUNT_SCOPE,
     ...connection,
     name: connection.name?.trim() || "Unnamed app",
   }));

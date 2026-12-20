@@ -19,9 +19,11 @@ import { z } from "zod";
 
 import { authorizeOrganizationApiKey } from "../public-http/organization-api-auth";
 import { reportServerError } from "../public-http/runtime";
+import { serverIcons } from "./server-icons";
 import { mcpToolRegistrar } from "./tool-registrar";
 
 const serverInfo = {
+  icons: serverIcons,
   name: "quieter-transactional-mail",
   title: "quieter Transactional Mail",
   version: "1.0.0",

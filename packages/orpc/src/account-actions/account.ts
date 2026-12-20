@@ -141,7 +141,41 @@ const permitsMcpAction = (
   if (access === undefined) {
     return true;
   }
-  const { mailboxes, permissions } = access;
+  const { mailboxes, permissions, features } = access;
+  if (
+    (changesMailAutomation.has(action) || action === "chat.reply") &&
+    (!permissions.delete || !permissions.send)
+  ) {
+    return false;
+  }
+  if (domain === "calendar" && features) {
+    return (
+      features.calendar === "manage" ||
+      (features.calendar === "read" && policy === "read")
+    );
+  }
+  if (features && (domain === "mailAgent" || action.includes("ManagedRule"))) {
+    if (features.actions === "none") {
+      return false;
+    }
+    if (policy === "read") {
+      return true;
+    }
+    if (features.actions !== "manage") {
+      return false;
+    }
+    if (domain === "mailAgent") {
+      // Reviewed and manual runs can use connected tools outside the mail Action planner.
+      return (
+        action === "mailAgent.create" ||
+        action === "mailAgent.update" ||
+        action === "mailAgent.pause" ||
+        (access.level !== "mail" &&
+          permissions.manage &&
+          features.calendar === "manage")
+      );
+    }
+  }
   if (domain === "agentInboxes") {
     if (mailboxes.kind !== "all" || !permissions.manage) {
       return false;
@@ -160,12 +194,11 @@ const permitsMcpAction = (
   if (mailboxes.kind !== "all" && unrestrictedMailboxActions.has(action)) {
     return false;
   }
-  if (action === "chat.reply" && !permissions.billing) {
-    return false;
-  }
   if (
-    (changesMailAutomation.has(action) || action === "chat.reply") &&
-    (!permissions.delete || !permissions.send)
+    action === "chat.reply" &&
+    (!permissions.billing ||
+      (features &&
+        (features.actions !== "manage" || features.calendar !== "manage")))
   ) {
     return false;
   }
@@ -419,11 +452,17 @@ export const permitsAccountActionInput = (
   );
 };
 
-export const getAccountActionCatalog = (access?: McpAccess, mailOnly = false) =>
+export const getAccountActionCatalog = (
+  access?: McpAccess,
+  mailOnly = access?.level === "mail"
+) =>
   new Map(
     [...catalog].filter(
       ([action, entry]) =>
-        (!mailOnly || mailOnlyActions.has(action)) &&
+        (!mailOnly ||
+          mailOnlyActions.has(action) ||
+          (access?.features !== undefined &&
+            (entry.domain === "calendar" || entry.domain === "mailAgent"))) &&
         permitsMcpAction(access, entry)
     )
   );

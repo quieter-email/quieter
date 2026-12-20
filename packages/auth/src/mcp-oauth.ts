@@ -18,13 +18,16 @@ import { reportError } from "@quieter/observability";
 import { betterAuth } from "better-auth";
 import type { BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
+import {
+  APIError,
+  createAuthEndpoint,
+  sessionMiddleware,
+} from "better-auth/api";
 import { and, desc, eq, inArray, isNull, lt, notExists, or } from "drizzle-orm";
 import { z } from "zod";
 
 import {
   disconnectMcpClient,
-  filterMcpMailboxes,
   fullMcpAccess,
   hashMcpToken,
   listMcpConnections,
@@ -99,33 +102,78 @@ const corsHeaders = {
   "access-control-max-age": "86400",
 };
 
-/** Lets a signed-in person see and end their own connections. */
-const connectionsPlugin = {
-  endpoints: {
-    disconnectMcpClient: createAuthEndpoint(
-      "/oauth2/disconnect",
-      {
-        body: z.object({ clientId: z.string().min(1) }),
-        method: "POST",
-        use: [sessionMiddleware],
-      },
-      async (ctx) => {
-        await disconnectMcpClient({
-          clientId: ctx.body.clientId,
-          userId: ctx.context.session.user.id,
-        });
-        return await ctx.json({ disconnected: true });
-      }
-    ),
-    listMcpConnections: createAuthEndpoint(
-      "/oauth2/connections",
-      { method: "GET", use: [sessionMiddleware] },
-      async (ctx) =>
-        await ctx.json(await listMcpConnections(ctx.context.session.user.id))
-    ),
-  },
-  id: "mcp-connections",
-} satisfies BetterAuthPlugin;
+const connectionsPlugin = (listMailboxes?: ListMcpConsentMailboxes) =>
+  ({
+    endpoints: {
+      disconnectMcpClient: createAuthEndpoint(
+        "/oauth2/disconnect",
+        {
+          body: z.object({ clientId: z.string().min(1) }),
+          method: "POST",
+          use: [sessionMiddleware],
+        },
+        async (ctx) => {
+          await disconnectMcpClient({
+            clientId: ctx.body.clientId,
+            userId: ctx.context.session.user.id,
+          });
+          return await ctx.json({ disconnected: true });
+        }
+      ),
+      editMcpPermissions: createAuthEndpoint(
+        "/oauth2/permissions",
+        {
+          body: z.object({
+            access: mcpAccessSchema,
+            consentId: z.string().min(1),
+            updatedAt: z.coerce.date(),
+          }),
+          method: "POST",
+          use: [sessionMiddleware],
+        },
+        async (ctx) => {
+          const { access, consentId, updatedAt } = ctx.body;
+          const userId = ctx.context.session.user.id;
+          if (!listMailboxes) {
+            throw new APIError("NOT_FOUND");
+          }
+          if (access.mailboxes.kind === "selected") {
+            const mailboxes = await listMailboxes(userId);
+            const allowed = new Set(mailboxes.map(({ id }) => id));
+            if (!access.mailboxes.ids.every((id) => allowed.has(id))) {
+              throw new APIError("CONFLICT", {
+                message: "Your mailboxes changed. Reopen permissions.",
+              });
+            }
+          }
+          const [saved] = await db
+            .update(oauthConsent)
+            .set({ mcpAccess: access, updatedAt: new Date() })
+            .where(
+              and(
+                eq(oauthConsent.id, consentId),
+                eq(oauthConsent.userId, userId),
+                eq(oauthConsent.updatedAt, updatedAt)
+              )
+            )
+            .returning({ id: oauthConsent.id });
+          if (saved === undefined) {
+            throw new APIError("CONFLICT", {
+              message: "This connection changed. Reopen permissions.",
+            });
+          }
+          return await ctx.json({ saved: true });
+        }
+      ),
+      listMcpConnections: createAuthEndpoint(
+        "/oauth2/connections",
+        { method: "GET", use: [sessionMiddleware] },
+        async (ctx) =>
+          await ctx.json(await listMcpConnections(ctx.context.session.user.id))
+      ),
+    },
+    id: "mcp-connections",
+  }) satisfies BetterAuthPlugin;
 
 /**
  * Built per request. The provider reads the database while initializing, and a
@@ -133,7 +181,8 @@ const connectionsPlugin = {
  */
 const createMcpAuth = (
   database: DatabaseExecutor = db,
-  hash: (token: string, type: StoreTokenType) => Promise<string> = hashMcpToken
+  hash: (token: string, type: StoreTokenType) => Promise<string> = hashMcpToken,
+  listMailboxes?: ListMcpConsentMailboxes
 ) =>
   betterAuth({
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
@@ -173,7 +222,7 @@ const createMcpAuth = (
         scopes: SCOPES,
         storeTokens: { hash },
       }),
-      connectionsPlugin,
+      connectionsPlugin(listMailboxes),
     ],
     // The edge applies shared, database-backed limits to these paths.
     rateLimit: { enabled: false },
@@ -521,7 +570,8 @@ const handleClientRequest = async (request: Request) => {
 
 /** Serves the OAuth paths, or returns null when the path is not one of them. */
 export const handleMcpOAuthRequest = async (
-  request: Request
+  request: Request,
+  listMailboxes?: ListMcpConsentMailboxes
 ): Promise<Response | null> => {
   const pathname = new URL(request.url).pathname.replace(/\/+$/u, "");
   const isRead = request.method === "GET" || request.method === "HEAD";
@@ -567,9 +617,13 @@ export const handleMcpOAuthRequest = async (
   if (
     (request.method === "GET" &&
       pathname === `${OAUTH_BASE_PATH}/connections`) ||
-    (request.method === "POST" && pathname === `${OAUTH_BASE_PATH}/disconnect`)
+    (request.method === "POST" &&
+      (pathname === `${OAUTH_BASE_PATH}/disconnect` ||
+        pathname === `${OAUTH_BASE_PATH}/permissions`))
   ) {
-    return await createMcpAuth().handler(request);
+    return await createMcpAuth(db, hashMcpToken, listMailboxes).handler(
+      request
+    );
   }
   if (request.method === "POST" && CLIENT_ENDPOINTS.has(pathname)) {
     return await handleClientRequest(request);
@@ -668,19 +722,9 @@ export const getMcpConsentRequest = async (
   const grant =
     mcpAccessSchema.nullable().parse(client.access) ?? fullMcpAccess;
   const mailboxes = await listMailboxes(userId);
-  const mailboxIds = new Set(mailboxes.map(({ id }) => id));
-  const selected = filterMcpMailboxes(grant, mailboxes);
   const redirect = new URL(redirectUri);
   return {
-    access: {
-      hiddenExcludedMailboxIds:
-        grant.mailboxes.kind === "all-except"
-          ? grant.mailboxes.ids.filter((id) => !mailboxIds.has(id))
-          : [],
-      includeFutureMailboxes: grant.mailboxes.kind !== "selected",
-      mailboxIds: selected.map(({ id }) => id),
-      permissions: grant.permissions,
-    },
+    access: grant,
     clientName: client.name?.trim().slice(0, 80) || "An app",
     destination:
       redirect.protocol === "https:" ? redirect.host : "an app on this device",
