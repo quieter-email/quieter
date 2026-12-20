@@ -15,7 +15,7 @@ The app’s OAuth request sets the initial selection. Review it when connecting 
 
 **Full account access** grants all present and future connected-app permissions across all current and future mailboxes, even if the app initially requested only mail. Choose it only for apps you trust. To limit access, change individual checkboxes. Team-wide transactional tools require account access and all current and future mailboxes.
 
-To let an app create forwarding Actions, enable **Read account data**, **Manage account and Actions**, **Send mail**, and **Delete mail**. Confirm the trigger and destination during setup. Saved Actions keep running after you disconnect the app. Manage them in **Actions**.
+To let an app create forwarding Actions, enable **Actions**, **Send mail**, and **Delete mail**. You can grant **Calendar** separately to let the app view and change events. Confirm the trigger and destination during setup. Saved Actions keep running after you disconnect the app. Manage them in **Actions**.
 
 ## Find and run actions
 

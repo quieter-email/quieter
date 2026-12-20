@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import type { McpAccess } from "@quieter/auth/mcp";
 import { z } from "zod";
 
 import {
@@ -35,6 +36,7 @@ const serviceNames = [
 
 export const resolveAutonomousConnections = async (input: {
   instruction: string;
+  mcpAccess?: McpAccess;
   userId: string;
 }) => {
   const ids = new Set(resolveMentionedConnectionIds(input.instruction));
@@ -51,9 +53,19 @@ export const resolveAutonomousConnections = async (input: {
     return [];
   }
   const available = await getAgentAccounts(input.userId);
-  const accounts = available.filter(
-    (account) => account.status === "connected"
-  );
+  const { mcpAccess } = input;
+  const accounts = available.filter((account) => {
+    if (account.status !== "connected") {
+      return false;
+    }
+    if (!mcpAccess?.features) {
+      return true;
+    }
+    if (account.provider.endsWith("_calendar")) {
+      return mcpAccess.features.calendar !== "none";
+    }
+    return mcpAccess.level !== "mail" && mcpAccess.permissions.manage;
+  });
   const unavailable = new ORPCError("BAD_REQUEST", {
     message:
       "Connect the account named in this action or choose another account.",

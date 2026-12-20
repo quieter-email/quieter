@@ -1,6 +1,10 @@
 "use client";
 import { Tick02Icon } from "@hugeicons/core-free-icons";
-import { filterMcpMailboxes, fullMcpAccess } from "@quieter/auth/mcp-access";
+import {
+  filterMcpMailboxes,
+  fullFeatureAccess,
+  fullMcpAccess,
+} from "@quieter/auth/mcp-access";
 import type { McpAccess } from "@quieter/auth/mcp-access";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
@@ -25,8 +29,15 @@ export const useConnectionPermissions = (
 ) => {
   const [access, setAccess] = useState(() => {
     const level = grant.level ?? (mailOnly ? "mail" : "account");
+    const accountAccess = grant.permissions.manage ? "manage" : "read";
+    const inherited = level === "mail" ? "none" : accountAccess;
+    const features: NonNullable<McpAccess["features"]> = grant.features ?? {
+      actions: inherited,
+      calendar: inherited,
+    };
     const mailboxIds = new Set(mailboxes.map(({ id }) => id));
     return {
+      features,
       hiddenExcludedMailboxIds:
         grant.mailboxes.kind === "all-except"
           ? grant.mailboxes.ids.filter((id) => !mailboxIds.has(id))
@@ -55,8 +66,9 @@ export const useConnectionPermissions = (
     : { ids: excludedIds, kind: "all-except" as const };
   const value: McpAccess =
     access.level === "full"
-      ? { ...fullMcpAccess, level: "full" }
+      ? { ...fullMcpAccess, features: fullFeatureAccess, level: "full" }
       : {
+          features: access.features,
           level: access.level,
           mailboxes: access.includeFutureMailboxes
             ? futureMailboxes
@@ -156,6 +168,16 @@ export const ConnectionPermissions = ({
       mailboxIds: selected ? mailboxes.map(({ id }) => id) : [],
     }));
   };
+  const setFeature = (
+    feature: keyof typeof access.features,
+    checked: boolean
+  ) => {
+    setAccess((current) => ({
+      ...current,
+      features: { ...current.features, [feature]: checked ? "manage" : "none" },
+      level: customLevel,
+    }));
+  };
   const setPermission = (
     permission: keyof McpAccess["permissions"],
     allowed: boolean
@@ -183,6 +205,7 @@ export const ConnectionPermissions = ({
           }
           setPrevious(access);
           setAccess({
+            features: fullFeatureAccess,
             hiddenExcludedMailboxIds: [],
             includeFutureMailboxes: true,
             level: "full",
@@ -302,12 +325,40 @@ export const ConnectionPermissions = ({
             setPermission("delete", checked);
           }}
         />
+        <AccessCheckbox
+          checked={access.features.calendar === "manage"}
+          indeterminate={access.features.calendar === "read"}
+          description={
+            access.features.calendar === "read"
+              ? "Read only"
+              : "View, create, edit, and delete events"
+          }
+          disabled={isBusy}
+          label="Calendar"
+          onCheckedChange={(checked) => {
+            setFeature("calendar", checked);
+          }}
+        />
+        <AccessCheckbox
+          checked={access.features.actions === "manage"}
+          indeterminate={access.features.actions === "read"}
+          description={
+            access.features.actions === "read"
+              ? "Read only"
+              : "Automatic forwarding requires Send and Delete. Actions keep running after you disconnect."
+          }
+          disabled={isBusy}
+          label="Actions"
+          onCheckedChange={(checked) => {
+            setFeature("actions", checked);
+          }}
+        />
       </div>
       <Separator />
       <div>
         <AccessCheckbox
           checked={!mailOnly}
-          description="Profile, calendars, chats, reminders, and teams"
+          description="Profile, chats, reminders, and teams"
           label="Read account data"
           disabled={isBusy}
           onCheckedChange={(checked) => {
@@ -324,8 +375,8 @@ export const ConnectionPermissions = ({
         />
         <AccessCheckbox
           checked={access.permissions.manage}
-          description="Settings, team access, and automatic forwarding. Actions keep running after you disconnect."
-          label="Manage account and Actions"
+          description="Settings, connected apps, and team access"
+          label="Manage account"
           disabled={isBusy || mailOnly}
           onCheckedChange={(checked) => {
             setPermission("manage", checked);

@@ -21,7 +21,11 @@ import {
 } from "../calendar/service";
 import { getReminder } from "../reminders/service";
 import { getScheduledSendSummary } from "../scheduled-send/service";
-import { getInstructionRecipients } from "./autonomous-send";
+import { autonomousMailCapabilities } from "./autonomous-mail";
+import {
+  autonomousSendCapabilities,
+  getInstructionRecipients,
+} from "./autonomous-send";
 import type { AutonomousContext, AutonomousTool } from "./autonomous-tools";
 import { agentDigest, agentOperationId } from "./catalog";
 
@@ -251,6 +255,37 @@ const verifyCalendarChange = async (
   };
 };
 
+// Apply the same limits when planning a new Action and re-enabling a saved one.
+export const permitsAutomationTool = (
+  access: McpAccess,
+  id: string,
+  effect: AutonomousTool["effect"]
+) => {
+  if (!access.features) {
+    return true;
+  }
+  if (
+    id.startsWith("calendar_") ||
+    id.startsWith("quieter_calendar_") ||
+    id === "list_calendar_availability"
+  ) {
+    return (
+      access.features.calendar === "manage" ||
+      (access.features.calendar === "read" && effect === "read")
+    );
+  }
+  if (access.level !== "mail" && access.permissions.manage) {
+    return true;
+  }
+  if (id === "create_reminder" || id === "list_reminders") {
+    return false;
+  }
+  return (
+    Object.hasOwn(autonomousMailCapabilities, id) ||
+    Object.hasOwn(autonomousSendCapabilities, id)
+  );
+};
+
 export const assertAutomationScope = async (
   automation: Automation,
   access: McpAccess,
@@ -275,6 +310,9 @@ export const assertAutomationScope = async (
     throw denied;
   }
   for (const grant of automation.tools) {
+    if (!permitsAutomationTool(access, grant.id, grant.effect)) {
+      throw denied;
+    }
     if (!grant.id.startsWith("quieter_")) {
       continue;
     }

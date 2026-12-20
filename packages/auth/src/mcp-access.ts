@@ -16,11 +16,22 @@ export const fullMcpAccess = {
   permissions: z.infer<typeof mcpPermissionsSchema>;
 };
 
+const featureAccess = z.enum(["none", "read", "manage"]);
+export const fullFeatureAccess = {
+  actions: "manage",
+  calendar: "manage",
+} as const;
+
 export const mcpAccessSchema = z.union([
-  z
-    .object({ level: z.literal("full") })
-    .transform(({ level }) => ({ ...fullMcpAccess, level })),
+  z.object({ level: z.literal("full") }).transform(({ level }) => ({
+    ...fullMcpAccess,
+    features: fullFeatureAccess,
+    level,
+  })),
   z.object({
+    features: z
+      .object({ actions: featureAccess, calendar: featureAccess })
+      .optional(),
     level: z.enum(["mail", "account"]).optional(),
     mailboxes: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("all") }),

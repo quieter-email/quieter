@@ -9,6 +9,7 @@ import type { queriesMailOperations } from "../mail/queries";
 import {
   createAutonomousAccountTools,
   getAutonomousAccountActions,
+  permitsAutomationTool,
 } from "./autonomous-account";
 import {
   createAutonomousAssistantTools,
@@ -161,7 +162,15 @@ export const getAutonomousCapabilities = async (input: {
     ),
     ...connectors,
   };
-  return capabilities;
+  const { mcpAccess } = input;
+  if (!mcpAccess) {
+    return capabilities;
+  }
+  return Object.fromEntries(
+    Object.entries(capabilities).filter(([id, tool]) =>
+      permitsAutomationTool(mcpAccess, id, tool.effect)
+    )
+  );
 };
 
 export const loadAutonomousTools = async (
