@@ -19,4 +19,4 @@ export const reorderAnimation = {
 };
 
 export const sortableRowClassName =
-  "rounded-md data-dnd-dragging:bg-popover data-dnd-dragging:shadow-elevation data-dnd-placeholder:bg-muted data-dnd-placeholder:opacity-35 data-dnd-placeholder:ring-1 data-dnd-placeholder:ring-border";
+  "group/reorder rounded-md data-dnd-dragging:bg-popover data-dnd-dragging:shadow-elevation reorder-preview:bg-muted reorder-preview:opacity-35 reorder-preview:ring-1 reorder-preview:ring-border";

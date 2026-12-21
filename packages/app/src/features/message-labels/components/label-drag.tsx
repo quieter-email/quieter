@@ -2,30 +2,24 @@
 
 import { CollisionPriority, CollisionType } from "@dnd-kit/abstract";
 import type { UniqueIdentifier } from "@dnd-kit/abstract";
-import { Feedback, KeyboardSensor } from "@dnd-kit/dom";
 import type { Draggable, Droppable } from "@dnd-kit/dom";
 import {
-  DragDropProvider,
   useDragDropManager,
   useDragOperation,
   useDraggable,
   useDroppable,
 } from "@dnd-kit/react";
 import type { DragDropEventHandlers } from "@dnd-kit/react";
-import {
-  reorderPlugins,
-  reorderPointerSensor,
-  verticalModifiers,
-} from "@quieter/app/lib/reorder";
-import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
+import { ReorderProvider, ReorderPreview } from "@quieter/app/lib/reorder";
 import { cn } from "@quieter/ui/cn";
 import { ReorderHandle } from "@quieter/ui/reorder-handle";
-import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
+import {
+  reorderLayoutTransition,
+  sortableRowClassName,
+} from "@quieter/ui/reorder-motion";
 import { LayoutGroup, MotionConfig, m } from "motion/react";
 import { useId, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
-
-import { MailboxLabelSwatch } from "./mailbox-label-swatch";
 
 type RowEdge = { edge: "before" | "after"; id: string };
 type LabelDestination =
@@ -35,25 +29,10 @@ type DraggableLabelItem = {
   kind: "label" | "group";
   id: string;
   name: string;
-  color: MailboxLabelColor | null;
 };
 type DropSpan = { bottom: number; list: DOMRect; top: number };
 type LabelDropZone = LabelDestination & { measure: () => DropSpan | null };
 type LabelDragData = DraggableLabelItem | LabelDropZone;
-
-const labelSensors = [
-  reorderPointerSensor,
-  KeyboardSensor.configure({ offset: { x: 0, y: 18 } }),
-];
-
-const labelPlugins = [
-  ...reorderPlugins.filter((plugin) => plugin !== Feedback),
-  Feedback.configure({
-    // Layout animation owns row movement. Feedback still restores keyboard focus.
-    dropAnimation: { duration: 0 },
-    feedback: "move",
-  }),
-];
 
 const resolvedDrops = new WeakMap<
   Draggable<LabelDragData>,
@@ -183,14 +162,12 @@ export const LabelDragProvider = ({
   return (
     <MotionConfig reducedMotion="user">
       <LayoutGroup>
-        <DragDropProvider<LabelDragData>
-          modifiers={verticalModifiers}
+        <ReorderProvider<LabelDragData>
+          mode="destinations"
           onDragEnd={onDragEnd}
-          plugins={labelPlugins}
-          sensors={labelSensors}
         >
           {children}
-        </DragDropProvider>
+        </ReorderProvider>
       </LayoutGroup>
     </MotionConfig>
   );
@@ -292,33 +269,6 @@ const useLabelDropZone = ({
   };
 };
 
-const LabelDropPreview = ({
-  grouped,
-  preview,
-  previewRef,
-}: {
-  grouped: boolean;
-  preview: DraggableLabelItem | null;
-  previewRef: RefObject<HTMLLIElement | null>;
-}) =>
-  preview ? (
-    <li
-      aria-hidden
-      className="pointer-events-none rounded-lg bg-selection/50 ps-8 pe-2 text-body-sm text-muted-fg"
-      data-label-drop-preview=""
-      ref={previewRef}
-    >
-      <div className="flex min-h-9 items-center gap-1.5">
-        <span className="me-0.5 w-3 shrink-0" />
-        {grouped ? <span className="w-5 shrink-0" /> : null}
-        <span className="flex w-5 shrink-0 justify-center">
-          <MailboxLabelSwatch color={preview.color} kind={preview.kind} />
-        </span>
-        <span className="min-w-0 truncate ps-2.25">{preview.name}</span>
-      </div>
-    </li>
-  ) : null;
-
 type SortableRowParts = {
   handle: ReactNode;
   headerRef: RefObject<HTMLDivElement | null>;
@@ -374,17 +324,25 @@ const SortableLabelRow = ({
 
   return (
     <>
-      <LabelDropPreview
-        grouped={groupId !== null}
-        preview={before.preview}
-        previewRef={before.previewRef}
-      />
-      <li ref={element}>{children({ handle, headerRef, isDragSource })}</li>
-      <LabelDropPreview
-        grouped={groupId !== null}
-        preview={after.preview}
-        previewRef={after.previewRef}
-      />
+      {before.preview && (
+        <ReorderPreview
+          grouped={groupId !== null}
+          previewRef={before.previewRef}
+        />
+      )}
+      <li
+        className={sortableRowClassName}
+        data-grouped={groupId !== null || undefined}
+        ref={element}
+      >
+        {children({ handle, headerRef, isDragSource })}
+      </li>
+      {after.preview && (
+        <ReorderPreview
+          grouped={groupId !== null}
+          previewRef={after.previewRef}
+        />
+      )}
     </>
   );
 };
@@ -392,7 +350,6 @@ const SortableLabelRow = ({
 export const LabelDragRow = ({
   children,
   className,
-  color,
   disabled,
   groupId,
   labelId,
@@ -400,7 +357,6 @@ export const LabelDragRow = ({
 }: {
   children: ReactNode;
   className?: string;
-  color: MailboxLabelColor | null;
   disabled: boolean;
   groupId: string | null;
   labelId: string;
@@ -409,11 +365,11 @@ export const LabelDragRow = ({
   <SortableLabelRow
     disabled={disabled}
     groupId={groupId}
-    item={{ color, id: labelId, kind: "label", name }}
+    item={{ id: labelId, kind: "label", name }}
   >
     {({ handle, isDragSource }) => (
       <m.div
-        className={cn(className, { "bg-section shadow-sm": isDragSource })}
+        className={className}
         layout={isDragSource ? false : "position"}
         transition={reorderLayoutTransition}
       >
@@ -426,13 +382,11 @@ export const LabelDragRow = ({
 
 export const LabelGroupDragRow = ({
   children,
-  color,
   disabled,
   groupId,
   name,
 }: {
   children: (parts: SortableRowParts) => ReactNode;
-  color: MailboxLabelColor;
   disabled: boolean;
   groupId: string;
   name: string;
@@ -440,7 +394,7 @@ export const LabelGroupDragRow = ({
   <SortableLabelRow
     disabled={disabled}
     groupId={null}
-    item={{ color, id: groupId, kind: "group", name }}
+    item={{ id: groupId, kind: "group", name }}
   >
     {children}
   </SortableLabelRow>
@@ -490,11 +444,7 @@ export const LabelDropTarget = ({
           )
         ) : (
           <ul>
-            <LabelDropPreview
-              grouped={false}
-              preview={preview}
-              previewRef={previewRef}
-            />
+            <ReorderPreview grouped={false} previewRef={previewRef} />
           </ul>
         )}
       </div>
@@ -517,7 +467,7 @@ export const LabelDropTarget = ({
       </div>
       {preview ? (
         <ul>
-          <LabelDropPreview grouped preview={preview} previewRef={previewRef} />
+          <ReorderPreview grouped previewRef={previewRef} />
         </ul>
       ) : null}
     </>

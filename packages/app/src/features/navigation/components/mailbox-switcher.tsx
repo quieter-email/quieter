@@ -2,17 +2,7 @@
 
 import { CollisionPriority, CollisionType } from "@dnd-kit/abstract";
 import type { CollisionDetector } from "@dnd-kit/abstract";
-import { Accessibility, Cursor, defaultPreset } from "@dnd-kit/dom";
-import type { Draggable, DragDropManager } from "@dnd-kit/dom";
-import {
-  DragDropProvider,
-  DragOverlay,
-  useDraggable,
-  useDroppable,
-  useDragOperation,
-  useDragDropManager,
-} from "@dnd-kit/react";
-import type { DragDropEventHandlers } from "@dnd-kit/react";
+import { useDragDropManager } from "@dnd-kit/react";
 import {
   Add01Icon,
   ArrowDown01Icon,
@@ -31,8 +21,9 @@ import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import {
   moveItem,
-  reorderPointerSensor,
-  verticalModifiers,
+  ReorderProvider,
+  useReorderEscape,
+  useReorderRow,
 } from "@quieter/app/lib/reorder";
 import { Button, LinkButton } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -47,29 +38,18 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
-import {
-  reorderAnimation,
-  reorderTransition,
-} from "@quieter/ui/reorder-motion";
+import { sortableRowClassName } from "@quieter/ui/reorder-motion";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
 import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
-import {
-  animate,
-  AnimatePresence,
-  m,
-  useMotionValue,
-  useReducedMotion,
-} from "motion/react";
-import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import { use, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   ReactNode,
   Ref,
-  RefObject,
 } from "react";
-import { createPortal } from "react-dom";
 
 import { ProfileAvatar } from "../../../components/profile-avatar";
 import { SidebarMode } from "./sidebar-nav-item";
@@ -189,32 +169,13 @@ const limitSwitcherArchives = (
 type SwitcherDragData = {
   groupId: string;
   mailboxId?: string;
-  index: number;
-  label: string;
-  moveOffset: (offset: number | "hold") => void;
+  name: string;
 };
-
-type ReorderSnapshot = {
-  nextOrderKey: string;
-  orderKey: string;
-  restore?: () => void;
-  timeout: number;
-  tops: Map<string, number>;
-};
-
-type ReorderSettle = {
-  orderKey: string;
-  snapshot: RefObject<ReorderSnapshot | null>;
-};
-
-const SWITCHER_SENSORS = [reorderPointerSensor];
 
 // Read live bounds because team headers move while their mailbox lists collapse.
 // Clamp the pointer into the visible list so drags past an edge keep the nearest row.
-const getSwitcherCollision = (
-  droppable: Parameters<CollisionDetector>[0]["droppable"],
-  pointerY: number
-) => {
+const switcherCollision: CollisionDetector = ({ droppable, dragOperation }) => {
+  const pointerY = dragOperation.position.current.y;
   const element = "element" in droppable ? droppable.element : null;
   const list =
     element instanceof HTMLElement
@@ -224,8 +185,12 @@ const getSwitcherCollision = (
     return null;
   }
   const panel = list.getBoundingClientRect();
-  const rect = element.getBoundingClientRect();
-  if (rect.bottom <= panel.top || rect.top >= panel.bottom) {
+  // Measure the slot, not the translation of a row animating into it.
+  const top = panel.top + element.offsetTop - list.scrollTop;
+  const height =
+    element.querySelector<HTMLElement>("[data-mailbox-switcher-navigation-row]")
+      ?.offsetHeight ?? element.offsetHeight;
+  if (top + height <= panel.top || top >= panel.bottom) {
     return null;
   }
   const y = Math.min(Math.max(pointerY, panel.top), panel.bottom);
@@ -233,72 +198,8 @@ const getSwitcherCollision = (
     id: droppable.id,
     priority: CollisionPriority.Normal,
     type: CollisionType.Collision,
-    value: -Math.abs(y - (rect.top + rect.height / 2)),
+    value: -Math.abs(y - (top + height / 2)),
   };
-};
-
-const getSwitcherDropTarget = (
-  manager: DragDropManager<SwitcherDragData>,
-  source: Draggable<SwitcherDragData>,
-  event: Event | undefined
-) => {
-  if (!(event instanceof PointerEvent)) {
-    const [collision] = manager.collisionObserver.computeCollisions();
-    return collision === undefined
-      ? undefined
-      : manager.registry.droppables.get(collision.id);
-  }
-
-  // Pointer moves are processed on the next frame, which can be after release.
-  let nearestValue = -Infinity;
-  let target;
-  for (const row of manager.registry.droppables) {
-    if (row.disabled || !row.accepts(source)) {
-      continue;
-    }
-    const collision = getSwitcherCollision(row, event.clientY);
-    if (collision !== null && collision.value > nearestValue) {
-      nearestValue = collision.value;
-      target = row;
-    }
-  }
-  return target;
-};
-
-// Move only the row contents so collision targets stay stable while the preview changes.
-const updateDragPreview = (manager: DragDropManager<SwitcherDragData>) => {
-  const { source } = manager.dragOperation;
-  const [collision] = manager.collisionObserver.computeCollisions();
-  const target =
-    collision === undefined
-      ? null
-      : manager.registry.droppables.get(collision.id);
-  const sourceRect = source?.element?.getBoundingClientRect();
-  const targetRect = target?.element?.getBoundingClientRect();
-  for (const row of manager.registry.droppables) {
-    let offset = 0;
-    if (
-      source &&
-      target &&
-      sourceRect &&
-      targetRect &&
-      row.type === source.type
-    ) {
-      const from = source.data.index;
-      const to = target.data.index;
-      if (row.id === source.id) {
-        offset =
-          to > from
-            ? targetRect.bottom - sourceRect.bottom
-            : targetRect.top - sourceRect.top;
-      } else if (row.data.index > from && row.data.index <= to) {
-        offset = -sourceRect.height - 4;
-      } else if (row.data.index < from && row.data.index >= to) {
-        offset = sourceRect.height + 4;
-      }
-    }
-    row.data.moveOffset(offset);
-  }
 };
 
 const getMailboxSwitcherOrder = (
@@ -321,100 +222,40 @@ const hasUnreadMail = (mailbox: MailboxSwitcherMailbox) =>
 const formatUnreadCount = (count: number) =>
   count > 99 ? "99+" : String(count);
 
-const ReorderRow = ({
+const MailboxRow = ({
   children,
-  data,
   disabled,
-  settle,
+  groupId,
+  index,
+  mailbox,
 }: {
   children: (handleRef: Ref<HTMLButtonElement>) => ReactNode;
-  data: Omit<SwitcherDragData, "moveOffset">;
   disabled: boolean;
-  settle: ReorderSettle;
+  groupId: string;
+  index: number;
+  mailbox: MailboxSwitcherMailbox;
 }) => {
-  const elementRef = useRef<HTMLDivElement>(null);
-  const reducedMotion = useReducedMotion();
-  const offset = useMotionValue(0);
-  const offsetTarget = useRef(0);
-  const moveOffset = (value: number | "hold") => {
-    if (value === "hold") {
-      offset.stop();
-      offsetTarget.current = offset.get();
-      return;
-    }
-    if (offsetTarget.current === value) {
-      return;
-    }
-    offsetTarget.current = value;
-    if (reducedMotion === true) {
-      offset.jump(value);
-    } else {
-      animate(offset, value, reorderTransition);
-    }
-  };
-  const dragData = { ...data, moveOffset };
-  const handleRef = useRef<HTMLButtonElement>(null);
-  const id = JSON.stringify([data.groupId, data.mailboxId ?? null]);
-  // Start the committed order from where the row was drawn, then ease it home.
-  useLayoutEffect(() => {
-    const snapshot = settle.snapshot.current;
-    const before = snapshot?.tops.get(id);
-    const element = elementRef.current;
-    if (
-      !snapshot ||
-      snapshot.nextOrderKey !== settle.orderKey ||
-      before === undefined ||
-      !element
-    ) {
-      return;
-    }
-    snapshot.tops.delete(id);
-    offsetTarget.current = before - element.getBoundingClientRect().top;
-    offset.jump(offsetTarget.current);
-    moveOffset(0);
-  });
-  const type = data.mailboxId ? `mailboxes:${data.groupId}` : "teams";
-  const { isDragSource } = useDraggable<SwitcherDragData>({
-    data: dragData,
+  const { ref, handleRef } = useReorderRow<SwitcherDragData>({
+    collisionDetector: switcherCollision,
+    data: {
+      groupId,
+      mailboxId: mailbox.id,
+      name: mailbox.displayName ?? mailbox.emailAddress,
+    },
     disabled,
-    element: elementRef,
-    handle: handleRef,
-    id,
-    modifiers: verticalModifiers,
-    sensors: SWITCHER_SENSORS,
-    type,
+    group: `mailboxes:${groupId}`,
+    id: JSON.stringify([groupId, mailbox.id]),
+    index,
   });
-  useDroppable({
-    accept: type,
-    collisionDetector: ({ droppable, dragOperation }) =>
-      getSwitcherCollision(droppable, dragOperation.position.current.y),
-    data: dragData,
-    disabled,
-    element: elementRef,
-    id,
-    type,
-  });
-  const { source } = useDragOperation<SwitcherDragData>();
   return (
     <div
-      className="relative rounded-md"
-      data-mailbox-switcher-group={data.groupId}
-      data-mailbox-switcher-mailbox={data.mailboxId}
+      className={sortableRowClassName}
+      data-mailbox-switcher-group={groupId}
+      data-mailbox-switcher-mailbox={mailbox.id}
       data-mailbox-switcher-navigation-row
-      ref={elementRef}
+      ref={ref}
     >
-      <m.div
-        aria-hidden={isDragSource ? true : undefined}
-        className={cn("rounded-md", {
-          "bg-muted opacity-35 ring-1 ring-border": isDragSource,
-          "pointer-events-none": source !== null && source !== undefined,
-        })}
-        data-mailbox-switcher-ghost={isDragSource ? true : undefined}
-        // oxlint-disable-next-line shadcn/no-inline-styles -- Motion value previews row positions without moving the collision targets.
-        style={{ y: offset }}
-      >
-        {children(handleRef)}
-      </m.div>
+      {children(handleRef)}
     </div>
   );
 };
@@ -510,7 +351,6 @@ const MailboxTeam = ({
   embedded,
   group,
   index,
-  settle,
   sortingTeams,
   onToggle,
   onRestored,
@@ -521,7 +361,6 @@ const MailboxTeam = ({
   embedded: boolean;
   group: MailboxSwitcherGroup;
   index: number;
-  settle: ReorderSettle;
   sortingTeams: boolean;
   onToggle: (id: string) => void;
   onRestored: () => void;
@@ -530,81 +369,91 @@ const MailboxTeam = ({
   const closed = collapsed || sortingTeams;
   const from = useLocation({ select: (location) => location.href });
   const dragManager = useDragDropManager<SwitcherDragData>();
+  const { ref, handleRef } = useReorderRow<SwitcherDragData>({
+    collisionDetector: switcherCollision,
+    data: { groupId: group.id, name: group.name },
+    disabled,
+    group: "teams",
+    id: JSON.stringify([group.id, null]),
+    index,
+  });
   return (
-    <section data-mailbox-switcher-team={group.id}>
-      <ReorderRow
-        data={{ groupId: group.id, index, label: group.name }}
-        disabled={disabled}
-        settle={settle}
+    // The sensor measures the expanded section before the mailbox rows collapse.
+    <section
+      data-mailbox-switcher-team={group.id}
+      ref={ref}
+      className={cn(sortableRowClassName, "data-dnd-dragging:h-auto!")}
+    >
+      <div
+        data-mailbox-switcher-group={group.id}
+        data-mailbox-switcher-navigation-row
       >
-        {(handleRef) => (
-          <div className="flex items-center gap-1">
-            <DropdownMenuItem
-              closeOnSelect={false}
-              nativeButton
-              // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- The menu supplies the group name as button content.
-              render={<button ref={handleRef} type="button" />}
-              aria-describedby={disabled ? undefined : "mailbox-order-help"}
-              aria-expanded={!closed}
-              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-              // oxlint-disable-next-line shadcn/no-restyle -- Keep the drag handle at its measured size while pressed.
-              className="min-w-0 flex-1 touch-pan-y active:scale-100"
-              data-mailbox-switcher-navigation-item
-              onSelect={(event) => {
-                if (!event.defaultPrevented) {
-                  onToggle(group.id);
-                }
+        <div className="flex items-center gap-1">
+          <DropdownMenuItem
+            closeOnSelect={false}
+            nativeButton
+            // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- The menu supplies the group name as button content.
+            render={<button ref={handleRef} type="button" />}
+            aria-describedby={disabled ? undefined : "mailbox-order-help"}
+            aria-expanded={!closed}
+            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+            // oxlint-disable-next-line shadcn/no-restyle -- Keep the drag handle at its measured size while pressed.
+            className="min-w-0 flex-1 touch-pan-y active:scale-100"
+            data-mailbox-switcher-navigation-item
+            onSelect={(event) => {
+              if (!event.defaultPrevented) {
+                onToggle(group.id);
+              }
+            }}
+          >
+            <m.span
+              animate={{ rotate: closed ? 0 : 90 }}
+              className="flex size-4 shrink-0 items-center justify-center text-muted-fg"
+              initial={false}
+              transition={{
+                duration: reducedMotion === true ? 0 : 0.2,
+                ease: appEaseOut,
               }}
             >
-              <m.span
-                animate={{ rotate: closed ? 0 : 90 }}
-                className="flex size-4 shrink-0 items-center justify-center text-muted-fg"
-                initial={false}
-                transition={{
-                  duration: reducedMotion === true ? 0 : 0.2,
-                  ease: appEaseOut,
+              <Icon aria-hidden size={12} icon={ArrowRight01Icon} />
+            </m.span>
+            <span className="min-w-0 truncate text-caption text-muted-fg">
+              {group.name}
+            </span>
+            {collapsed &&
+              !sortingTeams &&
+              group.mailboxes.some(hasUnreadMail) && (
+                <>
+                  <span
+                    aria-hidden
+                    className="size-1.5 shrink-0 rounded-full bg-primary"
+                  />
+                  <span className="sr-only">Unread mail</span>
+                </>
+              )}
+          </DropdownMenuItem>
+          {group.kind === "organization" && !embedded && (
+            <IconButtonTooltip label={`Open ${group.name} settings`}>
+              <LinkButton
+                aria-label={`Open ${group.name} settings`}
+                className="mr-0.5"
+                data-mailbox-switcher-navigation-action
+                search={{
+                  from,
+                  organizationId: group.id,
+                  organizationView: "overview",
+                  tab: "organization",
                 }}
+                size="icon-sm"
+                to="/settings"
+                variant="ghost"
               >
-                <Icon aria-hidden size={12} icon={ArrowRight01Icon} />
-              </m.span>
-              <span className="min-w-0 truncate text-caption text-muted-fg">
-                {group.name}
-              </span>
-              {collapsed &&
-                !sortingTeams &&
-                group.mailboxes.some(hasUnreadMail) && (
-                  <>
-                    <span
-                      aria-hidden
-                      className="size-1.5 shrink-0 rounded-full bg-primary"
-                    />
-                    <span className="sr-only">Unread mail</span>
-                  </>
-                )}
-            </DropdownMenuItem>
-            {group.kind === "organization" && !embedded && (
-              <IconButtonTooltip label={`Open ${group.name} settings`}>
-                <LinkButton
-                  aria-label={`Open ${group.name} settings`}
-                  className="mr-0.5"
-                  data-mailbox-switcher-navigation-action
-                  search={{
-                    from,
-                    organizationId: group.id,
-                    organizationView: "overview",
-                    tab: "organization",
-                  }}
-                  size="icon-sm"
-                  to="/settings"
-                  variant="ghost"
-                >
-                  <Icon aria-hidden icon={Settings01Icon} />
-                </LinkButton>
-              </IconButtonTooltip>
-            )}
-          </div>
-        )}
-      </ReorderRow>
+                <Icon aria-hidden icon={Settings01Icon} />
+              </LinkButton>
+            </IconButtonTooltip>
+          )}
+        </div>
+      </div>
       <m.div
         animate={{ height: closed ? 0 : "auto", opacity: closed ? 0 : 1 }}
         className="overflow-hidden"
@@ -612,9 +461,6 @@ const MailboxTeam = ({
         onUpdate={() => {
           if (sortingTeams) {
             dragManager?.collisionObserver.forceUpdate(true);
-            if (dragManager) {
-              updateDragPreview(dragManager);
-            }
           }
         }}
         onAnimationComplete={() => {
@@ -734,59 +580,8 @@ export const MailboxSwitcherDropdown = ({
   const [dragPanelHeight, setDragPanelHeight] = useState<number>();
   const listRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
-  const orderKey = JSON.stringify(getMailboxSwitcherOrder(groups));
-  const reorderSnapshotRef = useRef<ReorderSnapshot | null>(null);
-  const settle = { orderKey, snapshot: reorderSnapshotRef };
-  useEffect(
-    () => () => {
-      window.clearTimeout(reorderSnapshotRef.current?.timeout);
-    },
-    []
-  );
-  useLayoutEffect(() => {
-    const snapshot = reorderSnapshotRef.current;
-    if (snapshot && snapshot.orderKey !== orderKey) {
-      window.clearTimeout(snapshot.timeout);
-      reorderSnapshotRef.current = null;
-      if (snapshot.nextOrderKey !== orderKey) {
-        snapshot.restore?.();
-      }
-    }
-  });
-  const reorder = (
-    nextGroups: MailboxSwitcherGroup[],
-    restore?: () => void
-  ) => {
+  const reorder = (nextGroups: MailboxSwitcherGroup[]) => {
     const nextOrder = getMailboxSwitcherOrder(nextGroups);
-    const previous = reorderSnapshotRef.current;
-    window.clearTimeout(previous?.timeout);
-    if (restore === undefined) {
-      previous?.restore?.();
-    }
-    const rows =
-      listRef.current?.querySelectorAll<HTMLElement>(
-        "[data-mailbox-switcher-navigation-row]"
-      ) ?? [];
-    reorderSnapshotRef.current = {
-      nextOrderKey: JSON.stringify(nextOrder),
-      orderKey,
-      restore,
-      timeout: window.setTimeout(() => {
-        reorderSnapshotRef.current = null;
-        restore?.();
-      }, reorderAnimation.duration),
-      tops: new Map(
-        [...rows]
-          .filter((row) => !row.closest("[inert]"))
-          .map((row): [string, number] => [
-            JSON.stringify([
-              row.dataset.mailboxSwitcherGroup,
-              row.dataset.mailboxSwitcherMailbox ?? null,
-            ]),
-            (row.firstElementChild ?? row).getBoundingClientRect().top,
-          ])
-      ),
-    };
     const visibleIds = new Set(nextOrder.groupIds);
     const reorderedIds = nextOrder.groupIds.values();
     onReorderMailboxSwitcher({
@@ -796,18 +591,8 @@ export const MailboxSwitcherDropdown = ({
       mailboxIdsByGroupId: nextOrder.mailboxIdsByGroupId,
     });
   };
-  const dragManagerRef = useRef<DragDropManager<SwitcherDragData> | null>(null);
-  const handleEscapeCapture = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Escape" || !dragManagerRef.current) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    dragManagerRef.current.actions.stop({
-      canceled: true,
-      event: event.nativeEvent,
-    });
-  };
+  const { dragManagerRef, handleEscapeCapture } =
+    useReorderEscape<SwitcherDragData>();
   const [orderAnnouncement, setOrderAnnouncement] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const canReorderGroups = !isFiltering && groups.length > 1;
@@ -966,58 +751,6 @@ export const MailboxSwitcherDropdown = ({
       return next;
     });
   };
-  const handleDragEnd: DragDropEventHandlers<SwitcherDragData>["onDragEnd"] = (
-    event,
-    manager
-  ) => {
-    dragManagerRef.current = null;
-    setIsDragging(false);
-    setDraggingTeam(false);
-    if (
-      !draggingTeam ||
-      groups.every((group) => collapsedGroupIds.has(group.id))
-    ) {
-      setDragPanelHeight(undefined);
-    }
-    const { source } = event.operation;
-    const target =
-      !event.canceled && source
-        ? getSwitcherDropTarget(manager, source, event.nativeEvent)
-        : undefined;
-    const restore = () => {
-      for (const row of manager.registry.droppables) {
-        row.data.moveOffset(0);
-      }
-    };
-    if (
-      event.canceled ||
-      !source ||
-      !target ||
-      source.id === target.id ||
-      source.type !== target.type
-    ) {
-      restore();
-      return;
-    }
-    const from = source.data;
-    const to = target.data;
-    const nextGroups = from.mailboxId
-      ? groups.map((group) =>
-          group.id === from.groupId
-            ? {
-                ...group,
-                mailboxes: moveItem(group.mailboxes, from.index, to.index),
-              }
-            : group
-        )
-      : moveItem(groups, from.index, to.index);
-    for (const row of manager.registry.droppables) {
-      row.data.moveOffset("hold");
-    }
-    reorder(nextGroups, restore);
-    setOrderAnnouncement(`${from.label} moved to position ${to.index + 1}.`);
-  };
-
   const reducedMotion = useReducedMotion();
   const switcherMotion = {
     animate: { opacity: 1 },
@@ -1097,8 +830,6 @@ export const MailboxSwitcherDropdown = ({
         }
         setIsOpen(open);
         if (!open) {
-          window.clearTimeout(reorderSnapshotRef.current?.timeout);
-          reorderSnapshotRef.current = null;
           setDraggingTeam(false);
           setDragPanelHeight(undefined);
           setSearchQuery("");
@@ -1121,24 +852,50 @@ export const MailboxSwitcherDropdown = ({
         scroll="viewport"
         side={side}
       >
-        <DragDropProvider<SwitcherDragData>
-          plugins={defaultPreset.plugins.filter(
-            (plugin) => plugin !== Accessibility && plugin !== Cursor
-          )}
-          onDragMove={(_event, manager) => {
-            updateDragPreview(manager);
-          }}
-          onDragOver={(_event, manager) => {
-            updateDragPreview(manager);
-          }}
-          onDragEnd={handleDragEnd}
-          onDragStart={(event, manager) => {
-            const previous = reorderSnapshotRef.current;
-            if (previous) {
-              window.clearTimeout(previous.timeout);
-              reorderSnapshotRef.current = null;
-              previous.restore?.();
+        <ReorderProvider<SwitcherDragData>
+          mode="menu"
+          onDragEnd={() => {
+            dragManagerRef.current = null;
+            setIsDragging(false);
+            setDraggingTeam(false);
+            if (
+              !draggingTeam ||
+              groups.every((group) => collapsedGroupIds.has(group.id))
+            ) {
+              setDragPanelHeight(undefined);
             }
+          }}
+          onReorder={({ data, index, initialIndex }) => {
+            const items = data.mailboxId
+              ? groups.find((group) => group.id === data.groupId)?.mailboxes
+              : groups;
+            if (
+              !items?.[index] ||
+              items[initialIndex]?.id !== (data.mailboxId ?? data.groupId)
+            ) {
+              return;
+            }
+            reorder(
+              data.mailboxId
+                ? groups.map((group) =>
+                    group.id === data.groupId
+                      ? {
+                          ...group,
+                          mailboxes: moveItem(
+                            group.mailboxes,
+                            initialIndex,
+                            index
+                          ),
+                        }
+                      : group
+                  )
+                : moveItem(groups, initialIndex, index)
+            );
+            setOrderAnnouncement(
+              `${data.name} moved to position ${index + 1}.`
+            );
+          }}
+          onDragStart={(event, manager) => {
             dragManagerRef.current = manager;
             setIsDragging(true);
             setDragPanelHeight(listRef.current?.getBoundingClientRect().height);
@@ -1160,6 +917,7 @@ export const MailboxSwitcherDropdown = ({
             </div>
           )}
           <DropdownMenuViewport
+            className="relative"
             data-mailbox-switcher-list
             onKeyDown={handleArrowNavigation}
             ref={listRef}
@@ -1204,7 +962,6 @@ export const MailboxSwitcherDropdown = ({
                           setDragPanelHeight(undefined);
                         }}
                         onToggle={toggleGroup}
-                        settle={settle}
                         sortingTeams={draggingTeam}
                       >
                         {group.mailboxes.length > 0 ? (
@@ -1218,21 +975,16 @@ export const MailboxSwitcherDropdown = ({
                               reconnectingMailboxId === mailbox.id;
 
                             return (
-                              <ReorderRow
+                              <MailboxRow
                                 disabled={
                                   !canReorderMailboxes ||
                                   isCollapsed ||
                                   draggingTeam
                                 }
-                                data={{
-                                  groupId: group.id,
-                                  index: mailboxIndex,
-                                  label:
-                                    mailbox.displayName ?? mailbox.emailAddress,
-                                  mailboxId: mailbox.id,
-                                }}
+                                groupId={group.id}
+                                index={mailboxIndex}
+                                mailbox={mailbox}
                                 key={mailbox.id}
-                                settle={settle}
                               >
                                 {(handleRef) => (
                                   <MailboxMenuItem
@@ -1279,7 +1031,7 @@ export const MailboxSwitcherDropdown = ({
                                     />
                                   </MailboxMenuItem>
                                 )}
-                              </ReorderRow>
+                              </MailboxRow>
                             );
                           })
                         ) : (
@@ -1364,41 +1116,7 @@ export const MailboxSwitcherDropdown = ({
               </div>
             </div>
           )}
-          {isOpen &&
-            createPortal(
-              <DragOverlay<SwitcherDragData, Draggable<SwitcherDragData>>
-                className="pointer-events-none z-50 rounded-md bg-popover shadow-elevation"
-                dropAnimation={null}
-              >
-                {(source) => {
-                  const { data } = source;
-                  const group = groups.find((item) => item.id === data.groupId);
-                  const mailbox = group?.mailboxes.find(
-                    (item) => item.id === data.mailboxId
-                  );
-                  return mailbox ? (
-                    <div
-                      aria-hidden
-                      className="flex min-h-10 items-center py-1 ps-8.5 pe-2.5"
-                    >
-                      <MailboxSummary className="w-full" mailbox={mailbox} />
-                    </div>
-                  ) : (
-                    <div
-                      aria-hidden
-                      className="flex min-h-7 items-center gap-2 px-2.5 py-1 text-caption text-muted-fg"
-                    >
-                      <span className="flex size-4 shrink-0 items-center justify-center">
-                        <Icon size={12} icon={ArrowRight01Icon} />
-                      </span>
-                      <span className="min-w-0 truncate">{group?.name}</span>
-                    </div>
-                  );
-                }}
-              </DragOverlay>,
-              document.body
-            )}
-        </DragDropProvider>
+        </ReorderProvider>
       </DropdownMenuContent>
     </DropdownMenu>
   );
