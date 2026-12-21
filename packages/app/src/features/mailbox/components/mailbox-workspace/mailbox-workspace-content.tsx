@@ -35,8 +35,7 @@ import {
   loadComposeWorkspace,
   loadLabelsWorkspacePanel,
   loadMailboxChat,
-  loadMailActionsWorkspace,
-  loadMailboxOrganizer,
+  loadAutomationsWorkspace,
   loadSnippetWorkspace,
   useWorkspaceModule,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
@@ -121,8 +120,7 @@ const CalendarWorkspace = createWorkspaceComponent(loadCalendarWorkspace);
 const CombinedMailPanels = createWorkspaceComponent(loadCombinedMailPanels);
 const LabelsWorkspacePanel = createWorkspaceComponent(loadLabelsWorkspacePanel);
 const MailboxChat = createWorkspaceComponent(loadMailboxChat);
-const MailboxOrganizer = createWorkspaceComponent(loadMailboxOrganizer);
-const MailActionsWorkspace = createWorkspaceComponent(loadMailActionsWorkspace);
+const AutomationsWorkspace = createWorkspaceComponent(loadAutomationsWorkspace);
 
 type MailboxSidebarGroups = ComponentProps<typeof MailSidebar>["groups"];
 
@@ -1116,32 +1114,7 @@ const MailboxWorkspaceContentInner = ({
       </WorkspaceSection>
     );
   } else if (
-    selectedView === "rules" &&
-    selectedMailboxProvider === "managed"
-  ) {
-    mailboxContent = (
-      <Suspense
-        fallback={
-          <SubviewLoading
-            label="rules"
-            onOpenSidebar={onOpenSidebar}
-            title="Organize mailbox"
-          />
-        }
-      >
-        <WorkspaceSection className="lg:left-0">
-          <MailboxOrganizer
-            canManage={composeMailbox?.grantRole === "manager"}
-            key={selectedMailboxId}
-            mailboxId={selectedMailboxId}
-            onOpenSidebar={onOpenSidebar}
-            searchQuery={searchQuery}
-          />
-        </WorkspaceSection>
-      </Suspense>
-    );
-  } else if (
-    selectedView === "actions" &&
+    (selectedView === "actions" || selectedView === "rules") &&
     (selectedMailboxProvider === "gmail" ||
       selectedMailboxProvider === "managed")
   ) {
@@ -1151,12 +1124,14 @@ const MailboxWorkspaceContentInner = ({
           <SubviewLoading
             label="actions"
             onOpenSidebar={onOpenSidebar}
-            title="Actions"
+            title="Automations"
           />
         }
       >
         <WorkspaceSection className="lg:left-0">
-          <MailActionsWorkspace
+          <AutomationsWorkspace
+            managed={selectedMailboxProvider === "managed"}
+            canManage={composeMailbox?.grantRole === "manager"}
             key={selectedMailboxId}
             mailboxId={selectedMailboxId}
             onOpenSidebar={onOpenSidebar}

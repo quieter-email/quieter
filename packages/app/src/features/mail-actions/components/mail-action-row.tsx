@@ -4,20 +4,32 @@ import {
   Alert02Icon,
   Delete02Icon,
   Edit02Icon,
+  FlashIcon,
   Loading03Icon,
   MoreHorizontalIcon,
   PauseIcon,
+  PencilEdit02Icon,
   PlayIcon,
+  ShieldKeyIcon,
+  TextAlignLeftIcon,
 } from "@hugeicons/core-free-icons";
-import { ActionComposer } from "@quieter/app/features/mail-actions/components/action-composer";
-import { ReviewedActionEditor } from "@quieter/app/features/mail-actions/components/reviewed-action-editor";
+import { AutomationRow } from "@quieter/app/features/mail-actions/components/automation-group";
+import {
+  describeEffect,
+  describeTrigger,
+  getActionBlock,
+  getActionGate,
+} from "@quieter/app/features/mail-actions/domain/action-capabilities";
+import type {
+  MailAction,
+  MailActionList,
+} from "@quieter/app/features/mail-actions/domain/action-capabilities";
 import { describeActionRestrictions } from "@quieter/app/features/mail-actions/domain/action-restrictions";
 import { applyMailboxSearchPatch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
-import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 import {
   AlertDialog,
   AlertDialogCloseButton,
@@ -29,16 +41,6 @@ import {
 } from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@quieter/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -47,7 +49,7 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import { Pill, PillButton } from "@quieter/ui/pill";
+import { Pill } from "@quieter/ui/pill";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -56,8 +58,19 @@ import { useRef, useState } from "react";
 
 import { ActionNotice } from "./action-notice";
 
-export type MailActionList = RouterOutputs["mailAgent"]["list"];
-export type MailAction = MailActionList["actions"][number];
+export const actionModeIcons = {
+  automate: FlashIcon,
+  draft: PencilEdit02Icon,
+  reviewed: ShieldKeyIcon,
+  summarize: TextAlignLeftIcon,
+} satisfies Record<MailAction["mode"], typeof FlashIcon>;
+
+const modeLabels = {
+  automate: "Acts without asking",
+  draft: "Saves reply drafts",
+  reviewed: "Reviewed action",
+  summarize: "Summarizes mail",
+} satisfies Record<MailAction["mode"], string>;
 
 const relativeTime = new Intl.RelativeTimeFormat(undefined, {
   numeric: "auto",
@@ -110,51 +123,20 @@ const useMailActionListUpdate = (mailboxId: string) => {
   };
 };
 
-const ReviewedActionDialog = ({
-  mailboxId,
-  onOpenChange,
-  open,
-}: {
-  mailboxId: string;
-  onOpenChange: (open: boolean) => void;
-  open: boolean;
-}) => (
-  <Dialog onOpenChange={onOpenChange} open={open}>
-    <DialogContent className="@container max-w-2xl">
-      <DialogHeader>
-        <DialogTitle>Reviewed action</DialogTitle>
-        <DialogDescription>
-          This action uses connected accounts or permissions that need review.
-          Changes take effect after you review and activate them.
-        </DialogDescription>
-      </DialogHeader>
-      <DialogBody className="max-h-[70dvh] overflow-y-auto">
-        <ReviewedActionEditor mailboxId={mailboxId} />
-      </DialogBody>
-      <DialogFooter>
-        <DialogCloseButton variant="default">Done</DialogCloseButton>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
-);
-
 const DeleteActionDialog = ({
   action,
   label,
   mailboxId,
   onOpenChange,
-  open,
   version,
 }: {
   action: MailAction;
   label: string;
   mailboxId: string;
   onOpenChange: (open: boolean) => void;
-  open: boolean;
   version: MailAction["version"];
 }) => {
   const { invalidate } = useMailActionListUpdate(mailboxId);
-
   const changed = version !== action.version;
   const remove = useMutation({
     ...orpc.mailAgent.deleteAction.mutationOptions(),
@@ -167,14 +149,13 @@ const DeleteActionDialog = ({
     },
   });
   return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
+    <AlertDialog onOpenChange={onOpenChange} open>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete action?</AlertDialogTitle>
+          <AlertDialogTitle>Delete AI action?</AlertDialogTitle>
           <AlertDialogDescription>
-            “{label}” stops running on new mail. Drafts and results it already
-            created stay in your mailbox. A run already in progress may still
-            finish.
+            “{label}” stops running. Drafts and results it already created stay
+            in your mailbox. A run already in progress may still finish.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ActionNotice
@@ -191,11 +172,7 @@ const DeleteActionDialog = ({
           <Button
             disabled={changed}
             onClick={() => {
-              remove.mutate({
-                actionId: action.id,
-                mailboxId,
-                version,
-              });
+              remove.mutate({ actionId: action.id, mailboxId, version });
             }}
             pending={remove.isPending}
             pendingLabel="Deleting…"
@@ -210,13 +187,69 @@ const DeleteActionDialog = ({
   );
 };
 
-const MailActionStatus = ({
+/** Turning on an action that acts without asking states what it may do. */
+const EnableActionDialog = ({
+  action,
+  changed,
+  label,
+  list,
+  onConfirm,
+  onOpenChange,
+}: {
+  action: MailAction;
+  changed: boolean;
+  label: string;
+  list: MailActionList;
+  onConfirm: () => void;
+  onOpenChange: (open: boolean) => void;
+}) => (
+  <AlertDialog onOpenChange={onOpenChange} open>
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>Turn on “{label}”?</AlertDialogTitle>
+        <AlertDialogDescription>
+          {describeEffect("automate", list)} Its permissions are checked again
+          before it turns on. Each run uses your team’s AI balance.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <Text size="sm" tone="muted">
+        {describeActionRestrictions(action.restrictions)}
+      </Text>
+      <Text size="sm" className="wrap-anywhere">
+        {action.instruction}
+      </Text>
+      <ActionNotice
+        message={
+          changed
+            ? "This action changed. Cancel and check the latest version before turning it on."
+            : null
+        }
+      />
+      <AlertDialogFooter>
+        <AlertDialogCloseButton>Cancel</AlertDialogCloseButton>
+        <Button disabled={changed} onClick={onConfirm} type="button">
+          Turn on
+        </Button>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
+);
+
+const QuietEffect = ({ children }: { children: string }) => (
+  <Text as="span" className="shrink-0" size="caption" tone="muted">
+    {children}
+  </Text>
+);
+
+const MailActionEffect = ({
   action,
   label,
+  list,
   mailboxId,
 }: {
   action: MailAction;
   label: string;
+  list: MailActionList;
   mailboxId: string;
 }) => {
   const navigate = useNavigate();
@@ -230,19 +263,12 @@ const MailActionStatus = ({
     onSettled: invalidate,
   });
   const { status } = action;
-  if (status === null || status.status === "skipped") {
-    return action.enabled ? (
-      <Text as="span" className="shrink-0" size="caption" tone="muted">
-        Waiting for new mail
-      </Text>
-    ) : null;
-  }
-  const openConversation = async () => {
+  const openConversation = async (threadId: string, known: string | null) => {
     try {
-      let messageId = status.messageId ?? null;
+      let messageId = known;
       if (messageId === null) {
         const thread = await queryClient.query(
-          getThreadWithDetailsOptions(mailboxId, status.threadId)
+          getThreadWithDetailsOptions(mailboxId, threadId)
         );
         messageId =
           thread.messages.findLast((message) => !message.draftId)?.id ?? null;
@@ -256,7 +282,7 @@ const MailActionStatus = ({
             mailbox: "inbox",
             mailboxId,
             messageId,
-            threadId: status.threadId,
+            threadId,
             view: "inbox",
             workspace: null,
           }),
@@ -266,26 +292,11 @@ const MailActionStatus = ({
       toastError(error, { boundary: "mail-action-conversation" });
     }
   };
-  if (status.status === "queued" || status.status === "running") {
+
+  if (status?.status === "needs_attention") {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1">
-        <Icon
-          aria-hidden
-          animation="spin"
-          icon={Loading03Icon}
-          size={12}
-          tone="muted"
-        />
-        <Text as="span" size="caption" tone="muted">
-          Running
-        </Text>
-      </span>
-    );
-  }
-  if (status.status === "needs_attention") {
-    return (
-      <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 @md:shrink-0">
-        <Pill size="xs" tone="orange">
+      <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 @2xl:justify-end">
+        <Pill size="xs" title={status.errorMessage ?? undefined} tone="orange">
           <Icon aria-hidden icon={Alert02Icon} size={12} />
           Needs attention
         </Pill>
@@ -310,7 +321,7 @@ const MailActionStatus = ({
         ) : null}
         <Button
           onClick={() => {
-            void openConversation();
+            void openConversation(status.threadId, status.messageId);
           }}
           size="xs"
           type="button"
@@ -321,12 +332,64 @@ const MailActionStatus = ({
       </span>
     );
   }
-  const ran = `Ran ${formatRunTime(status.createdAt)}`;
+  if (action.kind === "reviewed" && action.hasDraft) {
+    return (
+      <Pill size="xs" tone="orange">
+        Review needed
+      </Pill>
+    );
+  }
+  if (!action.enabled) {
+    return <QuietEffect>Paused</QuietEffect>;
+  }
+  const gate = getActionGate(list);
+  if (gate) {
+    return (
+      <QuietEffect>
+        {gate.kind === "balance" ? "Out of balance" : "Unavailable"}
+      </QuietEffect>
+    );
+  }
+  if (getActionBlock(action, list)) {
+    return <QuietEffect>Unavailable here</QuietEffect>;
+  }
+  if (
+    action.trigger.kind === "scheduled" ||
+    action.trigger.kind === "future_event"
+  ) {
+    return <QuietEffect>Can’t run yet</QuietEffect>;
+  }
+  if (status?.status === "queued" || status?.status === "running") {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1">
+        <Icon
+          aria-hidden
+          animation="spin"
+          icon={Loading03Icon}
+          size={12}
+          tone="muted"
+        />
+        <Text as="span" size="caption" tone="muted">
+          Running
+        </Text>
+      </span>
+    );
+  }
+  if (status === null || status.status === "skipped") {
+    return (
+      <QuietEffect>
+        {action.trigger.kind === "manual"
+          ? "Run it from a conversation"
+          : "Waiting for new mail"}
+      </QuietEffect>
+    );
+  }
+  const ran = formatRunTime(status.createdAt);
   return (
     <Button
-      aria-label={`${ran}. View the latest conversation`}
+      aria-label={`Ran ${ran}. View the latest conversation`}
       onClick={() => {
-        void openConversation();
+        void openConversation(status.threadId, status.messageId);
       }}
       size="text"
       title="View the latest conversation"
@@ -340,26 +403,24 @@ const MailActionStatus = ({
 
 export const MailActionRow = ({
   action,
-  automationEnabled,
-  canManage,
+  list,
   mailboxId,
-  onEdited,
+  onEdit,
+  onReview,
 }: {
   action: MailAction;
-  automationEnabled: boolean;
-  canManage: boolean;
+  list: MailActionList;
   mailboxId: string;
-  onEdited: () => void;
+  onEdit: () => void;
+  onReview: () => void;
 }) => {
   const [dialog, setDialog] = useState<
-    { version: MailAction["version"] } | "reviewed" | null
+    | { kind: "delete"; version: MailAction["version"] }
+    | { kind: "enable"; version: MailAction["version"] }
+    | null
   >(null);
-  const [editing, setEditing] = useState<{
-    base: MailAction;
-    focus: "conditions" | "instruction";
-  } | null>(null);
-  const list = useMailActionListUpdate(mailboxId);
-  const { invalidate } = list;
+  const queryClient = useQueryClient();
+  const listUpdate = useMailActionListUpdate(mailboxId);
   const rollbackToggle = useRef<(() => void) | null>(null);
   const toggle = useMutation({
     ...orpc.mailAgent.update.mutationOptions(),
@@ -371,29 +432,35 @@ export const MailActionRow = ({
       rollbackToggle.current =
         input.enabled === undefined
           ? null
-          : list.setEnabled(action, input.enabled);
+          : listUpdate.setEnabled(action, input.enabled);
     },
     onSettled: async () => {
       rollbackToggle.current = null;
-      await invalidate();
+      if (action.kind === "reviewed") {
+        queryClient.removeQueries({
+          queryKey: orpc.mailAgent.get.queryKey({ input: { mailboxId } }),
+          type: "inactive",
+        });
+      }
+      await listUpdate.invalidate();
     },
-  });
-  const update = useMutation({
-    ...orpc.mailAgent.update.mutationOptions(),
-    onError: (error) => {
-      toastError(error, { boundary: "mail-action-update" });
-    },
-    onSettled: invalidate,
   });
   const label = action.title ?? action.instruction;
   const isReviewed = action.kind === "reviewed";
-  const summary = describeActionRestrictions(action.restrictions);
-  const rowBusy = toggle.isPending || update.isPending;
-  const toggleDisabled = rowBusy || (!action.enabled && !automationEnabled);
+  const { canManage } = list;
+  const cannotEnable =
+    getActionGate(list) !== null ||
+    (!isReviewed && getActionBlock(action, list) !== null);
+  const toggleDisabled =
+    !canManage || toggle.isPending || (!action.enabled && cannotEnable);
   const setEnabled = (enabled: boolean) => {
     if (enabled && isReviewed) {
-      // Resuming re-activates the exact reviewed revision with its grants.
-      setDialog("reviewed");
+      // Turning a reviewed action on activates its exact reviewed revision.
+      onReview();
+      return;
+    }
+    if (enabled && action.mode === "automate") {
+      setDialog({ kind: "enable", version: action.version });
       return;
     }
     toggle.mutate({
@@ -403,227 +470,138 @@ export const MailActionRow = ({
       version: action.version,
     });
   };
-  const openEditor = (focus: "conditions" | "instruction") => {
-    if (isReviewed) {
-      setDialog("reviewed");
-    } else {
-      setEditing({ base: action, focus });
-    }
-  };
-
-  if (editing !== null) {
-    const changed = editing.base.version !== action.version;
-    return (
-      // The editor shares the list's Section fill, so a quiet edge marks the
-      // row being edited.
-      <li className="rounded-section ring-1 ring-border">
-        <ActionNotice
-          message={
-            changed && !update.isPending
-              ? "This action changed in another window. Copy your edits, then cancel and reopen the action to see the latest version."
-              : null
-          }
-        />
-        <ActionComposer
-          canDictate={canManage && automationEnabled}
-          canSaveInstruction={automationEnabled || !editing.base.enabled}
-          focus={editing.focus}
-          initialInstruction={editing.base.instruction}
-          initialRestrictions={editing.base.restrictions}
-          mailboxId={mailboxId}
-          mode="edit"
-          onCancel={() => {
-            setEditing(null);
-          }}
-          onSubmit={async ({ instruction, restrictions }) => {
-            const input: RouterInputs["mailAgent"]["update"] = {
-              actionId: action.id,
-              mailboxId,
-              restrictions,
-              version: editing.base.version,
-            };
-            try {
-              await update.mutateAsync(
-                instruction === editing.base.instruction.trim()
-                  ? input
-                  : { ...input, instruction }
-              );
-            } catch {
-              return false;
-            }
-            setEditing(null);
-            onEdited();
-            return false;
-          }}
-          pending={update.isPending}
-          saveBlocked={changed || !canManage}
-        />
-      </li>
-    );
+  const edit = isReviewed ? onReview : onEdit;
+  let editLabel = "Edit";
+  if (isReviewed) {
+    editLabel = action.hasDraft ? "Open review" : "Edit and review";
   }
 
   return (
-    <li
-      aria-busy={action.titlePending || undefined}
-      className="flex min-w-0 items-center gap-4 px-3.5 py-2.5"
-    >
-      <div className="@container min-w-0 flex-1 space-y-0.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <Text
-            as="h3"
-            tone={action.enabled ? "default" : "muted"}
-            size="sm"
-            title={label}
-            truncate
-            weight="normal"
-          >
-            {label}
-          </Text>
-          {isReviewed ? (
-            <Pill className="shrink-0" size="xs" tone="neutral">
-              Reviewed
-            </Pill>
-          ) : null}
-        </div>
-        {action.title === null ? null : (
-          <Text
-            as="p"
-            size="sm"
-            title={action.instruction}
-            tone="muted"
-            truncate
-          >
-            {action.instruction}
-          </Text>
-        )}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pt-1.5 @md:flex-nowrap">
-          {canManage ? (
-            <PillButton
-              aria-label={`${label} runs on ${summary}. Change conditions`}
-              // oxlint-disable-next-line shadcn/no-restyle -- Truncation is layout: a long condition summary must not widen the row.
-              className="max-w-full min-w-0 shrink"
-              onClick={() => {
-                openEditor("conditions");
-              }}
-              size="xs"
-              title={summary}
-              tone="neutral"
+    <>
+      <AutomationRow
+        alignEffect="end"
+        condition={
+          action.trigger.kind === "mail_received"
+            ? describeActionRestrictions(action.restrictions)
+            : describeTrigger(action.trigger)
+        }
+        controls={
+          <>
+            <Switch
+              aria-label={`${action.enabled ? "Pause" : "Turn on"} ${label}`}
+              checked={action.enabled}
+              disabled={toggleDisabled}
+              onCheckedChange={setEnabled}
+              size="sm"
             >
-              <span className="truncate">{summary}</span>
-            </PillButton>
-          ) : (
-            <Pill
-              // oxlint-disable-next-line shadcn/no-restyle -- Truncation is layout: a long condition summary must not widen the row.
-              className="max-w-full min-w-0 shrink"
-              size="xs"
-              title={summary}
-              tone="neutral"
-            >
-              <span className="truncate">{summary}</span>
-            </Pill>
-          )}
-          {(automationEnabled && action.enabled) ||
-          action.status?.status === "needs_attention" ? (
-            <MailActionStatus
-              action={action}
-              label={label}
-              mailboxId={mailboxId}
+              <SwitchThumb />
+            </Switch>
+            {canManage ? (
+              <DropdownMenu>
+                <IconButtonTooltip label="More">
+                  <DropdownMenuTrigger
+                    aria-label={`More for ${label}`}
+                    render={
+                      <Button size="icon-sm" type="button" variant="ghost" />
+                    }
+                  >
+                    <Icon aria-hidden icon={MoreHorizontalIcon} />
+                  </DropdownMenuTrigger>
+                </IconButtonTooltip>
+                <DropdownMenuContent align="end" size="compact">
+                  <DropdownMenuItem
+                    disabled={toggle.isPending}
+                    onSelect={() => {
+                      edit();
+                    }}
+                  >
+                    <Icon aria-hidden icon={Edit02Icon} />
+                    {editLabel}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={toggleDisabled}
+                    onSelect={() => {
+                      setEnabled(!action.enabled);
+                    }}
+                  >
+                    <Icon
+                      aria-hidden
+                      icon={action.enabled ? PauseIcon : PlayIcon}
+                    />
+                    {action.enabled ? "Pause" : "Turn on"}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    disabled={toggle.isPending}
+                    onSelect={() => {
+                      setDialog({ kind: "delete", version: action.version });
+                    }}
+                    tone="destructive"
+                  >
+                    <Icon aria-hidden icon={Delete02Icon} />
+                    Delete
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </>
+        }
+        effect={
+          <MailActionEffect
+            action={action}
+            label={label}
+            list={list}
+            mailboxId={mailboxId}
+          />
+        }
+        leading={
+          <>
+            <Icon
+              aria-hidden
+              icon={actionModeIcons[action.mode]}
+              tone="muted"
             />
-          ) : (
-            <Text as="span" className="shrink-0" size="caption" tone="muted">
-              {action.enabled ? "Automation disabled" : "Paused"}
-            </Text>
-          )}
-        </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        <Switch
-          aria-label={`${action.enabled ? "Pause" : "Turn on"} ${label}`}
-          checked={action.enabled}
-          disabled={!canManage || toggleDisabled}
-          onCheckedChange={setEnabled}
-          size="sm"
-        >
-          <SwitchThumb />
-        </Switch>
-        {canManage ? (
-          <DropdownMenu>
-            <IconButtonTooltip label="More">
-              <DropdownMenuTrigger
-                aria-label={`More for ${label}`}
-                render={
-                  <Button
-                    className="-me-1.75"
-                    size="icon-sm"
-                    type="button"
-                    variant="ghost"
-                  />
-                }
-              >
-                <Icon aria-hidden icon={MoreHorizontalIcon} />
-              </DropdownMenuTrigger>
-            </IconButtonTooltip>
-            <DropdownMenuContent align="end" size="compact">
-              <DropdownMenuItem
-                disabled={rowBusy}
-                onSelect={() => {
-                  openEditor("instruction");
-                }}
-              >
-                <Icon aria-hidden icon={Edit02Icon} />
-                Edit
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={toggleDisabled}
-                onSelect={() => {
-                  setEnabled(!action.enabled);
-                }}
-              >
-                <Icon
-                  aria-hidden
-                  icon={action.enabled ? PauseIcon : PlayIcon}
-                />
-                {action.enabled ? "Pause" : "Resume"}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={rowBusy}
-                onSelect={() => {
-                  setDialog({ version: action.version });
-                }}
-                tone="destructive"
-              >
-                <Icon aria-hidden icon={Delete02Icon} />
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-      </div>
-      {dialog === "reviewed" ? (
-        <ReviewedActionDialog
-          mailboxId={mailboxId}
-          onOpenChange={(open) => {
-            setDialog(open ? "reviewed" : null);
-            if (!open) {
-              void invalidate();
-            }
-          }}
-          open
-        />
-      ) : null}
-      {dialog !== null && dialog !== "reviewed" ? (
+            <span className="sr-only">{modeLabels[action.mode]}</span>
+          </>
+        }
+        name={label}
+        onEdit={canManage ? edit : undefined}
+      />
+      {dialog?.kind === "delete" ? (
         <DeleteActionDialog
           action={action}
           label={label}
           mailboxId={mailboxId}
           onOpenChange={(open) => {
-            setDialog(open ? dialog : null);
+            if (!open) {
+              setDialog(null);
+            }
           }}
-          open
           version={dialog.version}
         />
       ) : null}
-    </li>
+      {dialog?.kind === "enable" ? (
+        <EnableActionDialog
+          action={action}
+          changed={dialog.version !== action.version || toggleDisabled}
+          label={label}
+          list={list}
+          onConfirm={() => {
+            setDialog(null);
+            toggle.mutate({
+              actionId: action.id,
+              enabled: true,
+              mailboxId,
+              version: dialog.version,
+            });
+          }}
+          onOpenChange={(open) => {
+            if (!open) {
+              setDialog(null);
+            }
+          }}
+        />
+      ) : null}
+    </>
   );
 };

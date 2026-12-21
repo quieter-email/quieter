@@ -1,5 +1,6 @@
 "use client";
 
+import { describeTrigger } from "@quieter/app/features/mail-actions/domain/action-capabilities";
 import {
   SettingsCard,
   SettingsInsetRows,
@@ -17,32 +18,6 @@ const operationLabels = {
   read: "Read",
   send: "Send",
   write: "Create or update",
-};
-
-export const getActionsTriggerLabel = (
-  trigger: ActionsRevision["specification"]["trigger"]
-) => {
-  switch (trigger.kind) {
-    case "manual": {
-      return "When you run it on a thread";
-    }
-    case "mail_received": {
-      return "When new mail arrives";
-    }
-    case "scheduled": {
-      const { schedule } = trigger;
-      return schedule.cadence === "daily"
-        ? `Daily at ${schedule.localTime}, ${schedule.timeZone}`
-        : `Every ${schedule.dayOfWeek} at ${schedule.localTime}, ${schedule.timeZone}`;
-    }
-    case "future_event": {
-      return "On an event";
-    }
-    default: {
-      const exhaustive: never = trigger;
-      return exhaustive;
-    }
-  }
 };
 
 export const MailboxActionsReview = ({
@@ -100,7 +75,7 @@ export const MailboxActionsReview = ({
         </div>
         <div className={settingsSurfaceVariants({ variant: "body" })}>
           <SettingsRowText title="When it runs">
-            {getActionsTriggerLabel(specification.trigger)}
+            {describeTrigger(specification.trigger)}
           </SettingsRowText>
           {specification.trigger.kind === "scheduled" ? (
             <p className="text-body-sm text-warning">

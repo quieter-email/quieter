@@ -1,32 +1,17 @@
-"use client";
-
-import type {
-  useMailboxOrganizerState,
-  useMailboxOrganizerController,
-} from "@quieter/app/features/navigation/components/mailbox-organizer-state";
+import type { AutomationFilters } from "@quieter/app/features/mail-actions/components/automation-group";
+import type { RouterOutputs } from "@quieter/orpc";
 
 export type MailboxOrganizerProps = {
   canManage: boolean;
+  filters: AutomationFilters;
   mailboxId: string;
-  onOpenSidebar: () => void;
-  searchQuery: string;
 };
 
-export type PendingRowAction = "backfill" | "delete" | "update";
+export type ManagedRule = RouterOutputs["mail"]["listManagedRules"][number];
 
-export type RuleActionKind = "forward" | "move" | "set-labels" | "set-read";
+export type ManagedRuleBackfills =
+  RouterOutputs["mail"]["listManagedRuleBackfills"];
 
-export type RuleMatchMode = "all" | "any";
+export type ManagedRulePreview = RouterOutputs["mail"]["previewManagedRule"];
 
-export type RuleMoveDestination = "inbox" | "spam" | "trash";
-
-export type MailboxOrganizerState = ReturnType<typeof useMailboxOrganizerState>;
-
-type MailboxOrganizerController = ReturnType<
-  typeof useMailboxOrganizerController
->;
-
-export type MailboxOrganizerContentProps = MailboxOrganizerProps &
-  MailboxOrganizerController & {
-    discardThen: (proceed: () => void) => Promise<void>;
-  };
+export type PendingRowAction = "delete" | "update";

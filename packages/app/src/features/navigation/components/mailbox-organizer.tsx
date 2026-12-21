@@ -1,37 +1,169 @@
 "use client";
 
-import { useUnsavedChangesGuard } from "@quieter/app/components/unsaved-changes-guard";
-import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
-import { useMailboxOrganizerController } from "@quieter/app/features/navigation/components/mailbox-organizer-state";
-import type { MailboxOrganizerProps } from "@quieter/app/features/navigation/components/mailbox-organizer-types";
-import { ManagedMailboxRulesPanel } from "@quieter/app/features/navigation/components/mailbox-rules-panel";
+import { PlusSignIcon } from "@hugeicons/core-free-icons";
+import { AutomationGroup } from "@quieter/app/features/mail-actions/components/automation-group";
+import { useMailboxOrganizerState } from "@quieter/app/features/navigation/components/mailbox-organizer-state";
+import type {
+  MailboxOrganizerProps,
+  ManagedRule,
+} from "@quieter/app/features/navigation/components/mailbox-organizer-types";
+import { ManagedRuleRow } from "@quieter/app/features/navigation/components/mailbox-rules-panel";
+import { Button } from "@quieter/ui/button";
+import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
+import { toast } from "@quieter/ui/toast";
+import { domMax, LazyMotion } from "motion/react";
+import { useMemo, useState } from "react";
 
-export const MailboxOrganizer = (props: MailboxOrganizerProps) => {
-  const controller = useMailboxOrganizerController(props);
-  const { dialog, discardThen } = useUnsavedChangesGuard({
-    dirty: controller.dirty,
-  });
-  return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
-      {dialog}
-      <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8 sm:px-6 sm:py-12">
-        <div>
-          <MailSubviewHeader
-            onOpenSidebar={props.onOpenSidebar}
-            title="Organize mailbox"
-            titleSize="title"
-          />
-          <Text className="mt-2" size="sm" tone="muted">
-            Automatically organize incoming mail with rules that run in order.
-          </Text>
-        </div>
-        <ManagedMailboxRulesPanel
-          {...props}
-          {...controller}
-          discardThen={discardThen}
-        />
+import {
+  createRuleDraft,
+  createRuleDraftFromRule,
+  describeRuleStep,
+  describeRuleCondition,
+} from "./mailbox-rule-draft";
+import type { RuleDraft } from "./mailbox-rule-draft";
+import { MailboxRuleEditor } from "./mailbox-rule-editor";
+
+export const MailboxOrganizer = ({
+  canManage,
+  filters,
+  mailboxId,
+}: MailboxOrganizerProps) => {
+  const state = useMailboxOrganizerState({ canManage, mailboxId });
+  const { labels, rulesQuery } = state;
+  const rules = useMemo(
+    () =>
+      (rulesQuery.data ?? []).map((rule) => {
+        const draft = createRuleDraftFromRule(rule);
+        const searchText =
+          draft === null
+            ? rule.name
+            : [
+                rule.name,
+                ...[draft.main, ...draft.groups].flatMap((group) =>
+                  group.conditions.map((condition) =>
+                    describeRuleCondition(condition, labels)
+                  )
+                ),
+                ...draft.steps.map((step) => describeRuleStep(step, labels)),
+                draft.stopProcessing ? "Stop later rules" : "",
+              ].join(" ");
+        return { draft, rule, searchText };
+      }),
+    [rulesQuery.data, labels]
+  );
+  const [editor, setEditor] = useState<{
+    initialDraft: RuleDraft;
+    key: string;
+    rule: ManagedRule | null;
+  } | null>(null);
+
+  const editRule = (rule: ManagedRule, initialDraft: RuleDraft | null) => {
+    if (initialDraft === null) {
+      toast.error("This rule has conditions that can’t be edited.");
+      return;
+    }
+    setEditor({ initialDraft, key: `${rule.id}:${rule.revision}`, rule });
+  };
+
+  let empty = (
+    <Text className="my-2" size="sm" tone="muted">
+      {canManage
+        ? "No rules yet. Add one to sort new mail automatically."
+        : "No rules yet."}
+    </Text>
+  );
+  if (rulesQuery.isPending) {
+    empty = (
+      <Text className="my-2" size="sm" tone="muted">
+        Loading rules…
+      </Text>
+    );
+  } else if (rulesQuery.isError) {
+    empty = (
+      <div className="flex flex-wrap items-center gap-3 py-2">
+        <Text size="sm" tone="muted">
+          Could not load rules.
+        </Text>
+        <Button
+          onClick={() => void state.invalidateRules()}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Try again
+        </Button>
       </div>
-    </div>
+    );
+  }
+
+  let description = "Rules run in order for the whole mailbox without AI.";
+  if (state.demo) {
+    description =
+      "Rules run in order. They’re saved in this browser and won’t run on demo mail.";
+  } else if (!canManage) {
+    description =
+      "Rules run in order for the whole mailbox. Mailbox managers can change them.";
+  }
+
+  return (
+    <LazyMotion features={domMax}>
+      <AutomationGroup
+        action={
+          canManage ? (
+            <Button
+              onClick={() => {
+                setEditor({
+                  initialDraft: createRuleDraft(),
+                  key: crypto.randomUUID(),
+                  rule: null,
+                });
+              }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              <Icon aria-hidden icon={PlusSignIcon} />
+              New rule
+            </Button>
+          ) : undefined
+        }
+        description={description}
+        empty={empty}
+        filters={filters}
+        getSearchText={({ searchText }) => searchText}
+        isEnabled={({ rule }) => rule.enabled}
+        items={rules}
+        noun="rules"
+        title="Mailbox rules"
+      >
+        {({ rule, draft }, index) => (
+          <ManagedRuleRow
+            backfills={state.backfillQuery.data}
+            draft={draft}
+            index={index}
+            key={rule.id}
+            onEdit={() => {
+              editRule(rule, draft);
+            }}
+            rule={rule}
+            rulesCount={rules.length}
+            state={state}
+          />
+        )}
+      </AutomationGroup>
+      {editor === null ? null : (
+        <MailboxRuleEditor
+          initialDraft={editor.initialDraft}
+          key={editor.key}
+          labels={labels}
+          mailboxId={mailboxId}
+          onClosed={() => {
+            setEditor(null);
+          }}
+          rule={editor.rule}
+        />
+      )}
+    </LazyMotion>
   );
 };

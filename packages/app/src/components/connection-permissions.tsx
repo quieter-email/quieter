@@ -150,6 +150,7 @@ export const ConnectionPermissions = ({
   const [previous, setPrevious] = useState(access);
   const isFullAccess = access.level === "full";
   const mailOnly = access.level === "mail";
+  const automationLabel = mailOnly ? "AI actions" : "Automations";
   const customLevel = mailOnly ? "mail" : "account";
   const initialIds = new Set(initial.map(({ id }) => id));
   const searchText = mailboxSearch.trim().toLowerCase();
@@ -336,8 +337,8 @@ export const ConnectionPermissions = ({
           disabled={isBusy}
           label={
             access.features.actions === "read"
-              ? "Actions (read only)"
-              : "Actions"
+              ? `${automationLabel} (read only)`
+              : automationLabel
           }
           onCheckedChange={(checked) => {
             setFeature("actions", checked);

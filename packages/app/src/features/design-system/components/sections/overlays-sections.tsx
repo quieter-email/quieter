@@ -57,6 +57,12 @@ import {
   DrawerTrigger,
 } from "@quieter/ui/drawer";
 import { Field, FieldLabel } from "@quieter/ui/field";
+import {
+  FullPageDialog,
+  FullPageDialogContent,
+  FullPageDialogTitle,
+  FullPageDialogHeader,
+} from "@quieter/ui/full-page-dialog";
 import { Icon } from "@quieter/ui/icon";
 import { Input } from "@quieter/ui/input";
 import { entranceMotionVariants } from "@quieter/ui/motion";
@@ -80,12 +86,14 @@ import {
 import { SpinnerIcon } from "@quieter/ui/spinner-icon";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
 import { ShowcaseRow } from "../showcase-layout";
 
 export const DialogsShowcase = () => {
+  const workspace = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -108,6 +116,33 @@ export const DialogsShowcase = () => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+      </ShowcaseRow>
+      <ShowcaseRow label="Workspace dialog">
+        <div ref={workspace} className="relative min-h-20 w-full">
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setEditing(true);
+            }}
+          >
+            Open editor
+          </Button>
+          <FullPageDialog open={editing} onOpenChange={setEditing}>
+            <FullPageDialogContent container={workspace}>
+              <FullPageDialogHeader>
+                <FullPageDialogTitle>Edit workspace</FullPageDialogTitle>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setEditing(false);
+                  }}
+                >
+                  Close
+                </Button>
+              </FullPageDialogHeader>
+            </FullPageDialogContent>
+          </FullPageDialog>
+        </div>
       </ShowcaseRow>
       <ShowcaseRow label="Drawer">
         <Drawer>
