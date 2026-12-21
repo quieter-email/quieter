@@ -1,10 +1,12 @@
-import { ORPCError } from "@orpc/server";
+import { call, ORPCError, unlazy } from "@orpc/server";
 import { managedMailboxRuleDefinitionSchema } from "@quieter/mail/mailbox-organization";
 import { buildReplyContext } from "@quieter/mail/message-id";
 import { getMessageWebUrl, MAILBOX_LABELS } from "@quieter/mail/messages";
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 import { z } from "zod";
 
+import type { OrpcContext } from "../context";
+import { mailAgentInputs, quickActionInputs } from "../mail-agent/contracts";
 import { mailInputSchemas } from "../mail/inputs";
 import { parseActionInput } from "./catalog";
 
@@ -289,6 +291,93 @@ const ruleInputSchema = z.object({
   definition: managedMailboxRuleDefinitionSchema,
 });
 
+export const previewSavedAutomationChange = async (
+  action:
+    | "mail.setManagedRuleEnabled"
+    | "mailAgent.activate"
+    | "mailAgent.retry",
+  input: unknown,
+  context: OrpcContext
+) => {
+  const { appRouter } = await import("../routers");
+  const options = { context, signal: context.signal };
+  if (action === "mail.setManagedRuleEnabled") {
+    const { default: mail } = await unlazy(appRouter.mail);
+    const schema = mail.setManagedRuleEnabled["~orpc"].inputSchema;
+    if (!schema) {
+      throw new Error("Missing mailbox rule input schema.");
+    }
+    const scope = schema.parse(input);
+    const rules = await call(
+      mail.listManagedRules,
+      { mailboxId: scope.mailboxId },
+      options
+    );
+    const rule = rules.find(({ id }) => id === scope.ruleId);
+    if (scope.enabled && rule?.disabledReason) {
+      throw new ORPCError("CONFLICT", { message: rule.disabledReason });
+    }
+    if (!rule || rule.revision !== scope.expectedRevision) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "The rule changed. Check mail.listManagedRules before trying again.",
+      });
+    }
+    return {
+      ...scope,
+      definition: managedMailboxRuleDefinitionSchema.parse({
+        ...rule,
+        enabled: scope.enabled,
+      }),
+    };
+  }
+  const { default: agent } = await unlazy(appRouter.mailAgent);
+  if (action === "mailAgent.activate") {
+    const scope = mailAgentInputs.activate.parse(input);
+    const settings = await call(
+      agent.get,
+      { mailboxId: scope.mailboxId },
+      options
+    );
+    const revision = [settings.active, settings.draft].find(
+      (item) => item?.id === scope.revisionId
+    );
+    if (!revision || settings.setting.version !== scope.version) {
+      throw new ORPCError("CONFLICT", {
+        message: "The action changed. Check mailAgent.get before trying again.",
+      });
+    }
+    return {
+      ...scope,
+      capabilities: revision.capabilities,
+      specification: revision.specification,
+    };
+  }
+  const scope = quickActionInputs.retry.parse(input);
+  const { actions } = await call(
+    agent.list,
+    { mailboxId: scope.mailboxId },
+    options
+  );
+  const saved = actions.find(({ id }) => id === scope.actionId);
+  if (saved?.status?.canRetry !== true || saved.status.id !== scope.runId) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "This run cannot be retried. Check mailAgent.list for its latest status.",
+    });
+  }
+  return {
+    ...scope,
+    capabilities: saved.retryTools,
+    instruction: saved.instruction,
+    messageId: saved.status.messageId,
+    restrictions: saved.restrictions,
+    threadId: saved.status.threadId,
+    trigger: saved.trigger,
+    version: saved.version,
+  };
+};
+
 export const getMailChangePolicy = (action: string, input: unknown) => {
   if (action === "mailAgent.run") {
     const { repeatRunId } = z
@@ -298,6 +387,7 @@ export const getMailChangePolicy = (action: string, input: unknown) => {
   }
   if (
     action === "mail.createManagedRule" ||
+    action === "mail.setManagedRuleEnabled" ||
     action === "mail.updateManagedRule" ||
     action === "mail.startManagedRuleBackfill"
   ) {

@@ -710,6 +710,7 @@ export const listManagedRuleBackfills = async (input: {
       .select({
         error: managedMailRuleRun.error,
         id: managedMailRuleRun.id,
+        ruleId: managedMailRuleRun.ruleId,
         ruleName: managedMailRule.name,
       })
       .from(managedMailRuleRun)

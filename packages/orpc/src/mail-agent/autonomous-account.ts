@@ -286,6 +286,22 @@ export const permitsAutomationTool = (
   );
 };
 
+export const getActionPermissions = (
+  access?: McpAccess
+): {
+  canManage: boolean;
+  canRetry: boolean;
+  canRetryReviewed: boolean;
+} => {
+  const catalog = access ? getAccountActionCatalog(access) : undefined;
+  const canRetry = catalog?.has("mailAgent.retry") ?? true;
+  return {
+    canManage: catalog?.has("mailAgent.update") ?? true,
+    canRetry,
+    canRetryReviewed: canRetry && (catalog?.has("mailAgent.run") ?? true),
+  };
+};
+
 export const assertAutomationScope = async (
   automation: Automation,
   access: McpAccess,

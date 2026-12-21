@@ -68,9 +68,9 @@ Structural diagnostics do not echo submitted values or unsupported field names. 
 
 Server consumers must independently authorize the mailbox and exact connected account for the acting user, check connection status and current scopes, and resolve each tool ID against a trusted tool catalog. The catalog must verify that the actual tool effect matches the declared permission; a caller cannot make a sending tool read-only by declaring a read permission. Explicit tool grants, server-side activation consent, and confirmation must remain enforced after edits and at execution time. Instructions and parsed summaries never supply grants. Connector rename or account ordering must not change which `connectionId` is used.
 
-## Mailbox Actions
+## Personal AI actions
 
-Open **Tools → Actions** for a Gmail or managed mailbox. Each person can add quick actions for private summaries and extracting details. Quick actions can prepare reply drafts in private inboxes, with responder access required for managed mailboxes. The draft save rechecks mailbox sharing before writing. In a private inbox where you can reply, you can also ask an Action to send mail, organize messages, set reminders or update a connected app. Existing reviewed actions retain their approved capabilities and review dialog.
+Open **Automations** for a Gmail or managed mailbox. Under **My AI actions**, each person can add quick actions for private summaries and extracting details. Quick actions can prepare reply drafts in private inboxes, with responder access required for managed mailboxes. The draft save rechecks mailbox sharing before writing. In a private inbox where you can reply, you can also ask an action to send mail, organize messages, set reminders or update a connected app. Existing reviewed actions retain their approved capabilities and review dialog.
 
 Onboarding offers optional starter actions for a connected inbox. Selecting them installs the named recipes together with account setup. The recipes already specify their task and conditions, so setup uses no model calls. Actions run only when the inbox has AI access and available usage balance. Summaries appear under the action's name at the top of the original conversation, where only the person who added the action can see them.
 
@@ -82,7 +82,7 @@ The default restriction is all incoming mail. Sender addresses are alternatives.
 
 For example, enter “Forward all mail that has to do with university to bob@example.net.” Saving the instruction enables it for new incoming messages. It leaves existing mail alone. Each matching message goes to the saved address without another confirmation. Forwards include attachments unless you explicitly exclude them. For a reply, the sender's domain must be authenticated and a different Reply-To address stops the send.
 
-Assistant and account-scoped MCP clients use `mailAgent.create` with a fresh `requestId` UUID. Reuse that ID if a response is lost. Use `mailAgent.list` to get the current ID, version, instruction and restrictions. For `mailAgent.update`, supply all those fields (use `actionId` for the ID), the mailbox ID and the desired `enabled` state. Setup and changes require confirmation once. MCP needs access to the selected mailbox and manage, send and delete permissions. Personal context, connected apps and transactional operations require all-mailbox access. The mail-only MCP scope excludes these tools.
+Assistant and authorized MCP clients use `mailAgent.create` with a fresh `requestId` UUID. Reuse that ID if a response is lost. Use `mailAgent.list` to get the current ID, version, instruction and restrictions. For `mailAgent.update`, supply all those fields (use `actionId` for the ID), the mailbox ID and the desired `enabled` state. Setup and changes require confirmation once. Mail-only clients with explicit AI action, send and delete permissions can manage quick actions within their grants. Personal context, connected apps and transactional operations require all-mailbox access. See [Manage automations](mcp.md#manage-automations) for rule and AI action workflows.
 
 When you save an instruction, the server selects the tools it needs and binds them to the revision. The server checks that every send and forward address appears in the instruction. Incoming messages and tool arguments cannot change those recipients. Name the connected service and the destination for an app change. When several accounts match, use an exact account mention. Disconnecting an account pauses dependent Actions.
 
@@ -150,7 +150,7 @@ Deploy workers that understand the optional `automation` field before enabling t
 
 Start the normal app and local Worker with development-stage secrets and an allowed development database. Enable `QUIETER_GMAIL_AI_AUTOMATION_ENABLED` only when using budget-limited development model credentials. Keep the normal local provider-write and Gmail watch-ownership protections enabled.
 
-Open a mailbox's **Tools → Actions**, enter an instruction such as “Summarize incoming mail in two sentences,” and select **Add**. Use **When it runs** to add exact conditions or describe a kind of mail. The row appears immediately, and its title updates when generation finishes. Open **Edit** on a reviewed action to manage its existing revision and confirmations.
+Open **Automations** and select **New AI action**. Under **When**, add exact conditions or describe a kind of mail. Under **Then**, enter an instruction such as “Summarize incoming mail in two sentences.” Select **Enable action**. The row appears immediately, and its title updates when generation finishes. Open **Edit** on a reviewed action to manage its existing revision and confirmations.
 
 Use a private managed-mail fixture instead of a real mailbox for local verification. Ingest fresh synthetic mail after adding the action, then drain action work:
 
