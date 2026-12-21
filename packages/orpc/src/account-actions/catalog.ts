@@ -214,7 +214,10 @@ export const orpcActions = {
       "bulk_delete",
       "Delete a managed mailbox and its mail.",
     ],
-    deleteManagedRule: ["delete", "Delete a managed mailbox rule."],
+    deleteManagedRule: [
+      "automation",
+      "Delete a managed mailbox rule. Removing a stop can let later rules forward mail.",
+    ],
     disconnectMailbox: ["bulk_delete", "Disconnect a Gmail mailbox."],
     dismissGmailUsefulDetail: [
       "write",
@@ -366,8 +369,8 @@ export const orpcActions = {
     setManagedImapEnabled: "internal",
     setManagedMailboxPreference: "internal",
     setManagedRuleEnabled: [
-      "mail_change",
-      "Pause or enable a mailbox rule using its current revision from mail.listManagedRules. Enabling can resume forwarding or moving new mail.",
+      "automation",
+      "Pause or enable a mailbox rule using its current revision from mail.listManagedRules. Pausing a stop or enabling forwarding can change who receives new mail.",
     ],
     startGmailConnection: [
       "write",
@@ -405,7 +408,10 @@ export const orpcActions = {
       "write",
       "Edit a managed mailbox's address or settings.",
     ],
-    updateManagedRule: ["mail_change", "Edit a managed mailbox rule."],
+    updateManagedRule: [
+      "automation",
+      "Edit a managed mailbox rule and review how it affects later rules.",
+    ],
     updateMessageLabels: [
       "mail_change",
       "Add or remove labels on a message. Use applyChanges for moves to Trash.",

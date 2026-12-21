@@ -32,6 +32,7 @@ import {
   movesMailToSpam,
   managedRuleBackfillPreviewSchema,
   prepareMailInput,
+  previewManagedRuleChange,
   previewPreparedMailInput,
   previewSavedAutomationChange,
   serializeMailAttachment,
@@ -561,7 +562,7 @@ export const createAccountActionRunner = (
         );
       }
       let preparedReview = parsed;
-      const context =
+      let context =
         typeof options.context === "function"
           ? options.context()
           : options.context;
@@ -580,7 +581,25 @@ export const createAccountActionRunner = (
         approvalPayload = details;
       }
       if (
+        args.action === "mail.deleteManagedRule" ||
+        args.action === "mail.reorderManagedRules" ||
         args.action === "mail.setManagedRuleEnabled" ||
+        args.action === "mail.updateManagedRule"
+      ) {
+        const details = await previewManagedRuleChange(
+          args.action,
+          parsed,
+          context
+        );
+        context = {
+          ...context,
+          reviewedRuleSetRevision: details.ruleSetRevision,
+        };
+        preview = details;
+        approvalPayload = details;
+        preparedReview = details;
+      }
+      if (
         args.action === "mailAgent.activate" ||
         args.action === "mailAgent.retry"
       ) {

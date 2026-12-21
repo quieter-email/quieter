@@ -757,7 +757,17 @@ const StepsSection = ({
                   </SelectTrigger>
                   <SelectContent>
                     {ruleStepKinds.map(([value, label]) => (
-                      <SelectItem key={value} value={value}>
+                      <SelectItem
+                        disabled={
+                          (value === "set-read" || value === "move") &&
+                          draft.steps.some(
+                            (other) =>
+                              other.id !== step.id && other.kind === value
+                          )
+                        }
+                        key={value}
+                        value={value}
+                      >
                         {label}
                       </SelectItem>
                     ))}

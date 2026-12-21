@@ -18,6 +18,7 @@ export type OrpcContext = {
   headers: Headers;
   mcpAccess?: McpAccess;
   mcpUser?: { email: string; id: string; name: string };
+  reviewedRuleSetRevision?: string;
   scheduleBackgroundTask?: (task: Promise<unknown>) => void;
   signal?: AbortSignal;
 } & RequestHeadersPluginContext &

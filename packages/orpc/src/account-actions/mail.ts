@@ -8,6 +8,10 @@ import { z } from "zod";
 import type { OrpcContext } from "../context";
 import { mailAgentInputs, quickActionInputs } from "../mail-agent/contracts";
 import { mailInputSchemas } from "../mail/inputs";
+import {
+  orderManagedRules,
+  getManagedRuleSetRevision,
+} from "../managed-mail/rules/snapshot";
 import { parseActionInput } from "./catalog";
 
 export const listThreadsInputSchema = mailInputSchemas.listThreads.extend({
@@ -291,46 +295,80 @@ const ruleInputSchema = z.object({
   definition: managedMailboxRuleDefinitionSchema,
 });
 
-export const previewSavedAutomationChange = async (
+export const previewManagedRuleChange = async (
   action:
+    | "mail.deleteManagedRule"
+    | "mail.reorderManagedRules"
     | "mail.setManagedRuleEnabled"
-    | "mailAgent.activate"
-    | "mailAgent.retry",
+    | "mail.updateManagedRule",
+  input: unknown,
+  context: OrpcContext
+) => {
+  const { appRouter } = await import("../routers");
+  const { default: mail } = await unlazy(appRouter.mail);
+  const procedure = {
+    "mail.deleteManagedRule": mail.deleteManagedRule,
+    "mail.reorderManagedRules": mail.reorderManagedRules,
+    "mail.setManagedRuleEnabled": mail.setManagedRuleEnabled,
+    "mail.updateManagedRule": mail.updateManagedRule,
+  }[action];
+  const schema = procedure["~orpc"].inputSchema;
+  if (!schema) {
+    throw new Error("Missing mailbox rule input schema.");
+  }
+  const scope = schema.parse(input);
+  const current = await call(
+    mail.listManagedRules,
+    { mailboxId: scope.mailboxId },
+    { context, signal: context.signal }
+  );
+  const ruleSetRevision = getManagedRuleSetRevision(current);
+  const rules = current.map((rule, index) => ({
+    ...managedMailboxRuleDefinitionSchema.parse(rule),
+    id: rule.id,
+    previousPosition: index + 1,
+    revision: rule.revision,
+  }));
+  if ("ruleIds" in scope) {
+    return {
+      ...scope,
+      ruleSetRevision,
+      rules: orderManagedRules(rules, scope.ruleIds).map((rule, index) => ({
+        ...rule,
+        position: index + 1,
+      })),
+    };
+  }
+  const selected = current.find((rule) => rule.id === scope.ruleId);
+  if (!selected || selected.revision !== scope.expectedRevision) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "The rule changed. Check mail.listManagedRules before trying again.",
+    });
+  }
+  if ("enabled" in scope && scope.enabled === true && selected.disabledReason) {
+    throw new ORPCError("CONFLICT", { message: selected.disabledReason });
+  }
+  return {
+    ...scope,
+    currentRules: rules,
+    ruleSetRevision,
+    ...("enabled" in scope && {
+      definition: managedMailboxRuleDefinitionSchema.parse({
+        ...selected,
+        enabled: scope.enabled,
+      }),
+    }),
+  };
+};
+
+export const previewSavedAutomationChange = async (
+  action: "mailAgent.activate" | "mailAgent.retry",
   input: unknown,
   context: OrpcContext
 ) => {
   const { appRouter } = await import("../routers");
   const options = { context, signal: context.signal };
-  if (action === "mail.setManagedRuleEnabled") {
-    const { default: mail } = await unlazy(appRouter.mail);
-    const schema = mail.setManagedRuleEnabled["~orpc"].inputSchema;
-    if (!schema) {
-      throw new Error("Missing mailbox rule input schema.");
-    }
-    const scope = schema.parse(input);
-    const rules = await call(
-      mail.listManagedRules,
-      { mailboxId: scope.mailboxId },
-      options
-    );
-    const rule = rules.find(({ id }) => id === scope.ruleId);
-    if (scope.enabled && rule?.disabledReason) {
-      throw new ORPCError("CONFLICT", { message: rule.disabledReason });
-    }
-    if (!rule || rule.revision !== scope.expectedRevision) {
-      throw new ORPCError("CONFLICT", {
-        message:
-          "The rule changed. Check mail.listManagedRules before trying again.",
-      });
-    }
-    return {
-      ...scope,
-      definition: managedMailboxRuleDefinitionSchema.parse({
-        ...rule,
-        enabled: scope.enabled,
-      }),
-    };
-  }
   const { default: agent } = await unlazy(appRouter.mailAgent);
   if (action === "mailAgent.activate") {
     const scope = mailAgentInputs.activate.parse(input);
@@ -387,8 +425,6 @@ export const getMailChangePolicy = (action: string, input: unknown) => {
   }
   if (
     action === "mail.createManagedRule" ||
-    action === "mail.setManagedRuleEnabled" ||
-    action === "mail.updateManagedRule" ||
     action === "mail.startManagedRuleBackfill"
   ) {
     const { definition } = ruleInputSchema.parse(input);

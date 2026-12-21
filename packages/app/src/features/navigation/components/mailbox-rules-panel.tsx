@@ -133,7 +133,9 @@ export const ManagedRuleRow = ({
     (job) => job.status === "pending" || job.status === "running"
   );
   const needsAttention =
-    rule.disabledReason !== null || jobs[0]?.status === "failed";
+    rule.disabledReason !== null ||
+    failures.length > 0 ||
+    jobs[0]?.status === "failed";
   const openDialog = (next: NonNullable<RowDialog>) => {
     setDialog(next);
     setDialogOpen(true);
