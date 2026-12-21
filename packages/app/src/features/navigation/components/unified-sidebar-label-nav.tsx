@@ -191,14 +191,14 @@ export const UnifiedSidebarLabelNav = ({
         ? [
             {
               key: `${mailbox.id}:rules`,
-              label: `${mailbox.grantRole === "manager" ? "Manage" : "About"} rules for ${mailbox.emailAddress}`,
+              label: `Automations for ${mailbox.emailAddress}`,
               patch: {
                 chatId: mailbox.id === mailboxId ? undefined : null,
                 mailbox: "inbox" as const,
                 mailboxId: mailbox.id,
                 messageId: null,
                 threadId: null,
-                view: "rules" as const,
+                view: "actions" as const,
                 workspace: null,
               },
             },

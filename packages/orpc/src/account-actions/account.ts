@@ -32,7 +32,9 @@ import {
   movesMailToSpam,
   managedRuleBackfillPreviewSchema,
   prepareMailInput,
+  previewManagedRuleChange,
   previewPreparedMailInput,
+  previewSavedAutomationChange,
   serializeMailAttachment,
   withMailLinks,
 } from "./mail";
@@ -100,6 +102,9 @@ const unrestrictedMailboxActions = new Set([
   "ai.memories",
   "chat.reply",
   "mail.createUpdateConnection",
+  "mailAgent.activate",
+  "mailAgent.review",
+  "mailAgent.run",
   "mailDomains.remove",
   "onboarding.complete",
   "organization.listMailRecipientSuppressions",
@@ -122,10 +127,14 @@ const accountOnlyDomains = new Set([
 ]);
 const changesMailAutomation = new Set([
   "mail.createManagedRule",
+  "mail.deleteManagedRule",
+  "mail.reorderManagedRules",
+  "mail.setManagedRuleEnabled",
   "mail.startManagedRuleBackfill",
   "mail.updateManagedRule",
   "mailAgent.activate",
   "mailAgent.create",
+  "mailAgent.retry",
   "mailAgent.run",
   "mailAgent.update",
 ]);
@@ -142,6 +151,12 @@ const permitsMcpAction = (
     return true;
   }
   const { mailboxes, permissions, features } = access;
+  if (mailboxes.kind !== "all" && unrestrictedMailboxActions.has(action)) {
+    return false;
+  }
+  if (domain === "mailAgent" && policy === "delete" && !permissions.delete) {
+    return false;
+  }
   if (
     (changesMailAutomation.has(action) || action === "chat.reply") &&
     (!permissions.delete || !permissions.send)
@@ -168,6 +183,8 @@ const permitsMcpAction = (
       // Reviewed and manual runs can use connected tools outside the mail Action planner.
       return (
         action === "mailAgent.create" ||
+        action === "mailAgent.deleteAction" ||
+        action === "mailAgent.retry" ||
         action === "mailAgent.update" ||
         action === "mailAgent.pause" ||
         (access.level !== "mail" &&
@@ -190,9 +207,6 @@ const permitsMcpAction = (
   }
   if (domain === "billing" || domain === "organizationMailUsage") {
     return permissions.billing;
-  }
-  if (mailboxes.kind !== "all" && unrestrictedMailboxActions.has(action)) {
-    return false;
   }
   if (
     action === "chat.reply" &&
@@ -228,6 +242,10 @@ const permitsMcpAction = (
 const actionInputOverrides = new Map<string, z.ZodObject>([
   ["mail.listThreads", listThreadsInputSchema],
   ["mailAgent.create", quickActionInputs.create.required({ requestId: true })],
+  [
+    "mailAgent.deleteAction",
+    quickActionInputs.deleteAction.extend({ actionId: z.uuid() }),
+  ],
   [
     "mailAgent.update",
     quickActionInputs.update.extend({ actionId: z.uuid() }).required(),
@@ -267,11 +285,14 @@ const toolsByPolicy = {
 } satisfies Record<ActionPolicy, string>;
 
 const searchAliases = new Map([
+  ["actions", "action"],
   ["archive", "done"],
   ["attachments", "attachment"],
+  ["automations", "automation"],
   ["delete", "trash"],
   ["email", "mail"],
   ["emails", "mail"],
+  ["rules", "rule"],
   ["star", "importance"],
 ]);
 const searchStopWords = new Set([
@@ -541,7 +562,7 @@ export const createAccountActionRunner = (
         );
       }
       let preparedReview = parsed;
-      const context =
+      let context =
         typeof options.context === "function"
           ? options.context()
           : options.context;
@@ -558,6 +579,38 @@ export const createAccountActionRunner = (
         preview = details;
         preparedReview = details;
         approvalPayload = details;
+      }
+      if (
+        args.action === "mail.deleteManagedRule" ||
+        args.action === "mail.reorderManagedRules" ||
+        args.action === "mail.setManagedRuleEnabled" ||
+        args.action === "mail.updateManagedRule"
+      ) {
+        const details = await previewManagedRuleChange(
+          args.action,
+          parsed,
+          context
+        );
+        context = {
+          ...context,
+          reviewedRuleSetRevision: details.ruleSetRevision,
+        };
+        preview = details;
+        approvalPayload = details;
+        preparedReview = details;
+      }
+      if (
+        args.action === "mailAgent.activate" ||
+        args.action === "mailAgent.retry"
+      ) {
+        preview = await previewSavedAutomationChange(
+          args.action,
+          parsed,
+          context
+        );
+        approvalPayload = preview;
+        preparedReview = preview;
+        parsed = preview;
       }
       if (args.action === "mail.startManagedRuleBackfill") {
         const scope = backfillScopeSchema.parse(parsed);
@@ -927,6 +980,11 @@ export const registerAccountActionTools = (
           const tokens = new Set(
             actionWords(`${entry.action} ${entry.description}`)
           );
+          if (entry.domain === "mailAgent") {
+            tokens.add("automation").add("ai").add("action");
+          } else if (entry.action.includes("ManagedRule")) {
+            tokens.add("automation").add("rule");
+          }
           let score = 0;
           for (const word of words) {
             const alias = searchAliases.get(word);
@@ -941,7 +999,11 @@ export const registerAccountActionTools = (
         })
         .filter(({ score }) => words.length === 0 || score > 0)
         .toSorted((left, right) => right.score - left.score);
-      const actions = (words.length === 0 ? matches : matches.slice(0, 20)).map(
+      const allMatches =
+        words.length === 0 ||
+        (words.length === 1 &&
+          (words[0] === "automations" || words[0] === "automation"));
+      const actions = (allMatches ? matches : matches.slice(0, 20)).map(
         ({ entry }) => entry
       );
       return toResult({

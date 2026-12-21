@@ -10,7 +10,6 @@ import {
   FlashIcon,
   NoteEditIcon,
   SlidersHorizontalIcon,
-  Sorting05Icon,
 } from "@hugeicons/core-free-icons";
 import { LoadingState } from "@quieter/app/components/loading-page";
 import { useWorkspacePreference } from "@quieter/app/features/console/domain/workspace-preference";
@@ -21,8 +20,7 @@ import {
 } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import { KEYBOARD_SHORTCUTS } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
 import {
-  loadMailActionsWorkspace,
-  loadMailboxOrganizer,
+  loadAutomationsWorkspace,
   loadSnippetWorkspace,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
@@ -47,6 +45,7 @@ import {
   warmComposeDestination,
 } from "@quieter/app/lib/background-prefetch";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
+import { managedRulesQueryOptions } from "@quieter/app/lib/managed-mailbox-organization-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import type { MailboxCapabilities } from "@quieter/mail/data-plane";
@@ -254,9 +253,12 @@ const SidebarInboxSection = ({
     });
   };
   const preloadActions = () => {
-    void loadMailActionsWorkspace();
+    void loadAutomationsWorkspace();
     if (selectedMailboxId !== null && preview === null) {
       void Promise.allSettled([
+        selectedMailboxProvider === "managed"
+          ? queryClient.query(managedRulesQueryOptions(selectedMailboxId))
+          : undefined,
         queryClient.query(
           orpc.mailAgent.list.queryOptions({
             input: { mailboxId: selectedMailboxId },
@@ -272,6 +274,9 @@ const SidebarInboxSection = ({
     onComposeNewMail();
     onRequestClose?.();
   };
+  const automationsActive =
+    !isSnippetMailbox &&
+    (selectedView === "actions" || selectedView === "rules");
   const toolItems = [
     {
       content: (
@@ -301,38 +306,6 @@ const SidebarInboxSection = ({
       id: "snippets",
       label: "Snippets",
     },
-    ...(!allInboxesActive && selectedMailboxProvider === "managed"
-      ? [
-          {
-            content: (
-              <SidebarMailboxNavItem
-                active={selectedView === "rules"}
-                aria-current={selectedView === "rules" ? "page" : undefined}
-                entry={{ icon: Sorting05Icon, label: "Organize mailbox" }}
-                mailboxSearch={{
-                  mailbox: "inbox",
-                  mailboxId: selectedMailboxId,
-                  messageId: null,
-                  threadId: null,
-                  view: "rules",
-                  workspace: null,
-                }}
-                onClick={onRequestClose}
-                onFocus={() => void loadMailboxOrganizer()}
-                onMouseEnter={() => void loadMailboxOrganizer()}
-                onPointerDown={() => void loadMailboxOrganizer()}
-                type="button"
-                variant="ghost"
-              >
-                Organize mailbox
-              </SidebarMailboxNavItem>
-            ),
-            icon: Sorting05Icon,
-            id: "rules",
-            label: "Organize mailbox",
-          },
-        ]
-      : []),
     ...(!allInboxesActive &&
     (selectedMailboxProvider === "gmail" ||
       selectedMailboxProvider === "managed")
@@ -340,13 +313,9 @@ const SidebarInboxSection = ({
           {
             content: (
               <SidebarMailboxNavItem
-                active={selectedView === "actions" && !isSnippetMailbox}
-                aria-current={
-                  selectedView === "actions" && !isSnippetMailbox
-                    ? "page"
-                    : undefined
-                }
-                entry={{ icon: FlashIcon, label: "Actions" }}
+                active={automationsActive}
+                aria-current={automationsActive ? "page" : undefined}
+                entry={{ icon: FlashIcon, label: "Automations" }}
                 mailboxSearch={{
                   mailbox: "inbox",
                   mailboxId: selectedMailboxId,
@@ -362,12 +331,12 @@ const SidebarInboxSection = ({
                 type="button"
                 variant="ghost"
               >
-                Actions
+                Automations
               </SidebarMailboxNavItem>
             ),
             icon: FlashIcon,
             id: "actions",
-            label: "Actions",
+            label: "Automations",
           },
         ]
       : []),

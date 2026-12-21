@@ -15,7 +15,7 @@ The app’s OAuth request sets the initial selection. Review it when connecting 
 
 **Full account access** grants all present and future connected-app permissions across all current and future mailboxes, even if the app initially requested only mail. Choose it only for apps you trust. To limit access, change individual checkboxes. Team-wide transactional tools require account access and all current and future mailboxes.
 
-To let an app create forwarding Actions, enable **Actions**, **Send mail**, and **Delete mail**. You can grant **Calendar** separately to let the app view and change events. Confirm the trigger and destination during setup. Saved Actions keep running after you disconnect the app. Manage them in **Actions**.
+To let an app create forwarding automations, enable **Automations** (**AI actions** for mail-only apps), **Send mail**, and **Delete mail**. You can grant **Calendar** separately to let the app view and change events. Confirm the trigger and destination during setup. Saved automations keep running after you disconnect the app. Manage them in **Automations**.
 
 ## Find and run actions
 
@@ -24,6 +24,22 @@ Call `quieter_find_actions` to list domains. Pass a domain or a query to narrow 
 Use `mail.listMailboxes` to get the `mailboxId`. The `mail.listThreads` action defaults to the inbox. Use `category: "all"` for a broader search. Use `category: "trash"` or `category: "spam"` to search those folders. Open full messages with `mail.getThread`. Share the returned `webUrl` so the user can open a message in Quieter.
 
 The resource `quieter://guide/workflows` and prompt `quieter-workflows` provide agent guidance for links, drafts, and approvals. Clients that only support tools can get the same guide from `quieter_find_actions`.
+
+## Manage automations
+
+Call `quieter_find_actions({"query":"automations"})` to see which operations your connection permits. Include the selected `mailboxId` in every request. Use the tool listed for each operation. If a change requires `quieter_sensitive_change`, preview it there and show the trigger, effects and recipients before repeating the unchanged request with the returned authorization.
+
+**Mailbox rules** run in order for everyone in a managed mailbox, without using AI. They require account access. Only mailbox managers can change rules or apply them to existing mail.
+
+- Use `mail.listManagedRules` for the ordered list and revision of each rule. Preview a definition with `mail.previewManagedRule`. Save it with `mail.createManagedRule` or `mail.updateManagedRule`.
+- Use the current `revision` as `expectedRevision` when editing, pausing or enabling (`mail.setManagedRuleEnabled`), or deleting (`mail.deleteManagedRule`). Use the complete ordered list of IDs with `mail.reorderManagedRules`.
+- To apply an enabled rule to existing messages, use `mail.previewManagedRuleBackfill` and review the match count and possible forwards. Start the job with `mail.startManagedRuleBackfill`. Check `mail.listManagedRuleBackfills` or `mail.getManagedRuleBackfill`. Cancel active work with `mail.cancelManagedRuleBackfill`. To resume failed work, pass its `retryBackfillId` to both preview and start.
+
+**AI actions** belong to the user who created them. Check `mailAgent.list` for availability and current versions. Creation and runs normally require Pro and available usage balance.
+
+- For new mail, use `mailAgent.create` with a fresh `requestId` UUID. Reuse it if the response is lost. For `mailAgent.update`, include the action ID, version, instruction, restrictions and desired enabled state. Delete a quick action with `mailAgent.deleteAction`.
+- Reviewing, activating or running an action with connected tools requires account management, calendar management and access to all mailboxes. For reviewed actions, use `mailAgent.get` and `mailAgent.review`. Check permissions and assumptions before `mailAgent.activate`. Use `mailAgent.discardReview` to keep the active revision, `mailAgent.pause` to pause it or `mailAgent.remove` to clear both revisions.
+- Use `mailAgent.run` for a manual action. Reuse the same `invocationId` on retries. Check `mailAgent.history` or `mailAgent.threadResults` for results. Use `mailAgent.retry` only when `mailAgent.list` returns `status.canRetry`. Pass `status.id` as `runId`.
 
 ## Run an assistant when new mail arrives
 

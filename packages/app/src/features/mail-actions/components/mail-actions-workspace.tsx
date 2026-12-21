@@ -1,18 +1,29 @@
 "use client";
 
+import { Add01Icon } from "@hugeicons/core-free-icons";
 import { LoadingState } from "@quieter/app/components/loading-page";
-import { ActionComposer } from "@quieter/app/features/mail-actions/components/action-composer";
+import { ActionEditorDialog } from "@quieter/app/features/mail-actions/components/action-composer";
+import type { ActionEditorTarget } from "@quieter/app/features/mail-actions/components/action-composer";
+import { AutomationGroup } from "@quieter/app/features/mail-actions/components/automation-group";
+import type { AutomationFilters } from "@quieter/app/features/mail-actions/components/automation-group";
 import { MailActionRow } from "@quieter/app/features/mail-actions/components/mail-action-row";
-import type { MailActionList } from "@quieter/app/features/mail-actions/components/mail-action-row";
-import { ALL_MAIL_RESTRICTIONS } from "@quieter/app/features/mail-actions/domain/action-restrictions";
-import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
-import { toastError } from "@quieter/app/lib/error-toast";
+import { ReviewedActionDialog } from "@quieter/app/features/mail-actions/components/reviewed-action-editor";
+import {
+  describeTrigger,
+  getActionGate,
+  summaryOnlyReason,
+} from "@quieter/app/features/mail-actions/domain/action-capabilities";
+import type { MailActionList } from "@quieter/app/features/mail-actions/domain/action-capabilities";
+import { describeActionRestrictions } from "@quieter/app/features/mail-actions/domain/action-restrictions";
 import { orpc } from "@quieter/app/lib/orpc";
 import { isManagedSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import { Button } from "@quieter/ui/button";
+import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
-import { WorkspaceHeader } from "@quieter/ui/workspace-section";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { actionAccessLost, ActionNotice } from "./action-notice";
 
@@ -20,31 +31,40 @@ const TITLE_POLL_MS = 2000;
 const TITLE_POLL_WINDOW_MS = 60_000;
 const RUN_POLL_MS = 5000;
 
+// The demo inbox lets people try the editor without saving or running.
+const sandboxList: MailActionList = {
+  actions: [],
+  automationEnabled: false,
+  availability: {
+    allowed: false,
+    message: "AI automation is disabled in this environment.",
+    reason: "environment_disabled",
+  },
+  canManage: true,
+  canSaveDraft: true,
+  shared: false,
+};
+
 export const MailActionsWorkspace = ({
+  filters,
   mailboxId,
-  onOpenSidebar,
 }: {
+  filters: AutomationFilters;
   mailboxId: string;
-  onOpenSidebar: () => void;
 }) => {
   const queryClient = useQueryClient();
+  const returnTo = useLocation({ select: (location) => location.href });
   // Titles arrive shortly after a save; poll only for a bounded window.
   const titlePollUntil = useRef<number | null>(null);
-  const [createdId, setCreatedId] = useState<string | null>(null);
-  // A retry of the same failed Add reuses its id so the server can dedupe a
-  // save whose response was lost.
-  const pendingCreate = useRef<{ key: string; requestId: string } | null>(null);
+  const [editor, setEditor] = useState<ActionEditorTarget | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const listOptions = orpc.mailAgent.list.queryOptions({
     input: { mailboxId },
   });
   const query = useQuery({
     ...listOptions,
     ...(isManagedSandboxMailboxId(mailboxId) && {
-      queryFn: () => ({
-        actions: [],
-        automationEnabled: false,
-        canManage: true,
-      }),
+      queryFn: () => sandboxList,
     }),
     refetchInterval: ({ state }) => {
       const actions = state.data?.actions ?? [];
@@ -64,135 +84,157 @@ export const MailActionsWorkspace = ({
         : false;
     },
   });
-  const extendTitlePolling = () => {
-    titlePollUntil.current = Date.now() + TITLE_POLL_WINDOW_MS;
-  };
-  const create = useMutation({
-    ...orpc.mailAgent.create.mutationOptions(),
-    onError: (error) => {
-      toastError(error, { boundary: "mail-action-create" });
-    },
-    onSettled: async () => {
-      await queryClient.invalidateQueries({ queryKey: listOptions.queryKey });
-    },
-    onSuccess: ({ id }) => {
-      extendTitlePolling();
-      setCreatedId(id);
-    },
-  });
-  const data: MailActionList | undefined = query.data;
-  const canManage = data?.canManage ?? false;
-  const automationEnabled = data?.automationEnabled !== false;
-  const created = data?.actions.find((action) => action.id === createdId);
-  const actions = created
-    ? [created, ...(data?.actions ?? []).filter((action) => action !== created)]
-    : (data?.actions ?? []);
-
+  const list = query.data;
   const retry = () => {
     void query.refetch();
   };
-  let content;
+  const loadFailed = query.isLoadingError || actionAccessLost(query.error);
+
+  let description =
+    "Summaries, reply drafts, and actions that run on new mail.";
+  let action: ReactNode = null;
+  if (list && !loadFailed) {
+    const gate = getActionGate(list);
+    const summaryOnly = summaryOnlyReason(list);
+    if (!list.canManage) {
+      description = "Only people who manage this inbox can change these.";
+    } else if (gate) {
+      description = gate.message;
+    } else if (summaryOnly) {
+      description = `You can summarize mail and extract details here. ${summaryOnly}`;
+    } else {
+      description =
+        "Only you manage these. Each run uses your team’s AI balance.";
+    }
+    if (list.canManage && (gate?.kind === "plan" || gate?.kind === "balance")) {
+      action = (
+        <Button
+          nativeButton={false}
+          render={
+            <Link search={{ from: returnTo, tab: "billing" }} to="/settings" />
+          }
+          size="sm"
+          variant="secondary"
+        >
+          {gate.kind === "plan" ? "View plans" : "View usage"}
+        </Button>
+      );
+    } else if (list.canManage) {
+      action = (
+        <Button
+          onClick={() => {
+            setEditor({ kind: "add" });
+          }}
+          size="sm"
+          type="button"
+          variant={list.actions.length === 0 && !gate ? "default" : "secondary"}
+        >
+          <Icon aria-hidden icon={Add01Icon} />
+          New AI action
+        </Button>
+      );
+    }
+  }
+
+  let empty: ReactNode;
   if (query.isPending) {
-    content = <LoadingState label="Loading actions" />;
-  } else if (query.isLoadingError || actionAccessLost(query.error)) {
-    content = (
+    empty = <LoadingState label="Loading AI actions" />;
+  } else if (loadFailed) {
+    empty = (
       <ActionNotice
-        message="Could not load actions."
+        message="Could not load AI actions."
         onRetry={retry}
         pending={query.isFetching}
       />
     );
   } else {
-    content = (
-      <div className="space-y-2">
-        <ActionNotice
-          message={
-            query.isRefetchError
-              ? "Could not refresh actions. Showing the last saved list."
-              : null
-          }
-          onRetry={retry}
-          pending={query.isFetching}
-        />
-        {!automationEnabled && (
-          <Text as="p" className="mx-3.5 my-2" size="sm" tone="muted">
-            Automation is disabled. You can try the editor, but you can’t add or
-            run actions here.
-          </Text>
-        )}
-        {canManage ? (
-          <ActionComposer
-            canDictate={automationEnabled}
-            canSaveInstruction={automationEnabled}
-            initialRestrictions={ALL_MAIL_RESTRICTIONS}
-            mailboxId={mailboxId}
-            mode="add"
-            onSubmit={async ({ instruction, restrictions }) => {
-              const key = JSON.stringify([
-                mailboxId,
-                instruction,
-                restrictions,
-              ]);
-              if (pendingCreate.current?.key !== key) {
-                pendingCreate.current = { key, requestId: crypto.randomUUID() };
-              }
-              try {
-                await create.mutateAsync({
-                  instruction,
-                  mailboxId,
-                  requestId: pendingCreate.current.requestId,
-                  restrictions,
-                });
-                pendingCreate.current = null;
-                return true;
-              } catch {
-                return false;
-              }
-            }}
-            pending={create.isPending}
-          />
-        ) : (
-          <div className="px-3.5 py-2">
-            <Text as="p" size="sm" tone="muted">
-              You can see the actions in this inbox. Changing them needs
-              permission to manage it.
-            </Text>
-          </div>
-        )}
-        {actions.length === 0 ? (
-          <div className="space-y-1 px-3.5 py-2">
-            <Text as="p" size="sm">
-              Actions handle new mail as it arrives.
-            </Text>
-            <Text as="p" size="sm" tone="muted">
-              Summaries appear at the top of the email. Reply drafts go to
-              Drafts for you to review.
-            </Text>
-          </div>
-        ) : (
-          <ul aria-label="Actions" className="space-y-1 py-1">
-            {actions.map((action) => (
-              <MailActionRow
-                action={action}
-                automationEnabled={automationEnabled}
-                canManage={canManage}
-                key={action.id}
-                mailboxId={mailboxId}
-                onEdited={extendTitlePolling}
-              />
-            ))}
-          </ul>
-        )}
+    empty = (
+      <div className="py-2">
+        <Text size="sm" tone="muted">
+          No AI actions yet.
+        </Text>
       </div>
     );
   }
 
   return (
     <>
-      <WorkspaceHeader>
-        <MailSubviewHeader onOpenSidebar={onOpenSidebar} title="Actions" />
-      </WorkspaceHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">{content}</div>
+      <ActionNotice
+        message={
+          query.isRefetchError && !loadFailed
+            ? "Could not refresh AI actions. Showing the last saved list."
+            : null
+        }
+        onRetry={retry}
+        pending={query.isFetching}
+      />
+      <AutomationGroup
+        action={action}
+        description={description}
+        empty={empty}
+        filters={filters}
+        getSearchText={(item) =>
+          [
+            item.title,
+            item.instruction,
+            ...item.restrictions.senderAddresses,
+            item.trigger.kind === "mail_received"
+              ? describeActionRestrictions(item.restrictions)
+              : describeTrigger(item.trigger),
+          ].join(" ")
+        }
+        isEnabled={(item) => item.enabled}
+        items={list && !loadFailed ? list.actions : []}
+        noun="AI actions"
+        title="My AI actions"
+      >
+        {(item) =>
+          list ? (
+            <MailActionRow
+              action={item}
+              key={item.id}
+              list={list}
+              mailboxId={mailboxId}
+              onEdit={() => {
+                setEditor({ action: item, kind: "edit" });
+              }}
+              onReview={() => {
+                setReviewing(true);
+              }}
+            />
+          ) : null
+        }
+      </AutomationGroup>
+      {editor && list ? (
+        <ActionEditorDialog
+          key={editor.kind === "edit" ? editor.action.id : "add"}
+          latest={
+            editor.kind === "edit"
+              ? list.actions.find(({ id }) => id === editor.action.id)
+              : undefined
+          }
+          list={list}
+          mailboxId={mailboxId}
+          onClose={() => {
+            setEditor(null);
+          }}
+          onSaved={() => {
+            titlePollUntil.current = Date.now() + TITLE_POLL_WINDOW_MS;
+          }}
+          target={editor}
+        />
+      ) : null}
+      {reviewing ? (
+        <ReviewedActionDialog
+          mailboxId={mailboxId}
+          onClose={() => {
+            setReviewing(false);
+            void queryClient.invalidateQueries({
+              queryKey: listOptions.queryKey,
+            });
+          }}
+        />
+      ) : null}
     </>
   );
 };

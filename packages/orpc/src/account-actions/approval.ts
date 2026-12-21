@@ -79,7 +79,7 @@ const requireMcpApproval = (input: {
   const token = `${expiresAt}.${signApproval(secret, input, expiresAt).toString("base64url")}`;
   const messages = {
     automation:
-      "Show the user the rule and what it matches, then repeat with the returned authorization once they confirm.",
+      "Show the user what triggers this automation, what it will do and any recipients. After confirmation, repeat the unchanged request with the returned authorization.",
     bulk_delete:
       "Show the user what will be removed, then repeat with the returned authorization once they confirm.",
     delete:

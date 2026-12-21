@@ -200,7 +200,10 @@ export const orpcActions = {
       "write",
       "Create a managed mailbox for a transactional sender.",
     ],
-    createManagedRule: ["mail_change", "Create a rule for a managed mailbox."],
+    createManagedRule: [
+      "mail_change",
+      "Create an ordered mailbox rule for everyone in a managed mailbox. Use fixed filters and steps such as labeling or forwarding without AI.",
+    ],
     createUpdateConnection: [
       "write",
       "Create a connection for live mailbox updates.",
@@ -211,7 +214,10 @@ export const orpcActions = {
       "bulk_delete",
       "Delete a managed mailbox and its mail.",
     ],
-    deleteManagedRule: ["delete", "Delete a managed mailbox rule."],
+    deleteManagedRule: [
+      "automation",
+      "Delete a managed mailbox rule. Removing a stop can let later rules forward mail.",
+    ],
     disconnectMailbox: ["bulk_delete", "Disconnect a Gmail mailbox."],
     dismissGmailUsefulDetail: [
       "write",
@@ -281,8 +287,14 @@ export const orpcActions = {
       "read",
       "List managed mailboxes you can administer.",
     ],
-    listManagedRuleBackfills: "internal",
-    listManagedRules: ["read", "List rules for a managed mailbox."],
+    listManagedRuleBackfills: [
+      "read",
+      "List recent and active jobs applying rules to existing mail, including errors and failed runs.",
+    ],
+    listManagedRules: [
+      "read",
+      "List mailbox rules in execution order, with filters, effects, enabled state, IDs and revisions. Use revision as expectedRevision for changes.",
+    ],
     listMessageDeliveryStatuses: [
       "read",
       "Look up delivery status for selected message IDs.",
@@ -310,7 +322,10 @@ export const orpcActions = {
       "read",
       "Preview which messages match a managed rule.",
     ],
-    previewManagedRuleBackfill: "internal",
+    previewManagedRuleBackfill: [
+      "read",
+      "Preview applying a saved rule to existing mail, including sample messages, counts and possible forwards. Supply retryBackfillId to preview resuming a failed job.",
+    ],
     previewUnsubscribe: [
       "read",
       "Preview the unsubscribe email or the website that will receive the request.",
@@ -320,7 +335,10 @@ export const orpcActions = {
       "Read changes for several views of the same mailbox.",
     ],
     reorderManagedLabels: ["write", "Reorder a managed mailbox's labels."],
-    reorderManagedRules: ["write", "Reorder a managed mailbox's rules."],
+    reorderManagedRules: [
+      "automation",
+      "Reorder mailbox rules. Moving a rule before a stop can change which messages are forwarded.",
+    ],
     revokeManagedImapCredential: "internal",
     rotateManagedImapCredential: "internal",
     saveDraft: [
@@ -350,14 +368,17 @@ export const orpcActions = {
     setMailboxVerificationCodeExtraction: "internal",
     setManagedImapEnabled: "internal",
     setManagedMailboxPreference: "internal",
-    setManagedRuleEnabled: "internal",
+    setManagedRuleEnabled: [
+      "automation",
+      "Pause or enable a mailbox rule using its current revision from mail.listManagedRules. Pausing a stop or enabling forwarding can change who receives new mail.",
+    ],
     startGmailConnection: [
       "write",
       "Create a browser URL for the user to connect Gmail.",
     ],
     startManagedRuleBackfill: [
       "mail_change",
-      "Apply a managed mailbox rule to existing mail.",
+      "Apply an enabled mailbox rule to existing mail. Preview first with mail.previewManagedRuleBackfill. To resume a failed job include its retryBackfillId.",
     ],
     syncMailbox: ["read", "Read mailbox changes since a specific revision."],
     testMailWebhook: "internal",
@@ -387,7 +408,10 @@ export const orpcActions = {
       "write",
       "Edit a managed mailbox's address or settings.",
     ],
-    updateManagedRule: ["mail_change", "Edit a managed mailbox rule."],
+    updateManagedRule: [
+      "automation",
+      "Edit a managed mailbox rule and review how it affects later rules.",
+    ],
     updateMessageLabels: [
       "mail_change",
       "Add or remove labels on a message. Use applyChanges for moves to Trash.",
@@ -399,36 +423,57 @@ export const orpcActions = {
   },
   mailAgent: {
     activate: [
-      "write",
-      "Activate a reviewed personal Action for incoming mail or manual runs.",
+      "automation",
+      "Enable a reviewed AI action for incoming mail or manual runs using its revisionId and current version from mailAgent.get.",
     ],
     create: [
       "automation",
-      "Create and enable an automatic Action for future incoming mail. Use this for forwarding rules. To forward or send mail, include exact recipient addresses in the instruction. Use a new requestId UUID and reuse it for retries. Matching messages run without further confirmation.",
+      "Create and enable a personal AI action for future incoming mail. Include exact recipient addresses for forwarding or sending. Use a new requestId UUID and reuse it for retries. Matching messages run without further confirmation.",
     ],
-    deleteAction: "internal",
-    discardReview: "internal",
-    get: ["read", "Read personal Action settings and current readiness."],
-    history: "internal",
+    deleteAction: [
+      "delete",
+      "Delete a quick AI action with its actionId and version from mailAgent.list. Existing drafts and results remain. For a reviewed action, use mailAgent.remove.",
+    ],
+    discardReview: [
+      "delete",
+      "Discard the pending AI action review using the version from mailAgent.get. Keep any active revision.",
+    ],
+    get: [
+      "read",
+      "Read the active and draft reviewed AI action, settings and readiness.",
+    ],
+    history: [
+      "read",
+      "List recent AI action runs, status, results and errors for this mailbox.",
+    ],
     list: [
       "read",
-      "List personal incoming mail Actions, instructions, conditions, status, IDs and versions for this mailbox.",
+      "List personal AI actions, availability, instructions, conditions, status, IDs and versions for this mailbox.",
     ],
-    pause: ["write", "Pause a mailbox's personal Action."],
-    remove: "internal",
-    retry: "internal",
+    pause: ["write", "Pause the reviewed AI action in this mailbox."],
+    remove: [
+      "delete",
+      "Remove the reviewed AI action and its pending changes using the version from mailAgent.get.",
+    ],
+    retry: [
+      "automation",
+      "Retry a failed AI action when mailAgent.list returns status.canRetry. Use the action ID and status.id as runId. The saved action may send mail or update connected apps.",
+    ],
     review: [
       "write",
-      "Use the mailbox's AI balance to review instructions and save a draft Action specification.",
+      "Use the mailbox's AI balance to review instructions and save a draft AI action specification.",
     ],
     run: [
       "mail_change",
-      "Queue a manual run of a reviewed Action for a selected incoming message.",
+      "Queue a manual run of a reviewed AI action for a selected incoming message. Reuse invocationId on retries.",
     ],
-    threadResults: ["read", "Read personal Action results for a conversation."],
+    threadResults: [
+      "read",
+      "Read personal AI action results for a conversation.",
+    ],
     update: [
       "automation",
-      "Edit, pause or resume a quick Action from mailAgent.list. Include the current version and complete desired instruction, restrictions and enabled state. Enabled Actions run without further confirmation.",
+      "Edit, pause or resume a quick AI action from mailAgent.list. Include the current version and complete desired instruction, restrictions and enabled state. Enabled actions run without further confirmation.",
     ],
   },
   mailDomains: {

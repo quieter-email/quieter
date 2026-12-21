@@ -78,7 +78,11 @@ export const mailAgentRouter = {
     .input(quickActionInputs.list)
     .handler(
       async ({ context, input }) =>
-        await listMailActions({ ...input, userId: context.userId })
+        await listMailActions({
+          ...input,
+          mcpAccess: context.mcpAccess,
+          userId: context.userId,
+        })
     ),
   pause: protectedProcedure
     .input(mailAgentInputs.pause)
@@ -94,12 +98,14 @@ export const mailAgentRouter = {
         userId: context.userId,
       })
   ),
-  retry: protectedProcedure
-    .input(quickActionInputs.retry)
-    .handler(
-      async ({ context, input }) =>
-        await retryMailActionRun({ ...input, userId: context.userId })
-    ),
+  retry: protectedProcedure.input(quickActionInputs.retry).handler(
+    async ({ context, input }) =>
+      await retryMailActionRun({
+        ...input,
+        mcpAccess: context.mcpAccess,
+        userId: context.userId,
+      })
+  ),
   review: protectedProcedure.input(mailAgentInputs.review).handler(
     async ({ context, input }) =>
       await reviewMailAgent({

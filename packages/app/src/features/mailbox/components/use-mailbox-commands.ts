@@ -137,9 +137,13 @@ export const useMailboxCommands = ({
       selectedMailboxProvider !== "gmail" &&
       selectedMailboxProvider !== "managed"
     ) {
-      actionsReason = "Actions are unavailable for this mailbox.";
-    } else if (view === "actions" && !isComposeMailbox && !isSnippetMailbox) {
-      actionsReason = "Already viewing Actions.";
+      actionsReason = "Automations are unavailable for this mailbox.";
+    } else if (
+      (view === "actions" || view === "rules") &&
+      !isComposeMailbox &&
+      !isSnippetMailbox
+    ) {
+      actionsReason = "Already viewing Automations.";
     }
   }
 
@@ -262,8 +266,9 @@ export const useMailboxCommands = ({
       group: "Mail",
       icon: FlashIcon,
       id: "manage-actions",
-      keywords: "automation automatic incoming mail",
-      label: "Manage actions",
+      keywords:
+        "actions organize mailbox rules filters automatic incoming mail",
+      label: "Manage automations",
       ...(actionsReason === null
         ? {
             execute: () => {

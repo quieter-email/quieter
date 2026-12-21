@@ -1,10 +1,10 @@
 "use client";
 
+import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
-import {
-  getActionsTriggerLabel,
-  MailboxActionsReview,
-} from "@quieter/app/features/mail-actions/components/reviewed-action-review";
+import { useUnsavedChangesGuard } from "@quieter/app/components/unsaved-changes-guard";
+import { MailboxActionsReview } from "@quieter/app/features/mail-actions/components/reviewed-action-review";
+import { describeTrigger } from "@quieter/app/features/mail-actions/domain/action-capabilities";
 import {
   SettingsCard,
   SettingsErrorState,
@@ -21,6 +21,17 @@ import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { PromptComposerFrame } from "@quieter/ui/composer-chrome";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@quieter/ui/dialog";
+import { Icon } from "@quieter/ui/icon";
+import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Pill } from "@quieter/ui/pill";
 import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
@@ -116,11 +127,13 @@ const ClearActionSettingsButton = ({
 const MailboxActionsForm = ({
   data: latest,
   mailboxId,
+  onDirtyChange,
   onRefresh,
   onUpdate: updateCache,
 }: {
   data: ActionsSettings;
   mailboxId: string;
+  onDirtyChange: (dirty: boolean) => void;
   onRefresh: () => void;
   onUpdate: (data: ActionsSettings) => void;
 }) => {
@@ -160,6 +173,7 @@ const MailboxActionsForm = ({
     onSuccess: (updated) => {
       setAcknowledgedRevisionId(null);
       setView("review");
+      onDirtyChange(false);
       onUpdate(updated);
     },
   });
@@ -205,7 +219,12 @@ const MailboxActionsForm = ({
     (reviewed.specification.review.assumptions.length === 0 ||
       acknowledgedRevisionId === reviewed.id) &&
     !(isCurrentActive && data.setting.enabled);
+  const savedSourceText =
+    data.draft?.specification.sourceText ??
+    data.active?.specification.sourceText ??
+    "";
   const discardReview = (updated: ActionsSettings) => {
+    onDirtyChange(false);
     setSourceText(updated.active?.specification.sourceText ?? "");
     setAcknowledgedRevisionId(null);
     setView(updated.active ? "overview" : "editing");
@@ -255,7 +274,7 @@ const MailboxActionsForm = ({
         }
       />
       <p className="text-caption text-muted-fg">
-        Reviewing and running actions use this inbox’s AI balance.
+        Reviewing and running this action use your team’s AI balance.
       </p>
       {data.budgetBlockedReason && (
         <p className="text-caption text-warning">
@@ -277,7 +296,7 @@ const MailboxActionsForm = ({
           </SettingsRow>
           <div className={settingsSurfaceVariants({ variant: "body" })}>
             <p className="text-body-sm text-muted-fg">
-              {getActionsTriggerLabel(data.active.specification.trigger)}
+              {describeTrigger(data.active.specification.trigger)}
             </p>
             {data.active.specification.connectors.length > 0 ? (
               <SettingsRowText title="Your connected accounts">
@@ -347,11 +366,7 @@ const MailboxActionsForm = ({
               <Button
                 disabled={pending}
                 onClick={() => {
-                  setSourceText(
-                    data.draft?.specification.sourceText ??
-                      data.active?.specification.sourceText ??
-                      ""
-                  );
+                  setSourceText(savedSourceText);
                   setView(data.draft ? "review" : "editing");
                 }}
                 size="sm"
@@ -426,6 +441,7 @@ const MailboxActionsForm = ({
                   onChange={(value) => {
                     setSourceText(value);
                     setAcknowledgedRevisionId(null);
+                    onDirtyChange(value.trim() !== savedSourceText.trim());
                   }}
                   placeholder="When new mail arrives, summarize the request and prepare a reply draft. Type @ to choose a connected account."
                   size="prompt"
@@ -435,8 +451,8 @@ const MailboxActionsForm = ({
                 />
               </PromptComposerFrame>
               <p className="text-caption text-muted-fg">
-                Type @ to choose one of your exact connected accounts. Sending
-                and deleting stay under your control.
+                Type @ to choose one of your exact connected accounts. The
+                review lists every permission before you activate it.
               </p>
               {data.canSaveDraft ? null : (
                 <p className="text-caption text-muted-fg">
@@ -492,6 +508,14 @@ const MailboxActionsForm = ({
             </label>
           ) : null}
 
+          {data.draft && (
+            <ClearActionSettingsButton
+              disabled={blocked}
+              mailboxId={mailboxId}
+              onUpdate={discardReview}
+              version={data.setting.version}
+            />
+          )}
           <ActionFooter>
             {view === "review" ? (
               <Button
@@ -510,12 +534,9 @@ const MailboxActionsForm = ({
               <Button
                 disabled={pending}
                 onClick={() => {
-                  setSourceText(
-                    data.draft?.specification.sourceText ??
-                      data.active?.specification.sourceText ??
-                      ""
-                  );
+                  setSourceText(savedSourceText);
                   setAcknowledgedRevisionId(null);
+                  onDirtyChange(false);
                   setView(data.active ? "overview" : "review");
                 }}
                 size="sm"
@@ -583,14 +604,6 @@ const MailboxActionsForm = ({
               </Button>
             ) : null}
           </ActionFooter>
-          {data.draft && (
-            <ClearActionSettingsButton
-              disabled={blocked}
-              mailboxId={mailboxId}
-              onUpdate={discardReview}
-              version={data.setting.version}
-            />
-          )}
         </form>
       )}
     </div>
@@ -598,7 +611,13 @@ const MailboxActionsForm = ({
 };
 
 /** The reviewed flow for an action that kept its reviewed specification. */
-export const ReviewedActionEditor = ({ mailboxId }: { mailboxId: string }) => {
+const ReviewedActionEditor = ({
+  mailboxId,
+  onDirtyChange,
+}: {
+  mailboxId: string;
+  onDirtyChange: (dirty: boolean) => void;
+}) => {
   const queryClient = useQueryClient();
   const queryOptions = orpc.mailAgent.get.queryOptions({
     input: { mailboxId },
@@ -634,6 +653,7 @@ export const ReviewedActionEditor = ({ mailboxId }: { mailboxId: string }) => {
         data={query.data}
         key={mailboxId}
         mailboxId={mailboxId}
+        onDirtyChange={onDirtyChange}
         onRefresh={retry}
         onUpdate={(data) => {
           queryClient.setQueryData(queryOptions.queryKey, data);
@@ -648,5 +668,57 @@ export const ReviewedActionEditor = ({ mailboxId }: { mailboxId: string }) => {
         }}
       />
     </>
+  );
+};
+
+/**
+ * Reviewed actions keep their own editor because enabling them activates an
+ * exact reviewed revision with its approved permissions.
+ */
+export const ReviewedActionDialog = ({
+  mailboxId,
+  onClose,
+}: {
+  mailboxId: string;
+  onClose: () => void;
+}) => {
+  const [dirty, setDirty] = useState(false);
+  const { dialog, discardThen } = useUnsavedChangesGuard({ dirty });
+  return (
+    <Dialog
+      onOpenChange={(open, details) => {
+        if (!open) {
+          details.cancel();
+          void discardThen(onClose);
+        }
+      }}
+      open
+    >
+      <DialogContent className="@container max-w-2xl">
+        <DialogHeader>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <DialogTitle>Reviewed action</DialogTitle>
+              <DialogDescription>
+                Check what this action can do before it runs. Changes take
+                effect only after you review and activate them.
+              </DialogDescription>
+            </div>
+            <IconButtonTooltip label="Close">
+              <DialogClose aria-label="Close">
+                <Icon aria-hidden icon={Cancel01Icon} />
+              </DialogClose>
+            </IconButtonTooltip>
+          </div>
+        </DialogHeader>
+        <DialogBody className="max-h-[70dvh] overflow-y-auto">
+          <ReviewedActionEditor
+            mailboxId={mailboxId}
+            onDirtyChange={setDirty}
+          />
+        </DialogBody>
+        {dialog}
+      </DialogContent>
+    </Dialog>
   );
 };

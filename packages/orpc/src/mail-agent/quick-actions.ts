@@ -24,16 +24,16 @@ import { reportError } from "@quieter/observability";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 
-import {
-  getMailAutomationAiBudgetStatus,
-  mailAutomationAiRuntimeEnabled,
-} from "../mail-automation/ai-budget";
+import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
 import { enqueueMailDispatch } from "../mail-dispatch";
 import { publishMailUpdate } from "../mail-updates";
 import { signalGmailMailbox } from "../mailbox/gmail-mailbox-signal";
 import { assertAgentMailboxAccess } from "./access";
 import { assertPersonalAgentSettingAccess } from "./authority";
-import { assertAutomationScope } from "./autonomous-account";
+import {
+  assertAutomationScope,
+  getActionPermissions,
+} from "./autonomous-account";
 import { planAutonomousAction } from "./autonomous-plan";
 import { getAutonomousToolLabel } from "./autonomous-tools";
 import { compileAgentManifest, loadAgentCatalog } from "./catalog";
@@ -44,7 +44,11 @@ import type {
   StarterMailActionSelection,
 } from "./contracts";
 import { assertQuickActionDraftAccess } from "./policy";
-import { clearMailAgentSettings, pauseMailAgent } from "./service";
+import {
+  getAgentRevisionView,
+  clearMailAgentSettings,
+  pauseMailAgent,
+} from "./service";
 import { reportAgentUsage } from "./usage";
 
 type ActionScope = { mailboxId: string; userId: string };
@@ -100,27 +104,25 @@ const hasEffect = sql<boolean>`exists (
   select 1 from ${mailboxAgentEffect} where ${mailboxAgentEffect.runId} = ${mailboxAgentRun.id}
 )`;
 
-const canRetryRun = (
-  run: {
-    hasEffect: boolean;
-    messageId: string | null;
-    revisionId: string;
-    settingVersion: number;
-    status: typeof mailboxAgentRun.$inferSelect.status;
-  },
-  active: { enabled: boolean; revisionId: string | null; version: number }
-) =>
-  active.enabled &&
-  run.status === "needs_attention" &&
-  run.messageId !== null &&
-  !run.hasEffect &&
-  run.revisionId === active.revisionId &&
-  run.settingVersion === active.version;
+const savedQuickMode = (
+  specification: ActionSpecification,
+  instruction = specification.sourceText
+): "draft" | "summarize" | Automation => {
+  if (specification.automation && instruction === specification.sourceText) {
+    return specification.automation;
+  }
+  return specification.toolGrants.some(
+    (grant) => grant.toolId === "mail.save_draft"
+  )
+    ? "draft"
+    : "summarize";
+};
 
-export const listMailActions = async (input: ActionScope) => {
+export const listMailActions = async (
+  input: ActionScope & { mcpAccess?: McpAccess }
+) => {
   const access = await assertAgentMailboxAccess(input);
-  const automationEnabled = mailAutomationAiRuntimeEnabled();
-  const [quickActions, [reviewed], runs] = await Promise.all([
+  const [quickActions, [reviewed], runs, budget] = await Promise.all([
     db
       .select({
         action: mailboxQuickAction,
@@ -174,49 +176,112 @@ export const listMailActions = async (input: ActionScope) => {
         desc(mailboxAgentRun.createdAt),
         desc(mailboxAgentRun.id)
       ),
+    getMailAutomationAiBudgetStatus({
+      organizationId: access.organizationId,
+      userId: input.userId,
+    }).catch((error: unknown) => {
+      reportError(error, { operation: "mail-agent:list-budget" });
+      return {
+        allowed: false,
+        message: "We couldn’t check your team’s AI balance. Try again later.",
+        reason: "billing_usage_unavailable",
+      } as const;
+    }),
   ]);
+  const permissions = getActionPermissions(input.mcpAccess);
+  const capabilities = {
+    automationEnabled: budget.reason !== "environment_disabled",
+    availability: budget.allowed ? { ...budget, message: null } : budget,
+    canManage: permissions.canManage,
+    canSaveDraft: access.canSaveDraft,
+    shared: access.shared,
+  };
   const latest = new Map(runs.map((run) => [run.actionId, run]));
   const statusView = (
     id: string | null,
-    active: Parameters<typeof canRetryRun>[1]
+    active: { canRun: boolean; revisionId: string | null; version: number }
   ) => {
     const run = latest.get(id);
-    return run
-      ? {
-          canRetry: automationEnabled && canRetryRun(run, active),
-          createdAt: run.createdAt,
-          errorMessage: run.errorMessage,
-          id: run.id,
-          messageId: run.messageId,
-          status: run.status,
-          threadId: run.threadId,
-        }
-      : null;
+    if (
+      !run ||
+      run.revisionId !== active.revisionId ||
+      run.settingVersion !== active.version
+    ) {
+      return null;
+    }
+    return {
+      canRetry:
+        budget.allowed &&
+        active.canRun &&
+        (id === null ? permissions.canRetryReviewed : permissions.canRetry) &&
+        run.status === "needs_attention" &&
+        run.messageId !== null &&
+        !run.hasEffect,
+      createdAt: run.createdAt,
+      errorMessage: run.errorMessage,
+      id: run.id,
+      messageId: run.messageId,
+      status: run.status,
+      threadId: run.threadId,
+    };
   };
-  const actions = quickActions
-    .filter(({ action }) => action.memberId === access.memberId)
-    .map(({ action, specification }) => {
-      const loaded = actionSpecificationSchema.parse(specification);
-      return {
-        createdAt: action.createdAt,
-        enabled: action.enabled,
-        id: action.id,
-        instruction: loaded.sourceText,
-        kind: "quick" as const,
-        restrictions: presentRestrictions(loaded, action.semanticRestriction),
-        status: statusView(action.id, {
-          enabled: action.enabled,
+  const actions = await Promise.all(
+    quickActions
+      .filter(({ action }) => action.memberId === access.memberId)
+      .map(async ({ action, specification }) => {
+        const loaded = actionSpecificationSchema.parse(specification);
+        const mode = savedQuickMode(loaded);
+        const status = statusView(action.id, {
+          canRun:
+            action.enabled &&
+            (mode === "summarize" ||
+              (access.canSaveDraft &&
+                !access.shared &&
+                (mode === "draft" || access.status === "connected"))),
           revisionId: action.activeRevisionId,
           version: action.version,
-        }),
-        title: action.title,
-        titlePending:
-          action.enabled &&
-          action.titlePending &&
-          Date.now() - action.updatedAt.getTime() < 60_000,
-        version: action.version,
-      };
-    });
+        });
+        if (
+          status?.canRetry === true &&
+          input.mcpAccess &&
+          typeof mode === "object"
+        ) {
+          try {
+            await assertAutomationScope(mode, input.mcpAccess, input.mailboxId);
+          } catch (error) {
+            if (!(error instanceof ORPCError && error.code === "FORBIDDEN")) {
+              throw error;
+            }
+            status.canRetry = false;
+          }
+        }
+        return {
+          createdAt: action.createdAt,
+          enabled: action.enabled,
+          hasActiveRevision: true,
+          hasDraft: false,
+          id: action.id,
+          instruction: loaded.sourceText,
+          kind: "quick" as const,
+          mode: typeof mode === "object" ? ("automate" as const) : mode,
+          restrictions: presentRestrictions(loaded, action.semanticRestriction),
+          retryTools:
+            input.mcpAccess &&
+            status?.canRetry === true &&
+            typeof mode === "object"
+              ? mode.tools
+              : undefined,
+          status,
+          title: action.title,
+          titlePending:
+            action.enabled &&
+            action.titlePending &&
+            Date.now() - action.updatedAt.getTime() < 60_000,
+          trigger: loaded.trigger,
+          version: action.version,
+        };
+      })
+  );
   const reviewedId = reviewed?.activeRevisionId ?? reviewed?.draftRevisionId;
   if (
     reviewed === undefined ||
@@ -224,43 +289,53 @@ export const listMailActions = async (input: ActionScope) => {
     !reviewedId
   ) {
     return {
+      ...capabilities,
       actions: actions.toSorted((a, b) => +b.createdAt - +a.createdAt),
-      automationEnabled,
-      canManage: true,
     };
   }
   const [revision] = await db
-    .select({ specification: mailboxAgentRevision.specification })
+    .select()
     .from(mailboxAgentRevision)
     .where(revisionScope(input, reviewedId))
     .limit(1);
   const parsed = actionSpecificationSchema.safeParse(revision?.specification);
+  const reviewedView =
+    parsed.success && latest.get(null)?.status === "needs_attention"
+      ? getAgentRevisionView(revision, { ...access, userId: input.userId })
+      : undefined;
   const reviewedActions = parsed.success
     ? [
         {
           createdAt: reviewed.createdAt,
           enabled: reviewed.enabled,
+          hasActiveRevision: reviewed.activeRevisionId !== null,
+          hasDraft: reviewed.draftRevisionId !== null,
           id: "reviewed",
           instruction: parsed.data.sourceText,
           kind: "reviewed" as const,
+          mode: "reviewed" as const,
           restrictions: presentRestrictions(parsed.data, ""),
+          retryTools:
+            input.mcpAccess && permissions.canRetryReviewed
+              ? reviewedView?.capabilities
+              : undefined,
           status: statusView(null, {
-            enabled: reviewed.enabled,
+            canRun: reviewed.enabled && reviewedView?.canActivate === true,
             revisionId: reviewed.activeRevisionId,
             version: reviewed.activationVersion,
           }),
           title: parsed.data.review.summary,
           titlePending: false,
+          trigger: parsed.data.trigger,
           version: reviewed.version,
         },
       ]
     : [];
   return {
+    ...capabilities,
     actions: [...actions, ...reviewedActions].toSorted(
       (a, b) => +b.createdAt - +a.createdAt
     ),
-    automationEnabled,
-    canManage: true,
   };
 };
 
@@ -433,19 +508,10 @@ const buildQuickRevision = async (
   previous?: ActionSpecification
 ) => {
   const id = randomUUID();
-  const previousDraft = previous?.toolGrants.some(
-    (grant) => grant.toolId === "mail.save_draft"
-  );
-  const previousAutomation =
-    previous?.sourceText === input.instruction
-      ? previous.automation
-      : undefined;
-  const previousMode =
-    previousAutomation ?? (previousDraft === true ? "draft" : "summarize");
   const mode =
     previous === undefined
       ? await classifyInstruction({ ...input, revisionId: id })
-      : previousMode;
+      : savedQuickMode(previous, input.instruction);
   if (mode === "unsupported") {
     throw new ORPCError("BAD_REQUEST", {
       message:
@@ -711,11 +777,7 @@ export const updateQuickMailAction = async (
   if (!needsRevision && enabled === action.enabled) {
     return { titleWork: null };
   }
-  if (
-    instructionChanged ||
-    needsClassification ||
-    (enabled && !action.enabled)
-  ) {
+  if (instructionChanged || enabled) {
     const budget = await getMailAutomationAiBudgetStatus({
       organizationId: access.organizationId,
       userId: input.userId,
@@ -855,7 +917,16 @@ export const deleteMailAction = async (input: ActionVersion) => {
   });
 };
 
-export const retryMailActionRun = async (input: ActionInput<"retry">) => {
+export const retryMailActionRun = async (
+  input: ActionInput<"retry"> & { mcpAccess?: McpAccess }
+) => {
+  const permissions = getActionPermissions(input.mcpAccess);
+  const reviewed = input.actionId === "reviewed";
+  if (!(reviewed ? permissions.canRetryReviewed : permissions.canRetry)) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "This app does not have permission to run the saved action.",
+    });
+  }
   const authorized = await assertAgentMailboxAccess(input);
   const budget = await getMailAutomationAiBudgetStatus({
     organizationId: authorized.organizationId,
@@ -870,7 +941,6 @@ export const retryMailActionRun = async (input: ActionInput<"retry">) => {
       .from(mailbox)
       .where(eq(mailbox.id, input.mailboxId))
       .for("update");
-    const reviewed = input.actionId === "reviewed";
     let action: Pick<QuickAction, "activeRevisionId" | "enabled" | "version">;
     if (reviewed) {
       const [setting] = await tx
@@ -886,23 +956,65 @@ export const retryMailActionRun = async (input: ActionInput<"retry">) => {
       if (!setting?.activeRevisionId) {
         throw actionChanged();
       }
-      await assertPersonalAgentSettingAccess(setting, tx);
+      const access = await assertPersonalAgentSettingAccess(setting, tx);
+      const [revision] = await tx
+        .select()
+        .from(mailboxAgentRevision)
+        .where(revisionScope(input, setting.activeRevisionId))
+        .limit(1);
+      if (revision === undefined) {
+        throw actionChanged();
+      }
+      const view = getAgentRevisionView(revision, {
+        ...access,
+        userId: input.userId,
+      });
+      if (!view.canActivate) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: view.blockingReasons[0],
+        });
+      }
       action = {
         ...setting,
         activeRevisionId: setting.activeRevisionId,
         version: setting.activationVersion,
       };
     } else {
-      const [setting] = await tx
-        .select()
+      const [found] = await tx
+        .select({
+          setting: mailboxQuickAction,
+          specification: mailboxAgentRevision.specification,
+        })
         .from(mailboxQuickAction)
+        .innerJoin(
+          mailboxAgentRevision,
+          revisionScope(input, mailboxQuickAction.activeRevisionId)
+        )
         .where(actionScope(input))
         .limit(1);
-      if (setting === undefined) {
+      if (found === undefined) {
         throw actionChanged();
       }
-      await assertPersonalAgentSettingAccess(setting, tx);
-      action = setting;
+      const specification = actionSpecificationSchema.parse(
+        found.specification
+      );
+      const mode = savedQuickMode(specification);
+      const access = await assertPersonalAgentSettingAccess(
+        found.setting,
+        tx,
+        mode !== "summarize"
+      );
+      assertQuickActionDraftAccess({
+        savesDraft: mode === "draft",
+        shared: access.shared,
+      });
+      if (typeof mode === "object") {
+        assertAutomationAccess(access);
+        if (input.mcpAccess) {
+          await assertAutomationScope(mode, input.mcpAccess, input.mailboxId);
+        }
+      }
+      action = found.setting;
     }
     const [queued] = await tx
       .update(mailboxAgentRun)

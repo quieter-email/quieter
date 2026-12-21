@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import type { managedMailRule } from "@quieter/database/schema";
 import {
   getManagedMailboxRuleActions,
@@ -61,4 +62,37 @@ export const getManagedRuleEditRevision = (
     ownerUserId: snapshot.ownerUserId,
     revision: snapshot.revision,
   });
+};
+
+export const getManagedRuleSetRevision = (
+  rules: readonly { id: string; priority: number; revision: string }[]
+) => {
+  const ordered = rules.map(({ id, priority, revision }) => ({
+    id,
+    priority,
+    revision,
+  }));
+  return hashRequest(ordered);
+};
+
+export const orderManagedRules = <Rule extends { id: string }>(
+  rules: readonly Rule[],
+  ruleIds: readonly string[]
+) => {
+  const remaining = new Map(rules.map((rule) => [rule.id, rule]));
+  const ordered: Rule[] = [];
+  for (const id of ruleIds) {
+    const rule = remaining.get(id);
+    if (rule) {
+      remaining.delete(id);
+      ordered.push(rule);
+    }
+  }
+  if (remaining.size !== 0 || ordered.length !== ruleIds.length) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "Include every rule exactly once. Refresh the rule list and try again.",
+    });
+  }
+  return ordered;
 };

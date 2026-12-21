@@ -11,14 +11,26 @@ export const FullPageDialog = DialogPrimitive.Root;
 export const FullPageDialogContent = ({
   children,
   className,
+  container,
   ...props
-}: ComponentPropsWithoutRef<typeof DialogPrimitive.Popup>) => (
-  <DialogPrimitive.Portal>
-    <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs transition-opacity duration-200 ease-(--app-motion-ease-out) data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0" />
+}: ComponentPropsWithoutRef<typeof DialogPrimitive.Popup> & {
+  container?: ComponentPropsWithoutRef<
+    typeof DialogPrimitive.Portal
+  >["container"];
+}) => (
+  <DialogPrimitive.Portal container={container}>
+    {!container && (
+      <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs transition-opacity duration-200 ease-(--app-motion-ease-out) data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0" />
+    )}
     <DialogPrimitive.Popup
       className={cn(
-        overlaySurfaceClassName,
-        "fixed inset-2 z-50 flex flex-col overflow-hidden rounded-panel transition-[opacity,scale] duration-200 ease-(--app-motion-ease-out) will-change-[opacity,scale] data-ending-style:scale-[0.99] data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:scale-[0.99] data-starting-style:opacity-0 motion-reduce:transition-opacity motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100 sm:inset-4 lg:inset-6",
+        container
+          ? "absolute inset-0 bg-panel [background-image:var(--panel-gradient)]"
+          : cn(
+              overlaySurfaceClassName,
+              "fixed inset-2 rounded-panel sm:inset-4 lg:inset-6"
+            ),
+        "z-50 flex flex-col overflow-hidden transition-[opacity,scale] duration-200 ease-(--app-motion-ease-out) will-change-[opacity,scale] data-ending-style:scale-[0.99] data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:scale-[0.99] data-starting-style:opacity-0 motion-reduce:transition-opacity motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100",
         className
       )}
       {...props}

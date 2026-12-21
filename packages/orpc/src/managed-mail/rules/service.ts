@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import {
+  mailbox,
   managedMailMessage,
   managedMailRule,
   managedMailRuleBackfill,
@@ -40,6 +41,8 @@ import { normalizeManagedOrganizationName } from "../organization/normalize-name
 import { createManagedSearchCondition } from "../search/compiler";
 import { assertManagedRuleSearch } from "../search/normalization";
 import {
+  orderManagedRules,
+  getManagedRuleSetRevision,
   getManagedRuleEditRevision,
   getManagedRuleEffectRevision,
   managedRuleSnapshotSchema,
@@ -215,11 +218,51 @@ export const createManagedRule = async (input: {
   });
 };
 
+const lockRuleSet = async (
+  tx: DatabaseExecutor,
+  input: { mailboxId: string; reviewedRuleSetRevision?: string }
+) => {
+  // Lock the parent first so a new rule cannot join the set through its mailbox foreign key.
+  await tx
+    .select({ id: mailbox.id })
+    .from(mailbox)
+    .where(eq(mailbox.id, input.mailboxId))
+    .for("update");
+  const rules = await tx
+    .select()
+    .from(managedMailRule)
+    .where(eq(managedMailRule.mailboxId, input.mailboxId))
+    .orderBy(asc(managedMailRule.priority), asc(managedMailRule.name))
+    .for("update");
+  if (
+    input.reviewedRuleSetRevision !== undefined &&
+    getManagedRuleSetRevision(rules.map(toRuleResponse)) !==
+      input.reviewedRuleSetRevision
+  ) {
+    throw new ORPCError("CONFLICT", {
+      message: "Mailbox rules changed. Review the current rules and try again.",
+    });
+  }
+  return rules;
+};
+
 const readRule = async (
   database: DatabaseExecutor,
-  input: { mailboxId: string; ruleId: string },
+  input: {
+    mailboxId: string;
+    ruleId: string;
+    reviewedRuleSetRevision?: string;
+  },
   lock = false
 ) => {
+  if (lock && input.reviewedRuleSetRevision !== undefined) {
+    const rules = await lockRuleSet(database, input);
+    const current = rules.find((rule) => rule.id === input.ruleId);
+    if (!current) {
+      throw new ORPCError("NOT_FOUND", { message: "Rule not found." });
+    }
+    return current;
+  }
   const query = database
     .select()
     .from(managedMailRule)
@@ -248,6 +291,7 @@ const assertRuleRevision = (
 };
 
 export const updateManagedRule = async (input: {
+  reviewedRuleSetRevision?: string;
   definition: ManagedMailboxRuleDefinition;
   expectedRevision: string;
   mailboxId: string;
@@ -303,6 +347,7 @@ export const updateManagedRule = async (input: {
 };
 
 export const setManagedRuleEnabled = async (input: {
+  reviewedRuleSetRevision?: string;
   enabled: boolean;
   expectedRevision: string;
   mailboxId: string;
@@ -326,6 +371,7 @@ export const setManagedRuleEnabled = async (input: {
 };
 
 export const deleteManagedRule = async (input: {
+  reviewedRuleSetRevision?: string;
   expectedRevision: string;
   mailboxId: string;
   ruleId: string;
@@ -356,6 +402,7 @@ export const deleteManagedRule = async (input: {
 };
 
 export const reorderManagedRules = async (input: {
+  reviewedRuleSetRevision?: string;
   mailboxId: string;
   ruleIds: string[];
   userId: string;
@@ -366,30 +413,13 @@ export const reorderManagedRules = async (input: {
     userId: input.userId,
   });
   await db.transaction(async (tx) => {
-    const rules =
-      input.ruleIds.length > 0
-        ? await tx
-            .select({ id: managedMailRule.id })
-            .from(managedMailRule)
-            .where(
-              and(
-                eq(managedMailRule.mailboxId, input.mailboxId),
-                inArray(managedMailRule.id, input.ruleIds)
-              )
-            )
-            .orderBy(asc(managedMailRule.id))
-            .for("update")
-        : [];
-    if (rules.length !== new Set(input.ruleIds).size) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "One or more rules are unavailable.",
-      });
-    }
-    for (const [priority, ruleId] of input.ruleIds.entries()) {
+    const rules = await lockRuleSet(tx, input);
+    const ordered = orderManagedRules(rules, input.ruleIds);
+    for (const [priority, rule] of ordered.entries()) {
       await tx
         .update(managedMailRule)
         .set({ priority })
-        .where(eq(managedMailRule.id, ruleId));
+        .where(eq(managedMailRule.id, rule.id));
     }
   });
   return { ruleIds: input.ruleIds };
@@ -710,6 +740,7 @@ export const listManagedRuleBackfills = async (input: {
       .select({
         error: managedMailRuleRun.error,
         id: managedMailRuleRun.id,
+        ruleId: managedMailRuleRun.ruleId,
         ruleName: managedMailRule.name,
       })
       .from(managedMailRuleRun)

@@ -55,7 +55,11 @@ export const managedOrganizationMailRouter = {
     )
     .handler(
       async ({ context, input }) =>
-        await deleteManagedRule({ ...input, userId: context.userId })
+        await deleteManagedRule({
+          ...input,
+          reviewedRuleSetRevision: context.reviewedRuleSetRevision,
+          userId: context.userId,
+        })
     ),
   getManagedRuleBackfill: protectedProcedure
     .route({ method: "GET" })
@@ -136,7 +140,11 @@ export const managedOrganizationMailRouter = {
     )
     .handler(
       async ({ context, input }) =>
-        await reorderManagedRules({ ...input, userId: context.userId })
+        await reorderManagedRules({
+          ...input,
+          reviewedRuleSetRevision: context.reviewedRuleSetRevision,
+          userId: context.userId,
+        })
     ),
   setManagedRuleEnabled: protectedProcedure
     .input(
@@ -149,7 +157,11 @@ export const managedOrganizationMailRouter = {
     )
     .handler(
       async ({ context, input }) =>
-        await setManagedRuleEnabled({ ...input, userId: context.userId })
+        await setManagedRuleEnabled({
+          ...input,
+          reviewedRuleSetRevision: context.reviewedRuleSetRevision,
+          userId: context.userId,
+        })
     ),
   startManagedRuleBackfill: protectedProcedure
     .input(
@@ -177,6 +189,10 @@ export const managedOrganizationMailRouter = {
     )
     .handler(
       async ({ context, input }) =>
-        await updateManagedRule({ ...input, userId: context.userId })
+        await updateManagedRule({
+          ...input,
+          reviewedRuleSetRevision: context.reviewedRuleSetRevision,
+          userId: context.userId,
+        })
     ),
 };

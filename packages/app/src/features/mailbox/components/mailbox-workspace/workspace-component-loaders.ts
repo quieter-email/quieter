@@ -107,18 +107,10 @@ export const loadLabelsWorkspacePanel = createPreloadableWorkspaceLoader(
   }
 );
 
-export const loadMailboxOrganizer = createPreloadableWorkspaceLoader(
+export const loadAutomationsWorkspace = createPreloadableWorkspaceLoader(
   async () => {
-    const { MailboxOrganizer: Component } =
-      await import("@quieter/app/features/navigation/components/mailbox-organizer");
-    return { default: Component };
-  }
-);
-
-export const loadMailActionsWorkspace = createPreloadableWorkspaceLoader(
-  async () => {
-    const { MailActionsWorkspace: Component } =
-      await import("@quieter/app/features/mail-actions/components/mail-actions-workspace");
+    const { AutomationsWorkspace: Component } =
+      await import("@quieter/app/features/mail-actions/components/automations-workspace");
     return { default: Component };
   }
 );
