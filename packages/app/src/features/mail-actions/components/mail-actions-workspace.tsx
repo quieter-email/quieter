@@ -104,7 +104,7 @@ export const MailActionsWorkspace = ({
       description = `You can summarize mail and extract details here. ${summaryOnly}`;
     } else {
       description =
-        "Only you manage these. Each run uses your team’s AI balance.";
+        "Only you manage these. Each run uses your team’s AI balance. Actions run independently.";
     }
     if (list.canManage && (gate?.kind === "plan" || gate?.kind === "balance")) {
       action = (

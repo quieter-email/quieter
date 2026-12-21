@@ -20,7 +20,7 @@ export const buttonVariants = cva(
     compoundVariants: [
       {
         className: "[&_[data-slot=shortcut-hint]]:hidden",
-        size: ["graphic", "icon", "icon-sm", "icon-xs", "text", "xs"],
+        size: ["graphic", "grip", "icon", "icon-sm", "icon-xs", "text", "xs"],
       },
       {
         auxiliaryPress: false,
@@ -132,6 +132,7 @@ export const buttonVariants = cva(
         // The focus outline follows the content's corners.
         graphic:
           "h-auto rounded-lg border-0 p-0 font-normal hover:brightness-95 has-[>.rounded-sm]:rounded-sm dark:hover:brightness-115",
+        grip: "size-6 p-0 [&_svg]:size-3",
         icon: "size-8 p-0 [&_svg]:size-4",
         "icon-sm": "size-7 p-0 [&_svg]:size-3.5",
         "icon-xs": "size-6 p-0 [&_svg]:size-3.5",

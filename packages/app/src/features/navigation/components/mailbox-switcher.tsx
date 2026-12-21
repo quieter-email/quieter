@@ -1,14 +1,8 @@
 "use client";
 
-import { CollisionPriority, CollisionType, Modifier } from "@dnd-kit/abstract";
+import { CollisionPriority, CollisionType } from "@dnd-kit/abstract";
 import type { CollisionDetector } from "@dnd-kit/abstract";
-import {
-  Accessibility,
-  Cursor,
-  defaultPreset,
-  PointerActivationConstraints,
-  PointerSensor,
-} from "@dnd-kit/dom";
+import { Accessibility, Cursor, defaultPreset } from "@dnd-kit/dom";
 import type { Draggable, DragDropManager } from "@dnd-kit/dom";
 import {
   DragDropProvider,
@@ -35,6 +29,11 @@ import {
 } from "@quieter/app/features/motion/app-motion";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import {
+  moveItem,
+  reorderPointerSensor,
+  verticalModifiers,
+} from "@quieter/app/lib/reorder";
 import { Button, LinkButton } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
@@ -208,14 +207,7 @@ type ReorderSettle = {
   snapshot: RefObject<ReorderSnapshot | null>;
 };
 
-const SWITCHER_SENSORS = [
-  PointerSensor.configure({
-    activationConstraints: (event) =>
-      event.pointerType === "touch"
-        ? [new PointerActivationConstraints.Delay({ tolerance: 8, value: 220 })]
-        : [new PointerActivationConstraints.Distance({ value: 5 })],
-  }),
-];
+const SWITCHER_SENSORS = [reorderPointerSensor];
 
 // Read live bounds because team headers move while their mailbox lists collapse.
 // Clamp the pointer into the visible list so drags past an edge keep the nearest row.
@@ -309,30 +301,6 @@ const updateDragPreview = (manager: DragDropManager<SwitcherDragData>) => {
   }
 };
 
-class RestrictToVerticalAxis extends Modifier {
-  override apply({ transform }: Parameters<Modifier["apply"]>[0]) {
-    return { x: 0, y: transform.y };
-  }
-}
-
-const VERTICAL_AXIS_MODIFIERS = [RestrictToVerticalAxis];
-
-const moveItem = <TValue,>(
-  items: TValue[],
-  fromIndex: number,
-  toIndex: number
-) => {
-  const nextItems = [...items];
-  const [item] = nextItems.splice(fromIndex, 1);
-
-  if (item === undefined) {
-    return items;
-  }
-
-  nextItems.splice(toIndex, 0, item);
-  return nextItems;
-};
-
 const getMailboxSwitcherOrder = (
   groups: MailboxSwitcherGroup[]
 ): MailboxSwitcherOrder => ({
@@ -412,7 +380,7 @@ const ReorderRow = ({
     element: elementRef,
     handle: handleRef,
     id,
-    modifiers: VERTICAL_AXIS_MODIFIERS,
+    modifiers: verticalModifiers,
     sensors: SWITCHER_SENSORS,
     type,
   });

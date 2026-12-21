@@ -1,5 +1,7 @@
 "use client";
 
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable } from "@dnd-kit/react/sortable";
 import { PlusSignIcon } from "@hugeicons/core-free-icons";
 import { AutomationGroup } from "@quieter/app/features/mail-actions/components/automation-group";
 import { useMailboxOrganizerState } from "@quieter/app/features/navigation/components/mailbox-organizer-state";
@@ -8,11 +10,11 @@ import type {
   ManagedRule,
 } from "@quieter/app/features/navigation/components/mailbox-organizer-types";
 import { ManagedRuleRow } from "@quieter/app/features/navigation/components/mailbox-rules-panel";
+import { moveItem, sortableReorderPlugins } from "@quieter/app/lib/reorder";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
-import { domMax, LazyMotion } from "motion/react";
 import { useMemo, useState } from "react";
 
 import {
@@ -30,28 +32,35 @@ export const MailboxOrganizer = ({
   mailboxId,
 }: MailboxOrganizerProps) => {
   const state = useMailboxOrganizerState({ canManage, mailboxId });
-  const { labels, rulesQuery } = state;
-  const rules = useMemo(
-    () =>
-      (rulesQuery.data ?? []).map((rule) => {
-        const draft = createRuleDraftFromRule(rule);
-        const searchText =
-          draft === null
-            ? rule.name
-            : [
-                rule.name,
-                ...[draft.main, ...draft.groups].flatMap((group) =>
-                  group.conditions.map((condition) =>
-                    describeRuleCondition(condition, labels)
-                  )
-                ),
-                ...draft.steps.map((step) => describeRuleStep(step, labels)),
-                draft.stopProcessing ? "Stop later rules" : "",
-              ].join(" ");
-        return { draft, rule, searchText };
-      }),
-    [rulesQuery.data, labels]
-  );
+  const { labels, pendingOrder, rulesQuery } = state;
+  const rules = useMemo(() => {
+    const current = rulesQuery.data ?? [];
+    const positions = new Map(pendingOrder?.map((id, index) => [id, index]));
+    const ordered = pendingOrder
+      ? current.toSorted(
+          (a, b) =>
+            (positions.get(a.id) ?? current.length) -
+            (positions.get(b.id) ?? current.length)
+        )
+      : current;
+    return ordered.map((rule) => {
+      const draft = createRuleDraftFromRule(rule);
+      const searchText =
+        draft === null
+          ? rule.name
+          : [
+              rule.name,
+              ...[draft.main, ...draft.groups].flatMap((group) =>
+                group.conditions.map((condition) =>
+                  describeRuleCondition(condition, labels)
+                )
+              ),
+              ...draft.steps.map((step) => describeRuleStep(step, labels)),
+              draft.stopProcessing ? "Stop later rules" : "",
+            ].join(" ");
+      return { draft, rule, searchText };
+    });
+  }, [rulesQuery.data, labels, pendingOrder]);
   const [editor, setEditor] = useState<{
     initialDraft: RuleDraft;
     key: string;
@@ -106,52 +115,81 @@ export const MailboxOrganizer = ({
       "Rules run in order for the whole mailbox. Mailbox managers can change them.";
   }
 
+  const canReorder =
+    canManage &&
+    rules.length > 1 &&
+    filters.query.trim() === "" &&
+    filters.status === "all";
   return (
-    <LazyMotion features={domMax}>
-      <AutomationGroup
-        action={
-          canManage ? (
-            <Button
-              onClick={() => {
-                setEditor({
-                  initialDraft: createRuleDraft(),
-                  key: crypto.randomUUID(),
-                  rule: null,
-                });
-              }}
-              size="sm"
-              type="button"
-              variant="secondary"
-            >
-              <Icon aria-hidden icon={PlusSignIcon} />
-              New rule
-            </Button>
-          ) : undefined
-        }
-        description={description}
-        empty={empty}
-        filters={filters}
-        getSearchText={({ searchText }) => searchText}
-        isEnabled={({ rule }) => rule.enabled}
-        items={rules}
-        noun="rules"
-        title="Mailbox rules"
+    <>
+      <DragDropProvider
+        plugins={sortableReorderPlugins}
+        onDragEnd={({ canceled, operation }) => {
+          const { source } = operation;
+          if (canceled || !canReorder || pendingOrder || !isSortable(source)) {
+            return;
+          }
+          const { initialIndex, index } = source;
+          if (
+            initialIndex === index ||
+            rules[initialIndex]?.rule.id !== source.id ||
+            index < 0 ||
+            index >= rules.length
+          ) {
+            return;
+          }
+          const ids = rules.map(({ rule }) => rule.id);
+          state.reorderRules({
+            mailboxId,
+            ruleIds: moveItem(ids, initialIndex, index),
+          });
+        }}
       >
-        {({ rule, draft }, index) => (
-          <ManagedRuleRow
-            backfills={state.backfillQuery.data}
-            draft={draft}
-            index={index}
-            key={rule.id}
-            onEdit={() => {
-              editRule(rule, draft);
-            }}
-            rule={rule}
-            rulesCount={rules.length}
-            state={state}
-          />
-        )}
-      </AutomationGroup>
+        <AutomationGroup
+          action={
+            canManage ? (
+              <Button
+                onClick={() => {
+                  setEditor({
+                    initialDraft: createRuleDraft(),
+                    key: crypto.randomUUID(),
+                    rule: null,
+                  });
+                }}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                <Icon aria-hidden icon={PlusSignIcon} />
+                New rule
+              </Button>
+            ) : undefined
+          }
+          description={description}
+          empty={empty}
+          filters={filters}
+          getSearchText={({ searchText }) => searchText}
+          isEnabled={({ rule }) => rule.enabled}
+          items={rules}
+          noun="rules"
+          title="Mailbox rules"
+        >
+          {({ rule, draft }, index) => (
+            <ManagedRuleRow
+              backfills={state.backfillQuery.data}
+              draft={draft}
+              index={index}
+              key={rule.id}
+              onEdit={() => {
+                editRule(rule, draft);
+              }}
+              rule={rule}
+              canReorder={canReorder}
+              state={state}
+            />
+          )}
+        </AutomationGroup>
+      </DragDropProvider>
       {editor === null ? null : (
         <MailboxRuleEditor
           initialDraft={editor.initialDraft}
@@ -164,6 +202,6 @@ export const MailboxOrganizer = ({
           rule={editor.rule}
         />
       )}
-    </LazyMotion>
+    </>
   );
 };

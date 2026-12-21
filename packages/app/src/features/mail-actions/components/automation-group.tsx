@@ -59,7 +59,8 @@ export const AutomationGroup = <T,>({
     return [{ index, item }];
   });
   const preview = !filtering && matches.length > PREVIEW_COUNT;
-  const visible = preview ? matches.slice(0, PREVIEW_COUNT) : matches;
+  const visible =
+    preview && !expanded ? matches.slice(0, PREVIEW_COUNT) : matches;
 
   return (
     <section aria-label={title} className="@container">
@@ -114,15 +115,8 @@ export const AutomationGroup = <T,>({
                   ) : (
                     empty
                   ))}
-                {visible.map(({ item, index }) => children(item, index))}
                 <AnimatePresence initial={false}>
-                  {preview && expanded && (
-                    <MailLayoutRegion key="remaining">
-                      {matches
-                        .slice(PREVIEW_COUNT)
-                        .map(({ item, index }) => children(item, index))}
-                    </MailLayoutRegion>
-                  )}
+                  {visible.map(({ item, index }) => children(item, index))}
                 </AnimatePresence>
                 {preview && (
                   <Button
@@ -170,40 +164,42 @@ export const AutomationRow = ({
   name: string;
   onEdit?: () => void;
 }) => (
-  <div className="flex min-h-10 items-center gap-2.5 py-1">
-    <div className="flex w-6 shrink-0 justify-center">{leading}</div>
-    <div className="grid min-w-0 flex-1 items-center gap-x-2.5 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1.25fr)]">
-      {onEdit ? (
-        <div className="-ml-2.5 min-w-0">
-          <Button
-            aria-label={`Edit ${name}`}
-            className="max-w-full"
-            onClick={onEdit}
-            size="sm"
-            title={name}
-            variant="ghost"
-          >
-            <Text as="span" size="sm" truncate weight="medium">
-              {name}
-            </Text>
-          </Button>
-        </div>
-      ) : (
-        <Text size="sm" title={name} truncate weight="medium">
-          {name}
+  <MailLayoutRegion>
+    <div className="flex min-h-10 items-center gap-2.5 py-1">
+      <div className="flex w-6 shrink-0 justify-center">{leading}</div>
+      <div className="grid min-w-0 flex-1 items-center gap-x-2.5 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1.25fr)]">
+        {onEdit ? (
+          <div className="-ml-2.5 min-w-0">
+            <Button
+              aria-label={`Edit ${name}`}
+              className="max-w-full"
+              onClick={onEdit}
+              size="sm"
+              title={name}
+              variant="ghost"
+            >
+              <Text as="span" size="sm" truncate weight="medium">
+                {name}
+              </Text>
+            </Button>
+          </div>
+        ) : (
+          <Text size="sm" title={name} truncate weight="medium">
+            {name}
+          </Text>
+        )}
+        <Text size="sm" title={condition} tone="muted" truncate>
+          {condition}
         </Text>
-      )}
-      <Text size="sm" title={condition} tone="muted" truncate>
-        {condition}
-      </Text>
-      <div
-        className={cn("min-w-0 text-body-sm text-muted-fg", {
-          "@2xl:text-right": alignEffect === "end",
-        })}
-      >
-        {effect}
+        <div
+          className={cn("min-w-0 text-body-sm text-muted-fg", {
+            "@2xl:text-right": alignEffect === "end",
+          })}
+        >
+          {effect}
+        </div>
       </div>
+      <div className="flex shrink-0 items-center gap-2.5">{controls}</div>
     </div>
-    <div className="flex shrink-0 items-center gap-2.5">{controls}</div>
-  </div>
+  </MailLayoutRegion>
 );

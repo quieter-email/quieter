@@ -50,9 +50,18 @@ export const useMailboxOrganizerState = ({
     )
   );
   const reorderRulesMutation = useMutation(
-    orpc.mail.reorderManagedRules.mutationOptions(
-      demo ? { mutationFn: demoRules.reorder } : {}
-    )
+    orpc.mail.reorderManagedRules.mutationOptions({
+      ...(demo && { mutationFn: demoRules.reorder }),
+      onError: (error) => {
+        toastError(error, {
+          boundary: errorBoundary,
+          fallback: "Could not reorder rules.",
+        });
+      },
+      onSettled: async () => {
+        await queryClient.invalidateQueries({ queryKey: rulesKey });
+      },
+    })
   );
   const setRuleEnabledMutation = useMutation(
     orpc.mail.setManagedRuleEnabled.mutationOptions(
@@ -65,10 +74,6 @@ export const useMailboxOrganizerState = ({
   const [pendingRowActions, setPendingRowActions] = useState<
     ReadonlySet<string>
   >(() => new Set());
-  const [pendingReorderRuleId, setPendingReorderRuleId] = useState<
-    string | null
-  >(null);
-
   const invalidateRules = async () => {
     await queryClient.invalidateQueries({ queryKey: rulesKey });
   };
@@ -135,30 +140,6 @@ export const useMailboxOrganizerState = ({
     }
   };
 
-  const moveRule = async (index: number, offset: -1 | 1) => {
-    const rules = rulesQuery.data ?? [];
-    const rule = rules[index];
-    const target = rules[index + offset];
-    if (rule === undefined || target === undefined) {
-      return;
-    }
-    const ruleIds = rules.map((candidate) => candidate.id);
-    ruleIds[index] = target.id;
-    ruleIds[index + offset] = rule.id;
-    setPendingReorderRuleId(rule.id);
-    try {
-      await reorderRulesMutation.mutateAsync({ mailboxId, ruleIds });
-      await invalidateRules();
-    } catch (error) {
-      toastError(error, {
-        boundary: errorBoundary,
-        fallback: "Could not reorder rules.",
-      });
-    } finally {
-      setPendingReorderRuleId(null);
-    }
-  };
-
   const deleteRule = async (rule: ManagedRule) => {
     try {
       await runRowAction(
@@ -207,8 +188,12 @@ export const useMailboxOrganizerState = ({
       pendingRowActions.has(`${ruleId}:${action}`),
     labels: labelsQuery.data ?? [],
     mailboxId,
-    moveRule,
-    pendingReorderRuleId,
+    pendingOrder:
+      reorderRulesMutation.isPending &&
+      reorderRulesMutation.variables.mailboxId === mailboxId
+        ? reorderRulesMutation.variables.ruleIds
+        : undefined,
+    reorderRules: reorderRulesMutation.mutate,
     rulesQuery,
     setRuleEnabled,
   };
