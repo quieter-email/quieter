@@ -77,6 +77,7 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { ChevronRightIcon, EyeIcon, EyeOffIcon } from "@quieter/ui/icons";
 import { Input } from "@quieter/ui/input";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
+import { sortableRowClassName } from "@quieter/ui/reorder-motion";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
@@ -195,7 +196,10 @@ const renderDelete = ({
 );
 
 const renderTreeGuide = (last: boolean) => (
-  <span aria-hidden="true" className="relative w-5 shrink-0 self-stretch">
+  <span
+    aria-hidden="true"
+    className="relative hidden w-5 shrink-0 self-stretch group-data-grouped/reorder:block"
+  >
     {last ? null : (
       <span className="absolute inset-y-0 start-1/2 border-s border-border" />
     )}
@@ -770,7 +774,6 @@ export const LabelsWorkspacePanel = ({
           className={cn(rowClassName, {
             "flex-wrap @xl:flex-nowrap": editingPrompt,
           })}
-          color={label.color}
           disabled={dragDisabled}
           groupId={groupId}
           labelId={label.id}
@@ -778,7 +781,7 @@ export const LabelsWorkspacePanel = ({
         >
           <div className={nameCellClassName}>
             <span aria-hidden="true" className={caretCellClassName} />
-            {groupId === null ? null : renderTreeGuide(isLastVisible)}
+            {renderTreeGuide(isLastVisible)}
             <MailboxColorPicker
               className="flex shrink-0"
               disabled={areLabelActionsDisabled && editingColor === null}
@@ -1117,7 +1120,6 @@ export const LabelsWorkspacePanel = ({
       editor.id === group.id;
     return (
       <LabelGroupDragRow
-        color={group.color}
         disabled={dragDisabled}
         groupId={group.id}
         key={group.id}
@@ -1127,12 +1129,7 @@ export const LabelsWorkspacePanel = ({
           const showChildren = expanded && !isDragSource;
           return (
             <>
-              <div
-                className={cn("rounded-lg", {
-                  "bg-section shadow-sm": isDragSource,
-                })}
-                ref={headerRef}
-              >
+              <div className={sortableRowClassName} ref={headerRef}>
                 <LabelDropTarget
                   className={rowClassName}
                   disabled={dragDisabled}

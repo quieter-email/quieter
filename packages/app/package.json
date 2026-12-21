@@ -353,7 +353,7 @@
     "./lib/preview-personas.shared": "./src/lib/preview-personas.shared.ts",
     "./lib/preview-session": "./src/lib/preview-session.ts",
     "./lib/query-persister": "./src/lib/query-persister.ts",
-    "./lib/reorder": "./src/lib/reorder.ts",
+    "./lib/reorder": "./src/lib/reorder.tsx",
     "./lib/return-to": "./src/lib/return-to.ts",
     "./lib/waitlist-outcome": "./src/lib/waitlist-outcome.ts",
     "./lib/route-apis": "./src/lib/route-apis.ts",

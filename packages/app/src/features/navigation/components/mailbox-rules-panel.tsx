@@ -1,6 +1,5 @@
 "use client";
 
-import { useSortable } from "@dnd-kit/react/sortable";
 import {
   ArrowRight01Icon,
   Clock01Icon,
@@ -19,7 +18,7 @@ import {
   RuleDeleteDialog,
   RuleHistoryDialog,
 } from "@quieter/app/features/navigation/components/mailbox-rule-actions";
-import { verticalSortOptions } from "@quieter/app/lib/reorder";
+import { useReorderRow } from "@quieter/app/lib/reorder";
 import { Button } from "@quieter/ui/button";
 import {
   DropdownMenu,
@@ -132,8 +131,7 @@ export const ManagedRuleRow = ({
   const [dialogOpen, setDialogOpen] = useState(false);
   const { canManage, demo, labels, pendingOrder } = state;
   const present = useIsPresent();
-  const { ref, handleRef } = useSortable({
-    ...verticalSortOptions,
+  const { ref, handleRef } = useReorderRow({
     data: { name: rule.name },
     disabled: !canReorder || !present || pendingOrder !== undefined,
     id: rule.id,
@@ -285,7 +283,7 @@ export const ManagedRuleRow = ({
           </>
         }
         effect={
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-h-6 items-center gap-2.5">
             <div className="min-w-0 flex-1">
               <RuleEffect draft={draft} state={state} />
             </div>

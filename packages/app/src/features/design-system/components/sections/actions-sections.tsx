@@ -1,7 +1,5 @@
 "use client";
 
-import { DragDropProvider } from "@dnd-kit/react";
-import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import {
   Delete02Icon,
   Mail01Icon,
@@ -13,8 +11,8 @@ import {
 import { toastError } from "@quieter/app/lib/error-toast";
 import {
   moveItem,
-  sortableReorderPlugins,
-  verticalSortOptions,
+  ReorderProvider,
+  useReorderRow,
 } from "@quieter/app/lib/reorder";
 import { Button, LinkButton } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -64,8 +62,7 @@ const SortableExampleRow = ({
   index: number;
   name: string;
 }) => {
-  const { handleRef, ref } = useSortable({
-    ...verticalSortOptions,
+  const { handleRef, ref } = useReorderRow({
     data: { name },
     disabled,
     id: name,
@@ -92,16 +89,9 @@ const ReorderExample = () => {
   const [locked, setLocked] = useState(false);
   return (
     <ShowcaseRow label="Drag handles">
-      <DragDropProvider
-        plugins={sortableReorderPlugins}
-        onDragEnd={({ canceled, operation: { source } }) => {
-          if (
-            !canceled &&
-            isSortable(source) &&
-            source.initialIndex !== source.index
-          ) {
-            setItems(moveItem(items, source.initialIndex, source.index));
-          }
+      <ReorderProvider
+        onReorder={({ initialIndex, index }) => {
+          setItems(moveItem(items, initialIndex, index));
         }}
       >
         <ul className="w-44">
@@ -114,7 +104,7 @@ const ReorderExample = () => {
             />
           ))}
         </ul>
-      </DragDropProvider>
+      </ReorderProvider>
       <label className="flex items-center gap-2" htmlFor={lockId}>
         <Switch
           id={lockId}

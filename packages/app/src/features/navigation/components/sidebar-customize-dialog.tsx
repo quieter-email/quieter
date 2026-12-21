@@ -1,12 +1,11 @@
 "use client";
 
-import { DragDropProvider } from "@dnd-kit/react";
-import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { ArrowDown01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import {
   moveItem,
-  reorderPlugins,
-  verticalSortOptions,
+  ReorderProvider,
+  useReorderRow,
+  useReorderEscape,
 } from "@quieter/app/lib/reorder";
 import { cn } from "@quieter/ui/cn";
 import { ColorSwatch } from "@quieter/ui/color-swatch";
@@ -21,6 +20,7 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { ReorderHandle } from "@quieter/ui/reorder-handle";
+import { sortableRowClassName } from "@quieter/ui/reorder-motion";
 import {
   Select,
   SelectContent,
@@ -76,15 +76,12 @@ const SidebarSortEntry = ({
   const section = group === SIDEBAR_SECTIONS;
   const enabled = ids.length > 1;
   const { handleRef, isDragSource, ref, sortable, targetRef } =
-    useSortable<SidebarDragData>({
-      accept: group,
+    useReorderRow<SidebarDragData>({
       data: { group, ids, name: entry?.label ?? "More" },
       disabled: enabled ? { draggable: entry === null } : true,
       group,
       id: JSON.stringify([group, entry?.id ?? null]),
       index,
-      ...verticalSortOptions,
-      type: group,
     });
   // While dragging, the row moves optimistically, so its inset follows the
   // projected slot relative to More instead of the slot it was rendered in.
@@ -117,7 +114,7 @@ const SidebarSortEntry = ({
 
   return (
     <div
-      className={cn({ "space-y-1.5": section })}
+      className={cn(sortableRowClassName, { "space-y-1.5": section })}
       ref={enabled ? ref : undefined}
     >
       <div
@@ -214,9 +211,9 @@ export const SidebarCustomizeDialog = ({
   onMove: (move: SidebarMove) => void;
   onSetCounts?: (ids: readonly string[], enabled: boolean) => void;
 }) => {
-  const dragState = useRef<{ active: boolean; cancelEvent?: Event }>({
-    active: false,
-  });
+  const { dragManagerRef, handleEscapeCapture } =
+    useReorderEscape<SidebarDragData>();
+  const cancelEvent = useRef<Event | undefined>(undefined);
   const { countEntries, order } = preferences;
   const orderedSections = orderSidebarEntries(
     sections,
@@ -231,8 +228,7 @@ export const SidebarCustomizeDialog = ({
         if (
           !next &&
           details.reason === "escape-key" &&
-          (dragState.current.active ||
-            dragState.current.cancelEvent === details.event)
+          (dragManagerRef.current || cancelEvent.current === details.event)
         ) {
           details.cancel();
           return;
@@ -240,7 +236,10 @@ export const SidebarCustomizeDialog = ({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="flex max-h-[85dvh] flex-col">
+      <DialogContent
+        onKeyDownCapture={handleEscapeCapture}
+        className="flex max-h-[85dvh] flex-col"
+      >
         <DialogHeader className="mx-1 mt-1">
           <div className="flex items-center justify-between gap-3">
             <DialogTitle>Customize sidebar</DialogTitle>
@@ -252,29 +251,19 @@ export const SidebarCustomizeDialog = ({
           </div>
         </DialogHeader>
         <DialogBody className="mx-1 mb-1 overflow-y-auto">
-          <DragDropProvider<SidebarDragData>
-            plugins={reorderPlugins}
-            onDragStart={() => {
-              dragState.current = { active: true };
+          <ReorderProvider<SidebarDragData>
+            onDragStart={(_event, manager) => {
+              dragManagerRef.current = manager;
             }}
             onDragEnd={(event) => {
-              dragState.current = {
-                active: false,
-                cancelEvent: event.canceled ? event.nativeEvent : undefined,
-              };
-              const { source } = event.operation;
-              if (event.canceled || !isSortable(source)) {
-                return;
-              }
-              const { ids, group } = source.data;
-              const { initialIndex, index } = source;
+              dragManagerRef.current = null;
+              cancelEvent.current = event.canceled
+                ? event.nativeEvent
+                : undefined;
+            }}
+            onReorder={({ data: { ids, group }, initialIndex, index }) => {
               const id = ids[initialIndex];
-              if (
-                id === undefined ||
-                id === null ||
-                initialIndex === index ||
-                index >= ids.length
-              ) {
+              if (id === undefined || id === null || index >= ids.length) {
                 return;
               }
               const next = moveItem(ids, initialIndex, index);
@@ -351,7 +340,7 @@ export const SidebarCustomizeDialog = ({
                 );
               })}
             </div>
-          </DragDropProvider>
+          </ReorderProvider>
         </DialogBody>
       </DialogContent>
     </Dialog>

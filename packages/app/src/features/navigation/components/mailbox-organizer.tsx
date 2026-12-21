@@ -1,7 +1,5 @@
 "use client";
 
-import { DragDropProvider } from "@dnd-kit/react";
-import { isSortable } from "@dnd-kit/react/sortable";
 import { PlusSignIcon } from "@hugeicons/core-free-icons";
 import { AutomationGroup } from "@quieter/app/features/mail-actions/components/automation-group";
 import { useMailboxOrganizerState } from "@quieter/app/features/navigation/components/mailbox-organizer-state";
@@ -10,7 +8,7 @@ import type {
   ManagedRule,
 } from "@quieter/app/features/navigation/components/mailbox-organizer-types";
 import { ManagedRuleRow } from "@quieter/app/features/navigation/components/mailbox-rules-panel";
-import { moveItem, sortableReorderPlugins } from "@quieter/app/lib/reorder";
+import { moveItem, ReorderProvider } from "@quieter/app/lib/reorder";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
@@ -122,18 +120,12 @@ export const MailboxOrganizer = ({
     filters.status === "all";
   return (
     <>
-      <DragDropProvider
-        plugins={sortableReorderPlugins}
-        onDragEnd={({ canceled, operation }) => {
-          const { source } = operation;
-          if (canceled || !canReorder || pendingOrder || !isSortable(source)) {
-            return;
-          }
-          const { initialIndex, index } = source;
+      <ReorderProvider
+        onReorder={({ initialIndex, index, id }) => {
           if (
-            initialIndex === index ||
-            rules[initialIndex]?.rule.id !== source.id ||
-            index < 0 ||
+            !canReorder ||
+            pendingOrder ||
+            rules[initialIndex]?.rule.id !== id ||
             index >= rules.length
           ) {
             return;
@@ -189,7 +181,7 @@ export const MailboxOrganizer = ({
             />
           )}
         </AutomationGroup>
-      </DragDropProvider>
+      </ReorderProvider>
       {editor === null ? null : (
         <MailboxRuleEditor
           initialDraft={editor.initialDraft}
