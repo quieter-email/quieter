@@ -24,7 +24,7 @@ export const ReorderHandle = ({
       focusableWhenDisabled
       focusRing="inset"
       ref={ref}
-      size="icon-xs"
+      size="grip"
       type="button"
       variant="ghost"
     >

@@ -74,7 +74,7 @@ import type {
 
 export const RuleLabelPill = ({ label }: { label: MailboxLabel }) => (
   <Pill
-    className="max-w-36 min-w-0"
+    className="max-w-36 min-w-0 shrink"
     customColor={
       label.color?.startsWith("#") === true ? label.color : undefined
     }

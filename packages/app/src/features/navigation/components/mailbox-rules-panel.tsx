@@ -21,7 +21,6 @@ import {
 } from "@quieter/app/features/navigation/components/mailbox-rule-actions";
 import { verticalSortOptions } from "@quieter/app/lib/reorder";
 import { Button } from "@quieter/ui/button";
-import { cn } from "@quieter/ui/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,6 +32,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Pill, PillButton } from "@quieter/ui/pill";
 import { ReorderHandle } from "@quieter/ui/reorder-handle";
+import { sortableRowClassName } from "@quieter/ui/reorder-motion";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
 import { useIsPresent } from "motion/react";
@@ -68,7 +68,7 @@ const RuleEffect = ({
     ) : null;
   if (first === undefined) {
     return (
-      <Text as="span" size="sm" tone="muted">
+      <Text size="sm" tone="muted" truncate>
         {draft?.stopProcessing === true ? "Stop later rules" : "No steps"}
       </Text>
     );
@@ -82,8 +82,13 @@ const RuleEffect = ({
           return label ? (
             <RuleLabelPill key={id} label={label} />
           ) : (
-            <Pill key={id} size="xs" tone="destructive">
-              Deleted label
+            <Pill
+              className="min-w-0 shrink"
+              key={id}
+              size="xs"
+              tone="destructive"
+            >
+              <span className="truncate">Deleted label</span>
             </Pill>
           );
         })}
@@ -127,7 +132,7 @@ export const ManagedRuleRow = ({
   const [dialogOpen, setDialogOpen] = useState(false);
   const { canManage, demo, labels, pendingOrder } = state;
   const present = useIsPresent();
-  const { ref, handleRef, isDragSource } = useSortable({
+  const { ref, handleRef } = useSortable({
     ...verticalSortOptions,
     data: { name: rule.name },
     disabled: !canReorder || !present || pendingOrder !== undefined,
@@ -184,17 +189,20 @@ export const ManagedRuleRow = ({
     );
   } else if (running) {
     status = (
-      <Text as="span" size="caption" tone="muted">
-        Applying to existing mail
+      <Text
+        as="span"
+        className="shrink-0"
+        size="caption"
+        title="Applying to existing mail"
+        tone="muted"
+      >
+        Applying…
       </Text>
     );
   }
 
   return (
-    <div
-      ref={canReorder ? ref : undefined}
-      className={cn({ "bg-section shadow-sm": isDragSource })}
-    >
+    <div ref={canReorder ? ref : undefined} className={sortableRowClassName}>
       <AutomationRow
         condition={
           draft === null
@@ -203,7 +211,6 @@ export const ManagedRuleRow = ({
         }
         controls={
           <>
-            {status}
             <Switch
               aria-label={`${rule.enabled ? "Pause" : "Turn on"} ${rule.name}`}
               checked={rule.enabled}
@@ -277,7 +284,14 @@ export const ManagedRuleRow = ({
             ) : null}
           </>
         }
-        effect={<RuleEffect draft={draft} state={state} />}
+        effect={
+          <div className="flex items-center gap-2.5">
+            <div className="min-w-0 flex-1">
+              <RuleEffect draft={draft} state={state} />
+            </div>
+            {status}
+          </div>
+        }
         leading={
           canReorder ? (
             <ReorderHandle

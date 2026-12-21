@@ -17,3 +17,6 @@ export const reorderAnimation = {
   duration: reorderDurationSeconds * 1000,
   easing: `cubic-bezier(${reorderEase.join(", ")})`,
 };
+
+export const sortableRowClassName =
+  "rounded-md data-dnd-dragging:bg-popover data-dnd-dragging:shadow-elevation data-dnd-placeholder:bg-muted data-dnd-placeholder:opacity-35 data-dnd-placeholder:ring-1 data-dnd-placeholder:ring-border";

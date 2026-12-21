@@ -10,7 +10,7 @@ import type {
   ManagedRule,
 } from "@quieter/app/features/navigation/components/mailbox-organizer-types";
 import { ManagedRuleRow } from "@quieter/app/features/navigation/components/mailbox-rules-panel";
-import { moveItem, reorderPlugins } from "@quieter/app/lib/reorder";
+import { moveItem, sortableReorderPlugins } from "@quieter/app/lib/reorder";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
@@ -123,7 +123,7 @@ export const MailboxOrganizer = ({
   return (
     <>
       <DragDropProvider
-        plugins={reorderPlugins}
+        plugins={sortableReorderPlugins}
         onDragEnd={({ canceled, operation }) => {
           const { source } = operation;
           if (canceled || !canReorder || pendingOrder || !isSortable(source)) {

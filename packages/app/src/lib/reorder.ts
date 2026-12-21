@@ -4,6 +4,7 @@ import {
   Accessibility,
   Cursor,
   defaultPreset,
+  Feedback,
   KeyboardSensor,
   PointerActivationConstraints,
   PointerSensor,
@@ -44,6 +45,11 @@ export const reorderPlugins = [
       },
     },
   }),
+];
+
+export const sortableReorderPlugins = [
+  ...reorderPlugins.filter((plugin) => plugin !== Feedback),
+  Feedback.configure({ feedback: "clone" }),
 ];
 
 export const verticalModifiers = [RestrictToVerticalAxis];

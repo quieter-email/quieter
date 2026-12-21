@@ -1,5 +1,7 @@
 "use client";
 
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import {
   Delete02Icon,
   Mail01Icon,
@@ -9,7 +11,13 @@ import {
   Refresh01Icon,
 } from "@hugeicons/core-free-icons";
 import { toastError } from "@quieter/app/lib/error-toast";
+import {
+  moveItem,
+  sortableReorderPlugins,
+  verticalSortOptions,
+} from "@quieter/app/lib/reorder";
 import { Button, LinkButton } from "@quieter/ui/button";
+import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Kbd } from "@quieter/ui/kbd";
@@ -21,9 +29,13 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@quieter/ui/popover";
+import { ReorderHandle } from "@quieter/ui/reorder-handle";
+import { sortableRowClassName } from "@quieter/ui/reorder-motion";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
+import { Switch, SwitchThumb } from "@quieter/ui/switch";
+import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { ShowcaseRow } from "../showcase-layout";
 
@@ -42,6 +54,83 @@ const copySampleKey = async () => {
 };
 
 const optionPresets = ["Tomorrow", "Next week", "Next month"] as const;
+
+const SortableExampleRow = ({
+  disabled,
+  index,
+  name,
+}: {
+  disabled: boolean;
+  index: number;
+  name: string;
+}) => {
+  const { handleRef, ref } = useSortable({
+    ...verticalSortOptions,
+    data: { name },
+    disabled,
+    id: name,
+    index,
+  });
+  return (
+    <li
+      className={cn(sortableRowClassName, "flex items-center gap-2 py-1")}
+      ref={ref}
+    >
+      <ReorderHandle
+        disabled={disabled}
+        label={`Reorder ${name}`}
+        ref={handleRef}
+      />
+      <Text size="sm">{name}</Text>
+    </li>
+  );
+};
+
+const ReorderExample = () => {
+  const [items, setItems] = useState(["Inbox", "Drafts", "Archive"]);
+  const lockId = useId();
+  const [locked, setLocked] = useState(false);
+  return (
+    <ShowcaseRow label="Drag handles">
+      <DragDropProvider
+        plugins={sortableReorderPlugins}
+        onDragEnd={({ canceled, operation: { source } }) => {
+          if (
+            !canceled &&
+            isSortable(source) &&
+            source.initialIndex !== source.index
+          ) {
+            setItems(moveItem(items, source.initialIndex, source.index));
+          }
+        }}
+      >
+        <ul className="w-44">
+          {items.map((name, index) => (
+            <SortableExampleRow
+              key={name}
+              disabled={locked}
+              name={name}
+              index={index}
+            />
+          ))}
+        </ul>
+      </DragDropProvider>
+      <label className="flex items-center gap-2" htmlFor={lockId}>
+        <Switch
+          id={lockId}
+          checked={locked}
+          onCheckedChange={setLocked}
+          size="sm"
+        >
+          <SwitchThumb />
+        </Switch>
+        <Text as="span" size="sm">
+          Lock order
+        </Text>
+      </label>
+    </ShowcaseRow>
+  );
+};
 
 export const ButtonsShowcase = ({
   publicCatalog,
@@ -94,6 +183,7 @@ export const ButtonsShowcase = ({
           </Button>
         </IconButtonTooltip>
       </ShowcaseRow>
+      <ReorderExample />
       <ShowcaseRow label="Graphic button">
         <IconButtonTooltip label="View sender">
           <Button aria-label="View sender" size="graphic" variant="ghost">
