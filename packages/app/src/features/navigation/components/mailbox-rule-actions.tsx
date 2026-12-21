@@ -101,7 +101,7 @@ export const RuleBackfillDialog = ({
       onOpenChangeComplete={onOpenChangeComplete}
       open={open}
     >
-      <DialogContent>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col">
         <DialogHeader>
           <DialogTitle>
             {retryBackfillId === undefined
@@ -113,14 +113,27 @@ export const RuleBackfillDialog = ({
             before continuing.
           </DialogDescription>
         </DialogHeader>
-        <DialogBody spacing="3">
-          {preview.isFetching ? (
-            <Text tone="muted">Checking existing mail…</Text>
+        <DialogBody
+          className="h-52 min-h-0 overflow-y-auto wrap-anywhere"
+          spacing="3"
+        >
+          {result === undefined && !preview.isError ? (
+            <Text aria-live="polite" tone="muted">
+              Checking existing mail…
+            </Text>
           ) : null}
           {preview.isError ? (
-            <Text tone="muted">Could not check existing mail.</Text>
+            <Button
+              onClick={() => void preview.refetch()}
+              pending={preview.isFetching}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Retry checking existing mail
+            </Button>
           ) : null}
-          {ready ? (
+          {result !== undefined && !preview.isError ? (
             <>
               <Text tone="muted">
                 {result.count} matching{" "}
@@ -199,7 +212,7 @@ export const RuleHistoryDialog = ({
     onOpenChangeComplete={onOpenChangeComplete}
     open={open}
   >
-    <DialogContent>
+    <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col">
       <DialogHeader>
         <DialogTitle>{rule.name} history</DialogTitle>
         <DialogDescription>
@@ -207,7 +220,10 @@ export const RuleHistoryDialog = ({
           future messages, but changes already made may stay.
         </DialogDescription>
       </DialogHeader>
-      <DialogBody spacing="3">
+      <DialogBody
+        className="h-44 min-h-0 overflow-y-auto wrap-anywhere"
+        spacing="3"
+      >
         {state.backfillQuery.isError ? (
           <Button
             onClick={() => void state.backfillQuery.refetch()}
@@ -291,7 +307,11 @@ export const RuleHistoryDialog = ({
         failures.length === 0 &&
         rule.disabledReason === null &&
         !state.backfillQuery.isError ? (
-          <Text tone="muted">
+          <Text
+            className="flex h-full items-center justify-center text-center"
+            aria-live="polite"
+            tone="muted"
+          >
             {state.backfillQuery.isPending
               ? "Loading history…"
               : "No runs on existing mail or failures yet."}

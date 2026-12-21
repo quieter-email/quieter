@@ -1,9 +1,8 @@
 "use client";
 
+import { useSortable } from "@dnd-kit/react/sortable";
 import {
-  ArrowDown01Icon,
   ArrowRight01Icon,
-  ArrowUp01Icon,
   Clock01Icon,
   Delete02Icon,
   Edit02Icon,
@@ -20,7 +19,9 @@ import {
   RuleDeleteDialog,
   RuleHistoryDialog,
 } from "@quieter/app/features/navigation/components/mailbox-rule-actions";
+import { verticalSortOptions } from "@quieter/app/lib/reorder";
 import { Button } from "@quieter/ui/button";
+import { cn } from "@quieter/ui/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,10 +32,10 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Pill, PillButton } from "@quieter/ui/pill";
-import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
+import { ReorderHandle } from "@quieter/ui/reorder-handle";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
-import { m } from "motion/react";
+import { useIsPresent } from "motion/react";
 import { useState } from "react";
 
 import {
@@ -111,7 +112,7 @@ export const ManagedRuleRow = ({
   index,
   onEdit,
   rule,
-  rulesCount,
+  canReorder,
   state,
 }: {
   backfills: ManagedRuleBackfills | undefined;
@@ -119,12 +120,20 @@ export const ManagedRuleRow = ({
   index: number;
   onEdit: () => void;
   rule: ManagedRule;
-  rulesCount: number;
+  canReorder: boolean;
   state: MailboxOrganizerState;
 }) => {
   const [dialog, setDialog] = useState<RowDialog>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const { canManage, demo, labels, pendingReorderRuleId } = state;
+  const { canManage, demo, labels, pendingOrder } = state;
+  const present = useIsPresent();
+  const { ref, handleRef, isDragSource } = useSortable({
+    ...verticalSortOptions,
+    data: { name: rule.name },
+    disabled: !canReorder || !present || pendingOrder !== undefined,
+    id: rule.id,
+    index,
+  });
   const jobs = (backfills?.jobs ?? []).filter((job) => job.ruleId === rule.id);
   const failures = (backfills?.ruleFailures ?? []).filter(
     (failure) => failure.ruleId === rule.id
@@ -182,7 +191,10 @@ export const ManagedRuleRow = ({
   }
 
   return (
-    <m.div layout="position" transition={reorderLayoutTransition}>
+    <div
+      ref={canReorder ? ref : undefined}
+      className={cn({ "bg-section shadow-sm": isDragSource })}
+    >
       <AutomationRow
         condition={
           draft === null
@@ -214,8 +226,7 @@ export const ManagedRuleRow = ({
                     aria-label={`More for ${rule.name}`}
                     render={
                       <Button
-                        className="-me-1.75"
-                        pending={pendingReorderRuleId === rule.id}
+                        focusRing="inset"
                         size="icon-sm"
                         type="button"
                         variant="ghost"
@@ -229,22 +240,6 @@ export const ManagedRuleRow = ({
                   <DropdownMenuItem disabled={draft === null} onSelect={onEdit}>
                     <Icon aria-hidden icon={Edit02Icon} />
                     Edit
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    disabled={index === 0 || pendingReorderRuleId !== null}
-                    onSelect={() => void state.moveRule(index, -1)}
-                  >
-                    <Icon aria-hidden icon={ArrowUp01Icon} />
-                    Move up
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    disabled={
-                      index === rulesCount - 1 || pendingReorderRuleId !== null
-                    }
-                    onSelect={() => void state.moveRule(index, 1)}
-                  >
-                    <Icon aria-hidden icon={ArrowDown01Icon} />
-                    Move down
                   </DropdownMenuItem>
                   {demo ? null : (
                     <>
@@ -284,9 +279,17 @@ export const ManagedRuleRow = ({
         }
         effect={<RuleEffect draft={draft} state={state} />}
         leading={
-          <Text as="span" size="sm" tone="muted">
-            {index + 1}
-          </Text>
+          canReorder ? (
+            <ReorderHandle
+              disabled={pendingOrder !== undefined}
+              label={`Reorder ${rule.name}`}
+              ref={handleRef}
+            />
+          ) : (
+            <Text as="span" size="sm" tone="muted">
+              {index + 1}
+            </Text>
+          )
         }
         name={rule.name}
         onEdit={canManage && draft !== null ? onEdit : undefined}
@@ -314,6 +317,6 @@ export const ManagedRuleRow = ({
           rule={dialog.rule}
         />
       ) : null}
-    </m.div>
+    </div>
   );
 };

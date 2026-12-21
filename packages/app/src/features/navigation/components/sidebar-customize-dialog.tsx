@@ -1,15 +1,13 @@
 "use client";
 
-import { RestrictToVerticalAxis } from "@dnd-kit/abstract/modifiers";
-import { Cursor } from "@dnd-kit/dom";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
+import { ArrowDown01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import {
-  ArrowDown01Icon,
-  Cancel01Icon,
-  GripVerticalIcon,
-} from "@hugeicons/core-free-icons";
-import { Button } from "@quieter/ui/button";
+  moveItem,
+  reorderPlugins,
+  verticalSortOptions,
+} from "@quieter/app/lib/reorder";
 import { cn } from "@quieter/ui/cn";
 import { ColorSwatch } from "@quieter/ui/color-swatch";
 import {
@@ -22,7 +20,7 @@ import {
 } from "@quieter/ui/dialog";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import { reorderAnimation } from "@quieter/ui/reorder-motion";
+import { ReorderHandle } from "@quieter/ui/reorder-handle";
 import {
   Select,
   SelectContent,
@@ -47,14 +45,16 @@ import type {
 } from "../domain/sidebar-preferences";
 
 // The More heading is a drop target between the two sets of entries.
-type SidebarDragData = { group: string; ids: readonly (string | null)[] };
+type SidebarDragData = {
+  name: string;
+  group: string;
+  ids: readonly (string | null)[];
+};
 type SidebarMove = {
   group: string;
   ids: readonly string[];
   moreEntry?: { id: string; nested: boolean };
 };
-
-const verticalAxis = [RestrictToVerticalAxis];
 
 const SidebarSortEntry = ({
   entry,
@@ -78,13 +78,12 @@ const SidebarSortEntry = ({
   const { handleRef, isDragSource, ref, sortable, targetRef } =
     useSortable<SidebarDragData>({
       accept: group,
-      data: { group, ids },
+      data: { group, ids, name: entry?.label ?? "More" },
       disabled: enabled ? { draggable: entry === null } : true,
       group,
       id: JSON.stringify([group, entry?.id ?? null]),
       index,
-      modifiers: verticalAxis,
-      transition: reorderAnimation,
+      ...verticalSortOptions,
       type: group,
     });
   // While dragging, the row moves optimistically, so its inset follows the
@@ -132,18 +131,7 @@ const SidebarSortEntry = ({
         ref={enabled && section ? targetRef : undefined}
       >
         {enabled ? (
-          <IconButtonTooltip label={`Reorder ${entry.label}`}>
-            <Button
-              aria-label={`Reorder ${entry.label}`}
-              className="shrink-0 touch-none"
-              ref={handleRef}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <Icon aria-hidden icon={GripVerticalIcon} tone="muted" />
-            </Button>
-          </IconButtonTooltip>
+          <ReorderHandle ref={handleRef} label={`Reorder ${entry.label}`} />
         ) : (
           <div aria-hidden className="size-6 shrink-0" />
         )}
@@ -265,9 +253,7 @@ export const SidebarCustomizeDialog = ({
         </DialogHeader>
         <DialogBody className="mx-1 mb-1 overflow-y-auto">
           <DragDropProvider<SidebarDragData>
-            plugins={(defaults) =>
-              defaults.filter((plugin) => plugin !== Cursor)
-            }
+            plugins={reorderPlugins}
             onDragStart={() => {
               dragState.current = { active: true };
             }}
@@ -291,8 +277,7 @@ export const SidebarCustomizeDialog = ({
               ) {
                 return;
               }
-              const next = ids.toSpliced(initialIndex, 1);
-              next.splice(index, 0, id);
+              const next = moveItem(ids, initialIndex, index);
               const moreIndex = next.indexOf(null);
               onMove({
                 group,

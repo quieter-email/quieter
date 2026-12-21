@@ -1,17 +1,8 @@
 "use client";
 
-import { CollisionPriority, CollisionType, configure } from "@dnd-kit/abstract";
+import { CollisionPriority, CollisionType } from "@dnd-kit/abstract";
 import type { UniqueIdentifier } from "@dnd-kit/abstract";
-import { RestrictToVerticalAxis } from "@dnd-kit/abstract/modifiers";
-import {
-  Accessibility,
-  Cursor,
-  Feedback,
-  KeyboardSensor,
-  PointerActivationConstraints,
-  PointerSensor,
-  defaultPreset,
-} from "@dnd-kit/dom";
+import { Feedback, KeyboardSensor } from "@dnd-kit/dom";
 import type { Draggable, Droppable } from "@dnd-kit/dom";
 import {
   DragDropProvider,
@@ -21,12 +12,14 @@ import {
   useDroppable,
 } from "@dnd-kit/react";
 import type { DragDropEventHandlers } from "@dnd-kit/react";
-import { GripVerticalIcon } from "@hugeicons/core-free-icons";
+import {
+  reorderPlugins,
+  reorderPointerSensor,
+  verticalModifiers,
+} from "@quieter/app/lib/reorder";
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
-import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
-import { Icon } from "@quieter/ui/icon";
-import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { ReorderHandle } from "@quieter/ui/reorder-handle";
 import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
 import { LayoutGroup, MotionConfig, m } from "motion/react";
 import { useId, useRef } from "react";
@@ -49,40 +42,18 @@ type LabelDropZone = LabelDestination & { measure: () => DropSpan | null };
 type LabelDragData = DraggableLabelItem | LabelDropZone;
 
 const labelSensors = [
-  PointerSensor.configure({
-    activationConstraints: (event) =>
-      event.pointerType === "touch"
-        ? [new PointerActivationConstraints.Delay({ tolerance: 8, value: 220 })]
-        : [new PointerActivationConstraints.Distance({ value: 5 })],
-  }),
+  reorderPointerSensor,
   KeyboardSensor.configure({ offset: { x: 0, y: 18 } }),
 ];
 
 const labelPlugins = [
-  ...defaultPreset.plugins.filter(
-    (plugin) =>
-      plugin !== Cursor && plugin !== Feedback && plugin !== Accessibility
-  ),
-  configure(Accessibility, {
-    announcements: {
-      dragend: ({ canceled, operation }) => {
-        const name: unknown = operation.source?.data.name;
-        const label = typeof name === "string" ? name : "label";
-        return canceled ? `Canceled move for ${label}.` : `Dropped ${label}.`;
-      },
-      dragstart: ({ operation }) => {
-        const name: unknown = operation.source?.data.name;
-        return typeof name === "string" ? `Picked up ${name}.` : undefined;
-      },
-    },
-  }),
+  ...reorderPlugins.filter((plugin) => plugin !== Feedback),
   Feedback.configure({
     // Layout animation owns row movement. Feedback still restores keyboard focus.
     dropAnimation: { duration: 0 },
     feedback: "move",
   }),
 ];
-const labelModifiers = [RestrictToVerticalAxis];
 
 const resolvedDrops = new WeakMap<
   Draggable<LabelDragData>,
@@ -213,7 +184,7 @@ export const LabelDragProvider = ({
     <MotionConfig reducedMotion="user">
       <LayoutGroup>
         <DragDropProvider<LabelDragData>
-          modifiers={labelModifiers}
+          modifiers={verticalModifiers}
           onDragEnd={onDragEnd}
           plugins={labelPlugins}
           sensors={labelSensors}
@@ -394,20 +365,11 @@ const SortableLabelRow = ({
     splitRow: true,
   });
   const handle = (
-    <IconButtonTooltip label={`Drag ${item.name}`}>
-      <Button
-        aria-label={`Drag ${item.name}`}
-        className="shrink-0 touch-none"
-        disabled={disabled}
-        focusableWhenDisabled
-        ref={handleRef}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <Icon aria-hidden icon={GripVerticalIcon} tone="muted" />
-      </Button>
-    </IconButtonTooltip>
+    <ReorderHandle
+      disabled={disabled}
+      label={`Drag ${item.name}`}
+      ref={handleRef}
+    />
   );
 
   return (
