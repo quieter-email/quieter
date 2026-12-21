@@ -3,7 +3,13 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cn } from "@quieter/ui/cn";
 import { domMax, LazyMotion } from "motion/react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from "react";
 
 import { Button } from "./button";
@@ -191,12 +197,18 @@ const ResizableSidebar = ({
   const sidebarStyle: CSSProperties & Record<"--sidebar-width", string> = {
     "--sidebar-width": `${displayWidth}px`,
   };
+  // Keep the dragged width until React commits the saved width, even if layout is read during release.
+  useLayoutEffect(() => {
+    if (dragMode === null) {
+      sidebarRef.current?.style.removeProperty("width");
+    }
+  }, [dragMode]);
+
   const stopDrag = (handle: HTMLDivElement) => {
     if (!dragRef.current) {
       return;
     }
     dragRef.current = null;
-    sidebarRef.current?.style.removeProperty("width");
     handle.ariaValueNow = String(Math.round(displayWidth));
     setDragMode(null);
     setTooltipOpen(false);
