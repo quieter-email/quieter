@@ -26,16 +26,12 @@ import {
 } from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@quieter/ui/popover";
+import { PopupMenuButton } from "@quieter/ui/popup-menu";
+import { Separator } from "@quieter/ui/separator";
 import { Tabs, TabsList, TabsTab } from "@quieter/ui/tabs";
 import { Text } from "@quieter/ui/text";
 import {
@@ -45,7 +41,7 @@ import {
 } from "@quieter/ui/workspace-section";
 import { useQuery } from "@tanstack/react-query";
 import { Activity, useEffect, useEffectEvent, useRef, useState } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+import type { ComponentProps, ReactNode, SubmitEvent } from "react";
 
 import { SemanticHistorySearch } from "./semantic-history-search";
 
@@ -108,12 +104,6 @@ export const AssistantSidebar = ({
     )
   );
   const activeChat = chats.get(activeChatId ?? "") ?? savedChat;
-  let loadMoreLabel = "Load more";
-  if (history.isFetchingNextPage) {
-    loadMoreLabel = "Loading more…";
-  } else if (history.isFetchNextPageError) {
-    loadMoreLabel = "Try loading more again";
-  }
   const [renamingChat, setRenamingChat] = useState<AssistantSidebarChat | null>(
     null
   );
@@ -125,21 +115,15 @@ export const AssistantSidebar = ({
   const [pendingAction, setPendingAction] = useState<
     "delete" | "rename" | null
   >(null);
-  const [historySearchOpen, setHistorySearchOpen] = useState(false);
+  const historyAnchor = useRef<HTMLDivElement>(null);
+  const historyActions: ComponentProps<typeof Popover>["actionsRef"] =
+    useRef(null);
+  const selectChat = (chatId: string, messageId?: string) => {
+    historyActions.current?.close();
+    onChatSelect(chatId, messageId);
+  };
   const renameLength = renameTitle.trim().length;
   const canRename = renameLength > 0 && renameLength <= CHAT_RENAME_MAX_LENGTH;
-
-  const closeHistorySearch = () => {
-    setHistorySearchOpen(false);
-    window.requestAnimationFrame(() => {
-      const panel = panelRef.current;
-      (
-        panel?.querySelector<HTMLElement>(
-          '[data-assistant-composer] [contenteditable="true"]'
-        ) ?? panel
-      )?.focus({ preventScroll: true });
-    });
-  };
 
   const startRename = () => {
     if (activeChat === undefined) {
@@ -207,13 +191,9 @@ export const AssistantSidebar = ({
       notifyFocusRequestHandled(focusRequest);
     };
     const panel = panelRef.current;
-    if (tab === "reminders" || historySearchOpen) {
+    if (tab === "reminders") {
       const frame = window.requestAnimationFrame(() => {
-        (
-          (tab === "chat"
-            ? panel?.querySelector<HTMLElement>("[data-history-search] input")
-            : null) ?? panel
-        )?.focus({ preventScroll: true });
+        panel?.focus({ preventScroll: true });
         acknowledgeFocus();
       });
       return () => {
@@ -251,7 +231,7 @@ export const AssistantSidebar = ({
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [focusRequest, historySearchOpen, open, tab]);
+  }, [focusRequest, open, tab]);
 
   return (
     <aside
@@ -277,11 +257,7 @@ export const AssistantSidebar = ({
           onKeyDown={(event) => {
             if (event.key === "Escape" && !event.defaultPrevented) {
               event.preventDefault();
-              if (tab === "chat" && historySearchOpen) {
-                closeHistorySearch();
-              } else {
-                onMinimize();
-              }
+              onMinimize();
             }
           }}
           ref={panelRef}
@@ -328,11 +304,19 @@ export const AssistantSidebar = ({
               </IconButtonTooltip>
             </div>
           </WorkspaceHeader>
-          <div hidden={tab !== "chat" || historySearchOpen}>
+          <div hidden={tab !== "chat"}>
             <div className="flex min-h-8 items-center gap-2 px-3">
-              <div className="min-w-0 flex-1">
-                <DropdownMenu key={open ? "visible" : "hidden"}>
-                  <DropdownMenuTrigger
+              <Popover
+                key={open && tab === "chat" ? mailboxId : "hidden"}
+                actionsRef={historyActions}
+                onOpenChange={(visible) => {
+                  if (!visible) {
+                    setRenamingChat(null);
+                  }
+                }}
+              >
+                <div className="min-w-0 flex-1" ref={historyAnchor}>
+                  <PopoverTrigger
                     render={
                       <Button
                         chrome="toolbar"
@@ -355,164 +339,111 @@ export const AssistantSidebar = ({
                       tone="muted"
                       icon={ArrowDown01Icon}
                     />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
+                  </PopoverTrigger>
+                  <PopoverContent
                     align="start"
-                    className="w-72"
+                    anchor={historyAnchor}
+                    className="w-72 max-w-(--available-width)"
                     data-assistant-panel
+                    aria-label="Conversation history"
+                    size="compact"
+                    scrollable
                   >
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        setHistorySearchOpen(true);
-                      }}
+                    <SemanticHistorySearch
+                      mailboxId={mailboxId}
+                      onChatSelect={selectChat}
+                      chats={[...chats.values()]}
+                      activeChatId={activeChatId}
+                      history={history}
                     >
-                      Search conversations
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <p className="px-2 py-1.5 text-caption text-muted-fg">
-                      Conversations
-                    </p>
-                    <div className="max-h-56 overflow-y-auto">
-                      {history.isEnabled && history.isPending ? (
-                        <output className="block px-2 py-3 text-caption text-muted-fg">
-                          Loading conversations…
-                        </output>
-                      ) : null}
-                      {history.isError && history.data === undefined ? (
+                      {activeChat === undefined ? null : (
                         <>
-                          <p
-                            className="px-2 py-1.5 text-caption text-muted-fg"
-                            role="alert"
-                          >
-                            Could not load conversations.
-                          </p>
-                          <DropdownMenuItem
-                            closeOnSelect={false}
-                            onSelect={() => {
-                              void history.refetch();
-                            }}
-                          >
-                            Try again
-                          </DropdownMenuItem>
-                        </>
-                      ) : null}
-                      {chats.size === 0 &&
-                      (!history.isEnabled || history.isSuccess) ? (
-                        <p className="px-2 py-3 text-caption text-muted-fg">
-                          No conversations yet
-                        </p>
-                      ) : null}
-                      {[...chats.values()].map((chat) => (
-                        <DropdownMenuItem
-                          // oxlint-disable-next-line shadcn/no-restyle -- Active conversation keeps its highlight.
-                          className={cn("w-full", {
-                            // oxlint-disable-next-line shadcn/no-restyle -- Active conversation keeps its highlight.
-                            "bg-muted": chat.id === activeChatId,
-                          })}
-                          key={chat.id}
-                          onSelect={() => {
-                            onChatSelect(chat.id);
-                          }}
-                        >
-                          <span className="truncate">
-                            {chat.title?.trim() || "New chat"}
-                          </span>
-                        </DropdownMenuItem>
-                      ))}
-                      {history.hasNextPage ? (
-                        <DropdownMenuItem
-                          closeOnSelect={false}
-                          disabled={history.isFetching}
-                          onSelect={() => {
-                            void history.fetchNextPage({
-                              cancelRefetch: false,
-                            });
-                          }}
-                        >
-                          {loadMoreLabel}
-                        </DropdownMenuItem>
-                      ) : null}
-                    </div>
-                    {activeChat === undefined ? null : (
-                      <>
-                        <DropdownMenuSeparator />
-                        {renamingChat?.id === activeChat.id ? (
-                          <form
-                            className="flex items-center gap-1 px-1 py-1"
-                            onSubmit={(event) => {
-                              void submitRename(event);
-                            }}
-                          >
-                            <Input
-                              aria-label="Conversation title"
-                              maxLength={CHAT_RENAME_MAX_LENGTH}
-                              onChange={(event) => {
-                                setRenameTitle(event.target.value);
+                          <Separator className="my-1.5" />
+                          {renamingChat?.id === activeChat.id ? (
+                            <form
+                              className="flex items-center gap-1 px-1 py-1"
+                              onSubmit={(event) => {
+                                void submitRename(event);
                               }}
-                              onKeyDown={(event) => {
-                                if (event.key === "Escape") {
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                  if (pendingAction === null) {
-                                    setRenamingChat(null);
+                            >
+                              <Input
+                                aria-label="Conversation title"
+                                maxLength={CHAT_RENAME_MAX_LENGTH}
+                                onChange={(event) => {
+                                  setRenameTitle(event.target.value);
+                                }}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Escape") {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    if (pendingAction === null) {
+                                      setRenamingChat(null);
+                                    }
                                   }
-                                }
-                              }}
-                              readOnly={pendingAction === "rename"}
-                              ref={renameInputRef}
-                              value={renameTitle}
-                            />
-                            <IconButtonTooltip label="Confirm rename">
-                              <Button
-                                aria-label="Confirm rename"
-                                disabled={!canRename}
-                                pending={pendingAction === "rename"}
-                                size="icon-sm"
-                                type="submit"
-                                variant="ghost"
-                              >
-                                <Icon aria-hidden size={14} icon={Tick02Icon} />
-                              </Button>
-                            </IconButtonTooltip>
-                          </form>
-                        ) : (
-                          <DropdownMenuItem
-                            closeOnSelect={false}
+                                }}
+                                readOnly={pendingAction === "rename"}
+                                ref={renameInputRef}
+                                value={renameTitle}
+                              />
+                              <IconButtonTooltip label="Confirm rename">
+                                <Button
+                                  aria-label="Confirm rename"
+                                  disabled={!canRename}
+                                  pending={pendingAction === "rename"}
+                                  size="icon-sm"
+                                  type="submit"
+                                  variant="ghost"
+                                >
+                                  <Icon
+                                    aria-hidden
+                                    size={14}
+                                    icon={Tick02Icon}
+                                  />
+                                </Button>
+                              </IconButtonTooltip>
+                            </form>
+                          ) : (
+                            <PopupMenuButton
+                              disabled={pendingAction !== null}
+                              onClick={startRename}
+                            >
+                              <Icon aria-hidden size={14} icon={Edit01Icon} />
+                              Rename conversation
+                            </PopupMenuButton>
+                          )}
+                          <PopupMenuButton
                             disabled={pendingAction !== null}
-                            onSelect={startRename}
+                            onClick={() => {
+                              historyActions.current?.close();
+                              setDeletingChat({ chat: activeChat, mailboxId });
+                            }}
                           >
-                            <Icon aria-hidden size={14} icon={Edit01Icon} />
-                            Rename conversation
-                          </DropdownMenuItem>
-                        )}
-                        <DropdownMenuItem
-                          disabled={pendingAction !== null}
-                          onSelect={() => {
-                            setDeletingChat({ chat: activeChat, mailboxId });
-                          }}
-                          tone="destructive"
-                        >
-                          <Icon aria-hidden size={14} icon={Delete02Icon} />
-                          Delete conversation
-                        </DropdownMenuItem>
-                      </>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-              <IconButtonTooltip label="Search conversations">
-                <Button
-                  chrome="toolbar"
-                  aria-label="Search conversations"
-                  onClick={() => {
-                    setHistorySearchOpen(true);
-                  }}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  <Icon aria-hidden icon={Search01Icon} />
-                </Button>
-              </IconButtonTooltip>
+                            <Icon
+                              aria-hidden
+                              size={14}
+                              icon={Delete02Icon}
+                              tone="destructive"
+                            />
+                            <Text as="span" size="sm" tone="destructive">
+                              Delete conversation
+                            </Text>
+                          </PopupMenuButton>
+                        </>
+                      )}
+                    </SemanticHistorySearch>
+                  </PopoverContent>
+                </div>
+                <IconButtonTooltip label="Search conversations">
+                  <PopoverTrigger
+                    aria-label="Search conversations"
+                    render={
+                      <Button chrome="toolbar" size="icon-sm" variant="ghost" />
+                    }
+                  >
+                    <Icon aria-hidden icon={Search01Icon} />
+                  </PopoverTrigger>
+                </IconButtonTooltip>
+              </Popover>
               <IconButtonTooltip label="New conversation">
                 <Button
                   chrome="toolbar"
@@ -527,32 +458,12 @@ export const AssistantSidebar = ({
               </IconButtonTooltip>
             </div>
           </div>
-          {historySearchOpen ? (
-            <div
-              className={cn("min-h-0 flex-1 flex-col", {
-                flex: tab === "chat",
-                hidden: tab !== "chat",
-              })}
-              inert={tab !== "chat"}
-            >
-              <SemanticHistorySearch
-                active={open && tab === "chat"}
-                key={mailboxId}
-                mailboxId={mailboxId}
-                onBack={closeHistorySearch}
-                onChatSelect={(chatId, messageId) => {
-                  onChatSelect(chatId, messageId);
-                  closeHistorySearch();
-                }}
-              />
-            </div>
-          ) : null}
           <div
             className={cn("min-h-0 flex-1 flex-col", {
-              flex: tab === "chat" && !historySearchOpen,
-              hidden: tab !== "chat" || historySearchOpen,
+              flex: tab === "chat",
+              hidden: tab !== "chat",
             })}
-            inert={tab !== "chat" || historySearchOpen}
+            inert={tab !== "chat"}
           >
             {children}
           </div>
