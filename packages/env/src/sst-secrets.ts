@@ -66,6 +66,13 @@ export const deploymentGuardSecretNames = {
   readonly (keyof typeof activeSstSecretNames)[]
 >;
 
+export const mailDatabaseSecretNames = (
+  environment: "local" | "staging" | "production"
+) =>
+  environment === "staging"
+    ? (["DATABASE_URL", "SENTRY_DSN", "QUIETER_STAGING_DATABASE_HOST"] as const)
+    : (["DATABASE_URL", "SENTRY_DSN"] as const);
+
 // Keep the original SST resources for rollback without linking them to runtimes.
 export const sstSecretNames = {
   ...activeSstSecretNames,

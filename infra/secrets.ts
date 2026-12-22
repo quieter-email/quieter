@@ -1,6 +1,7 @@
 import {
   activeSstSecretNames,
   deploymentGuardSecretNames,
+  mailDatabaseSecretNames,
   sstSecretNames,
 } from "@quieter/env/sst-secrets";
 import type { SstSecretName } from "@quieter/env/sst-secrets";
@@ -80,6 +81,11 @@ export const getDeploymentGuardBindings = (secretBindings: SecretBindings) =>
     }
     return binding;
   });
+
+export const getMailDatabaseResources = (secretResources: SecretResources) =>
+  mailDatabaseSecretNames(deploymentEnvironment).map((name) =>
+    requireSecretResource(secretResources, name)
+  );
 
 export const getDeploymentGuardResources = (secretResources: SecretResources) =>
   activeGuardSecretNames.map((name) => {

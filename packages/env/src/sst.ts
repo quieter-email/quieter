@@ -256,6 +256,12 @@ export const createSstConfigEnv = (
         env.R2_ACCOUNT_ID !== env.CLOUDFLARE_DEFAULT_ACCOUNT_ID,
       "R2_BUCKET must start with quieter-staging-":
         env.R2_BUCKET?.startsWith("quieter-staging-") !== true,
+      "R2_ENDPOINT must use the staging account's HTTPS R2 endpoint":
+        env.R2_ENDPOINT !== undefined &&
+        env.R2_ENDPOINT !==
+          `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` &&
+        env.R2_ENDPOINT !==
+          `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/`,
     }).flatMap(([message, conflict]) => (conflict ? [message] : []));
     if (conflicts.length > 0) {
       throw new Error(`Unsafe staging configuration: ${conflicts.join("; ")}`);

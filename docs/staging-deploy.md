@@ -12,7 +12,7 @@ Use one protected branch per batch and one persistent staging site at the root o
 
 ## Configure isolated resources
 
-Use a separate AWS account in `eu-central-1` for SST state, mail transport, domain cleanup and storage. Restrict the staging OIDC role to the audience `sts.amazonaws.com` and subject `repo:quieter-email/quieter:environment:staging`. Check the account ID with `aws sts get-caller-identity` before using any SST command. Never share the SES receiving account or domains with production.
+Use a separate AWS account in `eu-central-1` for SST state, mail transport, domain cleanup and storage. Restrict the staging OIDC role to the audience `sts.amazonaws.com` and subject `repo:quieter-email/quieter:environment:staging`. Check the account ID with `aws sts get-caller-identity` before using any SST command. Never share the SES receiving account or domains with production. Set up test domains with manual DNS records. Staging disables one-click Domain Connect setup, templates and callbacks because the provider registration targets production.
 
 Use a separate Cloudflare account and an independent DNS zone that you control. Set the Staging environment variable `QUIETER_STAGING_DOMAIN` to its lowercase bare DNS name, such as `example.org`. Omit the scheme, path, port and trailing dot. The workflow rejects `quieter.email`, `quieter.dev` and their subdomains. Scope the staging token to the staging account and zone only, including zone read access. The workflow checks that the zone is active in that account before SST preview and again before migrations.
 
@@ -34,11 +34,11 @@ Set these **Staging environment variables** in GitHub.
 
 - Provide the expected account IDs as `QUIETER_STAGING_AWS_ACCOUNT_ID`, `QUIETER_PRODUCTION_AWS_ACCOUNT_ID`, `QUIETER_STAGING_CLOUDFLARE_ACCOUNT_ID` and `QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID`. The two accounts must differ for each provider.
 - Set `QUIETER_STAGING_GOOGLE_PROJECT_ID`, `QUIETER_STAGING_GOOGLE_PROJECT_NUMBER`, `GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_SUBSCRIPTION`, `GMAIL_PUBSUB_PUSH_AUDIENCE` and `GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT` from the staging Google project. Use a staging push subscription. Grant Gmail publish access to the staging topic. Register distinct sign-in and Gmail OAuth clients with the staging callback origins.
-- Set `R2_ACCOUNT_ID` to the staging Cloudflare account. Set `R2_BUCKET` to a name beginning with `quieter-staging-`. Set `QUIETER_AUTH_MAIL_SENDER` to an address at the verified staging zone root.
+- Set `R2_ACCOUNT_ID` to the staging Cloudflare account. Set `R2_BUCKET` to a name beginning with `quieter-staging-`. Leave `R2_ENDPOINT` empty to use the account default or specify `https://<staging-account-id>.r2.cloudflarestorage.com`. Set `QUIETER_AUTH_MAIL_SENDER` to an address at the verified staging zone root.
 - Configure sandbox `POLAR_PRODUCT_MANAGED_ID` and `POLAR_PRODUCT_PRO_ID`, plus `SENTRY_ORG` and `SENTRY_PROJECT` for staging. Use separate analytics and monitoring projects.
 - Review the [deployment variables](../.github/workflows/staging-deploy.yml) for optional IMAP, storage, mail dispatch, telemetry and AI quota settings. Set an AI spend limit in the staging model account. The workflow enables Gmail AI, forces sandbox billing and uses retained web release slots.
 
-Set runtime credentials in the staging SST secret store using the [secret catalog](../packages/env/src/sst-secrets.ts). Use distinct encryption keys, OAuth grants, billing tokens, R2 keys and a nonempty site password. The staging `DatabaseUrl` must point at the same host and database as the migration role. Configure these additional SST secrets.
+Set runtime credentials in the staging SST secret store using the [secret catalog](../packages/env/src/sst-secrets.ts). Use distinct encryption keys, OAuth grants, billing tokens, R2 keys and a nonempty site password. The staging `DatabaseUrl` must point at the same host and database as the migration role. Both URLs must use `sslmode=verify-full`. SST preview validates the direct database target used by mail feedback and domain cleanup before the migration runs. Configure these additional SST secrets.
 
 | SST secret | Value |
 | --- | --- |
@@ -59,4 +59,4 @@ Use dedicated test workspaces. Leave external connector and webhook permissions 
 4. Freeze the batch. Open one PR from that branch to `main`. [Release verification](../.github/workflows/staging-release.yml) requires a successful deployment with smoke checks for the exact head and compares its Git tree with the merge candidate. The existing production PR and merge queue checks still run in full. Direct hotfix PRs retain the existing checks.
 5. After a squash merge, start a fresh branch from updated `main`. Change the staging environment branch policy and the repository variable together. Recheck the policies. Unset the repository variable when no batch is active.
 
-If `main` advances and changes the combined tree, rebuild the batch from current `main` and retest it. If smoke checks fail, stop promotion. Revert the affected changes through a new batch PR or deploy a compatible forward fix. Keep applied migrations intact. Retain the queue records and previous build until recovery is verified. Do not run production web recovery scripts on staging.
+If `main` advances and changes the combined tree, merge current `main` into the batch through a PR and retest it. The batch must match the workflows, shared actions and branch-policy verifier on `main`. If smoke checks fail, stop promotion. Revert the affected changes through a new batch PR or deploy a compatible forward fix. Keep applied migrations intact. Retain the queue records and previous build until recovery is verified. Do not run production web recovery scripts on staging.

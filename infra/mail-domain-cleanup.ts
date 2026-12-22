@@ -1,6 +1,6 @@
 import { mailReceiptRuleSetName } from "./mail";
 import type { DeploymentContext } from "./runtime";
-import { requireSecretResource } from "./secrets";
+import { getMailDatabaseResources } from "./secrets";
 import { deploymentEnvironment } from "./stage";
 import type { SecretResources } from "./types";
 
@@ -18,10 +18,7 @@ export const createMailDomainCleanup = async (
         SENTRY_ENVIRONMENT: context.sentryEnvironment.SENTRY_ENVIRONMENT,
       },
       handler: "packages/aws/src/mail-domain-cleanup.handler",
-      link: [
-        requireSecretResource(secretResources, "DATABASE_URL"),
-        requireSecretResource(secretResources, "SENTRY_DSN"),
-      ],
+      link: getMailDatabaseResources(secretResources),
       permissions: [
         {
           actions: ["ses:DeleteEmailIdentity"],
