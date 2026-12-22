@@ -78,7 +78,13 @@ export const areRawMailRecipientsAllowed = (raw: Uint8Array): boolean => {
     seen.add(name);
     for (const address of addresses) {
       const parsed = parseSendSender(address);
-      if (!parsed || address.indexOf("@") !== address.lastIndexOf("@")) {
+      // Only a fully quoted display name may contain a second @. The
+      // sender parser separately checks the angle address and mailbox count.
+      if (
+        !parsed ||
+        (address.indexOf("@") !== address.lastIndexOf("@") &&
+          !address.startsWith('"'))
+      ) {
         return false;
       }
       recipients.push(parsed.address);

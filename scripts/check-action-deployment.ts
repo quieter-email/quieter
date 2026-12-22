@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { GMAIL_PROCESSING_REGION } from "../infra/gmail-processing-region.ts";
 import {
-  getWebReleaseServiceName,
+  STAGING_WEB_RELEASE_SLOTS,
   WEB_RELEASE_SLOTS,
 } from "../infra/web-release-scope.ts";
 
@@ -323,11 +323,9 @@ export const securePrivateReleaseWorkers = async (input: {
     })
     .parse(JSON.parse(await readFile(input.outputsFile, "utf-8")));
   const api = createWorkersApi(input);
-  const releases = WEB_RELEASE_SLOTS.map(({ serviceName, slot }) =>
-    input.staging === true
-      ? getWebReleaseServiceName("staging", slot)
-      : serviceName
-  );
+  const releases = (
+    input.staging === true ? STAGING_WEB_RELEASE_SLOTS : WEB_RELEASE_SLOTS
+  ).map(({ serviceName }) => serviceName);
   const privateWorkers = [
     ...releases,
     targets.workers.gmailProcessing,

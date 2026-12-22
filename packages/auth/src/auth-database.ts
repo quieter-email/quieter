@@ -12,7 +12,8 @@ import { hasDeploymentAccess } from "./deployment-access";
 const storedSessionSchema = z.object({ userId: z.string() });
 
 const guardSessions = <Adapter extends Pick<DBTransactionAdapter, "findOne">>(
-  adapter: Adapter
+  adapter: Adapter,
+  database: DatabaseExecutor
 ): Adapter => ({
   ...adapter,
   findOne: async <Row>(input: Parameters<Adapter["findOne"]>[0]) => {
@@ -21,7 +22,8 @@ const guardSessions = <Adapter extends Pick<DBTransactionAdapter, "findOne">>(
       return row;
     }
     const stored = storedSessionSchema.safeParse(row);
-    return stored.success && (await hasDeploymentAccess(stored.data.userId))
+    return stored.success &&
+      (await hasDeploymentAccess(stored.data.userId, database))
       ? row
       : null;
   },
@@ -40,14 +42,14 @@ export const createAuthDatabase = (database: DatabaseExecutor = db) => {
     if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging") {
       return createAdapter(options);
     }
-    const adapter = guardSessions(createAdapter(options));
+    const adapter = guardSessions(createAdapter(options), database);
     return {
       ...adapter,
       transaction: async <Result>(
         run: (transaction: DBTransactionAdapter) => Promise<Result>
       ) =>
         await adapter.transaction(
-          async (transaction) => await run(guardSessions(transaction))
+          async (transaction) => await run(guardSessions(transaction, database))
         ),
     };
   };

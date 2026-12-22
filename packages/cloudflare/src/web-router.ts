@@ -29,6 +29,7 @@ type WebRouterEnv = PublicApiBindings & {
   WebReleaseAssets?: R2Bucket;
   WebReleaseA?: Fetcher;
   WebReleaseB?: Fetcher;
+  WebReleaseC?: Fetcher;
   WebReleaseProbeToken?: string;
 };
 
@@ -121,7 +122,9 @@ const forwardRelease = async (
   if (release.versionId !== undefined) {
     return await fetchNativeVersion(request, env, release.versionId, headers);
   }
-  const legacy = release.slot === "a" ? env.WebReleaseA : env.WebReleaseB;
+  const legacy = { a: env.WebReleaseA, b: env.WebReleaseB, c: env.WebReleaseC }[
+    release.slot
+  ];
   if (legacy === undefined) {
     return new Response(null, { headers: noStore, status: 503 });
   }

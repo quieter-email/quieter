@@ -46,6 +46,7 @@ import {
   getGoogleColors,
   getGoogleEvent,
   googleEventChanges,
+  hasCalendarGuests,
   importGoogleEvent,
   listGoogleCalendars,
   listGoogleEvents,
@@ -549,9 +550,7 @@ const assertStagingCalendarGuests = (
   if (
     serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
     ((guests?.length ?? 0) > 0 ||
-      (current?.attendees?.length ?? 0) > 0 ||
-      current?.attendeesOmitted === true ||
-      current?.organizer?.self === false)
+      (current !== undefined && hasCalendarGuests(current)))
   ) {
     throw new ORPCError("FORBIDDEN", {
       message: "Staging cannot change meetings with guests.",

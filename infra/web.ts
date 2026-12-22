@@ -31,13 +31,14 @@ import { createNativeWeb } from "./web-native";
 import {
   assertSstWebReleasePlan,
   deriveWebReleaseScope,
-  getWebReleaseServiceName,
+  deriveStagingWebReleaseScope,
+  STAGING_WEB_RELEASE_SLOTS,
   WEB_RELEASE_SLOTS,
 } from "./web-release-scope";
 
 const webSitePath = "apps/web";
 
-const releaseStage = production ? "production" : "staging";
+const releaseSlots = staging ? STAGING_WEB_RELEASE_SLOTS : WEB_RELEASE_SLOTS;
 
 const resolveWebDomain = () => {
   if (production) {
@@ -147,6 +148,7 @@ export const createWeb = (
       cutoverBuildId: commandEnv.QUIETER_ACTION_CUTOVER_BUILD_ID,
       nativeMode,
       plan: deployment,
+      staging,
     });
   }
   const environment = {
@@ -240,9 +242,11 @@ export const createWeb = (
           })
         : super.buildPlan(outputPath);
       if (deployment !== null) {
-        const scope = deriveWebReleaseScope(deployment);
+        const scope = staging
+          ? deriveStagingWebReleaseScope(deployment)
+          : deriveWebReleaseScope(deployment);
         const promotionEtags: $util.Output<string>[] = [];
-        for (const { componentName, slot } of WEB_RELEASE_SLOTS) {
+        for (const { componentName, slot, serviceName } of releaseSlots) {
           const release = new sst.cloudflare.Worker(componentName, {
             assets: {
               directory: $util
@@ -267,7 +271,7 @@ export const createWeb = (
             transform: {
               worker(args) {
                 args.observability = cloudflareWorkerObservability;
-                args.scriptName = getWebReleaseServiceName(releaseStage, slot);
+                args.scriptName = serviceName;
               },
             },
             url: false,
@@ -367,9 +371,9 @@ export const createWeb = (
                       binding.name === "QUIETER_WEB_DEPLOYMENT" ||
                       binding.name === "SST_RESOURCE_App"
                   ),
-                  ...WEB_RELEASE_SLOTS.map(({ componentName, slot }) => ({
+                  ...releaseSlots.map(({ componentName, serviceName }) => ({
                     name: componentName,
-                    service: getWebReleaseServiceName(releaseStage, slot),
+                    service: serviceName,
                     type: "service" as const,
                   })),
                   ...siteBindings,
