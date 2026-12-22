@@ -33,13 +33,15 @@ import {
 
 type SwitchRequest = RouterInputs["mail"]["switchPersonalGmail"];
 
-export const PersonalGmailSettings = ({
-  emailAddress,
-  mailboxId,
-}: {
+type PersonalGmailSettingsProps = {
   emailAddress: string;
   mailboxId: string;
-}) => {
+};
+
+const EnrolledMailboxSettings = ({
+  emailAddress,
+  mailboxId,
+}: PersonalGmailSettingsProps) => {
   const client = useQueryClient();
   const summary = useRef<HTMLOutputElement>(null);
   const options = orpc.mail.personalGmailStatus.queryOptions({
@@ -47,8 +49,7 @@ export const PersonalGmailSettings = ({
   });
   const status = useQuery({
     ...options,
-    enabled:
-      appRuntime.platform !== "desktop" && !isGmailSandboxMailboxId(mailboxId),
+    gcTime: 0,
     refetchInterval: ({ state }) => {
       if (!state.data) {
         return false;
@@ -361,4 +362,20 @@ export const PersonalGmailSettings = ({
       </AlertDialog>
     </SettingsSection>
   );
+};
+
+export const PersonalGmailSettings = (props: PersonalGmailSettingsProps) => {
+  const available =
+    appRuntime.platform !== "desktop" &&
+    !isGmailSandboxMailboxId(props.mailboxId);
+  const access = useQuery({
+    ...orpc.operations.access.queryOptions({ gcTime: 0 }),
+    enabled: available,
+    refetchInterval: (query) =>
+      query.state.data?.allowed === true ? 30_000 : false,
+  });
+  if (!available || !access.isSuccess || !access.data.allowed) {
+    return null;
+  }
+  return <EnrolledMailboxSettings {...props} />;
 };
