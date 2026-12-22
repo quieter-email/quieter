@@ -457,7 +457,7 @@ export const RemindersPanel = ({
   }
   return (
     <section aria-label="Reminders" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between gap-2 py-2.5 ps-4 pe-2.5">
+      <div className="flex min-h-8 items-center justify-between gap-2 ps-4 pe-2.5">
         {screen.kind === "list" ? (
           <Tabs
             value={view}
