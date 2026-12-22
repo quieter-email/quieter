@@ -26,7 +26,7 @@ function PrivacyPage() {
     <LegalDocumentPage
       description="How quieter collects, uses, and protects personal data."
       title="Privacy Policy"
-      updatedOn="2026-12-11"
+      updatedOn="2026-12-22"
     >
       <p>
         quieter is an email client. This policy describes how we process
@@ -117,6 +117,28 @@ function PrivacyPage() {
           requested.
         </li>
       </ul>
+
+      <h2>AI data retention</h2>
+      <p>
+        AI features send the information needed for each request to OpenRouter
+        and the selected AI provider. This can include mail, attachments, chat
+        history, connected app data and voice recordings. We do not allow
+        providers to use this content for model training or general logging.
+      </p>
+      <p>
+        By default, providers may temporarily keep inputs and replies to detect,
+        investigate and prevent abuse. Retention periods vary by provider. For
+        example, Anthropic generally keeps this content for 30 days for certain
+        models and may keep it longer for safety investigations or legal
+        reasons.
+      </p>
+      <p>
+        Turn off Allow safety retention in Settings under AI and memories to
+        limit future AI requests from your account to providers with zero data
+        retention. This limits the available models and may restrict some AI
+        features. It does not delete past requests or change how quieter stores
+        your mail, chats, memories or billing records.
+      </p>
 
       <h2>Google API data</h2>
       <p>

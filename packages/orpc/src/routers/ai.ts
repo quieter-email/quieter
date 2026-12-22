@@ -15,7 +15,10 @@ import {
 } from "@quieter/ai/parse-mail-search";
 import type { ParsedMailSearch } from "@quieter/ai/parse-mail-search";
 import { reportAiUsage } from "@quieter/billing";
-import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
+import {
+  createMailboxAiBillingContext,
+  getStrictAiPrivacy,
+} from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
 import { user, userAiContextEvent } from "@quieter/database/schema";
 import { mailCategorySchema } from "@quieter/mail/data-plane";
@@ -55,7 +58,11 @@ import {
   replySuggestionInputSchema,
   requestReplySuggestion,
 } from "../reply-suggestion";
-import { mailboxIdSchema, protectedProcedure } from "./base";
+import {
+  browserSessionProcedure,
+  mailboxIdSchema,
+  protectedProcedure,
+} from "./base";
 
 const serializeModels = () => {
   const backgroundModel = resolveBackgroundModel();
@@ -66,9 +73,10 @@ const serializeModels = () => {
 };
 
 const loadSettings = async (userId: string) => {
-  const [memoryConfig, learning] = await Promise.all([
+  const [memoryConfig, learning, strictAiPrivacy] = await Promise.all([
     getPersonalAiMemoryScopeConfig(userId),
     listMailboxMemoryBootstraps(userId),
+    getStrictAiPrivacy(userId),
   ]);
   const pending =
     learning.length === 0
@@ -115,6 +123,7 @@ const loadSettings = async (userId: string) => {
       revision: memoryConfig.revision,
     },
     models: serializeModels(),
+    strictAiPrivacy,
   };
 };
 
@@ -443,5 +452,19 @@ export const aiRouter = {
         enabled: updated.activeLearningEnabled,
         revision: updated.revision,
       };
+    }),
+
+  updatePrivacy: browserSessionProcedure
+    .input(z.strictObject({ strictAiPrivacy: z.boolean() }))
+    .handler(async ({ context, errors, input }) => {
+      const [preferences] = await context.db
+        .update(user)
+        .set({ strictAiPrivacy: input.strictAiPrivacy, updatedAt: new Date() })
+        .where(eq(user.id, context.userId))
+        .returning({ strictAiPrivacy: user.strictAiPrivacy });
+      if (preferences === undefined) {
+        throw errors.NOT_FOUND();
+      }
+      return { strictAiPrivacy: preferences.strictAiPrivacy ?? false };
     }),
 };

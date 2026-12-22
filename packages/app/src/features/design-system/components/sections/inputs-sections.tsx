@@ -7,6 +7,7 @@ import {
   Refresh01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
+import { chatModels, defaultChatModel } from "@quieter/ai/chat-models";
 import type { ChatModel } from "@quieter/ai/chat-models";
 import { ChatModelPicker } from "@quieter/app/features/chat/components/chat-model-picker";
 import { MailboxColorPicker } from "@quieter/app/features/message-labels/components/mailbox-color-picker";
@@ -518,7 +519,14 @@ export const PickersShowcase = () => {
         </div>
       </ShowcaseRow>
       <ShowcaseRow label="Model picker">
-        <ChatModelPicker model={chatModel} onModelChange={setChatModel} />
+        <ChatModelPicker
+          model={chatModel}
+          modelCatalog={{
+            availableModels: chatModels.map(({ value }) => value),
+            model: defaultChatModel,
+          }}
+          onModelChange={setChatModel}
+        />
       </ShowcaseRow>
     </>
   );

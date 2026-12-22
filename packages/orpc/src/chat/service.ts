@@ -45,7 +45,7 @@ import {
 import type { ForegroundSnapshot } from "@quieter/ai/chat-tools";
 import { toCanonicalTranscript } from "@quieter/ai/chat-transcript";
 import { isTransientAiProviderError } from "@quieter/ai/errors";
-import { resolveChatModel } from "@quieter/ai/model-config";
+import { resolveChatRoute, resolveChatModel } from "@quieter/ai/model-config";
 import { createChatModel } from "@quieter/ai/openrouter";
 import { AI_PROMPT_SECURITY_POLICY } from "@quieter/ai/prompt-security";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
@@ -1041,8 +1041,30 @@ const createAiChatResponseInRequest = async (
   ) {
     replySnapshot = savedSnapshot.data;
   }
+  const assistantMessageId =
+    validated.kind === "message"
+      ? validated.foreground.exchangeId
+      : validated.assistantMessageId;
+  const prepareModel = async () => {
+    const billing = await createMailboxAiBillingContext({
+      externalId: assistantMessageId,
+      mailboxId,
+      usageKind: "aiChat",
+      userId: input.userId,
+    });
+    const route = await resolveChatRoute(
+      billing.strictAiPrivacy === true,
+      replySnapshot.model
+    );
+    replySnapshot.model = route.model;
+    return createChatModel(replySnapshot.model, {
+      allowFallbacks: false,
+      billing,
+      providers: route.providers,
+    });
+  };
+  let model: ReturnType<typeof createChatModel>;
   let transcript: UIMessage[];
-  let assistantMessageId: string;
   let persistedAssistantParts: ChatMessagePart[] | null = null;
   let retryingTurn = false;
   let memoryAlreadyProcessed = false;
@@ -1058,7 +1080,6 @@ const createAiChatResponseInRequest = async (
     type: "data-foreground",
   };
   if (validated.kind === "message") {
-    assistantMessageId = validated.foreground.exchangeId;
     const reservationParts = [reservation];
     persistedAssistantParts = reservationParts;
     const staleReservation =
@@ -1090,6 +1111,7 @@ const createAiChatResponseInRequest = async (
       transcript = toCanonicalTranscript(
         staleReservation === undefined ? rows : rows.slice(0, -1)
       );
+      model = await prepareModel();
       const reserved = await db.transaction(async (transaction) => {
         exchangeSignal.throwIfAborted();
         if (staleReservation !== undefined) {
@@ -1186,6 +1208,7 @@ const createAiChatResponseInRequest = async (
       if (editHistory === null) {
         throw new ChatRequestError(404, "Message not found.");
       }
+      model = await prepareModel();
       const now = new Date();
       const userPosition =
         editHistory?.position ?? (lastRow?.position ?? -1) + 1;
@@ -1364,7 +1387,7 @@ const createAiChatResponseInRequest = async (
       ...toCanonicalTranscript(rows.slice(0, -1)),
       applyClientResolutions(storedMessage, validated),
     ];
-    assistantMessageId = lastRow.id;
+    model = await prepareModel();
     persistedAssistantParts = lastRow.parts;
   } else {
     throw new ChatRequestError(400, "Invalid chat request.");
@@ -2074,15 +2097,6 @@ const createAiChatResponseInRequest = async (
       : "",
   ].join("\n\n");
 
-  const model = createChatModel(replySnapshot.model, {
-    allowFallbacks: false,
-    billing: await createMailboxAiBillingContext({
-      externalId: assistantMessageId,
-      mailboxId,
-      usageKind: "aiChat",
-      userId: input.userId,
-    }),
-  });
   exchangeSignal.throwIfAborted();
   if (validated.kind === "continue" && persistedAssistantParts !== null) {
     // A resolved browser tool still has a reply in flight. Stop and expiry

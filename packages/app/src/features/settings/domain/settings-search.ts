@@ -187,7 +187,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     webOnly: true,
   },
   {
-    description: "Memories",
+    description: "AI and memories",
+    id: "ai-privacy",
+    keywords: "privacy data model training opt out zero retention zdr",
+    scope: "personal",
+    tab: "ai",
+    title: "Allow safety retention",
+  },
+  {
+    description: "AI and memories",
     id: "view-memory",
     keywords:
       "view search add edit delete saved memories knowledge context personalization tone style people",
@@ -196,7 +204,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Memories",
   },
   {
-    description: "Memories",
+    description: "AI and memories",
     id: "learn-from-mail",
     keywords: "learn recent received sent mail writing style onboarding retry",
     scope: "personal",
@@ -204,7 +212,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Automatic learning",
   },
   {
-    description: "Memories",
+    description: "AI and memories",
     id: "memory",
     keywords: "forget memory knowledge reset personalization",
     scope: "personal",

@@ -86,6 +86,7 @@ import {
 } from "react";
 
 import { getSelectedChatModel } from "../domain/chat-model-options";
+import type { ChatModelCatalog } from "../domain/chat-model-options";
 import { emptyChatQueue, updateChatQueue } from "../domain/chat-queue";
 import type {
   ChatQueues,
@@ -184,7 +185,29 @@ const ChatSession = ({
   // oxlint-disable-next-line react/hook-use-state -- Keep the initial journal snapshot stable for this conversation.
   const [savedDraft] = useState(() => readChatDraft(sessionId, queueKey));
   const [input, setInput] = useState(savedDraft.text);
-  const [model, setModel] = useState<ChatModel | "auto">(savedDraft.model);
+  const [selectedModel, setSelectedModel] = useState<ChatModel | "auto">(
+    savedDraft.model
+  );
+  const defaults = useQuery({
+    ...orpc.chat.defaults.queryOptions(),
+    enabled: canUseAiChat,
+    refetchOnWindowFocus: "always",
+    staleTime: 60_000,
+  });
+  const choices = defaults.isSuccess ? defaults.data : undefined;
+  const modelCatalog: ChatModelCatalog = {
+    availableModels: choices?.availableModels ?? [],
+    model: choices?.model,
+  };
+  if (!choices?.availableModels) {
+    modelCatalog.status = defaults.isPending
+      ? "Loading models…"
+      : "Could not load models.";
+  }
+  const model = choices?.availableModels
+    ? (getSelectedChatModel(selectedModel, choices.availableModels)?.value ??
+      "auto")
+    : selectedModel;
   const [retryReviewMessageId, setRetryReviewMessageId] = useState<
     string | null
   >(null);
@@ -203,7 +226,7 @@ const ChatSession = ({
       {
         attached: mailContext.attached,
         dismissed: [...mailContext.dismissed],
-        model,
+        model: selectedModel,
         text: input,
       },
       previousKey
@@ -218,9 +241,9 @@ const ChatSession = ({
     input,
     mailContext.attached,
     mailContext.dismissed,
-    model,
     queueKey,
     queues,
+    selectedModel,
     sessionId,
   ]);
   const inputRef = useRef<TokenFieldHandle>(null);
@@ -1507,6 +1530,13 @@ const ChatSession = ({
         request = recovered;
       }
       const { context } = request;
+      if (choices?.availableModels) {
+        request = {
+          ...request,
+          model: getSelectedChatModel(request.model, choices.availableModels)
+            ?.value,
+        };
+      }
       requestContextRef.current = { messageId, request };
       foregroundRef.current = foregroundSnapshotSchema.parse({
         calendar: snapshot.calendar,
@@ -1833,8 +1863,10 @@ const ChatSession = ({
                   Model{" "}
                   {retryReview.request.model === undefined
                     ? "Auto"
-                    : (getSelectedChatModel(retryReview.request.model)?.label ??
-                      "selected model")}
+                    : (getSelectedChatModel(
+                        retryReview.request.model,
+                        modelCatalog.availableModels
+                      )?.label ?? "selected model")}
                 </li>
                 <li>
                   {mailContext.contextItems.length > 0
@@ -1881,7 +1913,8 @@ const ChatSession = ({
         input={input}
         inputRef={inputRef}
         model={model}
-        onModelChange={setModel}
+        modelCatalog={modelCatalog}
+        onModelChange={setSelectedModel}
         recording={dictation.isRecording}
         recordingAnalyser={dictation.analyser}
         recordingSupported={dictation.isSupported}

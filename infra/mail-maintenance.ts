@@ -86,6 +86,7 @@ export const createMailMaintenanceResources = (
           "MICROSOFT_CLIENT_SECRET",
           "POLAR_ACCESS_TOKEN",
           "OPENROUTER_API_KEY",
+          "OPENROUTER_STRICT_API_KEY",
           "QUIETER_BACKGROUND_MODEL",
           "GMAIL_TOKEN_ENCRYPTION_KEY",
           "GMAIL_BODY_ENCRYPTION_KEY",

@@ -39,7 +39,7 @@ import type { KeyboardEvent, ReactNode, RefObject, SubmitEvent } from "react";
 
 import { snippetOptions } from "../../../lib/mail/snippets";
 import { chatConnectorTokens } from "../domain/chat-connector-tokens";
-import { getSelectedChatModel } from "../domain/chat-model-options";
+import type { ChatModelCatalog } from "../domain/chat-model-options";
 import {
   getChatSlashCommand,
   getChatSlashItems,
@@ -62,6 +62,7 @@ type ChatComposerProps = {
   inputRef: RefObject<TokenFieldHandle | null>;
   mailboxId: string;
   model: ChatModel | "auto";
+  modelCatalog: ChatModelCatalog;
   onInputChange: (value: string) => void;
   onInputKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   onModelChange: (model: ChatModel | "auto") => void;
@@ -103,6 +104,7 @@ export const ChatComposer = ({
   inputRef,
   mailboxId,
   model,
+  modelCatalog,
   onInputChange,
   onInputKeyDown,
   onModelChange,
@@ -143,7 +145,12 @@ export const ChatComposer = ({
   const commands =
     command === null
       ? []
-      : getChatSlashItems(command, snippets.data?.snippets ?? [], connected);
+      : getChatSlashItems(
+          command,
+          modelCatalog.availableModels,
+          snippets.data?.snippets ?? [],
+          connected
+        );
   const commandOpen =
     command !== null && (command.kind !== "commands" || commands.length > 0);
   const menuVisible = commandOpen && cursor?.phase === "focused";
@@ -158,10 +165,11 @@ export const ChatComposer = ({
     } else if (snippets.isError) {
       commandStatus = "Could not load snippets.";
     }
-  } else if (command?.kind === "model" && commands.length === 0) {
-    commandStatus = "No matching models.";
+  } else if (command?.kind === "model") {
+    commandStatus =
+      modelCatalog.status ??
+      (commands.length === 0 ? "No matching models." : undefined);
   }
-  const currentModel = getSelectedChatModel(model)?.value ?? "auto";
   const tokens = [...chatConnectorTokens];
   const legacyLabels = new Map<string, string>(
     connectors.data?.connectors.flatMap((connector) =>
@@ -447,7 +455,7 @@ export const ChatComposer = ({
                           <ModelLabLogo lab={item.lab} />
                         ),
                       shortcut:
-                        item.model === currentModel ? (
+                        item.model === model ? (
                           <CurrentChatModelMark />
                         ) : undefined,
                     };
@@ -489,6 +497,7 @@ export const ChatComposer = ({
             <ChatModelPicker
               disabled={disabled}
               model={model}
+              modelCatalog={modelCatalog}
               onModelChange={onModelChange}
             />
           </div>

@@ -1,11 +1,11 @@
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
-import { serverEnv } from "@quieter/env/server";
 import { APICallError } from "ai";
 import { z } from "zod";
 
 import { providerUsageResponseSchema, runBilledAiRequest } from "./billing";
 import type { AiRequestDiagnostics } from "./billing";
 import type { AiUsageReport } from "./chat-usage";
+import { getInferenceKey, privateProviderRouting } from "./provider-privacy";
 
 export type {
   AiRequestDiagnostics,
@@ -61,10 +61,7 @@ export const embedSearchTexts = async (input: {
     throw new Error("The search text exceeds the supported request limits.");
   }
   input.signal?.throwIfAborted();
-  const apiKey = serverEnv.OPENROUTER_API_KEY;
-  if (!apiKey) {
-    throw new Error("AI features are temporarily unavailable.");
-  }
+  const apiKey = getInferenceKey(input.billing);
   const signal = input.signal
     ? AbortSignal.any([input.signal, AbortSignal.timeout(15_000)])
     : AbortSignal.timeout(15_000);
@@ -79,7 +76,7 @@ export const embedSearchTexts = async (input: {
           encoding_format: "float",
           input: values.data,
           model: SEARCH_EMBEDDING_MODEL,
-          provider: { require_parameters: true, zdr: true },
+          provider: { ...privateProviderRouting, require_parameters: true },
         }),
         headers: {
           Authorization: `Bearer ${apiKey}`,

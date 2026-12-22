@@ -1,0 +1,72 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a2ed04ec-b5f4-4898-85b7-715a38da76c8",
+  "prevIds": [
+    "e4d0fc9c-bbe1-460a-9794-c1ff75069d9b",
+    "1ff8793e-ad2c-4489-bceb-c8fb1753cc08",
+    "cb04c1f2-319a-40da-bf87-e5ef9a4011ae"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "aiCreditReservation",
+        "strictAiPrivacy"
+      ],
+      "writes": [
+        "s|col|public.aiCreditReservation.strictAiPrivacy",
+        "n|col|public.aiCreditReservation.strictAiPrivacy",
+        "e|col|public.aiCreditReservation.strictAiPrivacy"
+      ],
+      "reads": ["n|tbl|public.aiCreditReservation", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "user", "strictAiPrivacy"],
+      "writes": [
+        "s|col|public.user.strictAiPrivacy",
+        "n|col|public.user.strictAiPrivacy",
+        "e|col|public.user.strictAiPrivacy"
+      ],
+      "reads": ["n|tbl|public.user", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "aiCreditReservation",
+        "name": "strictAiPrivacy",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "strictAiPrivacy",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
