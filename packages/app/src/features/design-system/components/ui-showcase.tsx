@@ -67,7 +67,7 @@ const createTiles = (light: LightTiles): Tile[] => [
     bleed: true,
     content: <HeroTile />,
     id: "hero",
-    label: "Quieter UI",
+    label: "quieter ui",
     span: "wide",
   },
   { content: <ButtonsTile />, id: "buttons", label: "Buttons" },
@@ -87,7 +87,12 @@ const createTiles = (light: LightTiles): Tile[] => [
   },
   { content: <ThemesTile />, id: "themes", label: "Themes" },
   {
-    content: <ReminderStackShowcase defaultPinned />,
+    // Cleared reminders leave room behind, so the stack keeps its place.
+    content: (
+      <div className="flex h-33 w-full justify-center">
+        <ReminderStackShowcase defaultPinned />
+      </div>
+    ),
     id: "reminders",
     label: "Reminders",
   },

@@ -13,29 +13,11 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
-import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 
-import "./styles.css";
+import { CommandsLight, HeadlineTile, LightFieldTile } from "./light-tiles";
 
-const CommandsLight = lazy(
-  async () =>
-    await import("./light-tiles").then(({ CommandsLight: Component }) => ({
-      default: Component,
-    }))
-);
-const HeadlineTile = lazy(
-  async () =>
-    await import("./light-tiles").then(({ HeadlineTile: Component }) => ({
-      default: Component,
-    }))
-);
-const LightFieldTile = lazy(
-  async () =>
-    await import("./light-tiles").then(({ LightFieldTile: Component }) => ({
-      default: Component,
-    }))
-);
+import "./styles.css";
 
 const rootRoute = createRootRoute();
 const showcaseRoute = createRoute({
@@ -50,21 +32,9 @@ const showcaseRoute = createRoute({
   component: () => (
     <UiShowcase
       light={{
-        commands: (
-          <Suspense fallback={null}>
-            <CommandsLight />
-          </Suspense>
-        ),
-        headline: (
-          <Suspense fallback={null}>
-            <HeadlineTile />
-          </Suspense>
-        ),
-        playground: (
-          <Suspense fallback={null}>
-            <LightFieldTile />
-          </Suspense>
-        ),
+        commands: <CommandsLight />,
+        headline: <HeadlineTile />,
+        playground: <LightFieldTile />,
       }}
     />
   ),

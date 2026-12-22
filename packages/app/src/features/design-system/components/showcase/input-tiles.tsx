@@ -9,6 +9,7 @@ import {
 import { Button } from "@quieter/ui/button";
 import { Calendar } from "@quieter/ui/calendar";
 import { cn } from "@quieter/ui/cn";
+import { Collapsible, CollapsiblePanel } from "@quieter/ui/collapsible";
 import { COLOR_THEMES, useColorMode } from "@quieter/ui/color-mode";
 import { InlineColorPicker } from "@quieter/ui/color-picker";
 import {
@@ -116,7 +117,10 @@ export const CalendarTile = () => {
         }}
         selected={selected}
       />
-      <div className="flex flex-col gap-1.5">
+      <div
+        className="flex flex-col gap-1.5 transition-opacity duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none motion-safe:starting:opacity-0"
+        key={start}
+      >
         {events.map(({ color, time, title }) => (
           <Surface key={title} padding="snug">
             <div className="flex items-center gap-2.5">
@@ -168,7 +172,7 @@ export const AssistantTile = () => {
   };
 
   return (
-    <div className="flex w-full max-w-lg flex-col gap-4">
+    <div className="flex h-66 w-full max-w-lg flex-col justify-end gap-4 @lg:h-52">
       <div className="flex flex-col gap-3">
         <Surface
           chrome="bubble"
@@ -183,18 +187,20 @@ export const AssistantTile = () => {
         </Text>
       </div>
       <PromptComposerFrame>
-        {hasContext ? (
-          <div className="flex min-w-0">
-            <ComposerContextChip
-              icon={<Icon aria-hidden icon={Mail01Icon} size={12} />}
-              label="The new proofs are ready"
-              onRemove={() => {
-                setHasContext(false);
-              }}
-              surface="inline"
-            />
-          </div>
-        ) : null}
+        <Collapsible open={hasContext}>
+          <CollapsiblePanel className="-mb-1">
+            <div className="flex min-w-0 pb-1">
+              <ComposerContextChip
+                icon={<Icon aria-hidden icon={Mail01Icon} size={12} />}
+                label="The new proofs are ready"
+                onRemove={() => {
+                  setHasContext(false);
+                }}
+                surface="inline"
+              />
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
         <TokenField
           aria-label="Message"
           onChange={setMessage}

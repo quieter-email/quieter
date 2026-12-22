@@ -1,6 +1,6 @@
 # Design system
 
-The product uses `@quieter/ui` for reusable appearance and app components for domain behavior. [Quieter UI](https://ui.quieter.email) is the public showcase. Its home page is a curated grid of live components, listed in `ui-showcase.tsx`. `/components` is the full catalog and runs the same sample-data examples as `/design-system` in the app. Add new shared components to the catalog. Add a tile to the home page only when the component looks good on its own.
+The product uses `@quieter/ui` for reusable appearance and app components for domain behavior. [quieter ui](https://ui.quieter.email) is the public showcase. Its home page is a curated grid of live components, listed in `ui-showcase.tsx`. `/components` is the full catalog and runs the same sample-data examples as `/design-system` in the app. Add new shared components to the catalog. Add a tile to the home page only when the component looks good on its own.
 
 To run the public catalog locally, use `vp run @quieter/ui-catalog#dev` and open the URL Vite prints. It requires no development secrets or connected mailbox. To build the static site locally, run `vp run @quieter/env#build`, `vp run @quieter/observability#build`, and `vp run @quieter/ui-catalog#build`.
 

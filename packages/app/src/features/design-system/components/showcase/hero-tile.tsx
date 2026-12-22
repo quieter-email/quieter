@@ -72,7 +72,7 @@ export const HeroTile = () => {
         <path d="M140 78h26" opacity=".3" />
       </svg>
       <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-6 @xl:p-8">
-        <h1 className="text-display-md font-medium text-balance">Quieter UI</h1>
+        <h1 className="text-display-md font-medium text-balance">quieter ui</h1>
         <div className="flex flex-wrap gap-2 *:pointer-events-auto">
           <Button
             nativeButton={false}

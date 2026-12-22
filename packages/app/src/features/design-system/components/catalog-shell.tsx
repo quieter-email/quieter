@@ -53,7 +53,7 @@ export const CatalogShell = ({
             <div className="flex items-center gap-2 px-5 pt-6 pb-4">
               <Brand className="size-5" />
               <Text as="span" className="flex-1" weight="medium">
-                Quieter UI
+                quieter ui
               </Text>
               {close === undefined ? null : (
                 <IconButtonTooltip label="Close index">
@@ -87,7 +87,7 @@ export const CatalogShell = ({
             </nav>
             {renderNavigation(close)}
             <div className="px-4 pt-3 pb-4">
-              <ThemePicker />
+              <ThemePicker fullWidth />
             </div>
           </div>
         )}
@@ -98,7 +98,7 @@ export const CatalogShell = ({
           onLeadingClick={() => {
             setIsMobileOpen(true);
           }}
-          title="Quieter UI"
+          title="quieter ui"
         />
         <div className="relative min-h-0 flex-1 overflow-hidden">
           {children}

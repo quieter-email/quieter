@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "./select";
 
-export const ThemePicker = () => {
+export const ThemePicker = ({ fullWidth = false }: { fullWidth?: boolean }) => {
   const {
     colorMode,
     configColorMode,
@@ -44,7 +44,11 @@ export const ThemePicker = () => {
       }}
       value={selectedTheme}
     >
-      <SelectTrigger aria-label="Theme" className="w-44" size="sm">
+      <SelectTrigger
+        aria-label="Theme"
+        className={fullWidth ? "w-full" : "w-44"}
+        size="sm"
+      >
         {selectedTheme && (
           <span
             aria-hidden="true"
@@ -56,7 +60,10 @@ export const ThemePicker = () => {
         )}
         <SelectValue placeholder="Theme" />
       </SelectTrigger>
-      <SelectContent align="end">
+      <SelectContent
+        align="end"
+        className={fullWidth ? "min-w-(--anchor-width)" : undefined}
+      >
         <SelectList>
           {(["dark", "light"] as const).map((mode) => (
             <SelectGroup key={mode}>

@@ -1,24 +1,26 @@
 import { LabsIcon, ShuffleIcon } from "@hugeicons/core-free-icons";
 import {
-  LightField,
-  LightFieldContext,
-} from "@quieter/landing/light-field/light-field";
-import {
   landingColors,
   landingLightField,
 } from "@quieter/landing/light-field/settings";
-import type {
-  LightFieldColors,
-  LightFieldSettings,
-} from "@quieter/landing/light-field/settings";
+import type { LightFieldColors } from "@quieter/landing/light-field/settings";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { popupSurfaceClassName } from "@quieter/ui/popup-surface";
 import { SliderField } from "@quieter/ui/slider";
-import { useMemo, useState } from "react";
-import type { ComponentProps, CSSProperties } from "react";
+import { lazy, Suspense, useState } from "react";
+import type { CSSProperties } from "react";
+
+import type { LightCanvasProps } from "./light-canvas";
+
+const LightCanvas = lazy(
+  async () =>
+    await import("./light-canvas").then(({ LightCanvas: Component }) => ({
+      default: Component,
+    }))
+);
 
 const sunset: LightFieldColors = {
   stops: [
@@ -55,30 +57,17 @@ const stillLight = ({ stops }: LightFieldColors) =>
     .map(({ color }) => color)
     .join(", ")})`;
 
-const Light = ({
-  colors,
-  section,
-  seed,
-  settings = landingLightField,
-}: {
-  colors: LightFieldColors;
-  settings?: LightFieldSettings;
-} & ComponentProps<typeof LightField>) => {
-  const context = useMemo(
-    () => ({ colors: { closing: colors, hero: colors }, settings }),
-    [colors, settings]
-  );
-  return (
-    <div
-      className="absolute inset-0 bg-(image:--light) [&>canvas]:opacity-0 [&>canvas]:transition-opacity [&>canvas]:duration-1000 motion-reduce:[&>canvas]:transition-none [&>canvas[data-ready]]:opacity-100"
-      style={{ "--light": stillLight(colors) } as LightStyle}
-    >
-      <LightFieldContext value={context}>
-        <LightField section={section} seed={seed} />
-      </LightFieldContext>
-    </div>
-  );
-};
+const Light = (props: LightCanvasProps) => (
+  <div
+    className="absolute inset-0 bg-(image:--light)"
+    data-light="field"
+    style={{ "--light": stillLight(props.colors) } as LightStyle}
+  >
+    <Suspense fallback={null}>
+      <LightCanvas {...props} />
+    </Suspense>
+  </div>
+);
 
 // Nothing here needs a dark center to stay readable.
 const openLight = { ...landingLightField, textShade: 0 };
@@ -89,7 +78,12 @@ export const CommandsLight = () => (
 
 export const HeadlineTile = () => (
   <>
-    <Light colors={landingColors.hero} section="hero" seed={11} />
+    <Light
+      colors={landingColors.hero}
+      section="hero"
+      seed={11}
+      settings={landingLightField}
+    />
     <p className="dark relative px-6 text-center text-fg" data-light="headline">
       <span className="block">
         <span className="text-muted-fg">The full</span> email{" "}
