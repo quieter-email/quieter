@@ -17,6 +17,7 @@ import {
   appEaseOut,
   appMotionDuration,
 } from "@quieter/app/features/motion/app-motion";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import {
@@ -799,11 +800,15 @@ export const MailboxSwitcherDropdown = ({
               </p>
               <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
             </div>
-            {currentSecondaryLabel && (
-              <p className="mt-1 truncate text-caption text-muted-fg">
-                {currentSecondaryLabel}
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {currentSecondaryLabel && (
+                <MailLayoutRegion>
+                  <p className="truncate pt-1 text-caption text-muted-fg">
+                    {currentSecondaryLabel}
+                  </p>
+                </MailLayoutRegion>
+              )}
+            </AnimatePresence>
           </m.div>
         )}
       </AnimatePresence>
