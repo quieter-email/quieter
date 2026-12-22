@@ -1599,8 +1599,16 @@ const getGmailMetadataBatch = async <T>(
       const providerRetryAfterMs = part.headers.has("retry-after")
         ? error.retryAfterMs
         : undefined;
+      const threadPreconditionFailed =
+        resource === "thread" &&
+        part.status === 400 &&
+        (error.googleStatus === "FAILED_PRECONDITION" ||
+          error.googleReason === "failedprecondition" ||
+          error.message === "Precondition check failed.");
       if (
-        (part.status === 429 || part.status === 503) &&
+        (part.status === 429 ||
+          part.status === 503 ||
+          threadPreconditionFailed) &&
         retry === "inline" &&
         (providerRetryAfterMs ?? 0) <= GMAIL_METADATA_MAX_INLINE_DELAY_MS &&
         !isAborted(signal)

@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
+import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   bulkMailBatch,
   bulkMailJob,
@@ -201,21 +202,31 @@ const pruneBulkMailManifest = async (mailboxId: string) => {
 export const listDueBulkMailboxes = async () => {
   const now = new Date();
   const [jobs, refreshes] = await Promise.all([
-    db
-      .select({ mailboxId: bulkMailJob.mailboxId })
-      .from(bulkMailJob)
-      .where(
-        and(runnableJobs(), lte(bulkMailJob.nextRunAt, now), eligibleLease(now))
-      )
-      .groupBy(bulkMailJob.mailboxId)
-      .orderBy(sql`min(${bulkMailJob.nextRunAt})`)
-      .limit(32),
-    db
-      .select({ mailboxId: mailboxChangeHead.mailboxId })
-      .from(mailboxChangeHead)
-      .where(lte(mailboxChangeHead.bulkRefreshAt, now))
-      .orderBy(asc(mailboxChangeHead.bulkRefreshAt))
-      .limit(32),
+    retryIdempotentDatabaseQuery(
+      async () =>
+        await db
+          .select({ mailboxId: bulkMailJob.mailboxId })
+          .from(bulkMailJob)
+          .where(
+            and(
+              runnableJobs(),
+              lte(bulkMailJob.nextRunAt, now),
+              eligibleLease(now)
+            )
+          )
+          .groupBy(bulkMailJob.mailboxId)
+          .orderBy(sql`min(${bulkMailJob.nextRunAt})`)
+          .limit(32)
+    ),
+    retryIdempotentDatabaseQuery(
+      async () =>
+        await db
+          .select({ mailboxId: mailboxChangeHead.mailboxId })
+          .from(mailboxChangeHead)
+          .where(lte(mailboxChangeHead.bulkRefreshAt, now))
+          .orderBy(asc(mailboxChangeHead.bulkRefreshAt))
+          .limit(32)
+    ),
   ]);
   return [
     ...new Set([...jobs, ...refreshes].map(({ mailboxId }) => mailboxId)),

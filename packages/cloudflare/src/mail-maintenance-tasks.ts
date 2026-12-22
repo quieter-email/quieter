@@ -72,6 +72,7 @@ import { and, eq, gt, isNotNull, isNull, min, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { withProjectGmailQuota } from "./gmail-project-quota";
+import { retryDurableObject } from "./retry-durable-object";
 
 const globalTasks = [
   "send-recovery",
@@ -144,7 +145,9 @@ export const wakeMaintenance = async (
   dispatch: MailMaintenanceDispatch
 ) => {
   const identity = JSON.stringify([dispatch.task, dispatch.scopeKey]);
-  await env.MailMaintenanceScheduler.getByName(identity).wake(dispatch);
+  await retryDurableObject(async () => {
+    await env.MailMaintenanceScheduler.getByName(identity).wake(dispatch);
+  });
 };
 
 const managed = { provider: "managed" } as const;
