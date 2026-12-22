@@ -63,6 +63,8 @@ const independentMailboxProcedures = new Set([
   "mail.personalInboxList",
   "mail.personalInboxThread",
   "mail.personalInboxModify",
+  // Disconnect locks ownership in the transaction deleting the credential.
+  "mail.disconnectMailbox",
   "mail.getAttachment",
   "mail.getComposeDelivery",
   "mail.getComposeSendStatus",

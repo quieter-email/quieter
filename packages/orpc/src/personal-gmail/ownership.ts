@@ -6,7 +6,9 @@ import type {
   DatabaseExecutor,
   DatabaseTransaction,
 } from "@quieter/database/client";
+import { readPersonalGmailOwnership } from "@quieter/database/mailbox-ownership";
 import {
+  billingAccountSettings,
   gmailCredential,
   mailbox,
   personalGmailAdmission,
@@ -86,6 +88,36 @@ const eligible = async (
   return credential ?? null;
 };
 
+// Match the credential lock order used by account deletion and disconnect.
+// Check closure after acquiring the lock so a concurrent shutdown is visible.
+const lockAccount = async (
+  tx: DatabaseTransaction,
+  mailboxId: string,
+  userId: string
+) => {
+  const [credential] = await tx
+    .select({ id: gmailCredential.mailboxId })
+    .from(mailbox)
+    .innerJoin(gmailCredential, eq(gmailCredential.mailboxId, mailbox.id))
+    .where(and(eq(mailbox.id, mailboxId), eq(mailbox.ownerUserId, userId)))
+    .for("update");
+  if (credential === undefined) {
+    throw new ORPCError("NOT_FOUND");
+  }
+  const account = await eligible(tx, mailboxId, userId);
+  if (!account) {
+    throw new ORPCError("FORBIDDEN");
+  }
+  const [settings] = await tx
+    .select({ closing: billingAccountSettings.deletionRequestedAt })
+    .from(billingAccountSettings)
+    .where(eq(billingAccountSettings.userId, userId));
+  if (settings?.closing) {
+    throw denied();
+  }
+  return account;
+};
+
 const ownershipKey = (mailboxId: string) =>
   eq(personalGmailOwnership.mailboxId, mailboxId);
 const lockOwner = async (
@@ -131,11 +163,8 @@ export const getPersonalGmailRoute = async (
   if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
     return { kind: "production" };
   }
-  const [state] = await db
-    .select()
-    .from(personalGmailOwnership)
-    .where(ownershipKey(mailboxId));
-  return state === undefined ? { kind: "production" } : routeFor(state);
+  const state = await readPersonalGmailOwnership(db, mailboxId);
+  return state === null ? { kind: "production" } : routeFor(state);
 };
 
 const blockingWork = async (tx: DatabaseExecutor, mailboxId: string) => {
@@ -160,15 +189,12 @@ export const getPersonalGmailStatus = async (
   if (!(await eligible(db, mailboxId, userId))) {
     return null;
   }
-  const [row] = await db
-    .select()
-    .from(personalGmailOwnership)
-    .where(ownershipKey(mailboxId));
+  const row = await readPersonalGmailOwnership(db, mailboxId);
   const blockers = includeBlockers ? await blockingWork(db, mailboxId) : [];
   let phase: "active" | "switching" | "attention" = "active";
   if (row?.target) {
     phase = blockers.length > 0 ? "attention" : "switching";
-  } else if (row !== undefined && routeFor(row).kind === "paused") {
+  } else if (row !== null && routeFor(row).kind === "paused") {
     phase = "attention";
     blockers.push("The approved build is unavailable. Return to production.");
   }
@@ -187,10 +213,7 @@ export const switchPersonalGmail = async (input: Switch) => {
   const { mailboxId, userId, target, expectedEpoch, requestId, buildId } =
     input;
   await db.transaction(async (tx) => {
-    const account = await eligible(tx, mailboxId, userId);
-    if (!account) {
-      throw new ORPCError("FORBIDDEN");
-    }
+    const account = await lockAccount(tx, mailboxId, userId);
     const row = await lockOwner(tx, mailboxId, account.googleSubject);
     if (
       row.requestId === requestId &&
@@ -235,10 +258,7 @@ export const switchPersonalGmail = async (input: Switch) => {
   });
   // Commit the pause before checking for operations that ran outside a DB transaction.
   await db.transaction(async (tx) => {
-    const account = await eligible(tx, mailboxId, userId);
-    if (!account) {
-      throw new ORPCError("FORBIDDEN");
-    }
+    const account = await lockAccount(tx, mailboxId, userId);
     const row = await lockOwner(tx, mailboxId, account.googleSubject);
     if (row.requestId !== requestId) {
       if (
@@ -320,8 +340,13 @@ export const withPersonalGmailOperation = async <T>(
   ) {
     throw new ORPCError("NOT_FOUND");
   }
+  const ownerId = account.ownerUserId;
+  if (!ownerId) {
+    throw denied();
+  }
   const id = crypto.randomUUID();
   const route = await db.transaction(async (tx) => {
+    await lockAccount(tx, mailboxId, ownerId);
     const state = await lockOwner(tx, mailboxId, account.googleSubject);
     const selected = routeFor(state);
     if (

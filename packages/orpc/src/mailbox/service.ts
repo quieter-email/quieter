@@ -5,7 +5,10 @@ import { filterMcpMailboxes } from "@quieter/auth/mcp";
 import type { McpAccess } from "@quieter/auth/mcp";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
-import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
+import {
+  blocksPersonalGmailRemoval,
+  managedMailboxSoleOwner,
+} from "@quieter/database/mailbox-ownership";
 import type {
   MailboxConnectionStatus,
   MailboxGrantRole,
@@ -1576,6 +1579,15 @@ export const disconnectGmailMailbox = async (input: {
   userId: string;
 }) => {
   await db.transaction(async (tx) => {
+    if (
+      serverEnv.QUIETER_DEPLOYMENT_ENV === "production" &&
+      (await blocksPersonalGmailRemoval(tx, input))
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Return this mailbox to production and wait for pending work to finish before disconnecting.",
+      });
+    }
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
     );
