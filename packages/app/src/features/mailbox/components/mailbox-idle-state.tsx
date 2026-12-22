@@ -48,6 +48,7 @@ export const MailboxIdleState = ({
     .slice(0, 2);
   return (
     <EmptyMessageState
+      illustration="conversation"
       action={
         recents.length > 0 || codes.length > 0 ? (
           <div className="w-80 max-w-full">

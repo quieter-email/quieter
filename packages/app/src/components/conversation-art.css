@@ -1,0 +1,54 @@
+[data-conversation-art] {
+  color: color-mix(
+    in oklab,
+    var(--fg) 75%,
+    var(--theme-accent, var(--q-purple))
+  );
+  [data-tone="sun"] {
+    stop-color: color-mix(
+      in oklab,
+      var(--q-orange) 75%,
+      var(--theme-accent, var(--q-yellow))
+    );
+  }
+  [data-tone="glow"] {
+    stop-color: color-mix(
+      in oklab,
+      var(--q-orange),
+      var(--theme-accent, var(--q-pink))
+    );
+  }
+  [data-tone="reflection"] {
+    stroke: color-mix(
+      in oklab,
+      var(--fg) 42%,
+      var(--theme-accent, var(--q-purple))
+    );
+  }
+  [data-tone="curl"] {
+    stop-color: color-mix(
+      in oklab,
+      var(--theme-accent, var(--q-purple)) 40%,
+      var(--panel)
+    );
+  }
+  [data-tone="bottom"] {
+    fill: color-mix(
+      in oklab,
+      var(--theme-accent, var(--q-purple)) 73%,
+      var(--theme-primary, var(--q-purple-fg))
+    );
+  }
+  [data-tone="middle"] {
+    fill: color-mix(
+      in oklab,
+      color-mix(
+          in oklab,
+          var(--theme-accent, var(--q-purple)) 73%,
+          var(--theme-primary, var(--q-purple-fg))
+        )
+        50%,
+      var(--panel)
+    );
+  }
+}
