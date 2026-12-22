@@ -25,7 +25,7 @@ import { SettingsCard, SettingsRowLayout } from "@quieter/ui/settings-layout";
 import { Surface } from "@quieter/ui/surface";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
-import { TokenField } from "@quieter/ui/token-field";
+import { TokenField, TokenText } from "@quieter/ui/token-field";
 import type { TokenFieldToken } from "@quieter/ui/token-field";
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
@@ -180,7 +180,9 @@ export const AssistantTile = () => {
           key={exchange.question}
           padding="snug"
         >
-          <Text size="sm">{exchange.question}</Text>
+          <Text size="sm">
+            <TokenText tokens={mentions} value={exchange.question} />
+          </Text>
         </Surface>
         <Text className="mx-1" size="sm">
           {exchange.answer}

@@ -12,7 +12,7 @@ import {
   redirect,
   RouterProvider,
 } from "@tanstack/react-router";
-import { MotionConfig } from "motion/react";
+import { domMax, LazyMotion, MotionConfig } from "motion/react";
 import { createRoot } from "react-dom/client";
 
 import { CommandsLight, HeadlineTile, LightFieldTile } from "./light-tiles";
@@ -61,10 +61,12 @@ createRoot(root).render(
   <ColorModeProvider initialColorMode="system">
     <FocusIndicators />
     <MotionConfig reducedMotion="user">
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-        <Toaster />
-      </QueryClientProvider>
+      <LazyMotion features={domMax}>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+          <Toaster />
+        </QueryClientProvider>
+      </LazyMotion>
     </MotionConfig>
   </ColorModeProvider>
 );

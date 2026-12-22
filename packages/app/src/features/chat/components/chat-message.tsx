@@ -26,7 +26,7 @@ import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { Textarea } from "@quieter/ui/textarea";
 import { toast } from "@quieter/ui/toast";
-import { TokenField } from "@quieter/ui/token-field";
+import { TokenField, TokenText } from "@quieter/ui/token-field";
 import type { TokenFieldHandle } from "@quieter/ui/token-field";
 import type { UIMessage } from "ai";
 import {
@@ -273,7 +273,7 @@ const UserMessage = ({
           </form>
         ) : (
           <Text className="wrap-anywhere whitespace-pre-wrap" size="sm">
-            {displayText}
+            <TokenText tokens={chatConnectorTokens} value={text} />
           </Text>
         )}
       </Surface>

@@ -65,6 +65,7 @@ Before changing a UI, read the relevant component and its closest existing calle
 | Composer | `composer-chrome` components, including `ComposerActionBar` for reply actions |
 | Tokenized editor | `TokenField` |
 | Menu, tooltip, popover | Shared menu, tooltip, popover components |
+| Tooltip across neighboring chart marks or rows | `SharedTooltip` with one `SharedTooltipTrigger` per mark, so the open popup moves instead of reopening |
 
 Settings feature code imports its local `settings-layout` adapter when it needs anchored rows or sections. The adapter re-exports shared components and adds search-anchor behavior; it does not define another visual system.
 

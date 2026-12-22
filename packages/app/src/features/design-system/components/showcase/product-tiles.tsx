@@ -1,25 +1,23 @@
 "use client";
 
-import { DragDropVerticalIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Tick02Icon } from "@hugeicons/core-free-icons";
 import { ConversationArt } from "@quieter/app/components/conversation-art";
 import { InboxZeroArt } from "@quieter/app/features/message-list/components/inbox-zero-art";
 import { MailboxSummary } from "@quieter/app/features/navigation/components/mailbox-summary";
 import type { MailboxSummaryItem } from "@quieter/app/features/navigation/components/mailbox-summary";
+import {
+  SwitcherMailboxRow,
+  SwitcherTeamLabel,
+  SwitcherTeamSection,
+} from "@quieter/app/features/navigation/components/mailbox-switcher-sortable";
+import type { SwitcherDragData } from "@quieter/app/features/navigation/components/mailbox-switcher-sortable";
 import { BillingProductCard } from "@quieter/app/features/settings/components/billing-product-card";
 import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
-import {
-  moveItem,
-  ReorderProvider,
-  useReorderRow,
-} from "@quieter/app/lib/reorder";
+import { moveItem, ReorderProvider } from "@quieter/app/lib/reorder";
 import type { BillingProductId } from "@quieter/billing/plans";
 import { Icon } from "@quieter/ui/icon";
-import {
-  PopupMenuButton,
-  PopupMenuGroupLabel,
-  PopupMenuSurface,
-} from "@quieter/ui/popup-menu";
-import { sortableRowClassName } from "@quieter/ui/reorder-motion";
+import { PopupMenuButton, PopupMenuSurface } from "@quieter/ui/popup-menu";
+import { ReorderHandle } from "@quieter/ui/reorder-handle";
 import { SettingsCard, SettingsRowLayout } from "@quieter/ui/settings-layout";
 import { Surface } from "@quieter/ui/surface";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
@@ -83,7 +81,7 @@ export const EmptyReaderTile = () => {
   );
 };
 
-const teams: { mailboxes: MailboxSummaryItem[]; name: string }[] = [
+const initialTeams: { mailboxes: MailboxSummaryItem[]; name: string }[] = [
   {
     mailboxes: [
       {
@@ -126,95 +124,137 @@ const teams: { mailboxes: MailboxSummaryItem[]; name: string }[] = [
   },
 ];
 
-const SortableMailbox = ({
-  group,
-  index,
-  isActive,
-  mailbox,
-  onSelect,
-}: {
-  group: string;
-  index: number;
-  isActive: boolean;
-  mailbox: MailboxSummaryItem;
-  onSelect: () => void;
-}) => {
-  const { handleRef, ref } = useReorderRow({
-    data: { name: mailbox.displayName ?? mailbox.emailAddress },
-    group,
-    id: mailbox.emailAddress,
-    index,
-  });
-  return (
-    <div className={sortableRowClassName} ref={ref}>
-      <PopupMenuButton
-        aria-current={isActive ? "page" : undefined}
-        className="cursor-grab touch-pan-y active:cursor-grabbing"
-        onClick={onSelect}
-        ref={handleRef}
-      >
-        {isActive ? (
-          <Icon aria-hidden icon={Tick02Icon} />
-        ) : (
-          <span className="flex opacity-40 transition-opacity group-hover/reorder:opacity-100 motion-reduce:transition-none">
-            <Icon aria-hidden icon={DragDropVerticalIcon} tone="muted" />
-          </span>
-        )}
-        <MailboxSummary className="flex-1 text-start" mailbox={mailbox} />
-      </PopupMenuButton>
-    </div>
-  );
-};
-
-const MailboxTeam = ({
-  active,
-  mailboxes: initialMailboxes,
-  name,
-  onSelect,
-}: {
-  active: string;
-  mailboxes: MailboxSummaryItem[];
-  name: string;
-  onSelect: (address: string) => void;
-}) => {
-  const [mailboxes, setMailboxes] = useState(initialMailboxes);
-  return (
-    <ReorderProvider
-      onReorder={({ index, initialIndex }) => {
-        setMailboxes(moveItem(mailboxes, initialIndex, index));
-      }}
-    >
-      <PopupMenuGroupLabel>{name}</PopupMenuGroupLabel>
-      {mailboxes.map((mailbox, index) => (
-        <SortableMailbox
-          group={name}
-          index={index}
-          isActive={mailbox.emailAddress === active}
-          key={mailbox.emailAddress}
-          mailbox={mailbox}
-          onSelect={() => {
-            onSelect(mailbox.emailAddress);
-          }}
-        />
-      ))}
-    </ReorderProvider>
-  );
-};
-
 export const MailboxesTile = () => {
   const [active, setActive] = useState("alex@example.com");
+  const [teams, setTeams] = useState(initialTeams);
+  const [collapsedTeams, setCollapsedTeams] = useState<string[]>([]);
+  const [sortingTeams, setSortingTeams] = useState(false);
   return (
-    <PopupMenuSurface className="w-60 max-w-full">
-      {teams.map(({ mailboxes, name }) => (
-        <MailboxTeam
-          active={active}
-          key={name}
-          mailboxes={mailboxes}
-          name={name}
-          onSelect={setActive}
-        />
-      ))}
-    </PopupMenuSurface>
+    // The list keeps its place while teams collapse under it.
+    <div className="flex h-86 w-64 max-w-full items-start">
+      <PopupMenuSurface className="w-full">
+        <ReorderProvider<SwitcherDragData>
+          onDragEnd={() => {
+            setSortingTeams(false);
+          }}
+          onDragStart={(event) => {
+            setSortingTeams(event.operation.source?.type === "teams");
+          }}
+          onReorder={({ data, index, initialIndex }) => {
+            setTeams(
+              data.mailboxId === undefined
+                ? moveItem(teams, initialIndex, index)
+                : teams.map((team) =>
+                    team.name === data.groupId
+                      ? {
+                          ...team,
+                          mailboxes: moveItem(
+                            team.mailboxes,
+                            initialIndex,
+                            index
+                          ),
+                        }
+                      : team
+                  )
+            );
+          }}
+        >
+          <div
+            className="relative flex flex-col gap-2.5"
+            data-mailbox-switcher-list
+          >
+            {teams.map(({ mailboxes, name }, teamIndex) => {
+              const collapsed = collapsedTeams.includes(name);
+              const closed = collapsed || sortingTeams;
+              return (
+                <SwitcherTeamSection
+                  collapsed={collapsed}
+                  disabled={false}
+                  groupId={name}
+                  renderHeader={(handleRef) => (
+                    <>
+                      <PopupMenuButton
+                        aria-expanded={!closed}
+                        className="min-w-0 flex-1"
+                        onClick={() => {
+                          setCollapsedTeams(
+                            collapsed
+                              ? collapsedTeams.filter((team) => team !== name)
+                              : [...collapsedTeams, name]
+                          );
+                        }}
+                      >
+                        <SwitcherTeamLabel
+                          closed={closed}
+                          name={name}
+                          unread={
+                            collapsed &&
+                            !sortingTeams &&
+                            mailboxes.some(({ unread }) => unread > 0)
+                          }
+                        />
+                      </PopupMenuButton>
+                      <ReorderHandle
+                        label={`Reorder ${name}`}
+                        ref={handleRef}
+                      />
+                    </>
+                  )}
+                  index={teamIndex}
+                  key={name}
+                  name={name}
+                  sortingTeams={sortingTeams}
+                >
+                  {mailboxes.map((mailbox, index) => {
+                    const label = mailbox.displayName ?? mailbox.emailAddress;
+                    const isActive = mailbox.emailAddress === active;
+                    return (
+                      <SwitcherMailboxRow
+                        disabled={closed}
+                        groupId={name}
+                        index={index}
+                        key={mailbox.emailAddress}
+                        mailboxId={mailbox.emailAddress}
+                        name={label}
+                      >
+                        {(handleRef) => (
+                          <div className="flex items-center gap-1">
+                            <PopupMenuButton
+                              aria-current={isActive ? "page" : undefined}
+                              className="min-w-0 flex-1"
+                              onClick={() => {
+                                setActive(mailbox.emailAddress);
+                              }}
+                            >
+                              <span
+                                aria-hidden
+                                className="flex size-4 shrink-0 items-center"
+                              >
+                                {isActive && (
+                                  <Icon icon={Tick02Icon} size={14} />
+                                )}
+                              </span>
+                              <MailboxSummary
+                                className="flex-1 text-start"
+                                mailbox={mailbox}
+                              />
+                            </PopupMenuButton>
+                            <ReorderHandle
+                              label={`Reorder ${label}`}
+                              ref={handleRef}
+                            />
+                          </div>
+                        )}
+                      </SwitcherMailboxRow>
+                    );
+                  })}
+                </SwitcherTeamSection>
+              );
+            })}
+          </div>
+        </ReorderProvider>
+      </PopupMenuSurface>
+    </div>
   );
 };
 
