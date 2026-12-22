@@ -21,10 +21,14 @@ export const chatModels = [
   },
   {
     group: "anthropic",
-    label: "Claude Opus 5.5",
+    label: "Claude Opus 5.6",
     shortLabel: "Opus",
-    value: "anthropic/claude-opus-5.5",
-    versions: ["~anthropic/claude-opus-latest", "anthropic/claude-opus-5"],
+    value: "anthropic/claude-opus-5.6",
+    versions: [
+      "~anthropic/claude-opus-latest",
+      "anthropic/claude-opus-5.5",
+      "anthropic/claude-opus-5",
+    ],
   },
   {
     group: "anthropic",
