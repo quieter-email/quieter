@@ -76,7 +76,7 @@ export const MessageDetail = ({
         title="Select a draft"
       />
     ) : (
-      <EmptyMessageState />
+      <EmptyMessageState illustration="conversation" />
     );
   let messageContent: ReactNode;
   if (
