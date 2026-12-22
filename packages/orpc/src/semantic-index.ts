@@ -213,8 +213,9 @@ export const processPendingSemanticIndexes = async (
       phase = next;
       phaseAt = timestamp;
     };
+    const signal = AbortSignal.timeout(timeoutMs);
+    let importAdvanced = false;
     try {
-      const signal = AbortSignal.timeout(timeoutMs);
       const mailImportStartedAt =
         request.kind === "mail" && claimed.mailImportedAt === null
           ? claimed.mailImportRequestedAt
@@ -278,6 +279,7 @@ export const processPendingSemanticIndexes = async (
           continue;
         }
         imported = progress.complete;
+        importAdvanced = true;
       }
       signal.throwIfAborted();
       recordPhase();
@@ -329,6 +331,27 @@ export const processPendingSemanticIndexes = async (
     } catch (error) {
       const failedPhase = phase;
       recordPhase();
+      if (
+        stage === "import" &&
+        signal.aborted &&
+        error === signal.reason &&
+        (importAdvanced || mailImportPendingIds !== undefined)
+      ) {
+        const resumed = await db
+          .update(semanticIndexRequest)
+          .set({
+            attemptCount: 0,
+            availableAt: new Date(),
+            lastError: null,
+            leaseExpiresAt: null,
+            leaseToken: null,
+            mailImportPendingIds,
+          })
+          .where(ownedLease)
+          .returning({ kind: semanticIndexRequest.kind });
+        result.processed += resumed.length;
+        continue;
+      }
       const failure = backgroundFailureTags(error, startedAt);
       let deferredUntil: number | undefined;
       if (

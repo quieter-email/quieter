@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vite-plus/test";
 
-import { retryMailBroadcast } from "../src/retry-mail-broadcast";
+import { retryDurableObject } from "../src/retry-durable-object";
 
 describe("mail broadcast recovery", () => {
   test.each([
@@ -14,7 +14,7 @@ describe("mail broadcast recovery", () => {
       .fn<() => Promise<Response>>()
       .mockRejectedValue(failure);
 
-    await expect(retryMailBroadcast(broadcast)).rejects.toBe(failure);
+    await expect(retryDurableObject(broadcast)).rejects.toBe(failure);
 
     expect(broadcast).toHaveBeenCalledOnce();
   });
@@ -25,7 +25,7 @@ describe("mail broadcast recovery", () => {
     });
     const broadcast = vi.fn<() => Promise<Response>>().mockRejectedValue(error);
 
-    await expect(retryMailBroadcast(broadcast)).rejects.toBe(error);
+    await expect(retryDurableObject(broadcast)).rejects.toBe(error);
 
     expect(broadcast.mock.calls.length).toBeGreaterThan(1);
     expect(broadcast.mock.calls.length).toBeLessThan(10);

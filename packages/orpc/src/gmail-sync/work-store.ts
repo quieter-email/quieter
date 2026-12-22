@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { db } from "@quieter/database/client";
+import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   gmailMessageWork,
   gmailWatchState,
@@ -105,33 +106,36 @@ export const getGmailMessageWorkWake = async (input: {
   priority: GmailWorkPriority;
   mailboxId: string;
 }) => {
-  const [next] = await db
-    .select({
-      dueAt: gmailMessageWork.dueAt,
-      leaseUntil: gmailMessageWork.leaseUntil,
-      providerRetryAt: gmailWatchState.providerRetryAt,
-    })
-    .from(gmailMessageWork)
-    .innerJoin(mailbox, eq(mailbox.id, gmailMessageWork.mailboxId))
-    .leftJoin(
-      gmailWatchState,
-      eq(gmailWatchState.mailboxId, gmailMessageWork.mailboxId)
-    )
-    .where(
-      and(
-        matchesWorkPriority(input.priority),
-        eq(mailbox.status, "connected"),
-        isNotNull(mailbox.ownerUserId),
-        eq(gmailMessageWork.mailboxId, input.mailboxId),
-        unfinished
-      )
-    )
-    .orderBy(
-      asc(
-        sql`greatest(${gmailMessageWork.dueAt}, ${gmailMessageWork.leaseUntil}, ${gmailWatchState.providerRetryAt})`
-      )
-    )
-    .limit(1);
+  const [next] = await retryIdempotentDatabaseQuery(
+    async () =>
+      await db
+        .select({
+          dueAt: gmailMessageWork.dueAt,
+          leaseUntil: gmailMessageWork.leaseUntil,
+          providerRetryAt: gmailWatchState.providerRetryAt,
+        })
+        .from(gmailMessageWork)
+        .innerJoin(mailbox, eq(mailbox.id, gmailMessageWork.mailboxId))
+        .leftJoin(
+          gmailWatchState,
+          eq(gmailWatchState.mailboxId, gmailMessageWork.mailboxId)
+        )
+        .where(
+          and(
+            matchesWorkPriority(input.priority),
+            eq(mailbox.status, "connected"),
+            isNotNull(mailbox.ownerUserId),
+            eq(gmailMessageWork.mailboxId, input.mailboxId),
+            unfinished
+          )
+        )
+        .orderBy(
+          asc(
+            sql`greatest(${gmailMessageWork.dueAt}, ${gmailMessageWork.leaseUntil}, ${gmailWatchState.providerRetryAt})`
+          )
+        )
+        .limit(1)
+  );
   const nextWakeAt =
     next === undefined
       ? null

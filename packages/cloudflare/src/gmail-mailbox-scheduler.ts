@@ -40,6 +40,7 @@ export const gmailDispatchUsesFreshQueue = ({
   (task === "sync" && notification !== undefined);
 
 type Lease = {
+  executionId?: string;
   token: string;
   expiresAt: number;
   state: "sent" | "running";
@@ -140,14 +141,24 @@ export class GmailMailboxScheduler extends DurableObject<Env> {
     });
   }
 
-  async start({ task, token }: GmailDispatch) {
+  async start(
+    { task, token }: GmailDispatch,
+    executionId: string = crypto.randomUUID()
+  ) {
     return await this.#update((lanes) => {
       const lane = lanes.get(task);
-      if (lane?.lease?.token !== token || lane.lease.state !== "sent") {
+      if (lane?.lease?.token !== token) {
         return false;
+      }
+      if (lane.lease.state === "running") {
+        return (
+          lane.lease.executionId === executionId &&
+          lane.lease.expiresAt > Date.now()
+        );
       }
       lane.lease = {
         ...lane.lease,
+        executionId,
         expiresAt: Date.now() + EXECUTION_LEASE_MS,
         state: "running",
         token,

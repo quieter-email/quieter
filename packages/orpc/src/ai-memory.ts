@@ -84,6 +84,7 @@ import { AI_MEMORY_EVENT_LEASE_MS } from "./mailbox/automation-timing";
 import { assertAccessibleMailbox } from "./mailbox/service";
 
 const MEMORY_EVENT_METADATA_STRING_LIMIT = 600;
+const MEMORY_PLAN_INTERRUPTED = "The memory update was interrupted.";
 const MEMORY_OUTPUT_ERROR = "The memory model returned an incomplete update.";
 export const AI_MEMORY_LEARNING_PROMPT_MAX_LENGTH = 6000;
 export const DEFAULT_AI_MEMORY_LEARNING_PROMPT = `Build a concise, useful understanding of the user from their own chat, writing, and mail activity. Learn their language, tone, vocabulary, greetings and sign-offs, relationships they describe, work and routines, reading interests, priorities, organization habits, and how preferences vary by recipient or context. Connect repeated labeling, reading, reply requests, and brief feedback into durable patterns. Distinguish dismissing from disliking, and deferring from ignoring. Keep uncertain evidence provisional, update contradictions, expire temporary context, and never retain raw correspondence or secrets.`;
@@ -2196,7 +2197,16 @@ export const refreshAiMemoryFromEvent = async ({
     return { status: "skipped" as const };
   }
   const retryingInvalidOutput = event.lastError === MEMORY_OUTPUT_ERROR;
-  const siblingLimit = isExplicit || retryingInvalidOutput ? 0 : 3;
+  const siblingLimit =
+    isExplicit ||
+    retryingInvalidOutput ||
+    event.lastError === MEMORY_PLAN_INTERRUPTED
+      ? 0
+      : 3;
+  const canBatch = and(
+    sql`${userAiContextEvent.lastError} is distinct from ${MEMORY_OUTPUT_ERROR}`,
+    sql`${userAiContextEvent.lastError} is distinct from ${MEMORY_PLAN_INTERRUPTED}`
+  );
   const pending = await db
     .select({ id: userAiContextEvent.id })
     .from(userAiContextEvent)
@@ -2209,7 +2219,7 @@ export const refreshAiMemoryFromEvent = async ({
         eq(sql<string>`${userAiContextEvent.metadata}->>'memoryScope'`, "user"),
         isNull(userAiContextEvent.mergedAt),
         isNull(userAiContextEvent.skippedAt),
-        sql`${userAiContextEvent.lastError} is distinct from ${MEMORY_OUTPUT_ERROR}`,
+        canBatch,
         or(
           isNull(userAiContextEvent.processingAt),
           lt(
@@ -2235,7 +2245,7 @@ export const refreshAiMemoryFromEvent = async ({
               ),
               isNull(userAiContextEvent.mergedAt),
               isNull(userAiContextEvent.skippedAt),
-              sql`${userAiContextEvent.lastError} is distinct from ${MEMORY_OUTPUT_ERROR}`,
+              canBatch,
               or(
                 isNull(userAiContextEvent.processingAt),
                 lt(
@@ -2460,8 +2470,15 @@ export const refreshAiMemoryFromEvent = async ({
     });
     return { status: "refreshed" as const };
   } catch (error) {
+    const failure = backgroundFailureTags(error, startedAt);
+    const interruptedPlan =
+      !isExplicit &&
+      phase === "plan" &&
+      (failure.errorType === "AbortError" ||
+        failure.errorType === "TimeoutError");
     const invalidOutput =
       !isExplicit &&
+      !interruptedPlan &&
       (NoObjectGeneratedError.isInstance(error) ||
         NoOutputGeneratedError.isInstance(error));
     if (
@@ -2469,17 +2486,22 @@ export const refreshAiMemoryFromEvent = async ({
       (!(error instanceof ORPCError) || error.status >= 500)
     ) {
       reportError(new Error("Memory observation consolidation failed."), {
-        ...backgroundFailureTags(error, startedAt),
+        ...failure,
+        observationCount: sourceEventIds.length,
         operation: "ai-memory:consolidate-observations",
         phase,
       });
     }
+    let lastError = "The memory update could not be applied.";
+    if (invalidOutput || retryingInvalidOutput) {
+      lastError = MEMORY_OUTPUT_ERROR;
+    } else if (interruptedPlan) {
+      lastError = MEMORY_PLAN_INTERRUPTED;
+    }
     await db
       .update(userAiContextEvent)
       .set({
-        lastError: invalidOutput
-          ? MEMORY_OUTPUT_ERROR
-          : "The memory update could not be applied.",
+        lastError,
         ...(invalidOutput && retryingInvalidOutput
           ? { metadata: {}, skippedAt: new Date() }
           : {}),

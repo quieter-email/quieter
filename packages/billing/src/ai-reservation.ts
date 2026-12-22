@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
+import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import { aiCreditReservation, mailbox } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
@@ -297,23 +298,26 @@ const settleKnownAiCosts = async (input: {
   recovered: boolean;
   reservationId?: string;
 }) => {
-  const rows = await db
-    .select()
-    .from(aiCreditReservation)
-    .where(
-      and(
-        eq(aiCreditReservation.status, "reserved"),
-        isNotNull(aiCreditReservation.actualCostMicroCents),
-        input.reservationId === undefined
-          ? undefined
-          : eq(aiCreditReservation.id, input.reservationId)
-      )
-    )
-    .orderBy(
-      sql`${aiCreditReservation.lastReconciledAt} asc nulls first`,
-      aiCreditReservation.id
-    )
-    .limit(input.limit ?? 100);
+  const rows = await retryIdempotentDatabaseQuery(
+    async () =>
+      await db
+        .select()
+        .from(aiCreditReservation)
+        .where(
+          and(
+            eq(aiCreditReservation.status, "reserved"),
+            isNotNull(aiCreditReservation.actualCostMicroCents),
+            input.reservationId === undefined
+              ? undefined
+              : eq(aiCreditReservation.id, input.reservationId)
+          )
+        )
+        .orderBy(
+          sql`${aiCreditReservation.lastReconciledAt} asc nulls first`,
+          aiCreditReservation.id
+        )
+        .limit(input.limit ?? 100)
+  );
   let settled = 0;
   for (const row of rows) {
     try {
@@ -391,35 +395,38 @@ export const reconcileAiCreditReservations = async (
 ) => {
   const apiKey = serverEnv.OPENROUTER_API_KEY;
   if (apiKey) {
-    const unknown = await db
-      .select()
-      .from(aiCreditReservation)
-      .where(
-        and(
-          input.reservationId === undefined
-            ? undefined
-            : eq(aiCreditReservation.id, input.reservationId),
-          eq(aiCreditReservation.status, "reserved"),
-          isNull(aiCreditReservation.actualCostMicroCents),
-          isNotNull(aiCreditReservation.providerGenerationId),
-          lt(
-            aiCreditReservation.createdAt,
-            new Date(Date.now() - generationLookupDelayMs)
-          ),
-          or(
-            isNull(aiCreditReservation.lastReconciledAt),
-            lt(
-              aiCreditReservation.lastReconciledAt,
-              new Date(Date.now() - 5 * 60_000)
+    const unknown = await retryIdempotentDatabaseQuery(
+      async () =>
+        await db
+          .select()
+          .from(aiCreditReservation)
+          .where(
+            and(
+              input.reservationId === undefined
+                ? undefined
+                : eq(aiCreditReservation.id, input.reservationId),
+              eq(aiCreditReservation.status, "reserved"),
+              isNull(aiCreditReservation.actualCostMicroCents),
+              isNotNull(aiCreditReservation.providerGenerationId),
+              lt(
+                aiCreditReservation.createdAt,
+                new Date(Date.now() - generationLookupDelayMs)
+              ),
+              or(
+                isNull(aiCreditReservation.lastReconciledAt),
+                lt(
+                  aiCreditReservation.lastReconciledAt,
+                  new Date(Date.now() - 5 * 60_000)
+                )
+              )
             )
           )
-        )
-      )
-      .orderBy(
-        sql`${aiCreditReservation.lastReconciledAt} asc nulls first`,
-        aiCreditReservation.id
-      )
-      .limit(input.limit ?? 100);
+          .orderBy(
+            sql`${aiCreditReservation.lastReconciledAt} asc nulls first`,
+            aiCreditReservation.id
+          )
+          .limit(input.limit ?? 100)
+    );
     for (const row of unknown) {
       if (row.providerGenerationId === null) {
         continue;
