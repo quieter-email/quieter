@@ -546,9 +546,7 @@ export const MailboxSwitcherDropdown = ({
     );
   const loadingEmpty = isLoading && mailboxes.length === 0;
   const selectionLabel = allInboxesActive ? "All inboxes" : primaryLabel;
-  const selectionDescription = allInboxesActive
-    ? "Your selected inboxes, together"
-    : secondaryLabel;
+  const selectionDescription = allInboxesActive ? null : secondaryLabel;
   const currentLabel = loadingEmpty
     ? (accountLabel ?? "Mailboxes")
     : selectionLabel;
@@ -770,7 +768,7 @@ export const MailboxSwitcherDropdown = ({
     >
       <span className="sr-only">
         Switch mailbox, {currentLabel}
-        {!rail && `, ${currentSecondaryLabel}`}
+        {!rail && currentSecondaryLabel && `, ${currentSecondaryLabel}`}
       </span>
       <AnimatePresence initial={false} mode="popLayout">
         {rail ? (
@@ -801,9 +799,11 @@ export const MailboxSwitcherDropdown = ({
               </p>
               <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
             </div>
-            <p className="mt-1 truncate text-caption text-muted-fg">
-              {currentSecondaryLabel}
-            </p>
+            {currentSecondaryLabel && (
+              <p className="mt-1 truncate text-caption text-muted-fg">
+                {currentSecondaryLabel}
+              </p>
+            )}
           </m.div>
         )}
       </AnimatePresence>
