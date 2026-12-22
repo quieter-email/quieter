@@ -10,10 +10,14 @@ export const chatModels = [
   },
   {
     group: "anthropic",
-    label: "Claude Sonnet 5.5",
+    label: "Claude Sonnet 5.6",
     shortLabel: "Sonnet",
-    value: "anthropic/claude-sonnet-5.5",
-    versions: ["~anthropic/claude-sonnet-latest", "anthropic/claude-sonnet-5"],
+    value: "anthropic/claude-sonnet-5.6",
+    versions: [
+      "~anthropic/claude-sonnet-latest",
+      "anthropic/claude-sonnet-5.5",
+      "anthropic/claude-sonnet-5",
+    ],
   },
   {
     group: "anthropic",
@@ -59,10 +63,12 @@ export const chatModels = [
   },
   {
     group: "google",
-    label: "Gemini 4 Hydrogen",
-    shortLabel: "Hydrogen",
-    value: "google/gemini-4-hydrogen",
+    label: "Gemini Helium",
+    shortLabel: "Helium",
+    value: "google/gemini-helium",
     versions: [
+      "~google/gemini-helium-latest",
+      "google/gemini-4-hydrogen",
       "~google/gemini-flash-latest",
       "google/gemini-3.6-flash",
       "google/gemini-3.7-flash",
@@ -134,7 +140,7 @@ export const resolveModelFallbacks = (model: ChatModel): ChatModel[] => {
     .slice(0, 3);
 };
 
-export const defaultChatModel: ChatModel = "google/gemini-4-hydrogen";
+export const defaultChatModel: ChatModel = "google/gemini-helium";
 export const defaultBackgroundModel: ChatModel = "google/gemini-3.5-flash-lite";
 export const memoryLearningModel = "openai/gpt-6-luna";
 export const memoryLearningMaxOutputTokens = 1300;
