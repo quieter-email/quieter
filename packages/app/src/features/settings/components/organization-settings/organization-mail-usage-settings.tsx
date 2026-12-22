@@ -46,7 +46,11 @@ import { Surface } from "@quieter/ui/surface";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
+import {
+  SharedTooltip,
+  SharedTooltipTrigger,
+  useSharedTooltip,
+} from "@quieter/ui/tooltip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -161,6 +165,12 @@ type UsageOrganizations = NonNullable<
   UserBillingOverview["account"]["usage"]
 >["organizations"];
 
+type UsageCategory = {
+  activities: { costCents: number; kind: string; label: string }[];
+  costCents: number;
+  label: string;
+};
+
 const UsageBreakdown = ({
   breakdown,
   organizations,
@@ -171,6 +181,7 @@ const UsageBreakdown = ({
   }[];
   organizations?: UsageOrganizations;
 }) => {
+  const tooltip = useSharedTooltip<UsageCategory>();
   const costs = new Map(breakdown.map((item) => [item.kind, item.costCents]));
   const showTeamSplit = organizations !== undefined && organizations.length > 1;
   const categories = usageCategories.map((category) => {
@@ -217,62 +228,53 @@ const UsageBreakdown = ({
       </p>
       <div className="flex h-8 overflow-hidden rounded-xl bg-detail">
         <div className="flex h-full w-full overflow-hidden">
-          {categories.flatMap((category) => {
-            if (category.costCents <= 0) {
-              return [];
-            }
-
-            const percentage =
-              totalCostCents > 0
-                ? Math.round((category.costCents / totalCostCents) * 100)
-                : 0;
-
-            return [
-              <Tooltip key={category.id}>
-                <TooltipTrigger
-                  aria-label={`${category.label}, ${formatMoney(category.costCents)}`}
-                  delay={0}
-                  // oxlint-disable-next-line shadcn/no-arbitrary-values, shadcn/no-restyle -- Segments are measured per cost slice with a brightness hover.
-                  className={`${category.className} min-w-1 transition-[filter] hover:brightness-110`}
-                  // oxlint-disable-next-line shadcn/no-inline-styles -- Segment flex is measured from cost data.
-                  style={{ flexBasis: 0, flexGrow: category.costCents }}
-                />
-                <TooltipContent
-                  // oxlint-disable-next-line shadcn/no-restyle -- Usage tooltip keeps its card metrics.
-                  className="min-w-40 px-3 py-2"
-                >
-                  <div className="flex items-center justify-between gap-5">
-                    <span>{category.label}</span>
-                    <span className="font-mono font-medium">
-                      {formatMoney(category.costCents)}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-muted-fg">
-                    {percentage}% of measured cost
-                  </p>
-                  <div className="mt-2 space-y-1">
-                    {category.activities.map((activity) =>
-                      activity.costCents > 0 ? (
-                        <div
-                          className="flex justify-between gap-5"
-                          key={activity.kind}
-                        >
-                          <span className="text-muted-fg">
-                            {activity.label}
-                          </span>
-                          <span className="font-mono">
-                            {formatMoney(activity.costCents)}
-                          </span>
-                        </div>
-                      ) : null
-                    )}
-                  </div>
-                </TooltipContent>
-              </Tooltip>,
-            ];
-          })}
+          {categories.map((category) =>
+            category.costCents > 0 ? (
+              <SharedTooltipTrigger
+                aria-label={`${category.label}, ${formatMoney(category.costCents)}`}
+                // oxlint-disable-next-line shadcn/no-arbitrary-values, shadcn/no-restyle, shadcn/require-static-classes -- Segments are measured per cost slice with a brightness hover.
+                className={`${category.className} min-w-1 transition-[filter] hover:brightness-110`}
+                handle={tooltip}
+                key={category.id}
+                payload={category}
+                // oxlint-disable-next-line shadcn/no-inline-styles -- Segment flex is measured from cost data.
+                style={{ flexBasis: 0, flexGrow: category.costCents }}
+              />
+            ) : null
+          )}
         </div>
       </div>
+      <SharedTooltip handle={tooltip}>
+        {(category) => (
+          <div className="min-w-34">
+            <div className="flex items-center justify-between gap-5">
+              <span>{category.label}</span>
+              <span className="font-mono font-medium">
+                {formatMoney(category.costCents)}
+              </span>
+            </div>
+            <p className="mt-0.5 text-muted-fg">
+              {Math.round((category.costCents / totalCostCents) * 100)}% of
+              measured cost
+            </p>
+            <div className="mt-2 space-y-1">
+              {category.activities.map((activity) =>
+                activity.costCents > 0 ? (
+                  <div
+                    className="flex justify-between gap-5"
+                    key={activity.kind}
+                  >
+                    <span className="text-muted-fg">{activity.label}</span>
+                    <span className="font-mono">
+                      {formatMoney(activity.costCents)}
+                    </span>
+                  </div>
+                ) : null
+              )}
+            </div>
+          </div>
+        )}
+      </SharedTooltip>
 
       <div className="mt-4 grid gap-x-5 gap-y-2 @md:grid-cols-2 @2xl:grid-cols-3">
         {categories.map((category) => (
@@ -391,6 +393,8 @@ export const ManagedUsageSummary = ({
     "managedUsageCostCents" | "billableCostCents" | "breakdown"
   >;
 }) => {
+  const teamTooltip =
+    useSharedTooltip<NonNullable<UsageOrganizations>[number]>();
   const managedUsageCostCents = usage.managedUsageCostCents ?? 0;
   const usagePercent =
     balance !== undefined &&
@@ -475,50 +479,54 @@ export const ManagedUsageSummary = ({
           <p className="mb-3 text-caption text-muted-fg">Usage by team</p>
           <div className="space-y-2">
             {organizations.map((organization) => (
-              <Tooltip key={organization.organizationId ?? "deleted"}>
-                <TooltipTrigger
-                  delay={0}
-                  // oxlint-disable-next-line shadcn/no-restyle -- The data row is the focusable tooltip target and owns no shared control treatment.
-                  className="flex w-full items-start justify-between gap-4 text-body-sm"
-                >
-                  <span className="min-w-0 break-words">
-                    {organization.organizationName}
-                  </span>
-                  <span className="shrink-0 font-mono">
-                    {formatMoney(organization.costCents)}
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p className="mb-2 font-medium">
-                    {organization.organizationName}
-                  </p>
-                  <div className="space-y-1">
-                    {usageActivities.map((activity) => {
-                      const cost =
-                        organization.breakdown.find(
-                          (item) => item.kind === activity.kind
-                        )?.costCents ?? 0;
-                      return cost > 0 ? (
-                        <div
-                          className="flex justify-between gap-5"
-                          key={activity.kind}
-                        >
-                          <span>{activity.label}</span>
-                          <span className="font-mono">{formatMoney(cost)}</span>
-                        </div>
-                      ) : null;
-                    })}
-                    <div className="flex justify-between gap-5 font-medium">
-                      <span>Total</span>
-                      <span className="font-mono">
-                        {formatMoney(organization.costCents)}
-                      </span>
-                    </div>
-                  </div>
-                </TooltipContent>
-              </Tooltip>
+              <SharedTooltipTrigger
+                handle={teamTooltip}
+                key={organization.organizationId ?? "deleted"}
+                payload={organization}
+                // oxlint-disable-next-line shadcn/no-restyle -- The data row is the focusable tooltip target and owns no shared control treatment.
+                className="flex w-full items-start justify-between gap-4 text-body-sm"
+              >
+                <span className="min-w-0 break-words">
+                  {organization.organizationName}
+                </span>
+                <span className="shrink-0 font-mono">
+                  {formatMoney(organization.costCents)}
+                </span>
+              </SharedTooltipTrigger>
             ))}
           </div>
+          <SharedTooltip handle={teamTooltip}>
+            {(organization) => (
+              <>
+                <p className="mb-2 font-medium">
+                  {organization.organizationName}
+                </p>
+                <div className="space-y-1">
+                  {usageActivities.map((activity) => {
+                    const cost =
+                      organization.breakdown.find(
+                        (item) => item.kind === activity.kind
+                      )?.costCents ?? 0;
+                    return cost > 0 ? (
+                      <div
+                        className="flex justify-between gap-5"
+                        key={activity.kind}
+                      >
+                        <span>{activity.label}</span>
+                        <span className="font-mono">{formatMoney(cost)}</span>
+                      </div>
+                    ) : null;
+                  })}
+                  <div className="flex justify-between gap-5 font-medium">
+                    <span>Total</span>
+                    <span className="font-mono">
+                      {formatMoney(organization.costCents)}
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
+          </SharedTooltip>
         </Surface>
       )}
       {rates && (
