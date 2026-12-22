@@ -290,8 +290,17 @@ const executeRun = async (
     | Awaited<ReturnType<typeof createMailboxAiBillingContext>>
     | undefined;
   let providerStarted = false;
+  let effectStarted = false;
   let mutationUncertain = false;
   const usage: MailboxAgentUsage[] = run.usage ?? [];
+  // Later requests in a started run wait for a busy personal allowance. Leave
+  // time to finish the request before the run deadline.
+  const markProviderStarted = () => {
+    providerStarted = true;
+    if (billing?.personalMailboxId !== undefined) {
+      billing.personalAdmissionWaitUntil = new Date(deadline - 20_000);
+    }
+  };
   try {
     const authorized = await assertMailAgentRunAuthority(run);
     const { messageId } = run;
@@ -481,7 +490,7 @@ const executeRun = async (
               usage.push({ ...report, model: MAIL_ACTION_DECISION_MODEL });
             },
           });
-          providerStarted = true;
+          markProviderStarted();
           await db
             .update(mailboxAgentRun)
             .set({ updatedAt: new Date(), usage, usageReportedAt: null })
@@ -647,6 +656,7 @@ const executeRun = async (
     const readConnectorPage = createConnectorPageReader();
     const runEffect = async (input: AgentEffect) => {
       const { inputDigest, toolCallId } = input;
+      effectStarted = true;
       await db.transaction(async (tx) => {
         await tx.execute(
           sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
@@ -1108,8 +1118,8 @@ const executeRun = async (
         ),
       });
     }
-    const billingContext =
-      billing ?? (await createMailboxAiBillingContext(billingScope));
+    billing ??= await createMailboxAiBillingContext(billingScope);
+    const billingContext = billing;
     let execution: ReturnType<typeof createAutonomousRun> | undefined;
     if (automation) {
       const assertActive = async () => {
@@ -1178,9 +1188,7 @@ const executeRun = async (
       maxRetries: 0,
       model: createChatModel(model, {
         billing: billingContext,
-        onProviderStart: () => {
-          providerStarted = true;
-        },
+        onProviderStart: markProviderStarted,
       }),
       onStepEnd: async (step) => {
         usage.push({ ...summarizeAiUsage({ steps: [step] }), model });
@@ -1267,10 +1275,13 @@ const executeRun = async (
     return { status: result.output.matched ? "complete" : "skipped" };
   } catch (error) {
     const cutoverError = getPersonalActionCutoverError(error);
+    // A busy allowance can defer an untouched run. Never repeat a model
+    // decision or a tool call just because a later reservation was busy.
     if (
       isAiCreditAdmissionBusy(error) &&
-      !providerStarted &&
       !mutationUncertain &&
+      !effectStarted &&
+      !providerStarted &&
       usage.length === 0
     ) {
       const [queued] = await db

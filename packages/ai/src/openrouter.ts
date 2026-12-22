@@ -1,10 +1,11 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
 import { wrapLanguageModel } from "ai";
+import type { LanguageModelMiddleware } from "ai";
 import { z } from "zod";
 
 import { createAiBillingMiddleware } from "./billing";
-import type { GenerationModel } from "./chat-models";
+import type { ChatModel, GenerationModel } from "./chat-models";
 import {
   chatModelSchema,
   chatModels,
@@ -14,7 +15,44 @@ import {
 import { openRouterStreamMiddleware } from "./openrouter-stream";
 import { getInferenceKey, privateProviderRouting } from "./provider-privacy";
 
-const memoryLearningMaxPrice = { completion: 0.5, prompt: 0.1, request: 0 };
+type MaxPrice = { completion: number; prompt: number; request: number };
+
+const memoryLearningMaxPrice: MaxPrice = {
+  completion: 0.5,
+  prompt: 0.1,
+  request: 0,
+};
+
+// Personal Gmail testing reserves a request's ceiling from a small daily
+// allowance. OpenRouter rejects any route above these prices. They must also
+// admit the configured fallbacks. A model without a price reserves everything
+// that remains, so nothing else runs beside it.
+const personalMaxPrices: Partial<Record<ChatModel, MaxPrice>> = {
+  "anthropic/claude-haiku-4.5": { completion: 5, prompt: 1, request: 0 },
+  "google/gemini-3.5-flash-lite": { completion: 5, prompt: 1, request: 0 },
+  "google/gemini-helium": { completion: 7.5, prompt: 1.5, request: 0 },
+  "openai/gpt-5.6-luna": { completion: 5, prompt: 1, request: 0 },
+};
+
+const getMaximumCostUsd = (
+  params: Parameters<
+    NonNullable<LanguageModelMiddleware["wrapGenerate"]>
+  >[0]["params"],
+  maxPrice: MaxPrice
+) => {
+  // File tokens cannot be bounded by the serialized size. Quotes inside message
+  // text are escaped, so only structured parts match.
+  const hasFiles = /"type":"(?:file|image)/u.test(
+    JSON.stringify(params.prompt)
+  );
+  // The serialized input includes the prompt, tools and output schema.
+  const bytes = new TextEncoder().encode(JSON.stringify(params)).length;
+  return hasFiles || params.maxOutputTokens === undefined
+    ? undefined
+    : ((bytes * 2 + 4096) * maxPrice.prompt +
+        params.maxOutputTokens * maxPrice.completion) /
+        1_000_000;
+};
 
 const catalogTokenPriceSchema = z
   .string()
@@ -93,12 +131,17 @@ export const createChatModel = (
     options.allowFallbacks === false || automaticMemory || coveredModel
       ? []
       : resolveModelFallbacks(parsedModel);
+  const personalMaxPrice =
+    options.billing.kind === "team" &&
+    options.billing.personalMailboxId !== undefined
+      ? personalMaxPrices[parsedModel]
+      : undefined;
+  const maxPrice = automaticMemory ? memoryLearningMaxPrice : personalMaxPrice;
   const providerRouting = {
     ...(options.prioritizeLatency === true ? { sort: "latency" } : {}),
     ...(options.providers ? { only: options.providers } : {}),
-    ...(automaticMemory
-      ? { max_price: memoryLearningMaxPrice, only: ["azure"] }
-      : {}),
+    ...(maxPrice === undefined ? {} : { max_price: maxPrice }),
+    ...(automaticMemory ? { only: ["azure"] } : {}),
     ...(coveredModel
       ? { allow_fallbacks: false, data_collection: "deny", only: ["anthropic"] }
       : privateProviderRouting),
@@ -136,20 +179,9 @@ export const createChatModel = (
         options.billing,
         readChatUsageCostUsd,
         options.onProviderStart,
-        automaticMemory
-          ? (params) => {
-              // The serialized input includes the prompt and structured output schema.
-              const bytes = new TextEncoder().encode(
-                JSON.stringify(params)
-              ).length;
-              return params.maxOutputTokens === undefined
-                ? undefined
-                : ((bytes * 2 + 4096) * memoryLearningMaxPrice.prompt +
-                    params.maxOutputTokens *
-                      memoryLearningMaxPrice.completion) /
-                    1_000_000;
-            }
-          : undefined
+        maxPrice === undefined
+          ? undefined
+          : (params) => getMaximumCostUsd(params, maxPrice)
       ),
     ],
     model: provider.chat(parsedModel, {

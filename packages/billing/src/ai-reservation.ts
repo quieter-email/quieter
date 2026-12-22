@@ -1,3 +1,5 @@
+import { setTimeout } from "node:timers/promises";
+
 import { ORPCError } from "@orpc/server";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
@@ -43,6 +45,9 @@ export type AiBillingContext =
       groupId: string;
       includedOnly?: boolean;
       organizationId: string;
+      // Personal Gmail work that has already started waits for admission until
+      // this time, because it cannot safely restart after making a change.
+      personalAdmissionWaitUntil?: Date;
       personalMailboxId?: string;
       strictAiPrivacy?: boolean;
       usageKind: BillingUsageKind;
@@ -345,6 +350,16 @@ const generationCostSchema = z.object({
   ]),
 });
 
+// Personal Gmail rows never bill anyone, so they are settled from the start.
+// Recovering their cost only corrects the daily testing allowance.
+const awaitsProviderCost = and(
+  or(
+    eq(aiCreditReservation.status, "reserved"),
+    and(eq(aiCreditReservation.status, "settled"), isPersonalGmailUsage)
+  ),
+  isNull(aiCreditReservation.actualCostMicroCents)
+);
+
 const settleKnownAiCosts = async (input: {
   limit?: number;
   recovered: boolean;
@@ -456,8 +471,7 @@ export const reconcileAiCreditReservations = async (
               input.reservationId === undefined
                 ? undefined
                 : eq(aiCreditReservation.id, input.reservationId),
-              eq(aiCreditReservation.status, "reserved"),
-              isNull(aiCreditReservation.actualCostMicroCents),
+              awaitsProviderCost,
               isNotNull(aiCreditReservation.providerGenerationId),
               lt(
                 aiCreditReservation.createdAt,
@@ -491,7 +505,7 @@ export const reconcileAiCreditReservations = async (
           row.id,
           async (current, tx) => {
             if (
-              current.status !== "reserved" ||
+              current.status !== row.status ||
               current.actualCostMicroCents !== null ||
               current.lastReconciledAt?.getTime() !==
                 row.lastReconciledAt?.getTime()
@@ -534,11 +548,7 @@ export const reconcileAiCreditReservations = async (
                 actualCostMicroCents,
               })
               .where(
-                and(
-                  eq(aiCreditReservation.id, row.id),
-                  eq(aiCreditReservation.status, "reserved"),
-                  isNull(aiCreditReservation.actualCostMicroCents)
-                )
+                and(eq(aiCreditReservation.id, row.id), awaitsProviderCost)
               );
           });
         }
@@ -554,7 +564,23 @@ export const reserveAiCreditUsage = async (
   context: AiBillingContext,
   maximumCostUsd?: number
 ) => {
-  const attempt = await tryReserveAiCreditUsage(context, maximumCostUsd);
+  let attempt: Awaited<ReturnType<typeof tryReserveAiCreditUsage>> | undefined;
+  while (attempt === undefined) {
+    try {
+      attempt = await tryReserveAiCreditUsage(context, maximumCostUsd);
+    } catch (error) {
+      if (
+        !(error instanceof AiCreditAdmissionBusyError) ||
+        context.kind !== "team" ||
+        context.personalMailboxId === undefined ||
+        context.personalAdmissionWaitUntil === undefined ||
+        context.personalAdmissionWaitUntil.getTime() <= Date.now()
+      ) {
+        throw error;
+      }
+      await setTimeout(1000);
+    }
+  }
   if (attempt === null || typeof attempt === "string") {
     return attempt;
   }
