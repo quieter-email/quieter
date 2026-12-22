@@ -5,6 +5,7 @@ import { KeyboardShortcutsProvider } from "@quieter/app/features/hotkeys/compone
 import { RecentConversationsProvider } from "@quieter/app/features/mailbox/components/recent-conversations-provider";
 import { authClient } from "@quieter/app/lib/auth";
 import { bindCalendarCache } from "@quieter/app/lib/calendar-cache-lifecycle";
+import { registerReloadClient } from "@quieter/app/lib/deployment-reload";
 import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { bindMailCache } from "@quieter/app/lib/mail-cache-lifecycle";
@@ -94,6 +95,8 @@ const SessionQueryProvider = ({
   const lifetime = useRef(0);
 
   useMailUpdates(queryClient, userId);
+
+  useLayoutEffect(() => registerReloadClient(queryClient), [queryClient]);
 
   useLayoutEffect(() => {
     lifetime.current += 1;

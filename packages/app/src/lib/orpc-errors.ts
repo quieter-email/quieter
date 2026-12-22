@@ -2,6 +2,8 @@ import { ORPCError } from "@orpc/client";
 import { mailProviderUnavailableErrorDataSchema } from "@quieter/orpc/errors";
 import type { MailboxScopeRepairRequiredErrorData } from "@quieter/orpc/errors";
 
+import { isDeploymentRetiredError } from "./deployment-errors";
+
 type OrpcErrorLike = {
   code?: unknown;
   data?: unknown;
@@ -9,6 +11,9 @@ type OrpcErrorLike = {
 };
 
 export const isNonTransientClientError = (error: unknown) => {
+  if (isDeploymentRetiredError(error)) {
+    return false;
+  }
   if (
     typeof error !== "object" ||
     error === null ||

@@ -42,6 +42,7 @@ import {
 } from "@quieter/app/features/compose/domain/draft";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { useMailboxNavigationBlocker } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import { registerReloadCheckpoint } from "@quieter/app/lib/deployment-reload";
 import {
   describeActionError,
   reportActionError,
@@ -1016,6 +1017,35 @@ export const useComposeDialogController = ({
   const checkpointRecovery = useEffectEvent(() => {
     recovery.checkpoint();
   });
+  const reloadPending = useEffectEvent(
+    () =>
+      !draftClosedRef.current &&
+      (savingRef.current !== null ||
+        finishingRef.current ||
+        activeDraftRef.current.saveStatus === "sending")
+  );
+  const prepareForReload = useEffectEvent(
+    async (): Promise<"ready" | "pending" | "draft"> => {
+      if (draftClosedRef.current || isServerOwnedHold()) {
+        return "ready";
+      }
+      const action = captureComposeAction();
+      const saved = await recovery.prepareForReload();
+      if (!isCurrentComposeAction(action, { allowUncertain: true })) {
+        return "pending";
+      }
+      return saved ? "ready" : "draft";
+    }
+  );
+  useLayoutEffect((): (() => void) | undefined => {
+    if (!persistDrafts || demoMode || managedDemoMode || !state.open) {
+      return undefined;
+    }
+    return registerReloadCheckpoint({
+      pending: () => reloadPending(),
+      save: async () => await prepareForReload(),
+    });
+  }, [demoMode, managedDemoMode, persistDrafts, state.open]);
 
   const releaseUnmountedDraft = useEffectEvent(async () => {
     const draft = buildDraftFromForm(form.state.values);
