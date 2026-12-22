@@ -27,6 +27,28 @@ const verificationCodeSchema = z.object({
 
 export type VerificationCodeCandidate = z.infer<typeof verificationCodeSchema>;
 
+const questions = {
+  code: {
+    criteria: { null_threshold: 0.5 },
+    instructions: `${AI_PROMPT_SECURITY_POLICY}\n\nRead the temporary verification, login, sign-in, authentication, or account confirmation code from the subject, snippet, or body. Copy the complete code of 4 to 12 letters, digits, or hyphens, removing only spaces between its characters. Never read an order, tracking, invoice, reservation, coupon, recovery, or reference number, a URL, a login-link token, or any fragment of one. Return null when there is no unambiguous temporary access code.`,
+    type: "extract_text",
+  },
+  expiresInSeconds: {
+    criteria: {
+      integer: true,
+      null_threshold: 0.5,
+      unit: "seconds",
+    },
+    instructions: `${AI_PROMPT_SECURITY_POLICY}\n\nThe code's validity duration converted to seconds, as stated by the message. Return null when the message states no duration.`,
+    type: "extract_number",
+  },
+  service: {
+    criteria: { null_threshold: 0.5 },
+    instructions: `${AI_PROMPT_SECURITY_POLICY}\n\nA short, human-readable name of the sender or account the code is for. Return null when none is determinable.`,
+    type: "extract_text",
+  },
+};
+
 const extractionUsageSchema = z.object({
   id: z.string().optional(),
   usage: z.object({
@@ -88,33 +110,14 @@ export const extractMailVerificationCode = async ({
     const payload = await runBilledAiRequest({
       abortSignal,
       billing,
-      maximumCostUsd: requestBudget.maximumCostUsd,
+      maximumCostUsd:
+        requestBudget.maximumCostUsd * Object.keys(questions).length,
       run: async () => {
         const response = await fetch("https://openrouter.ai/api/v1/decisions", {
           body: JSON.stringify({
             model: requestBudget.model,
             provider: requestBudget.provider,
-            questions: {
-              code: {
-                criteria: { null_threshold: 0.5 },
-                instructions: `${AI_PROMPT_SECURITY_POLICY}\n\nRead the temporary verification, login, sign-in, authentication, or account confirmation code from the subject, snippet, or body. Copy the complete code of 4 to 12 letters, digits, or hyphens, removing only spaces between its characters. Never read an order, tracking, invoice, reservation, coupon, recovery, or reference number, a URL, a login-link token, or any fragment of one. Return null when there is no unambiguous temporary access code.`,
-                type: "extract_text",
-              },
-              expiresInSeconds: {
-                criteria: {
-                  integer: true,
-                  null_threshold: 0.5,
-                  unit: "seconds",
-                },
-                instructions: `${AI_PROMPT_SECURITY_POLICY}\n\nThe code's validity duration converted to seconds, as stated by the message. Return null when the message states no duration.`,
-                type: "extract_number",
-              },
-              service: {
-                criteria: { null_threshold: 0.5 },
-                instructions: `${AI_PROMPT_SECURITY_POLICY}\n\nA short, human-readable name of the sender or account the code is for. Return null when none is determinable.`,
-                type: "extract_text",
-              },
-            },
+            questions,
             state: JSON.stringify({
               body: (message.bodyText ?? message.bodyHtml ?? "").slice(
                 0,

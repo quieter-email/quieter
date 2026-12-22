@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import { recordedChatModelSchema } from "@quieter/ai/chat-models";
 import type { AiUsageReport } from "@quieter/ai/chat-usage";
 import type { AutomationMailMessage } from "@quieter/ai/classify-gmail-message";
-import { isAiCreditAdmissionBusy } from "@quieter/ai/errors";
+import {
+  isAiCreditAdmissionBusy,
+  isTransientAiProviderError,
+} from "@quieter/ai/errors";
 import {
   extractMailVerificationCode,
   MailVerificationCodeTimeoutError,
@@ -618,7 +621,11 @@ export const processMailVerificationCode = async ({
     const reason = isAiCreditAdmissionBusy(error)
       ? "admission_busy"
       : failureReason;
-    if (phase === "extract" && reason !== "admission_busy") {
+    if (
+      phase === "extract" &&
+      reason !== "admission_busy" &&
+      !isTransientAiProviderError(error)
+    ) {
       reportError(extractionTimedOut ? error.cause : error, {
         operation: "verification-code:extract",
       });

@@ -6,6 +6,7 @@ import {
 import { AiProviderDeferredError } from "@quieter/ai/provider-admission";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
+import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import { semanticIndexRequest } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import {
@@ -143,25 +144,29 @@ export const processPendingSemanticIndexes = async (
       incompleteRegistration
     )
   );
-  const pending = await db
-    .select({
-      kind: semanticIndexRequest.kind,
-      mailboxId: semanticIndexRequest.mailboxId,
-      userId: semanticIndexRequest.userId,
-    })
-    .from(semanticIndexRequest)
-    .where(eligible)
-    .orderBy(
-      asc(semanticIndexRequest.availableAt),
-      asc(semanticIndexRequest.requestedAt),
-      asc(semanticIndexRequest.userId),
-      asc(semanticIndexRequest.mailboxId),
-      asc(semanticIndexRequest.kind)
-    )
-    .limit(options.limit);
+  const pending = await retryIdempotentDatabaseQuery(
+    async () =>
+      await db
+        .select({
+          kind: semanticIndexRequest.kind,
+          mailboxId: semanticIndexRequest.mailboxId,
+          userId: semanticIndexRequest.userId,
+        })
+        .from(semanticIndexRequest)
+        .where(eligible)
+        .orderBy(
+          asc(semanticIndexRequest.availableAt),
+          asc(semanticIndexRequest.requestedAt),
+          asc(semanticIndexRequest.userId),
+          asc(semanticIndexRequest.mailboxId),
+          asc(semanticIndexRequest.kind)
+        )
+        .limit(options.limit)
+  );
   const deadline = Date.now() + 55_000;
+  const indexBudgetMs = 30_000;
   for (const request of pending) {
-    if (Date.now() >= deadline) {
+    if (deadline - Date.now() < indexBudgetMs) {
       break;
     }
     const leaseToken = crypto.randomUUID();
@@ -198,7 +203,7 @@ export const processPendingSemanticIndexes = async (
     let stage: "import" | "index" | "complete" = "import";
     let mailImportPendingIds: string[] | undefined;
     const startedAt = performance.now();
-    const timeoutMs = Math.max(1, Math.min(30_000, deadline - Date.now()));
+    let indexPhase: string | undefined;
     let phase: MailImportPhase | "billing" | "checkpoint" | undefined;
     let phaseAt = startedAt;
     let readMs = 0;
@@ -213,8 +218,7 @@ export const processPendingSemanticIndexes = async (
       phase = next;
       phaseAt = timestamp;
     };
-    const signal = AbortSignal.timeout(timeoutMs);
-    let importAdvanced = false;
+    let signal = AbortSignal.timeout(indexBudgetMs);
     try {
       const mailImportStartedAt =
         request.kind === "mail" && claimed.mailImportedAt === null
@@ -266,9 +270,19 @@ export const processPendingSemanticIndexes = async (
         if (!signal.aborted) {
           recordPhase("checkpoint");
         }
+        const yieldAfterImport = deadline - Date.now() < indexBudgetMs;
         const checkpoint = await db
           .update(semanticIndexRequest)
           .set({
+            ...(yieldAfterImport
+              ? {
+                  attemptCount: 0,
+                  availableAt: new Date(),
+                  lastError: null,
+                  leaseExpiresAt: null,
+                  leaseToken: null,
+                }
+              : {}),
             mailImportPageToken: progress.pageToken,
             mailImportPendingIds: progress.pendingIds,
             mailImportedAt: progress.complete ? new Date() : null,
@@ -278,16 +292,23 @@ export const processPendingSemanticIndexes = async (
         if (checkpoint.length === 0) {
           continue;
         }
+        if (yieldAfterImport) {
+          result.processed += checkpoint.length;
+          continue;
+        }
         imported = progress.complete;
-        importAdvanced = true;
+        signal = AbortSignal.timeout(indexBudgetMs);
       }
       signal.throwIfAborted();
       recordPhase();
       stage = "index";
-      const [active] = await db
-        .select({ payer: semanticIndexRequest.preparationPayer })
-        .from(semanticIndexRequest)
-        .where(ownedLease);
+      const [active] = await retryIdempotentDatabaseQuery(
+        async () =>
+          await db
+            .select({ payer: semanticIndexRequest.preparationPayer })
+            .from(semanticIndexRequest)
+            .where(ownedLease)
+      );
       if (
         active === undefined ||
         (request.kind !== "memory" && active.payer === null)
@@ -298,6 +319,11 @@ export const processPendingSemanticIndexes = async (
         kind: request.kind,
         leaseToken,
         mailboxId: request.mailboxId,
+        onDiagnostics: ({ stages }) => {
+          indexPhase = Object.entries(stages).find(
+            ([, measurement]) => measurement.state === "failed"
+          )?.[0];
+        },
         payer: active.payer,
         signal,
         userId: request.userId,
@@ -335,7 +361,7 @@ export const processPendingSemanticIndexes = async (
         stage === "import" &&
         signal.aborted &&
         error === signal.reason &&
-        (importAdvanced || mailImportPendingIds !== undefined)
+        mailImportPendingIds !== undefined
       ) {
         const resumed = await db
           .update(semanticIndexRequest)
@@ -427,11 +453,11 @@ export const processPendingSemanticIndexes = async (
       if (!expected) {
         reportError(new Error("Pending search preparation failed."), {
           ...failure,
-          budgetSeconds: Math.ceil(timeoutMs / 1000),
+          budgetSeconds: Math.ceil(indexBudgetMs / 1000),
           captureSeconds: Math.min(120, Math.floor(captureMs / 1000)),
           indexKind: request.kind,
           operation: "semantic-index:process-pending",
-          phase: failedPhase,
+          phase: indexPhase ?? failedPhase,
           readSeconds: Math.min(120, Math.floor(readMs / 1000)),
           stage,
         });

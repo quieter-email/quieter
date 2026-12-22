@@ -20,7 +20,10 @@ import type {
 } from "@quieter/ai/ai-memory";
 import type { AiUsageReport } from "@quieter/ai/chat-usage";
 import { AUTO_LABEL_MODEL } from "@quieter/ai/classify-gmail-message";
-import { isAiCreditAdmissionBusy } from "@quieter/ai/errors";
+import {
+  isAiCreditAdmissionBusy,
+  isTransientAiProviderError,
+} from "@quieter/ai/errors";
 import { resolveBackgroundModel } from "@quieter/ai/model-config";
 import { reportAiUsage } from "@quieter/billing";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
@@ -2197,12 +2200,9 @@ export const refreshAiMemoryFromEvent = async ({
     return { status: "skipped" as const };
   }
   const retryingInvalidOutput = event.lastError === MEMORY_OUTPUT_ERROR;
+  const retryingInterruptedPlan = event.lastError === MEMORY_PLAN_INTERRUPTED;
   const siblingLimit =
-    isExplicit ||
-    retryingInvalidOutput ||
-    event.lastError === MEMORY_PLAN_INTERRUPTED
-      ? 0
-      : 3;
+    isExplicit || retryingInvalidOutput || retryingInterruptedPlan ? 0 : 3;
   const canBatch = and(
     sql`${userAiContextEvent.lastError} is distinct from ${MEMORY_OUTPUT_ERROR}`,
     sql`${userAiContextEvent.lastError} is distinct from ${MEMORY_PLAN_INTERRUPTED}`
@@ -2260,6 +2260,7 @@ export const refreshAiMemoryFromEvent = async ({
     (left, right) => left.createdAt.getTime() - right.createdAt.getTime()
   );
   const events: typeof claimedEvents = [];
+  const hydrationStartedAt = performance.now();
   try {
     for (const claimed of claimedEvents) {
       if (
@@ -2323,7 +2324,7 @@ export const refreshAiMemoryFromEvent = async ({
         },
       });
     }
-  } catch {
+  } catch (error) {
     await db
       .update(userAiContextEvent)
       .set({
@@ -2343,6 +2344,7 @@ export const refreshAiMemoryFromEvent = async ({
         )
       );
     reportError(new Error("Message memory hydration failed."), {
+      ...backgroundFailureTags(error, hydrationStartedAt),
       operation: "ai-memory:hydrate-observations",
     });
     return { status: "failed" as const };
@@ -2483,6 +2485,8 @@ export const refreshAiMemoryFromEvent = async ({
         NoOutputGeneratedError.isInstance(error));
     if (
       !isAiCreditAdmissionBusy(error) &&
+      !isTransientAiProviderError(error) &&
+      !(interruptedPlan && sourceEventIds.length > 1) &&
       (!(error instanceof ORPCError) || error.status >= 500)
     ) {
       reportError(new Error("Memory observation consolidation failed."), {
@@ -2495,14 +2499,15 @@ export const refreshAiMemoryFromEvent = async ({
     let lastError = "The memory update could not be applied.";
     if (invalidOutput || retryingInvalidOutput) {
       lastError = MEMORY_OUTPUT_ERROR;
-    } else if (interruptedPlan) {
+    } else if (interruptedPlan || retryingInterruptedPlan) {
       lastError = MEMORY_PLAN_INTERRUPTED;
     }
     await db
       .update(userAiContextEvent)
       .set({
         lastError,
-        ...(invalidOutput && retryingInvalidOutput
+        ...((invalidOutput && retryingInvalidOutput) ||
+        (interruptedPlan && retryingInterruptedPlan)
           ? { metadata: {}, skippedAt: new Date() }
           : {}),
         processingAt: null,
@@ -2579,6 +2584,7 @@ export const processPendingAiMemoryEvents = async (
         if (turn === undefined) {
           return;
         }
+        const eventStartedAt = performance.now();
         try {
           const [event] = await retryIdempotentDatabaseQuery(
             async () =>
@@ -2614,11 +2620,14 @@ export const processPendingAiMemoryEvents = async (
           if (turn.attemptedIds.length < 4) {
             turns.push(turn);
           }
-        } catch {
+        } catch (error) {
           failed += 1;
           reportError(
             new Error("Pending memory observation could not be processed."),
-            { operation: "ai-memory:process-pending-event" }
+            {
+              ...backgroundFailureTags(error, eventStartedAt),
+              operation: "ai-memory:process-pending-event",
+            }
           );
         }
       }

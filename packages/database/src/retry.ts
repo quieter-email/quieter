@@ -1,6 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 const connectionErrorCodes = new Set([
+  "08006",
+  "57P01",
+  "57P02",
+  "57P03",
   "CONNECTION_CLOSED",
   "CONNECT_TIMEOUT",
   "ECONNRESET",

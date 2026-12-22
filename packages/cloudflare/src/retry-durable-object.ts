@@ -15,9 +15,8 @@ export const retryDurableObject = async <T>(
       const objectError = typeof error === "object" && error !== null;
       const retryable =
         objectError &&
-        ("retryable" in error
-          ? error.retryable === true
-          : error instanceof Error && resetMessages.has(error.message));
+        (("retryable" in error && error.retryable === true) ||
+          (error instanceof Error && resetMessages.has(error.message)));
       if (
         attempt >= 2 ||
         (objectError && "overloaded" in error && error.overloaded === true) ||
