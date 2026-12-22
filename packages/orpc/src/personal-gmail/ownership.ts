@@ -15,6 +15,8 @@ import {
   personalGmailOwnership,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import { personalGmailProbeSchema } from "@quieter/mail/dispatch";
+import { signMailPayload } from "@quieter/mail/updates";
 import { and, eq } from "drizzle-orm";
 
 import { enqueueMailDispatch } from "../mail-dispatch";
@@ -141,13 +143,17 @@ const lockOwner = async (
 };
 
 const routeFor = (state: Ownership): Route => {
-  if (state.target !== null || state.googleSubject !== subject()) {
+  if (state.target !== null) {
     return { kind: "paused" };
   }
   if (state.owner === "production") {
     return { kind: "production" };
   }
-  if (!state.buildId || state.buildId !== availableBuild()) {
+  if (
+    state.googleSubject !== subject() ||
+    !state.buildId ||
+    state.buildId !== availableBuild()
+  ) {
     return { kind: "paused" };
   }
   return { buildId: state.buildId, epoch: state.epoch, kind: "candidate" };
@@ -209,9 +215,52 @@ export const getPersonalGmailStatus = async (
   };
 };
 
+const verifyCandidate = async (input: Switch) => {
+  const url = serverEnv.MAIL_DISPATCH_URL;
+  const secret = serverEnv.GMAIL_LIVE_SYNC_TOKEN_SECRET;
+  if (
+    !input.buildId ||
+    input.buildId !== availableBuild() ||
+    !url ||
+    !secret ||
+    !(await eligible(db, input.mailboxId, input.userId))
+  ) {
+    throw denied();
+  }
+  const body = JSON.stringify(
+    personalGmailProbeSchema.parse({
+      buildId: input.buildId,
+      expiresAt: Date.now() + 30_000,
+      purpose: "personal-gmail-readiness",
+    })
+  );
+  const response = await fetch(url, {
+    body,
+    headers: {
+      "content-type": "application/json",
+      "x-mail-signature": await signMailPayload(body, secret),
+    },
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  if (
+    response?.status !== 204 ||
+    response.headers.get("x-quieter-build") !== input.buildId
+  ) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "The approved build is unavailable. Try again when it is back online.",
+    });
+  }
+};
+
 export const switchPersonalGmail = async (input: Switch) => {
   const { mailboxId, userId, target, expectedEpoch, requestId, buildId } =
     input;
+  if (target === "staging") {
+    await verifyCandidate(input);
+  }
   await db.transaction(async (tx) => {
     const account = await lockAccount(tx, mailboxId, userId);
     const row = await lockOwner(tx, mailboxId, account.googleSubject);

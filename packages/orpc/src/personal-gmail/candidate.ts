@@ -34,6 +34,22 @@ export const withPersonalGmailCandidate = <T>(env: object, run: () => T) => {
   return service.run(isService(binding) ? binding : undefined, run);
 };
 
+export const probePersonalGmailCandidate = async (
+  env: object,
+  buildId: string
+) => {
+  const binding: unknown = Reflect.get(env, "PersonalGmailCandidate");
+  if (!isService(binding) || !/^[a-f0-9]{40}$/u.test(buildId)) {
+    return false;
+  }
+  const response = await binding.fetch(`${candidateOrigin}/${buildId}`, {
+    method: "HEAD",
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+  return response.ok && response.headers.get("x-quieter-build") === buildId;
+};
+
 const decide = async (
   mailboxId: string,
   route: CandidateRoute,

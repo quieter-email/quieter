@@ -15,6 +15,11 @@ export const MAIL_DISPATCH_NOTICE = "quieter_mail_dispatch";
 export const mailDispatchRepairJobSchema = z.strictObject({
   shard: z.number().int().nonnegative().lt(MAIL_DISPATCH_SHARD_COUNT),
 });
+export const personalGmailProbeSchema = z.strictObject({
+  buildId: z.string().regex(/^[a-f0-9]{40}$/u),
+  expiresAt: timestamp,
+  purpose: z.literal("personal-gmail-readiness"),
+});
 export const mailDispatchRequestSchema = z.strictObject({
   eventIds: z.array(z.uuid()).min(1).max(MAIL_DISPATCH_BATCH_SIZE),
   expiresAt: timestamp,

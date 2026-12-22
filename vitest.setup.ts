@@ -6,11 +6,9 @@ vi.stubEnv("QUIETER_DEPLOYMENT_ENV", "production");
 
 // Provider fixtures have no enrolled personal mailbox or ownership table.
 vi.mock(import("./packages/database/src/mailbox-ownership"), async (load) => {
-  const actual = await load();
+  const unenrolled = Promise.resolve(null);
   return {
-    ...actual,
-    readPersonalGmailOwnership: vi
-      .fn<typeof actual.readPersonalGmailOwnership>()
-      .mockResolvedValue(null),
+    ...(await load()),
+    readPersonalGmailOwnership: async () => await unenrolled,
   };
 });

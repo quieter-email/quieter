@@ -7,6 +7,7 @@ import {
   mailDispatchPath,
   mailDispatchRepairJobSchema,
   mailDispatchRequestSchema,
+  personalGmailProbeSchema,
 } from "@quieter/mail/dispatch";
 import type { MailDispatchEvent } from "@quieter/mail/dispatch";
 import { verifyMailPayload } from "@quieter/mail/updates";
@@ -19,6 +20,7 @@ import { listMailUpdateRecipients } from "@quieter/orpc/mail-updates";
 
 import { readBoundedJson } from "./bounded-json";
 import { sendGmailProcessingJob } from "./gmail-processing";
+import { GMAIL_PROCESSING_URL } from "./gmail-processing-job";
 import { broadcastMailUpdate } from "./mail-updates";
 import { requestErrorResponse } from "./request-error";
 import {
@@ -224,8 +226,22 @@ export const handleMailDispatch = async (
     ) {
       return new Response(null, { status: 401 });
     }
-    const payload = mailDispatchRequestSchema.safeParse(body);
     const now = Date.now();
+    const probe = personalGmailProbeSchema.safeParse(body);
+    if (probe.success) {
+      if (
+        probe.data.expiresAt <= now ||
+        probe.data.expiresAt > now + 30_000 ||
+        env.GmailProcessingWorker === undefined
+      ) {
+        return new Response(null, { status: 400 });
+      }
+      return await env.GmailProcessingWorker.fetch(GMAIL_PROCESSING_URL, {
+        headers: { "x-quieter-build": probe.data.buildId },
+        method: "HEAD",
+      });
+    }
+    const payload = mailDispatchRequestSchema.safeParse(body);
     if (
       !payload.success ||
       payload.data.expiresAt <= now ||
