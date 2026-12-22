@@ -21,13 +21,17 @@ import {
 import { Resource } from "sst";
 import { z } from "zod";
 
-import { checkDeploymentWithRetry } from "./check-deployment.ts";
+import {
+  checkArchivedAssetsWithRetry,
+  checkDeploymentWithRetry,
+} from "./check-deployment.ts";
 import { createCloudflareReleases } from "./cloudflare-releases.ts";
 import type {
   versionSchema,
   cloudflareDeploymentSchema,
 } from "./cloudflare-releases.ts";
 import { readNativeWebBuild, worker } from "./native-web-build.ts";
+import { archiveWebReleaseAssets } from "./web-release-assets.ts";
 import {
   hasWebAppChanges,
   readWebReleaseChanges,
@@ -44,6 +48,7 @@ const releasePlanSchema = z.object({
   current: deploymentManifestSchema.shape.current,
 });
 const runtimeSchema = z.object({
+  assetBucket: z.string().regex(/^[a-z0-9-]+$/u),
   hyperdriveId: z.string().regex(/^[a-f0-9]{32}$/u),
   name: z.literal(worker),
   probeToken: z.string().min(32),
@@ -299,7 +304,7 @@ const uploadCandidate = async (
     for (const line of events.trim().split("\n")) {
       const result = event.safeParse(JSON.parse(line));
       if (result.success) {
-        return result.data.version_id;
+        return { output, versionId: result.data.version_id };
       }
     }
     throw new Error("Cloudflare did not report the uploaded web version.");
@@ -341,7 +346,7 @@ const publish = async () => {
   const runtime = runtimeSchema.parse(
     Reflect.get(Resource, "WebReleaseRuntime")
   );
-  const candidate = await uploadCandidate(
+  const { output, versionId: candidate } = await uploadCandidate(
     {
       previous: {
         ...original.current,
@@ -370,6 +375,8 @@ const publish = async () => {
       [DEPLOYMENT_PROBE_HEADER]: runtime.probeToken,
       [DEPLOYMENT_VERSION_HEADER]: candidate,
     });
+    await archiveWebReleaseAssets(output, buildId, runtime.assetBucket, env);
+    await checkArchivedAssetsWithRetry(origin, output, buildId);
     const confirmed = await readStatus();
     await requireDeployment(
       staged.id,
@@ -466,9 +473,9 @@ const rollback = async (expectedVersion: string) => {
           ],
           `Make rollback target available ${target.buildId}`
         );
-  const runtime = runtimeSchema.parse(
-    Reflect.get(Resource, "WebReleaseRuntime")
-  );
+  const runtime = runtimeSchema
+    .pick({ probeToken: true })
+    .parse(Reflect.get(Resource, "WebReleaseRuntime"));
   await checkDeploymentWithRetry(origin, target.buildId, undefined, {
     [DEPLOYMENT_BUILD_HEADER]: target.buildId,
     [DEPLOYMENT_PROBE_HEADER]: runtime.probeToken,

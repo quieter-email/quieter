@@ -27,11 +27,13 @@ const webConfigurationFiles = new Set([
   "package.json",
   "packages/cloudflare/scripts/write-build-wrangler.ts",
   "packages/cloudflare/src/compatibility-date.ts",
+  "packages/cloudflare/src/web-release-archive.ts",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "scripts/native-web-build.ts",
   "scripts/native-web-release.ts",
   "scripts/prepared-web-build.ts",
+  "scripts/web-release-assets.ts",
   "sst.config.ts",
 ]);
 

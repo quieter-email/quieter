@@ -5,6 +5,7 @@ import {
   createDeploymentVerificationEnv,
   DEPLOYMENT_STATUS_PATH,
   PERSONAL_ACTION_PROTOCOL,
+  WEB_API_VERSION,
   deploymentStatusSchema,
   webReleasePlanSchema,
 } from "@quieter/env/deployment";
@@ -92,6 +93,7 @@ export const prepareWebRelease = async (input: {
       ? { current: previous.current, previous: previous.previous }
       : {
           current: {
+            apiVersion: WEB_API_VERSION,
             buildId,
             protocol: PERSONAL_ACTION_PROTOCOL,
             slot: updateSlot,

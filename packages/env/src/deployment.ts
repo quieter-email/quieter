@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const WEB_API_VERSION = "1";
+export const WEB_API_VERSION_HEADER = "x-quieter-api-version";
 export const DEPLOYMENT_BUILD_HEADER = "x-quieter-build-id";
 export const DEPLOYMENT_RELOAD_HEADER = "x-quieter-reload";
 export const DEPLOYMENT_STATUS_PATH = "/assets/deployment.json";
@@ -17,6 +19,7 @@ export const actionReleaseEnvironmentSchema = z.object({
 });
 
 const deploymentBuildSchema = z.object({
+  apiVersion: z.string().min(1).optional(),
   buildId: z.string().regex(/^[\w.-]{1,128}$/u),
   protocol: z.string().min(1).optional(),
   slot: z.enum(["a", "b"]),
@@ -64,6 +67,7 @@ export const createNativeWebDeploymentEnv = (
     .parse(runtime.QUIETER_WORKER_VERSION);
   return deploymentManifestSchema.parse({
     current: {
+      apiVersion: WEB_API_VERSION,
       buildId,
       protocol: PERSONAL_ACTION_PROTOCOL,
       slot: release.slot,
