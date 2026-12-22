@@ -84,7 +84,7 @@ jobs:
           for delay in 0 5 5 10 10 10; do
             sleep "$delay"
             if curl "${curl_args[@]}" --output "$catalog_html" "$catalog_url/" &&
-              grep -Fq '<title>Quieter UI</title>' "$catalog_html" &&
+              grep -Fq '<title>quieter ui</title>' "$catalog_html" &&
               [[ "$(sed -n "$module_src" "$catalog_html")" == "$entry" ]] &&
               curl "${curl_args[@]}" --output "$RUNNER_TEMP/ui-catalog.js" "$catalog_url$entry" &&
               cmp -s "apps/ui/dist$entry" "$RUNNER_TEMP/ui-catalog.js"; then
