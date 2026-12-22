@@ -101,6 +101,11 @@ export const deploymentFetch: typeof fetch = async (input, init) => {
   ) {
     return await fetch(input, init);
   }
+  const method =
+    init?.method ?? (input instanceof Request ? input.method : "GET");
+  if (url.pathname === "/api/auth/retire-session" && method === "POST") {
+    return await fetch(input, init);
+  }
   if (wakeCheck) {
     await wakeCheck;
   }

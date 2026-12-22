@@ -66,10 +66,10 @@ export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
       danger={!reloadRequired}
       description={
         reloadRequired
-          ? "Reload the page to get the latest version of Quieter."
+          ? (warning ?? "Reload the page to get the latest version of Quieter.")
           : "An error occurred while loading this page. Please try again."
       }
-      note={warning ?? developerMessage}
+      note={developerMessage}
       title={
         reloadRequired ? "Reload to continue" : "Something broke on our end."
       }
