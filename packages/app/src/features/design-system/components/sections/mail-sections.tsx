@@ -35,6 +35,7 @@ import { Toggle, ToggleGroup } from "@quieter/ui/toggle";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import { AnimatePresence, LazyMotion, domAnimation } from "motion/react";
 import { useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 
 import { useMessageRowSwipe } from "../../../message-list/components/use-message-row-swipe";
 import { ShowcaseRow } from "../showcase-layout";
@@ -63,6 +64,16 @@ const groups = [
         time: "9:15",
         tone: "purple",
       },
+      {
+        attachments: 0,
+        count: 7,
+        important: false,
+        label: "Travel",
+        sender: "Priya Shah",
+        subject: "Trains to Berlin, and a table for dinner",
+        time: "8:30",
+        tone: "orange",
+      },
     ],
   },
   {
@@ -75,7 +86,7 @@ const groups = [
         label: "Clients",
         sender: "Mira Holt",
         subject: "Print estimate and paper samples",
-        time: "4:12 PM",
+        time: "16:12",
         tone: "purple",
       },
       {
@@ -85,7 +96,7 @@ const groups = [
         label: "Finance",
         sender: "Harbor Press",
         subject: "Receipt for the first print run",
-        time: "1:04 PM",
+        time: "13:04",
         tone: "orange",
       },
     ],
@@ -153,9 +164,11 @@ const SampleRow = ({
           important={message.important}
           layout={layout}
           labels={
-            <Pill chrome="dot" shape="round" size="xs" tone={message.tone}>
-              {message.label}
-            </Pill>
+            <span className="flex">
+              <Pill chrome="dot" shape="round" size="xs" tone={message.tone}>
+                {message.label}
+              </Pill>
+            </span>
           }
           metadata={
             <MailListRowMetadata
@@ -192,6 +205,91 @@ const SampleRow = ({
     </div>
   );
 };
+
+export const SampleInbox = ({
+  done,
+  layout = "stacked",
+  onDoneChange,
+  tile = false,
+}: {
+  done: string[];
+  layout?: "adaptive" | "stacked";
+  onDoneChange: Dispatch<SetStateAction<string[]>>;
+  tile?: boolean;
+}) => (
+  <LazyMotion features={domAnimation}>
+    <div className="@container p-2">
+      {groups.map(({ day, rows }) => (
+        <div key={day}>
+          <div className={cn(mailListRowParts.defaultInset, "py-2")}>
+            <Text size="caption" tone="muted">
+              {day}
+            </Text>
+          </div>
+          <AnimatePresence initial={false}>
+            {rows
+              .filter((message) => !done.includes(message.subject))
+              .map((message) => (
+                <MailLayoutRegion key={message.subject}>
+                  <SampleRow
+                    message={message}
+                    tile={tile}
+                    layout={layout}
+                    onDone={() => {
+                      onDoneChange((current) => [...current, message.subject]);
+                      toast.success("Marked as Done", {
+                        action: {
+                          label: "Undo",
+                          onClick: () => {
+                            onDoneChange((current) =>
+                              current.filter(
+                                (subject) => subject !== message.subject
+                              )
+                            );
+                          },
+                        },
+                      });
+                    }}
+                  />
+                </MailLayoutRegion>
+              ))}
+            {rows.every((message) => done.includes(message.subject)) && (
+              <MailLayoutRegion key="empty">
+                <div className={cn(mailListRowParts.defaultInset, "py-3")}>
+                  <Text size="sm" tone="muted">
+                    All done
+                  </Text>
+                </div>
+              </MailLayoutRegion>
+            )}
+          </AnimatePresence>
+          <div className="mx-2 my-2">
+            <Separator />
+          </div>
+        </div>
+      ))}
+      <div className={cn(mailListRowParts.defaultInset, "py-2")}>
+        <Text size="caption" tone="muted">
+          Scheduled
+        </Text>
+      </div>
+      <div className={mailListRowFrameVariants({ lines: "three" })}>
+        <MailListRowDetails
+          footer={
+            <>
+              <Icon aria-hidden icon={Clock01Icon} size={12} tone="muted" />
+              <span className="truncate">Tomorrow, 9:00</span>
+            </>
+          }
+          sender="Alex Morgan"
+          senderPrefix="To "
+          subject="Final files for the studio"
+          timestamp="Tomorrow"
+        />
+      </div>
+    </div>
+  </LazyMotion>
+);
 
 export const MailListRowsShowcase = () => {
   const [adaptive, setAdaptive] = useState(false);
@@ -247,90 +345,12 @@ export const MailListRowsShowcase = () => {
       </div>
       <div className="rounded-panel bg-canvas p-2">
         <WorkspaceSection layout="inset">
-          <LazyMotion features={domAnimation}>
-            <div className="@container p-2">
-              {groups.map(({ day, rows }) => (
-                <div key={day}>
-                  <div className={cn(mailListRowParts.defaultInset, "py-2")}>
-                    <Text size="caption" tone="muted">
-                      {day}
-                    </Text>
-                  </div>
-                  <AnimatePresence initial={false}>
-                    {rows
-                      .filter((message) => !done.includes(message.subject))
-                      .map((message) => (
-                        <MailLayoutRegion key={message.subject}>
-                          <SampleRow
-                            message={message}
-                            tile={tile}
-                            layout={adaptive ? "adaptive" : "stacked"}
-                            onDone={() => {
-                              setDone((current) => [
-                                ...current,
-                                message.subject,
-                              ]);
-                              toast.success("Marked as Done", {
-                                action: {
-                                  label: "Undo",
-                                  onClick: () => {
-                                    setDone((current) =>
-                                      current.filter(
-                                        (subject) => subject !== message.subject
-                                      )
-                                    );
-                                  },
-                                },
-                              });
-                            }}
-                          />
-                        </MailLayoutRegion>
-                      ))}
-                    {rows.every((message) =>
-                      done.includes(message.subject)
-                    ) && (
-                      <MailLayoutRegion key="empty">
-                        <div
-                          className={cn(mailListRowParts.defaultInset, "py-3")}
-                        >
-                          <Text size="sm" tone="muted">
-                            All done
-                          </Text>
-                        </div>
-                      </MailLayoutRegion>
-                    )}
-                  </AnimatePresence>
-                  <div className="mx-2 my-2">
-                    <Separator />
-                  </div>
-                </div>
-              ))}
-              <div className={cn(mailListRowParts.defaultInset, "py-2")}>
-                <Text size="caption" tone="muted">
-                  Scheduled
-                </Text>
-              </div>
-              <div className={mailListRowFrameVariants({ lines: "three" })}>
-                <MailListRowDetails
-                  footer={
-                    <>
-                      <Icon
-                        aria-hidden
-                        icon={Clock01Icon}
-                        size={12}
-                        tone="muted"
-                      />
-                      <span className="truncate">Tomorrow, 9:00 AM</span>
-                    </>
-                  }
-                  sender="Alex Morgan"
-                  senderPrefix="To "
-                  subject="Final files for the studio"
-                  timestamp="Tomorrow"
-                />
-              </div>
-            </div>
-          </LazyMotion>
+          <SampleInbox
+            done={done}
+            layout={adaptive ? "adaptive" : "stacked"}
+            onDoneChange={setDone}
+            tile={tile}
+          />
         </WorkspaceSection>
       </div>
     </div>
@@ -369,14 +389,18 @@ export const SenderAvatarsShowcase = () => (
 );
 
 const reminderCards = [
-  { id: "proposal", time: "Due now", title: "Reply to Nora" },
+  { id: "proposal", time: "Due now", title: "Call Nora" },
   { id: "renewal", time: "10:30", title: "Review the renewal" },
   { id: "application", time: "11:00", title: "Submit the application" },
   { id: "travel", time: "14:15", title: "Book the train to Berlin" },
 ];
 
-export const ReminderStackShowcase = () => {
-  const [pinned, setPinned] = useState(false);
+export const ReminderStackShowcase = ({
+  defaultPinned = false,
+}: {
+  defaultPinned?: boolean;
+}) => {
+  const [pinned, setPinned] = useState(defaultPinned);
   const [cleared, setCleared] = useState<readonly string[]>([]);
   const due = reminderCards.filter((card) => !cleared.includes(card.id));
   const clear = (card: (typeof reminderCards)[number], outcome: string) => {
@@ -466,17 +490,18 @@ export const ReminderStackShowcase = () => {
           totalCount={due.length}
         />
       )}
-      <Button
-        disabled={cleared.length === 0}
-        onClick={() => {
-          setPinned(false);
-          setCleared([]);
-        }}
-        size="sm"
-        variant="secondary"
-      >
-        Restore reminders
-      </Button>
+      {cleared.length > 0 && (
+        <Button
+          onClick={() => {
+            setPinned(defaultPinned);
+            setCleared([]);
+          }}
+          size="sm"
+          variant="secondary"
+        >
+          Restore reminders
+        </Button>
+      )}
     </div>
   );
 };

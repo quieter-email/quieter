@@ -1,59 +1,35 @@
 "use client";
 
-import {
-  AlarmClockIcon,
-  Calendar03Icon,
-  Cancel01Icon,
-  LayoutRightIcon,
-  Mic01Icon,
-  Refresh01Icon,
-  Link01Icon,
-  Moon02Icon,
-  Sun03Icon,
-} from "@hugeicons/core-free-icons";
-import { MobileHeader } from "@quieter/app/components/mobile-header";
+import { Link01Icon } from "@hugeicons/core-free-icons";
 import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { Brand } from "@quieter/ui/brand";
 import { Button } from "@quieter/ui/button";
-import { useColorMode } from "@quieter/ui/color-mode";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import { Text } from "@quieter/ui/text";
-import { ThemePicker } from "@quieter/ui/theme-picker";
 import { toast } from "@quieter/ui/toast";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
-import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useEffect, useState } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import type { MouseEvent } from "react";
 
 import {
-  CATALOG_ANCHOR_ALIASES,
   CATALOG_INDEX,
+  resolveCatalogAnchor,
   searchCatalog,
 } from "../domain/showcase-catalog";
 import type { CatalogSectionId } from "../domain/showcase-catalog";
+import { createCatalogSections } from "./catalog-sections";
+import { CatalogShell } from "./catalog-shell";
 import { ShowcaseSection } from "./showcase-section";
-
-const highlights = [
-  ["reminder-stack", "Reminders", AlarmClockIcon],
-  ["workspace-dock", "Side panel", LayoutRightIcon],
-  ["composer-fields", "Composer", Mic01Icon],
-  ["schedule", "Calendar", Calendar03Icon],
-  ["motion", "Motion", Refresh01Icon],
-] as const;
 
 const catalogOrder = CATALOG_INDEX.flatMap((group) =>
   group.sections.map((section) => section.id)
 );
-const catalogAnchors = new Set<string>([
-  ...CATALOG_INDEX.map((group) => group.id),
-  ...catalogOrder,
-]);
+const sections = createCatalogSections(true);
 
 const copySectionLink = async (id: CatalogSectionId, title: string) => {
-  const url = new URL(`#${id}`, window.location.origin);
+  const url = new URL(`#${id}`, window.location.href);
   try {
     await navigator.clipboard.writeText(url.href);
     toast.success(`Copied link to ${title}.`);
@@ -69,8 +45,8 @@ const copySectionLink = async (id: CatalogSectionId, title: string) => {
 // scrollIntoView also scroll clipped ancestors when an example overflows
 // sideways, which shifts the whole panel.
 const scrollToAnchor = (scrollRoot: HTMLElement | null, hash: string) => {
-  const id = CATALOG_ANCHOR_ALIASES[hash] ?? hash;
-  if (scrollRoot === null || !catalogAnchors.has(id)) {
+  const id = resolveCatalogAnchor(hash);
+  if (scrollRoot === null || id === undefined) {
     return;
   }
   const target = document.querySelector(`#${id}`);
@@ -86,13 +62,7 @@ const scrollToAnchor = (scrollRoot: HTMLElement | null, hash: string) => {
   });
 };
 
-export const PublicCatalog = ({
-  sections,
-}: {
-  sections: Record<CatalogSectionId, ReactNode>;
-}) => {
-  const { colorMode, setColorMode } = useColorMode();
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
+export const PublicCatalog = () => {
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState<CatalogSectionId>();
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
@@ -159,214 +129,133 @@ export const PublicCatalog = ({
   }, [scrollRoot]);
 
   return (
-    <div className="pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 overflow-hidden text-fg lg:p-0">
-      <WorkspaceSidebar
-        isMobileOpen={isMobileOpen}
-        label="Component index"
-        onMobileOpenChange={setIsMobileOpen}
-      >
-        {(close) => (
-          <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-            <div className="flex items-center gap-2 px-5 pt-6 pb-4">
-              <Brand className="size-5" />
-              <Text as="span" className="flex-1" weight="medium">
-                Quieter UI
-              </Text>
-              {close === undefined ? null : (
-                <IconButtonTooltip label="Close index">
-                  <Button
-                    aria-label="Close index"
-                    onClick={close}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <Icon icon={Cancel01Icon} />
-                  </Button>
-                </IconButtonTooltip>
-              )}
-            </div>
-            <div className="px-5 pb-3">
-              <Input
-                aria-label="Search components"
-                autoComplete="off"
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && query !== "") {
-                    event.preventDefault();
-                    setQuery("");
-                  }
-                  const first = results[0]?.matches[0];
-                  if (event.key === "Enter" && first !== undefined) {
-                    event.preventDefault();
-                    goToSection(first.section.id);
-                    close?.();
-                  }
-                }}
-                placeholder="Search components"
-                size="sm"
-                type="search"
-                value={query}
-              />
-            </div>
-            <nav
-              aria-label="Components"
-              className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-6"
-            >
-              {results.length === 0 ? (
-                <p className="px-3 py-2 text-body-sm text-muted-fg">
-                  No components match “{query.trim()}”.
+    <CatalogShell
+      renderNavigation={(close) => (
+        <>
+          <div className="px-5 pb-3">
+            <Input
+              aria-label="Search components"
+              autoComplete="off"
+              onChange={(event) => {
+                setQuery(event.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && query !== "") {
+                  event.preventDefault();
+                  setQuery("");
+                }
+                const first = results[0]?.matches[0];
+                if (event.key === "Enter" && first !== undefined) {
+                  event.preventDefault();
+                  goToSection(first.section.id);
+                  close?.();
+                }
+              }}
+              placeholder="Search components"
+              size="sm"
+              type="search"
+              value={query}
+            />
+          </div>
+          <nav
+            aria-label="Components"
+            className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-6"
+          >
+            {results.length === 0 ? (
+              <p className="px-3 py-2 text-body-sm text-muted-fg">
+                No components match “{query.trim()}”.
+              </p>
+            ) : null}
+            {results.map((group) => (
+              <div className="flex flex-col gap-0.5" key={group.id}>
+                <p className="mb-1 px-3 text-caption font-medium text-muted-fg">
+                  {group.title}
                 </p>
-              ) : null}
-              {results.map((group) => (
-                <div className="flex flex-col gap-0.5" key={group.id}>
-                  <p className="mb-1 px-3 text-caption font-medium text-muted-fg">
-                    {group.title}
-                  </p>
-                  {group.matches.map(({ matchedKeyword, section }) => (
-                    <SidebarNavItem
-                      active={section.id === activeId}
-                      aria-current={
-                        section.id === activeId ? "page" : undefined
-                      }
-                      key={section.id}
-                      nativeButton={false}
-                      onClick={onAnchorClick(section.id, close)}
-                      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- The shared Button gives the anchor its visible text.
-                      render={<a href={`#${section.id}`} />}
-                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
-                      role="link"
-                    >
-                      <span className="min-w-0 flex-1 truncate">
-                        {section.title}
+                {group.matches.map(({ matchedKeyword, section }) => (
+                  <SidebarNavItem
+                    active={section.id === activeId}
+                    aria-current={section.id === activeId ? "page" : undefined}
+                    key={section.id}
+                    nativeButton={false}
+                    onClick={onAnchorClick(section.id, close)}
+                    // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- The shared Button gives the anchor its visible text.
+                    render={<a href={`#${section.id}`} />}
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
+                    role="link"
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      {section.title}
+                    </span>
+                    {matchedKeyword === undefined ? null : (
+                      <span className="shrink-0 text-caption text-muted-fg">
+                        {matchedKeyword}
                       </span>
-                      {matchedKeyword === undefined ? null : (
-                        <span className="shrink-0 text-caption text-muted-fg">
-                          {matchedKeyword}
-                        </span>
-                      )}
-                    </SidebarNavItem>
+                    )}
+                  </SidebarNavItem>
+                ))}
+              </div>
+            ))}
+          </nav>
+        </>
+      )}
+      page="components"
+    >
+      <WorkspaceSection className="overflow-clip">
+        <div
+          className="@container min-h-0 flex-1 overflow-y-auto"
+          ref={setScrollRoot}
+        >
+          <div className="mx-auto w-full max-w-4xl px-5 py-8 md:px-8 md:py-14">
+            <Text as="h1" size="title" weight="medium">
+              Components
+            </Text>
+            {CATALOG_INDEX.map((group) => (
+              <section
+                aria-labelledby={`${group.id}-title`}
+                className="mt-10 scroll-mt-6"
+                id={group.id}
+                key={group.id}
+              >
+                <Text
+                  as="h2"
+                  className="mb-4"
+                  id={`${group.id}-title`}
+                  size="caption"
+                  tone="muted"
+                  weight="medium"
+                >
+                  {group.title}
+                </Text>
+                <div className="space-y-8">
+                  {group.sections.map((section) => (
+                    <ShowcaseSection
+                      action={
+                        <IconButtonTooltip label="Copy link to section">
+                          <Button
+                            aria-label={`Copy link to ${section.title}`}
+                            onClick={() => {
+                              void copySectionLink(section.id, section.title);
+                            }}
+                            size="icon-sm"
+                            variant="ghost"
+                          >
+                            <Icon icon={Link01Icon} />
+                          </Button>
+                        </IconButtonTooltip>
+                      }
+                      heading="h3"
+                      key={section.id}
+                      section={section}
+                    >
+                      {sections[section.id]}
+                    </ShowcaseSection>
                   ))}
                 </div>
-              ))}
-            </nav>
-            <div className="flex items-center gap-2 px-5 pt-3 pb-5">
-              <IconButtonTooltip
-                label={
-                  colorMode === "dark"
-                    ? "Switch to light mode"
-                    : "Switch to dark mode"
-                }
-              >
-                <Button
-                  aria-label={
-                    colorMode === "dark"
-                      ? "Switch to light mode"
-                      : "Switch to dark mode"
-                  }
-                  onClick={() => {
-                    setColorMode(colorMode === "dark" ? "light" : "dark");
-                  }}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  <Icon icon={colorMode === "dark" ? Sun03Icon : Moon02Icon} />
-                </Button>
-              </IconButtonTooltip>
-              <ThemePicker />
-            </div>
+              </section>
+            ))}
           </div>
-        )}
-      </WorkspaceSidebar>
-      <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-        <WorkspaceSection className="overflow-clip">
-          <MobileHeader
-            leading="sidebar"
-            onLeadingClick={() => {
-              setIsMobileOpen(true);
-            }}
-            title="Quieter UI"
-          />
-          <div
-            className="@container min-h-0 flex-1 overflow-y-auto"
-            ref={setScrollRoot}
-          >
-            <div className="mx-auto w-full max-w-4xl px-5 py-8 md:px-8 md:py-14">
-              <header>
-                <Text as="h1" size="title" weight="medium">
-                  Playground
-                </Text>
-                <nav
-                  aria-label="Featured examples"
-                  className="mt-4 flex flex-wrap gap-2"
-                >
-                  {highlights.map(([id, title, icon]) => (
-                    <Button
-                      key={id}
-                      nativeButton={false}
-                      onClick={onAnchorClick(id)}
-                      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- The shared Button gives the anchor its visible text.
-                      render={<a href={`#${id}`} />}
-                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
-                      role="link"
-                      size="sm"
-                      variant="secondary"
-                    >
-                      <Icon icon={icon} />
-                      {title}
-                    </Button>
-                  ))}
-                </nav>
-              </header>
-              {CATALOG_INDEX.map((group) => (
-                <section
-                  aria-labelledby={`${group.id}-title`}
-                  className="mt-10 scroll-mt-6"
-                  id={group.id}
-                  key={group.id}
-                >
-                  <Text
-                    as="h2"
-                    className="mb-4"
-                    id={`${group.id}-title`}
-                    size="caption"
-                    tone="muted"
-                    weight="medium"
-                  >
-                    {group.title}
-                  </Text>
-                  <div className="space-y-8">
-                    {group.sections.map((section) => (
-                      <ShowcaseSection
-                        action={
-                          <IconButtonTooltip label="Copy link to section">
-                            <Button
-                              aria-label={`Copy link to ${section.title}`}
-                              onClick={() => {
-                                void copySectionLink(section.id, section.title);
-                              }}
-                              size="icon-sm"
-                              variant="ghost"
-                            >
-                              <Icon icon={Link01Icon} />
-                            </Button>
-                          </IconButtonTooltip>
-                        }
-                        heading="h3"
-                        key={section.id}
-                        section={section}
-                      >
-                        {sections[section.id]}
-                      </ShowcaseSection>
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          </div>
-        </WorkspaceSection>
-      </main>
-    </div>
+        </div>
+      </WorkspaceSection>
+    </CatalogShell>
   );
 };

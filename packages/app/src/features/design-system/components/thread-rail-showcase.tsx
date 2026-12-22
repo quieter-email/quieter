@@ -164,8 +164,11 @@ const examples = {
   })),
 } satisfies Record<string, ThreadRailItem[]>;
 
-export const ThreadRailShowcase = () => {
-  const [example, setExample] = useState<"mail" | "chat">("mail");
+export const ThreadRailExample = ({
+  example,
+}: {
+  example: keyof typeof examples;
+}) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const interactionRef = useRef<HTMLDivElement | null>(null);
   const items = examples[example];
@@ -177,6 +180,45 @@ export const ThreadRailShowcase = () => {
     .map((item) => item.id);
 
   return (
+    <div
+      className="group/rail relative flex min-h-52 w-full items-center justify-center gap-3 px-4 py-6 sm:gap-6 sm:px-8"
+      ref={interactionRef}
+    >
+      <ThreadRail
+        activeId={selected.id}
+        aria-label={
+          example === "mail"
+            ? "Messages in the mail thread"
+            : "Turns in the AI conversation"
+        }
+        highlightedIds={highlightedIds}
+        interactionRef={interactionRef}
+        items={items}
+        maxHeight={144}
+        onSelect={setSelectedId}
+      />
+      <div
+        aria-live="polite"
+        className="flex w-full max-w-md min-w-0 flex-col gap-1 transition-opacity duration-150 group-has-[[data-popup-open]]/rail:opacity-0 motion-reduce:transition-none"
+      >
+        <Text size="micro" tone="muted">
+          {selected.meta}
+        </Text>
+        <Text size="sm" weight="medium">
+          {selected.label}
+        </Text>
+        <Text size="sm" tone="muted">
+          {selected.description}
+        </Text>
+      </div>
+    </div>
+  );
+};
+
+export const ThreadRailShowcase = () => {
+  const [example, setExample] = useState<"mail" | "chat">("mail");
+
+  return (
     <div className="rounded-panel bg-canvas p-2" id="thread-rail">
       <div className="px-4 pt-3 pb-2">
         <fieldset aria-label="Example conversation" className="flex gap-1">
@@ -184,7 +226,6 @@ export const ThreadRailShowcase = () => {
             aria-pressed={example === "mail"}
             onClick={() => {
               setExample("mail");
-              setSelectedId(null);
             }}
             variant="option"
           >
@@ -194,7 +235,6 @@ export const ThreadRailShowcase = () => {
             aria-pressed={example === "chat"}
             onClick={() => {
               setExample("chat");
-              setSelectedId(null);
             }}
             variant="option"
           >
@@ -203,39 +243,7 @@ export const ThreadRailShowcase = () => {
         </fieldset>
       </div>
       <Surface chrome="inset" padding="none">
-        <div
-          className="group/rail relative flex min-h-52 items-center justify-center gap-3 px-4 py-6 sm:gap-6 sm:px-8"
-          ref={interactionRef}
-        >
-          <ThreadRail
-            activeId={selected.id}
-            aria-label={
-              example === "mail"
-                ? "Messages in the mail thread"
-                : "Turns in the AI conversation"
-            }
-            highlightedIds={highlightedIds}
-            interactionRef={interactionRef}
-            items={items}
-            key={example}
-            maxHeight={144}
-            onSelect={setSelectedId}
-          />
-          <div
-            aria-live="polite"
-            className="flex w-full max-w-md min-w-0 flex-col gap-1 transition-opacity duration-150 group-has-[[data-popup-open]]/rail:opacity-0 motion-reduce:transition-none"
-          >
-            <Text size="micro" tone="muted">
-              {selected.meta}
-            </Text>
-            <Text size="sm" weight="medium">
-              {selected.label}
-            </Text>
-            <Text size="sm" tone="muted">
-              {selected.description}
-            </Text>
-          </div>
-        </div>
+        <ThreadRailExample example={example} key={example} />
       </Surface>
     </div>
   );

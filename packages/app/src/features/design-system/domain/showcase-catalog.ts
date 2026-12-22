@@ -330,9 +330,7 @@ export const CATALOG_SECTIONS = [
 export type CatalogSectionId = (typeof CATALOG_SECTIONS)[number]["id"];
 
 // Earlier section anchors, so shared links still land on the same content.
-export const CATALOG_ANCHOR_ALIASES: Readonly<
-  Record<string, CatalogSectionId>
-> = {
+const CATALOG_ANCHOR_ALIASES: Readonly<Record<string, CatalogSectionId>> = {
   borders: "surfaces",
   "form-controls": "text-fields",
   "motion-and-disclosures": "menus",
@@ -344,6 +342,17 @@ export const CATALOG_INDEX = CATALOG_GROUPS.map((group) => ({
   ...group,
   sections: CATALOG_SECTIONS.filter((section) => section.group === group.id),
 }));
+
+const catalogAnchors = new Set<string>([
+  ...CATALOG_GROUPS.map((group) => group.id),
+  ...CATALOG_SECTIONS.map((section) => section.id),
+]);
+
+/** Resolves current and earlier anchors to the id rendered in the catalog. */
+export const resolveCatalogAnchor = (hash: string) => {
+  const id = CATALOG_ANCHOR_ALIASES[hash] ?? hash;
+  return catalogAnchors.has(id) ? id : undefined;
+};
 
 export type CatalogMatch = {
   matchedKeyword?: string;

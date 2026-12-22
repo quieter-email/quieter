@@ -53,6 +53,7 @@ import type {
 } from "react";
 
 import { ProfileAvatar } from "../../../components/profile-avatar";
+import { MailboxSummary } from "./mailbox-summary";
 import { SidebarMode } from "./sidebar-nav-item";
 
 type MailboxSwitcherMailbox = {
@@ -79,11 +80,6 @@ type MailboxSwitcherGroup = {
 export type MailboxSwitcherOrder = {
   groupIds: string[];
   mailboxIdsByGroupId: Record<string, string[]>;
-};
-
-type MailboxSummaryProps = {
-  className?: string;
-  mailbox: MailboxSwitcherMailbox;
 };
 
 type MailboxSwitcherDropdownProps = {
@@ -220,9 +216,6 @@ const hasUnreadMail = (mailbox: MailboxSwitcherMailbox) =>
   mailbox.provider !== "api" &&
   mailbox.unreadNonSpamCount > 0;
 
-const formatUnreadCount = (count: number) =>
-  count > 99 ? "99+" : String(count);
-
 const MailboxRow = ({
   children,
   disabled,
@@ -300,50 +293,6 @@ const MailboxMenuItem = ({
     )}
   </div>
 );
-
-const MailboxInboxStatus = ({
-  mailbox,
-}: {
-  mailbox: MailboxSwitcherMailbox;
-}) => {
-  if (mailbox.connectionStatus === "needs_reconnect") {
-    return null;
-  }
-
-  if (!hasUnreadMail(mailbox)) {
-    return null;
-  }
-
-  return (
-    <span className="shrink-0 text-right text-caption text-fg tabular-nums">
-      <span aria-hidden>{formatUnreadCount(mailbox.unreadNonSpamCount)}</span>
-      <span className="sr-only">{mailbox.unreadNonSpamCount} unread</span>
-    </span>
-  );
-};
-
-const MailboxSummary = ({ className, mailbox }: MailboxSummaryProps) => {
-  const trimmedDisplayName = mailbox.displayName?.trim();
-  const displayName =
-    trimmedDisplayName === undefined || trimmedDisplayName === ""
-      ? null
-      : trimmedDisplayName;
-  return (
-    <span className={cn("flex min-h-8 min-w-0 items-center gap-2", className)}>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-body-sm/4 text-fg">
-          {displayName ?? mailbox.emailAddress}
-        </span>
-        {displayName !== null && (
-          <span className="block truncate text-caption/4 text-muted-fg">
-            {mailbox.emailAddress}
-          </span>
-        )}
-      </span>
-      <MailboxInboxStatus mailbox={mailbox} />
-    </span>
-  );
-};
 
 const MailboxTeam = ({
   children,
@@ -1032,7 +981,13 @@ export const MailboxSwitcherDropdown = ({
                                   >
                                     <MailboxSummary
                                       className="w-full"
-                                      mailbox={mailbox}
+                                      mailbox={{
+                                        displayName: mailbox.displayName,
+                                        emailAddress: mailbox.emailAddress,
+                                        unread: hasUnreadMail(mailbox)
+                                          ? mailbox.unreadNonSpamCount
+                                          : 0,
+                                      }}
                                     />
                                   </MailboxMenuItem>
                                 )}

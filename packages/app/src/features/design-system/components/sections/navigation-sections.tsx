@@ -15,6 +15,7 @@ import {
   TextItalicIcon,
   UserSwitchIcon,
 } from "@hugeicons/core-free-icons";
+import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { Button } from "@quieter/ui/button";
 import { CommandMenu } from "@quieter/ui/command-menu";
 import type { CommandMenuItem } from "@quieter/ui/command-menu";
@@ -132,14 +133,10 @@ export const TabsAndToolbarsShowcase = () => {
               <Icon icon={Edit01Icon} />
             </WorkspaceSidebarButton>
           </IconButtonTooltip>
-          <WorkspaceSidebarButton
-            aria-current="page"
-            mode="expanded"
-            treatment="navigation"
-          >
+          <SidebarNavItem active aria-current="page">
             <Icon icon={InboxIcon} />
             Inbox
-          </WorkspaceSidebarButton>
+          </SidebarNavItem>
           <IconButtonTooltip label="Inbox">
             <WorkspaceSidebarButton
               aria-current="page"

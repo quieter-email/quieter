@@ -19,7 +19,7 @@ export const Checkbox = ({
       {
         "relative size-3.5 rounded-full border-muted-fg/75 before:absolute before:-inset-1.5 hover:border-fg":
           variant === "completion",
-        "size-4 rounded-xs border-transparent bg-detail shadow-xs":
+        "size-4 rounded-xs border-border-strong/70 hover:border-fg/60":
           variant === "default",
       },
       className

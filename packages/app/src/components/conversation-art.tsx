@@ -5,12 +5,20 @@ import "./conversation-art.css";
 const sheet =
   "M29.4 39.2C58 52.5 92 43 103.3 16.3Q104.2 14.2 105.9 15.7L131.7 37.9Q133.2 39.2 132.2 40.9C114 70 84 78 60 67.4C54.5 65 51.5 62.6 47.5 58.9L28.2 40.5Q26.2 37.7 29.4 39.2Z";
 
-export const ConversationArt = () => {
+type ConversationScene = "last-light" | "updraft";
+
+export const ConversationArt = ({
+  scene: fixedScene,
+}: {
+  /** Random when left out. */
+  scene?: ConversationScene;
+}) => {
   const gradient = useId();
   // oxlint-disable-next-line react/hook-use-state -- Keep the random choice until the reading pane returns to idle.
-  const [scene] = useState(() =>
+  const [randomScene] = useState<ConversationScene>(() =>
     Math.random() < 0.5 ? "last-light" : "updraft"
   );
+  const scene = fixedScene ?? randomScene;
   return (
     <svg
       aria-hidden="true"

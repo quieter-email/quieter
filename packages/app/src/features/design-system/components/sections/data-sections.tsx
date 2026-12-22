@@ -184,7 +184,7 @@ const sampleScheduleItems: ScheduleItem[] = [
   },
   {
     allDay: false,
-    color: "#000000",
+    color: "#7986cb",
     date: "2026-10-21",
     endMinute: 555,
     id: "sample-short-black",
@@ -193,7 +193,7 @@ const sampleScheduleItems: ScheduleItem[] = [
   },
   {
     allDay: false,
-    color: "#ffffff",
+    color: "#33b679",
     date: "2026-10-21",
     endMinute: 600,
     id: "sample-short-white",
@@ -202,7 +202,7 @@ const sampleScheduleItems: ScheduleItem[] = [
   },
   {
     allDay: false,
-    color: "#ffff00",
+    color: "#f6bf26",
     date: "2026-10-22",
     endMinute: 585,
     id: "sample-short-yellow",
@@ -211,7 +211,7 @@ const sampleScheduleItems: ScheduleItem[] = [
   },
   {
     allDay: false,
-    color: "#800080",
+    color: "#8e24aa",
     date: "2026-10-22",
     detail: "A longer conversation",
     endMinute: 705,
@@ -221,27 +221,118 @@ const sampleScheduleItems: ScheduleItem[] = [
   },
 ];
 
-export const ScheduleShowcase = () => {
+const creationPreview: ScheduleItem = {
+  allDay: false,
+  date: "2026-10-23",
+  detail: "Still being configured",
+  endMinute: 675,
+  id: "sample-creation-preview",
+  preview: true,
+  startMinute: 630,
+  title: "Draft appointment",
+  tone: "purple",
+};
+
+/** Holds its own events, so a new key starts again from the sample week. */
+export const SampleSchedule = ({
+  showPreview = false,
+  view,
+}: {
+  showPreview?: boolean;
+  view: ScheduleProps["view"];
+}) => {
+  const [items, setItems] = useState(sampleScheduleItems);
+  const [selectedId, setSelectedId] = useState<string>();
+
+  return (
+    <>
+      <Schedule
+        currentMinute={640}
+        dates={scheduleDates[view]}
+        items={showPreview ? [...items, creationPreview] : items}
+        onEventClick={setSelectedId}
+        onEventMove={({ allDay, date, id, minute }) => {
+          setItems((previous) =>
+            previous.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    allDay,
+                    date,
+                    endMinute: allDay
+                      ? 1440
+                      : minute +
+                        Math.max(
+                          30,
+                          item.allDay ? 60 : item.endMinute - item.startMinute
+                        ),
+                    startMinute: allDay ? 0 : minute,
+                  }
+                : item
+            )
+          );
+        }}
+        onEventResize={({ endMinute, id }) => {
+          setItems((previous) =>
+            previous.map((item) =>
+              item.id === id ? { ...item, endMinute } : item
+            )
+          );
+        }}
+        onSlotCreate={({ allDay, date, endMinute, minute }) => {
+          setItems((previous) => [
+            ...previous,
+            {
+              allDay,
+              date,
+              endMinute: allDay
+                ? 1440
+                : (endMinute ?? Math.min(1440, minute + 30)),
+              id: crypto.randomUUID(),
+              startMinute: minute,
+              title: "New event",
+              tone: "primary",
+            },
+          ]);
+        }}
+        selectedDate={view === "day" ? "2026-10-23" : "2026-10-22"}
+        selectedId={showPreview ? creationPreview.id : selectedId}
+        timeZoneLabel="UTC"
+        today="2026-10-23"
+        view={view}
+        // A fresh grid per view starts at its own first row.
+        key={view}
+      />
+      <p aria-live="polite" className="sr-only">
+        {showPreview
+          ? creationPreview.title
+          : items.find((item) => item.id === selectedId)?.title}
+      </p>
+    </>
+  );
+};
+
+export const scheduleViews = [
+  "day",
+  "week",
+  "month",
+  "agenda",
+] as const satisfies ScheduleProps["view"][];
+
+export const useScheduleView = () => {
   const [view, setView] = useState<ScheduleProps["view"]>(() =>
     typeof window !== "undefined" &&
     window.matchMedia("(width < 48rem)").matches
       ? "day"
       : "week"
   );
-  const [items, setItems] = useState(sampleScheduleItems);
-  const [selectedId, setSelectedId] = useState<string>();
+  return [view, setView] as const;
+};
+
+export const ScheduleShowcase = () => {
+  const [view, setView] = useScheduleView();
   const [showPreview, setShowPreview] = useState(false);
-  const creationPreview: ScheduleItem = {
-    allDay: false,
-    date: "2026-10-23",
-    detail: "Still being configured",
-    endMinute: 675,
-    id: "sample-creation-preview",
-    preview: true,
-    startMinute: 630,
-    title: "Draft appointment",
-    tone: "purple",
-  };
+  const [generation, setGeneration] = useState(0);
 
   return (
     <div className="space-y-3">
@@ -250,9 +341,7 @@ export const ScheduleShowcase = () => {
           aria-label="Calendar view"
           className="flex flex-wrap items-center gap-2"
         >
-          {(
-            ["day", "week", "month", "agenda"] satisfies ScheduleProps["view"][]
-          ).map((option) => (
+          {scheduleViews.map((option) => (
             <Button
               aria-pressed={view === option}
               key={option}
@@ -279,8 +368,7 @@ export const ScheduleShowcase = () => {
           </Button>
           <Button
             onClick={() => {
-              setItems(sampleScheduleItems);
-              setSelectedId(undefined);
+              setGeneration((current) => current + 1);
               setShowPreview(false);
             }}
             size="sm"
@@ -294,69 +382,12 @@ export const ScheduleShowcase = () => {
         className={view === "month" ? "h-180" : "h-112"}
         layout="surface"
       >
-        <Schedule
-          currentMinute={640}
-          dates={scheduleDates[view]}
-          items={showPreview ? [...items, creationPreview] : items}
-          onEventClick={setSelectedId}
-          onEventMove={({ allDay, date, id, minute }) => {
-            setItems((previous) =>
-              previous.map((item) =>
-                item.id === id
-                  ? {
-                      ...item,
-                      allDay,
-                      date,
-                      endMinute: allDay
-                        ? 1440
-                        : minute +
-                          Math.max(
-                            30,
-                            item.allDay ? 60 : item.endMinute - item.startMinute
-                          ),
-                      startMinute: allDay ? 0 : minute,
-                    }
-                  : item
-              )
-            );
-          }}
-          onEventResize={({ endMinute, id }) => {
-            setItems((previous) =>
-              previous.map((item) =>
-                item.id === id ? { ...item, endMinute } : item
-              )
-            );
-          }}
-          onSlotCreate={({ allDay, date, endMinute, minute }) => {
-            setItems((previous) => [
-              ...previous,
-              {
-                allDay,
-                date,
-                endMinute: allDay
-                  ? 1440
-                  : (endMinute ?? Math.min(1440, minute + 30)),
-                id: crypto.randomUUID(),
-                startMinute: minute,
-                title: "New event",
-                tone: "primary",
-              },
-            ]);
-          }}
-          selectedDate={view === "day" ? "2026-10-23" : "2026-10-22"}
-          selectedId={showPreview ? creationPreview.id : selectedId}
-          timeZoneLabel="UTC"
-          today="2026-10-23"
+        <SampleSchedule
+          key={generation}
+          showPreview={showPreview}
           view={view}
-          // A fresh grid per view starts at its own first row.
-          key={view}
         />
       </WorkspaceSection>
-      <p aria-live="polite" className="min-h-4 text-caption text-muted-fg">
-        {showPreview
-          ? creationPreview.title
-          : items.find((item) => item.id === selectedId)?.title}
-      </p>
     </div>
   );
 };
