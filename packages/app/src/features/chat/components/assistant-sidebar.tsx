@@ -6,7 +6,6 @@ import {
   Delete02Icon,
   Edit01Icon,
   LayoutRightIcon,
-  Search01Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { CHAT_RENAME_MAX_LENGTH } from "@quieter/ai/chat-context";
@@ -115,7 +114,6 @@ export const AssistantSidebar = ({
   const [pendingAction, setPendingAction] = useState<
     "delete" | "rename" | null
   >(null);
-  const historyAnchor = useRef<HTMLDivElement>(null);
   const historyActions: ComponentProps<typeof Popover>["actionsRef"] =
     useRef(null);
   const selectChat = (chatId: string, messageId?: string) => {
@@ -315,7 +313,7 @@ export const AssistantSidebar = ({
                   }
                 }}
               >
-                <div className="min-w-0 flex-1" ref={historyAnchor}>
+                <div className="min-w-0 flex-1">
                   <PopoverTrigger
                     render={
                       <Button
@@ -342,7 +340,6 @@ export const AssistantSidebar = ({
                   </PopoverTrigger>
                   <PopoverContent
                     align="start"
-                    anchor={historyAnchor}
                     className="w-72 max-w-(--available-width)"
                     data-assistant-panel
                     aria-label="Conversation history"
@@ -433,16 +430,6 @@ export const AssistantSidebar = ({
                     </SemanticHistorySearch>
                   </PopoverContent>
                 </div>
-                <IconButtonTooltip label="Search conversations">
-                  <PopoverTrigger
-                    aria-label="Search conversations"
-                    render={
-                      <Button chrome="toolbar" size="icon-sm" variant="ghost" />
-                    }
-                  >
-                    <Icon aria-hidden icon={Search01Icon} />
-                  </PopoverTrigger>
-                </IconButtonTooltip>
               </Popover>
               <IconButtonTooltip label="New conversation">
                 <Button
