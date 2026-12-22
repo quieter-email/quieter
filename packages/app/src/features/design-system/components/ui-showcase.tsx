@@ -29,6 +29,12 @@ import {
   ThemesTile,
 } from "./showcase/input-tiles";
 import { InboxTile, LabelsTile, ScheduleTile } from "./showcase/mail-tiles";
+import {
+  BillingTile,
+  EmptyReaderTile,
+  InboxZeroTile,
+  MailboxesTile,
+} from "./showcase/product-tiles";
 import { ThreadRailExample } from "./thread-rail-showcase";
 
 import "./showcase/showcase.css";
@@ -138,6 +144,22 @@ const createTiles = (light: LightTiles): Tile[] => [
   },
   { content: <LabelsTile />, id: "labels", label: "Labels" },
   {
+    bleed: true,
+    content: <BillingTile />,
+    id: "billing",
+    label: "Billing",
+    span: "large",
+  },
+  {
+    content: <MailboxesTile />,
+    id: "mailboxes",
+    label: "Mailboxes",
+    span: "tall",
+    wash: true,
+  },
+  { content: <InboxZeroTile />, id: "inbox-zero", label: "Inbox zero" },
+  { content: <EmptyReaderTile />, id: "empty-reader", label: "Empty reader" },
+  {
     content: <ThreadRailExample example="mail" />,
     id: "thread",
     label: "Thread",
@@ -188,6 +210,8 @@ const highlights: readonly CatalogSectionId[] = [
   "thread-navigator",
   "schedule",
   "activity-chart",
+  "usage-summary",
+  "empty-state",
   "settings-layouts",
 ];
 
