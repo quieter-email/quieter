@@ -188,7 +188,7 @@ export const deliverMcpEvents = async (
   if (!receive && !hasPublicWebhookTransport()) {
     return { nextWakeAt: null };
   }
-  if (!serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT) {
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
     return await deliverPending(subscriptionId, receive);
   }
   const [target] = await db

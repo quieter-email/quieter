@@ -54,6 +54,7 @@ import {
 } from "../ai-memory-capture";
 import { AI_MEMORY_BULK_DELETE_LIMIT } from "../ai-memory-contract";
 import { assertAccessibleMailbox } from "../mailbox/service";
+import { withProductionMailboxOperation } from "../personal-gmail/admission";
 import {
   replySuggestionInputSchema,
   requestReplySuggestion,
@@ -203,11 +204,16 @@ export const aiRouter = {
             message: "Connect a mailbox before updating AI memory.",
           });
         }
-        const change = await requestAiMemoryUpdate({
+        const change = await withProductionMailboxOperation(
           mailboxId,
-          request: input.request,
-          userId: context.userId,
-        });
+          async () =>
+            await requestAiMemoryUpdate({
+              mailboxId,
+              request: input.request,
+              userId: context.userId,
+            }),
+          context.userId
+        );
         return {
           answer: change.answer,
           memory: await listPersonalAiMemory(context.userId),

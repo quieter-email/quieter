@@ -38,6 +38,7 @@ import {
   CALENDAR_SCOPES,
   runAuthorizedGmailMailbox,
 } from "../gmail-mailbox-access";
+import { withProductionMailboxOperation } from "../personal-gmail/admission";
 import {
   createGoogleEvent,
   deleteGoogleEvent,
@@ -359,61 +360,69 @@ const withCalendar = async <T>(
     });
   }
   try {
-    return await runAuthorizedGmailMailbox(
-      {
-        isUnauthorized: (error) =>
-          error instanceof ConnectorHttpError && error.status === 401,
-        mailboxId: account.mailboxId,
-        retryUnauthorized: input.retryUnauthorized,
-        userId: input.userId,
-      },
-      async (accessToken) => {
-        const { signal } = input;
-        signal?.throwIfAborted();
-        const calendar = await getGoogleCalendar({
-          accessToken,
-          calendarId: input.calendarId,
-          signal,
-        });
-        if (
-          access === "event-write" &&
-          calendar.accessRole !== "owner" &&
-          calendar.accessRole !== "writer" &&
-          calendar.accessRole !== "writerWithoutPrivateAccess"
-        ) {
-          throw new ORPCError("FORBIDDEN", {
-            message:
-              "This calendar is read only. Choose a calendar you can edit.",
+    const execute = async () =>
+      await runAuthorizedGmailMailbox(
+        {
+          isUnauthorized: (error) =>
+            error instanceof ConnectorHttpError && error.status === 401,
+          mailboxId: account.mailboxId,
+          retryUnauthorized: input.retryUnauthorized,
+          userId: input.userId,
+        },
+        async (accessToken) => {
+          const { signal } = input;
+          signal?.throwIfAborted();
+          const calendar = await getGoogleCalendar({
+            accessToken,
+            calendarId: input.calendarId,
+            signal,
+          });
+          if (
+            access === "event-write" &&
+            calendar.accessRole !== "owner" &&
+            calendar.accessRole !== "writer" &&
+            calendar.accessRole !== "writerWithoutPrivateAccess"
+          ) {
+            throw new ORPCError("FORBIDDEN", {
+              message:
+                "This calendar is read only. Choose a calendar you can edit.",
+            });
+          }
+          if (
+            serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
+            access !== "read" &&
+            calendar.primary !== true
+          ) {
+            throw new ORPCError("FORBIDDEN", {
+              message: "Staging can only change the primary test calendar.",
+            });
+          }
+          if (
+            localWrite &&
+            calendar.primary !== true &&
+            !allowed.has(calendar.id.toLowerCase())
+          ) {
+            throw new ORPCError("FORBIDDEN", {
+              message:
+                "This calendar is not allowed for development write tests.",
+            });
+          }
+          return await run({
+            accessToken,
+            calendar,
+            calendarId: calendar.id,
+            connectionId: input.connectionId,
+            signal,
           });
         }
-        if (
-          serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
-          access !== "read" &&
-          calendar.primary !== true
-        ) {
-          throw new ORPCError("FORBIDDEN", {
-            message: "Staging can only change the primary test calendar.",
-          });
-        }
-        if (
-          localWrite &&
-          calendar.primary !== true &&
-          !allowed.has(calendar.id.toLowerCase())
-        ) {
-          throw new ORPCError("FORBIDDEN", {
-            message:
-              "This calendar is not allowed for development write tests.",
-          });
-        }
-        return await run({
-          accessToken,
-          calendar,
-          calendarId: calendar.id,
-          connectionId: input.connectionId,
-          signal,
-        });
-      }
-    );
+      );
+    return access === "read"
+      ? await execute()
+      : await withProductionMailboxOperation(
+          account.mailboxId,
+          execute,
+          input.userId
+        );
   } catch (error) {
     return readCalendarFailure(error);
   }

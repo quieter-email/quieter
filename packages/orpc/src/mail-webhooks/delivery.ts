@@ -174,7 +174,7 @@ export const deliverMailWebhook = async (
     }
     assertLocalMailApiFixtureDatabase();
   }
-  if (!serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT) {
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
     return await deliverPending(webhookId, fixture);
   }
   const [hook] = await db

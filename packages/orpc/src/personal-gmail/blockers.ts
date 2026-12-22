@@ -15,6 +15,7 @@ import {
   mailboxAgentEffect,
   mailboxAgentRevision,
   mailboxAgentRun,
+  mailboxQuickAction,
   mailboxVerificationCode,
   mailCommandReceipt,
   mailImportanceAttempt,
@@ -64,6 +65,10 @@ export const readPersonalGmailBlockers = async (
       actions: reason(
         "An Action is running or has an unconfirmed change.",
         has(mailboxAgentRun, sql`${mailboxAgentRun.status} = 'running'`),
+        has(
+          mailboxQuickAction,
+          sql`${mailboxQuickAction.titleLeaseUntil} > now()`
+        ),
         sql`exists (
           select 1 from ${mailboxAgentRun}
           inner join ${mailboxAgentEffect} on ${mailboxAgentEffect.runId} = ${mailboxAgentRun.id}
@@ -80,6 +85,7 @@ export const readPersonalGmailBlockers = async (
             ${has(gmailAutoLabelEvent, eq(gmailAutoLabelEvent.id, group))}
             or ${has(mailboxVerificationCode, eq(mailboxVerificationCode.id, group))}
             or ${has(mailboxAgentRun, sql`${group} = 'mail-action:' || ${mailboxAgentRun.id}`)}
+            or ${has(mailboxQuickAction, sql`starts_with(${group}, 'mail-action-title:' || ${mailboxQuickAction.id} || ':')`)}
             or ${has(mailboxAgentRevision, sql`${group} = 'mail-action-review:' || ${mailboxAgentRevision.id}`)}
             or ${has(mailImportanceAttempt, sql`${group} = 'importance:' || ${mailImportanceAttempt.id}`)}
             or ${has(mailReminderSuggestion, sql`${group} = 'reminder-suggestion:' || ${mailReminderSuggestion.id}`)}
