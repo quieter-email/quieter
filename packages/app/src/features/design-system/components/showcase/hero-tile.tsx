@@ -4,6 +4,7 @@ import { ArrowRight02Icon, Github01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@quieter/ui/button";
 import { useColorMode } from "@quieter/ui/color-mode";
 import { Icon } from "@quieter/ui/icon";
+import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 
 import { CatalogLink } from "../catalog-link";
 
@@ -95,6 +96,21 @@ export const HeroTile = () => {
           </Button>
         </div>
       </div>
+      <IconButtonTooltip label="Shader lab">
+        <a
+          aria-label="Shader lab"
+          className="absolute hidden size-8 items-center justify-center rounded-full text-fg focus-visible:outline-2 focus-visible:outline-ring dark:flex"
+          data-showcase="lab-star"
+          href="https://shaders.quieter.email"
+        >
+          <svg aria-hidden className="size-3.5" viewBox="0 0 16 16">
+            <path
+              d="M8 0c.6 5 2.4 7.4 8 8-5.6.6-7.4 3-8 8-.6-5-2.4-7.4-8-8 5.6-.6 7.4-3 8-8Z"
+              fill="currentColor"
+            />
+          </svg>
+        </a>
+      </IconButtonTooltip>
     </div>
   );
 };

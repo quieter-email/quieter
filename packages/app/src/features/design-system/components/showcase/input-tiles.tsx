@@ -21,7 +21,6 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Pill } from "@quieter/ui/pill";
 import { SettingsCard, SettingsRowLayout } from "@quieter/ui/settings-layout";
-import { SliderField } from "@quieter/ui/slider";
 import { Surface } from "@quieter/ui/surface";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
@@ -328,65 +327,6 @@ export const ColorTile = () => {
         </Pill>
       </div>
       <InlineColorPicker onValueChange={setColor} value={color} />
-    </div>
-  );
-};
-
-type ShapeStyle = CSSProperties & {
-  "--shape-angle": string;
-  "--shape-radius": string;
-  "--shape-size": string;
-};
-
-export const SlidersTile = () => {
-  const [radius, setRadius] = useState(32);
-  const [size, setSize] = useState(72);
-  const [angle, setAngle] = useState(12);
-  const style: ShapeStyle = {
-    "--shape-angle": `${angle}deg`,
-    "--shape-radius": `${radius}%`,
-    "--shape-size": `${size}px`,
-  };
-
-  return (
-    <div className="flex w-full max-w-64 flex-col gap-5">
-      <div className="flex h-24 items-center justify-center">
-        <div
-          aria-hidden
-          data-showcase="shape"
-          className="size-(--shape-size) rotate-(--shape-angle) rounded-(--shape-radius) shadow-lg"
-          style={style}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <SliderField
-          defaultValue={32}
-          label="Radius"
-          max={50}
-          min={0}
-          onValueChange={setRadius}
-          step={1}
-          value={radius}
-        />
-        <SliderField
-          defaultValue={72}
-          label="Size"
-          max={88}
-          min={32}
-          onValueChange={setSize}
-          step={1}
-          value={size}
-        />
-        <SliderField
-          defaultValue={12}
-          label="Angle"
-          max={90}
-          min={0}
-          onValueChange={setAngle}
-          step={1}
-          value={angle}
-        />
-      </div>
     </div>
   );
 };

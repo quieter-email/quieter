@@ -13,11 +13,29 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
+import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 
-import "@quieter/app/styles.css";
-import "@quieter/app/product-theme.css";
-import "@quieter/ui/fonts-swap.css";
+import "./styles.css";
+
+const CommandsLight = lazy(
+  async () =>
+    await import("./light-tiles").then(({ CommandsLight: Component }) => ({
+      default: Component,
+    }))
+);
+const HeadlineTile = lazy(
+  async () =>
+    await import("./light-tiles").then(({ HeadlineTile: Component }) => ({
+      default: Component,
+    }))
+);
+const LightFieldTile = lazy(
+  async () =>
+    await import("./light-tiles").then(({ LightFieldTile: Component }) => ({
+      default: Component,
+    }))
+);
 
 const rootRoute = createRootRoute();
 const showcaseRoute = createRoute({
@@ -29,7 +47,27 @@ const showcaseRoute = createRoute({
       throw redirect({ hash, replace: true, to: "/components" });
     }
   },
-  component: UiShowcase,
+  component: () => (
+    <UiShowcase
+      light={{
+        commands: (
+          <Suspense fallback={null}>
+            <CommandsLight />
+          </Suspense>
+        ),
+        headline: (
+          <Suspense fallback={null}>
+            <HeadlineTile />
+          </Suspense>
+        ),
+        playground: (
+          <Suspense fallback={null}>
+            <LightFieldTile />
+          </Suspense>
+        ),
+      }}
+    />
+  ),
   getParentRoute: () => rootRoute,
   path: "/",
 });

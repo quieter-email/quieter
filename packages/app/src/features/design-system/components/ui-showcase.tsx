@@ -8,10 +8,7 @@ import { CATALOG_SECTIONS } from "../domain/showcase-catalog";
 import type { CatalogSectionId } from "../domain/showcase-catalog";
 import { CatalogLink } from "./catalog-link";
 import { CatalogShell } from "./catalog-shell";
-import {
-  ActivityChartShowcase,
-  CompositionChartShowcase,
-} from "./sections/data-sections";
+import { ActivityChartShowcase } from "./sections/data-sections";
 import { ReminderStackShowcase } from "./sections/mail-sections";
 import { CommandMenuShowcase } from "./sections/navigation-sections";
 import {
@@ -29,7 +26,6 @@ import {
   ColorTile,
   DictationTile,
   SettingsTile,
-  SlidersTile,
   ThemesTile,
 } from "./showcase/input-tiles";
 import { InboxTile, LabelsTile, ScheduleTile } from "./showcase/mail-tiles";
@@ -38,6 +34,8 @@ import { ThreadRailExample } from "./thread-rail-showcase";
 import "./showcase/showcase.css";
 
 type Tile = {
+  /** Replaces the panel color behind the content. */
+  backdrop?: ReactNode;
   /** Fills the tile edge to edge instead of centering inside its padding. */
   bleed?: boolean;
   content: ReactNode;
@@ -51,13 +49,20 @@ type Tile = {
 type TileStyle = CSSProperties & { "--tile-index"?: number };
 
 const spans = {
+  finale: "h-128 @2xl:col-span-2 @2xl:row-span-2 @2xl:h-auto @5xl:col-span-4",
   large: "@2xl:col-span-2 @2xl:row-span-2",
   schedule: "h-128 @2xl:col-span-2 @2xl:row-span-2 @2xl:h-auto @5xl:col-span-3",
   tall: "@2xl:row-span-2",
   wide: "@2xl:col-span-2",
 } as const;
 
-const tiles: Tile[] = [
+/** The site supplies these, because the landing package builds on this one. */
+export type LightTiles = Record<
+  "commands" | "headline" | "playground",
+  ReactNode
+>;
+
+const createTiles = (light: LightTiles): Tile[] => [
   {
     bleed: true,
     content: <HeroTile />,
@@ -100,6 +105,13 @@ const tiles: Tile[] = [
     span: "wide",
   },
   {
+    bleed: true,
+    content: light.headline,
+    id: "headline",
+    label: "Landing headline",
+    span: "wide",
+  },
+  {
     content: <NotificationsTile />,
     id: "notifications",
     label: "Notifications",
@@ -109,15 +121,15 @@ const tiles: Tile[] = [
   { content: <ToolbarTile />, id: "toolbar", label: "Toolbar" },
   { content: <ColorTile />, id: "color", label: "Color", span: "tall" },
   {
+    backdrop: light.commands,
     content: (
-      <div className="w-full max-w-md">
+      <div className="relative w-full max-w-md">
         <CommandMenuShowcase />
       </div>
     ),
     id: "commands",
     label: "Commands",
     span: "large",
-    wash: true,
   },
   { content: <LabelsTile />, id: "labels", label: "Labels" },
   {
@@ -126,15 +138,6 @@ const tiles: Tile[] = [
     label: "Thread",
     span: "wide",
   },
-  {
-    bleed: true,
-    content: <ScheduleTile />,
-    id: "schedule",
-    label: "Schedule",
-    span: "schedule",
-  },
-  { content: <ShortcutsTile />, id: "shortcuts", label: "Shortcuts" },
-  { content: <SlidersTile />, id: "sliders", label: "Sliders" },
   {
     content: (
       <div className="w-full max-w-xl">
@@ -145,15 +148,21 @@ const tiles: Tile[] = [
     label: "Activity",
     span: "wide",
   },
+  {
+    bleed: true,
+    content: <ScheduleTile />,
+    id: "schedule",
+    label: "Schedule",
+    span: "schedule",
+  },
+  { content: <ShortcutsTile />, id: "shortcuts", label: "Shortcuts" },
   { content: <DialogTile />, id: "dialog", label: "Dialog", wash: true },
   {
-    content: (
-      <div className="w-full max-w-72">
-        <CompositionChartShowcase />
-      </div>
-    ),
-    id: "plans",
-    label: "Plans",
+    bleed: true,
+    content: light.playground,
+    id: "light-field",
+    label: "Light field",
+    span: "finale",
   },
 ];
 
@@ -177,7 +186,7 @@ const highlights: readonly CatalogSectionId[] = [
   "settings-layouts",
 ];
 
-export const UiShowcase = () => (
+export const UiShowcase = ({ light }: { light: LightTiles }) => (
   <CatalogShell
     renderNavigation={(close) => (
       <nav
@@ -203,9 +212,17 @@ export const UiShowcase = () => (
     <div data-showcase="page" className="absolute inset-0 overflow-y-auto">
       <div className="@container p-2 lg:ps-0">
         <div className="grid grid-flow-dense gap-2 @2xl:auto-rows-(--showcase-row) @2xl:grid-cols-2 @5xl:grid-cols-4">
-          {tiles.map(
+          {createTiles(light).map(
             (
-              { bleed = false, content, id, label, span, wash = false },
+              {
+                backdrop,
+                bleed = false,
+                content,
+                id,
+                label,
+                span,
+                wash = false,
+              },
               index
             ) => (
               <section
@@ -219,6 +236,7 @@ export const UiShowcase = () => (
                 key={id}
                 style={{ "--tile-index": Math.min(index, 12) } as TileStyle}
               >
+                {backdrop}
                 {content}
               </section>
             )

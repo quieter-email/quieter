@@ -4,14 +4,11 @@ import {
   Cancel01Icon,
   DashboardSquare01Icon,
   Layers01Icon,
-  Moon02Icon,
-  Sun03Icon,
 } from "@hugeicons/core-free-icons";
 import { MobileHeader } from "@quieter/app/components/mobile-header";
 import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { Brand } from "@quieter/ui/brand";
 import { Button } from "@quieter/ui/button";
-import { useColorMode } from "@quieter/ui/color-mode";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Text } from "@quieter/ui/text";
@@ -42,9 +39,7 @@ export const CatalogShell = ({
   renderNavigation: (close?: () => void) => ReactNode;
   page: (typeof pages)[number]["id"];
 }) => {
-  const { colorMode, setColorMode } = useColorMode();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const nextMode = colorMode === "dark" ? "light" : "dark";
 
   return (
     <div className="pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 overflow-hidden text-fg lg:p-0">
@@ -91,19 +86,7 @@ export const CatalogShell = ({
               ))}
             </nav>
             {renderNavigation(close)}
-            <div className="flex items-center gap-2 px-5 pt-3 pb-5">
-              <IconButtonTooltip label={`Switch to ${nextMode} mode`}>
-                <Button
-                  aria-label={`Switch to ${nextMode} mode`}
-                  onClick={() => {
-                    setColorMode(nextMode);
-                  }}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  <Icon icon={colorMode === "dark" ? Sun03Icon : Moon02Icon} />
-                </Button>
-              </IconButtonTooltip>
+            <div className="px-4 pt-3 pb-4">
               <ThemePicker />
             </div>
           </div>
