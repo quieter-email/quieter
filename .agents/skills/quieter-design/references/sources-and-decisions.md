@@ -27,7 +27,7 @@ Paths below are relative to the Quieter repository, not this skill directory. Lo
 | Class merging and registered text scale | `packages/ui/src/lib/cn.ts` |
 | Public component export names | `packages/ui/package.json` |
 | Shared appearance | `packages/ui/src/components/ui/` |
-| Live gallery and real compositions | `packages/app/src/features/design-system/components/design-system-showcase.tsx` |
+| Live gallery and real compositions | `packages/app/src/features/design-system/components/catalog-sections.tsx` |
 | Product settings adapter and anchors | `packages/app/src/features/settings/components/settings-layout.tsx` |
 | Mail layout preference | `packages/app/src/features/settings/domain/mail-layout-setting.ts` |
 | Mail list, virtualizer, states | `packages/app/src/features/message-list/` |

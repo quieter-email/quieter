@@ -158,7 +158,7 @@ export const buttonVariants = cva(
         // follows aria-pressed so callers only pass the state.
         option:
           "bg-transparent text-muted-fg hover:bg-muted hover:text-fg active:scale-100 aria-pressed:bg-selection aria-pressed:text-fg aria-pressed:shadow-sm",
-        outline: "border-border bg-control text-fg hover:bg-control-hover",
+        outline: "border-fg/15 bg-transparent text-fg hover:bg-control-hover",
         // Full-width result row, e.g. settings search. The active look
         // follows data-active so callers only pass the state.
         result:

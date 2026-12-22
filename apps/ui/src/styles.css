@@ -1,0 +1,29 @@
+@import "@quieter/app/styles.css";
+@import "@quieter/app/product-theme.css";
+@import "@quieter/ui/fonts-swap.css";
+@source "./**/*.{ts,tsx}";
+@source "../../../packages/landing/src/**/*.{ts,tsx}";
+
+/* The landing page's hero type, sized to its tile. */
+[data-light="headline"] {
+  font-size: clamp(1.875rem, 9.5cqw, 3.5rem);
+  letter-spacing: -0.05em;
+  line-height: 1.06;
+}
+
+/* The shader comes into focus over its still gradient. */
+[data-light="field"] > canvas {
+  filter: blur(2.5rem);
+  opacity: 0;
+}
+[data-light="field"] > canvas[data-ready] {
+  filter: none;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-light="field"] > canvas[data-ready] {
+    transition:
+      filter 3s ease-in-out,
+      opacity 3s ease-in-out;
+  }
+}

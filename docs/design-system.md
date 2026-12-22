@@ -1,6 +1,6 @@
 # Design system
 
-The product uses `@quieter/ui` for reusable appearance and app components for domain behavior. [Quieter UI](https://ui.quieter.email) is the public component catalog. It runs the same sample-data examples as `/design-system` in the app.
+The product uses `@quieter/ui` for reusable appearance and app components for domain behavior. [quieter ui](https://ui.quieter.email) is the public showcase. Its home page is a curated grid of live components, listed in `ui-showcase.tsx`. `/components` is the full catalog and runs the same sample-data examples as `/design-system` in the app. Add new shared components to the catalog. Add a tile to the home page only when the component looks good on its own.
 
 To run the public catalog locally, use `vp run @quieter/ui-catalog#dev` and open the URL Vite prints. It requires no development secrets or connected mailbox. To build the static site locally, run `vp run @quieter/env#build`, `vp run @quieter/observability#build`, and `vp run @quieter/ui-catalog#build`.
 
@@ -31,7 +31,7 @@ Check the result in grayscale. A reader should still be able to find the active 
 | Tailwind class merging | `packages/ui/src/lib/cn.ts` |
 | Component implementations | `packages/ui/src/components/ui/` |
 | Public component imports | `packages/ui/package.json` exports |
-| Working compositions | `packages/app/src/features/design-system/components/design-system-showcase.tsx` |
+| Working compositions | `packages/app/src/features/design-system/components/catalog-sections.tsx` |
 | Settings anchors and domain wrappers | `packages/app/src/features/settings/components/settings-layout.tsx` |
 | Motion orchestration | `packages/app/src/features/motion/` |
 
@@ -65,6 +65,7 @@ Before changing a UI, read the relevant component and its closest existing calle
 | Composer | `composer-chrome` components, including `ComposerActionBar` for reply actions |
 | Tokenized editor | `TokenField` |
 | Menu, tooltip, popover | Shared menu, tooltip, popover components |
+| Tooltip across neighboring chart marks or rows | `SharedTooltip` with one `SharedTooltipTrigger` per mark, so the open popup moves instead of reopening |
 
 Settings feature code imports its local `settings-layout` adapter when it needs anchored rows or sections. The adapter re-exports shared components and adds search-anchor behavior; it does not define another visual system.
 

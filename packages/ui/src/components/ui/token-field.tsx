@@ -1,7 +1,14 @@
 "use client";
 
 import type { ClipboardEvent, KeyboardEvent, Ref, SyntheticEvent } from "react";
-import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 
 import { cn } from "../../lib/cn";
 import {
@@ -65,6 +72,37 @@ const getTokenClassName = (token: TokenFieldToken) =>
     // Tighter than a standalone pill: this one sits inline in a line of text.
     "mx-px max-w-full px-2 py-0.5 align-middle select-none"
   );
+
+/** Text that was written in a `TokenField`, with its tokens still as pills. */
+export const TokenText = ({
+  tokens,
+  value,
+}: {
+  tokens: TokenFieldToken[];
+  value: string;
+}) => {
+  let offset = 0;
+  return parseTokenFieldSegments(value, tokens).map((segment) => {
+    const key = offset;
+    offset += segment.text.length;
+    if (segment.type === "text") {
+      return <Fragment key={key}>{segment.text}</Fragment>;
+    }
+    const { token } = segment;
+    return (
+      <span className={cn(getTokenClassName(token), "select-auto")} key={key}>
+        {token.iconSrc !== undefined && (
+          <img
+            alt=""
+            className={cn("shrink-0", token.iconClassName ?? "size-3.5")}
+            src={token.iconSrc}
+          />
+        )}
+        <span className="truncate">{token.label}</span>
+      </span>
+    );
+  });
+};
 
 const getTokenSignature = (tokens: TokenFieldToken[]) =>
   JSON.stringify(
