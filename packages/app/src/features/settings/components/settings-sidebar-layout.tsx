@@ -5,7 +5,7 @@ export const SETTINGS_PERSONAL_NAV = [
   { tab: "billing", title: "Billing" },
   { tab: "overview", title: "Preferences" },
   { tab: "appearance", title: "Appearance" },
-  { tab: "ai", title: "Memories" },
+  { tab: "ai", title: "AI and memories" },
   { tab: "connectors", title: "Connected apps" },
 ] as const;
 

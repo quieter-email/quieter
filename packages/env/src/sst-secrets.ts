@@ -26,6 +26,7 @@ export const activeSstSecretNames = {
   NOTION_CLIENT_ID: "NotionClientId",
   NOTION_CLIENT_SECRET: "NotionClientSecret",
   OPENROUTER_API_KEY: "OpenrouterApiKey",
+  OPENROUTER_STRICT_API_KEY: "OpenrouterStrictApiKey",
   POLAR_ACCESS_TOKEN: "PolarAccessToken",
   POLAR_WEBHOOK_SECRET: "PolarWebhookSecret",
   QUIETER_BACKGROUND_MODEL: "QuieterBackgroundModel",

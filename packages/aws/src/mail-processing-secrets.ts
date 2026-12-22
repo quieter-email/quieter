@@ -8,6 +8,7 @@ export const configureMailProcessingSecrets = () => {
     GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT:
       Resource.GmailTokenEncryptionKeyCurrent.value,
     OPENROUTER_API_KEY: Resource.OpenrouterApiKey.value,
+    OPENROUTER_STRICT_API_KEY: Resource.OpenrouterStrictApiKey.value,
     POLAR_ACCESS_TOKEN: Resource.PolarAccessToken.value,
     QUIETER_BACKGROUND_MODEL: Resource.QuieterBackgroundModel.value,
   });

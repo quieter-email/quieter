@@ -87,7 +87,16 @@ Local development requires only the values needed by the paths you exercise. Imp
 - Polar: checkout and subscription flows
 - PostHog, Sentry, and logo.dev: optional integrations
 
-Interactive chat uses concrete model IDs in `chat-models.ts` so each label matches the version it selects. Check OpenRouter's text and tool-calling endpoints for zero data retention before adding a model to the picker. `QuieterChatModel` chooses the Auto model. Older model IDs and family aliases resolve to their corresponding picker choices. Existing Gemini Flash and Flash Lite chat selections resolve to Gemini 4 Hydrogen. Flash Lite remains the default for background tasks.
+### AI provider privacy
+
+Use two distinct budget-limited OpenRouter development keys. Disable prompt logging, model training and publication on both. Never reuse either key in production.
+
+- `OpenrouterApiKey` (`OPENROUTER_API_KEY`) allows retention only for abuse prevention. Allow Safety Retention for routes that support it. Do not enforce ZDR globally on this key. Quieter requests `zdr: true` and `data_collection: "deny"` except for Claude Opus 5.6 and Fable 5.2. Those releases require [Anthropic's safety monitoring](https://support.claude.com/en/articles/15425695-covered-models). They use only Anthropic, deny data collection and disable fallback.
+- `OpenrouterStrictApiKey` (`OPENROUTER_STRICT_API_KEY`) must have an [OpenRouter guardrail](https://openrouter.ai/docs/guides/routing/provider-selection) that enforces **ZDR only** for every model group. Disable Safety Retention for every group, including Google, OpenAI and Other. Use only provider accounts with matching policies. The request flag alone permits safety retention. A missing or duplicate key blocks strict requests.
+
+Before release, apply the additive migration and provision the strict SST secret. Verify the guardrail with synthetic prompts. A strict request for a model with only safety-retention endpoints must fail, and a model with an eligible endpoint must succeed. In Settings under AI and memories, turn off Allow safety retention. Check both the picker and `/model`. They use active tool-capable [endpoints](https://openrouter.ai/api/v1/endpoints/zdr) with `safety_retention: false`. Auto and saved selections that no longer qualify use an eligible model. The guardrail applies even during catalog changes and to background requests.
+
+Interactive chat uses concrete model IDs in `chat-models.ts`. `QuieterChatModel` chooses Auto. Older IDs and family aliases resolve to their corresponding picker choices. Gemini Helium is the default for chat. Existing Gemini 4 Hydrogen, Flash and Flash Lite chat selections resolve to Helium. Flash Lite remains the configured default for background tasks.
 
 If an existing chat or background secret names a retired model, Quieter uses the corresponding default until the secret is updated. Chat requests from older tabs use Auto when they reference a retired model.
 
@@ -383,7 +392,7 @@ Gmail local observation continues to use a separate development subscription and
 
 ## Transcription format verification
 
-Chat and compose share recording preparation. The configured `microsoft/mai-transcribe-1.5` endpoint accepted WAV, MP3, FLAC, and Ogg in a September 7, 2026 development probe. It returned HTTP 400 for WebM, M4A, and AAC, so those formats are decoded and sent as PCM WAV. Keep this conversion until a replacement model accepts the browser output. The probe used synthetic speech and the budget-limited development key, with $0.0024 reported usage across successful requests. Recordings are base64-encoded once, after preparation; size and duration limits apply to both composers.
+Chat and compose share recording preparation. Dictation uses `microsoft/mai-transcribe-2.5`. The previous 1.5 endpoint no longer accepts requests with private routing. The browser converts unsupported formats to WAV before upload.
 
 ## Exercise the transactional Mail API locally
 

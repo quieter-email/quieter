@@ -92,6 +92,7 @@ export const orpcActions = {
     ],
     updateLearningGuidance: ["write", "Update instructions for AI learning."],
     updatePersonalization: ["write", "Update AI personalization settings."],
+    updatePrivacy: "internal",
   },
   billing: {
     assistantAccess: "internal",

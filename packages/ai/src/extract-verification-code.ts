@@ -1,5 +1,4 @@
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
-import { serverEnv } from "@quieter/env/server";
 import { APICallError } from "ai";
 import { z } from "zod";
 
@@ -12,6 +11,7 @@ import type { AiUsageReport } from "./chat-usage";
 import type { AutomationMailMessage } from "./classify-gmail-message";
 import { VERIFICATION_CODE_MODEL } from "./mail-models";
 import { AI_PROMPT_SECURITY_POLICY } from "./prompt-security";
+import { getInferenceKey } from "./provider-privacy";
 
 export { VERIFICATION_CODE_MODEL } from "./mail-models";
 
@@ -97,10 +97,7 @@ export const extractMailVerificationCode = async ({
   billing: AiBillingContext;
   onUsage?: (usage: AiUsageReport) => void;
 }): Promise<VerificationCodeCandidate> => {
-  const apiKey = serverEnv.OPENROUTER_API_KEY;
-  if (!apiKey) {
-    throw new Error("AI features are temporarily unavailable.");
-  }
+  const apiKey = getInferenceKey(billing);
   const requestBudget = await getMailAiRequestBudget(
     billing,
     VERIFICATION_CODE_MODEL

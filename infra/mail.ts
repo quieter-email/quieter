@@ -348,6 +348,7 @@ export const createMailResources = async (
             "GMAIL_TOKEN_ENCRYPTION_KEY",
             "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
             "OPENROUTER_API_KEY",
+            "OPENROUTER_STRICT_API_KEY",
             "POLAR_ACCESS_TOKEN",
             "QUIETER_BACKGROUND_MODEL",
           ] as const
@@ -383,6 +384,7 @@ export const createMailResources = async (
           "GMAIL_TOKEN_ENCRYPTION_KEY",
           "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
           "OPENROUTER_API_KEY",
+          "OPENROUTER_STRICT_API_KEY",
           "POLAR_ACCESS_TOKEN",
           "QUIETER_BACKGROUND_MODEL",
         ] as const
