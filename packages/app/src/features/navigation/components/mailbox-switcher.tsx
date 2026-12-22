@@ -17,6 +17,7 @@ import {
   appEaseOut,
   appMotionDuration,
 } from "@quieter/app/features/motion/app-motion";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import {
@@ -546,9 +547,7 @@ export const MailboxSwitcherDropdown = ({
     );
   const loadingEmpty = isLoading && mailboxes.length === 0;
   const selectionLabel = allInboxesActive ? "All inboxes" : primaryLabel;
-  const selectionDescription = allInboxesActive
-    ? "Your selected inboxes, together"
-    : secondaryLabel;
+  const selectionDescription = allInboxesActive ? null : secondaryLabel;
   const currentLabel = loadingEmpty
     ? (accountLabel ?? "Mailboxes")
     : selectionLabel;
@@ -770,7 +769,7 @@ export const MailboxSwitcherDropdown = ({
     >
       <span className="sr-only">
         Switch mailbox, {currentLabel}
-        {!rail && `, ${currentSecondaryLabel}`}
+        {!rail && currentSecondaryLabel && `, ${currentSecondaryLabel}`}
       </span>
       <AnimatePresence initial={false} mode="popLayout">
         {rail ? (
@@ -801,9 +800,15 @@ export const MailboxSwitcherDropdown = ({
               </p>
               <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
             </div>
-            <p className="mt-1 truncate text-caption text-muted-fg">
-              {currentSecondaryLabel}
-            </p>
+            <AnimatePresence initial={false}>
+              {currentSecondaryLabel && (
+                <MailLayoutRegion>
+                  <p className="truncate pt-1 text-caption text-muted-fg">
+                    {currentSecondaryLabel}
+                  </p>
+                </MailLayoutRegion>
+              )}
+            </AnimatePresence>
           </m.div>
         )}
       </AnimatePresence>
