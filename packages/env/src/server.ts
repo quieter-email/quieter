@@ -110,8 +110,16 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_MAIL_API_URL: runtimeEnv.QUIETER_MAIL_API_URL,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED:
         runtimeEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED,
+      QUIETER_PERSONAL_BUILD_ID: runtimeEnv.QUIETER_PERSONAL_BUILD_ID,
+      QUIETER_PERSONAL_GMAIL_SUBJECT: runtimeEnv.QUIETER_PERSONAL_GMAIL_SUBJECT,
       QUIETER_PREVIEW_PERSONAS_ENABLED:
         runtimeEnv.QUIETER_PREVIEW_PERSONAS_ENABLED,
+      QUIETER_STAGING_CONNECTOR_ACCOUNTS:
+        runtimeEnv.QUIETER_STAGING_CONNECTOR_ACCOUNTS,
+      QUIETER_STAGING_DATABASE_HOST: runtimeEnv.QUIETER_STAGING_DATABASE_HOST,
+      QUIETER_STAGING_GMAIL_SUBJECTS: runtimeEnv.QUIETER_STAGING_GMAIL_SUBJECTS,
+      QUIETER_STAGING_RECIPIENTS: runtimeEnv.QUIETER_STAGING_RECIPIENTS,
+      QUIETER_STAGING_WEBHOOK_SHA256: runtimeEnv.QUIETER_STAGING_WEBHOOK_SHA256,
       R2_ACCESS_KEY_ID: runtimeEnv.R2_ACCESS_KEY_ID,
       R2_ACCOUNT_ID: runtimeEnv.R2_ACCOUNT_ID,
       R2_BUCKET: runtimeEnv.R2_BUCKET,
@@ -202,7 +210,9 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_AUTH_MAIL_SENDER: z.email().default("auth@quieter.email"),
       QUIETER_BACKGROUND_MODEL: optionalString,
       QUIETER_CHAT_MODEL: optionalString,
-      QUIETER_DEPLOYMENT_ENV: z.enum(["local", "production"]).default("local"),
+      QUIETER_DEPLOYMENT_ENV: z
+        .enum(["local", "production", "staging"])
+        .default("local"),
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED: optionalBooleanString,
       QUIETER_GMAIL_BACKGROUND_AI_REQUESTS_PER_MINUTE: z.coerce
         .number()
@@ -235,7 +245,14 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_MAIL_API_KEY: optionalString,
       QUIETER_MAIL_API_URL: optionalHttpUrl,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: optionalBooleanString,
+      QUIETER_PERSONAL_BUILD_ID: optionalString,
+      QUIETER_PERSONAL_GMAIL_SUBJECT: optionalString,
       QUIETER_PREVIEW_PERSONAS_ENABLED: optionalBooleanString,
+      QUIETER_STAGING_CONNECTOR_ACCOUNTS: optionalString,
+      QUIETER_STAGING_DATABASE_HOST: optionalString,
+      QUIETER_STAGING_GMAIL_SUBJECTS: optionalString,
+      QUIETER_STAGING_RECIPIENTS: optionalString,
+      QUIETER_STAGING_WEBHOOK_SHA256: optionalString,
       R2_ACCESS_KEY_ID: optionalString,
       R2_ACCOUNT_ID: optionalString,
       R2_BUCKET: optionalString,

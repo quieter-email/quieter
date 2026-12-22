@@ -10,6 +10,7 @@ import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { and, desc, eq, exists, gt, inArray, lte, sql } from "drizzle-orm";
 
+import { hasPublicWebhookTransport } from "../mail-webhooks/staging";
 import { McpEventError } from "./error";
 import { discardExpiredDeliveries, retentionMs } from "./retention";
 import {
@@ -168,11 +169,7 @@ export const deliverMcpEvents = async (
     return { nextWakeAt: null };
   }
   const receive = fixture ?? mcpEventReceiver();
-  if (
-    !receive &&
-    (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" ||
-      globalThis.navigator?.userAgent !== "Cloudflare-Workers")
-  ) {
+  if (!receive && !hasPublicWebhookTransport()) {
     return { nextWakeAt: null };
   }
   for (let sent = 0; sent < 5; sent += 1) {

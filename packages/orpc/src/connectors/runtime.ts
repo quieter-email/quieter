@@ -10,7 +10,10 @@ import {
   encryptGmailCredentialSecret,
 } from "../gmail-credential-crypto";
 import { connectorDisplayNames } from "./contracts";
-import type { ConnectorProvider } from "./contracts";
+import type {
+  ConnectorProvider,
+  GOOGLE_CALENDAR_CONNECTOR_PROVIDER,
+} from "./contracts";
 import {
   ConnectorTokenError,
   oauthProviders,
@@ -290,11 +293,28 @@ const getAuthorizedConnectorToken = async (
   return result;
 };
 
+export const assertStagingConnectorAccount = (
+  provider: ConnectorProvider | typeof GOOGLE_CALENDAR_CONNECTOR_PROVIDER,
+  providerAccountId: string
+) => {
+  if (
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
+    !serverEnv.QUIETER_STAGING_CONNECTOR_ACCOUNTS?.split(",").some(
+      (entry) => entry.trim() === `${provider}:${providerAccountId}`
+    )
+  ) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Choose an approved test account for staging.",
+    });
+  }
+};
+
 export const runAuthorizedConnector = async <Result>(
   input: ConnectorAuthorizationInput,
   run: (accessToken: string, signal?: AbortSignal) => Promise<Result>
 ): Promise<Result> => {
   const connection = await getConnectorConnectionForUser(input);
+  assertStagingConnectorAccount(input.provider, connection.providerAccountId);
   if (input.mutates === true && serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
     const allowed = new Set(
       (serverEnv.QUIETER_LOCAL_CONNECTOR_WRITE_ACCOUNTS ?? "")

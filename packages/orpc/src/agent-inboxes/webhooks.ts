@@ -22,6 +22,10 @@ import {
   decryptGmailCredentialSecret,
   encryptGmailCredentialSecret,
 } from "../gmail-credential-crypto";
+import {
+  hasPublicWebhookTransport,
+  isAllowedWebhookUrl,
+} from "../mail-webhooks/staging";
 import { managedAllMailCondition } from "../managed-mail/messages/visibility";
 import {
   activeCredential,
@@ -46,6 +50,11 @@ const checkedEndpoint = (url: string) => {
   if (!target) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Enter a public HTTPS webhook URL on the default port.",
+    });
+  }
+  if (!isAllowedWebhookUrl(target)) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Choose an approved test webhook for staging.",
     });
   }
   return target;
@@ -400,10 +409,7 @@ export const deliverAgentWebhooks = async (
     receive = fixture;
   } else {
     // Local Workers can reach private networks.
-    if (
-      serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" ||
-      globalThis.navigator?.userAgent !== "Cloudflare-Workers"
-    ) {
+    if (!hasPublicWebhookTransport()) {
       return { nextWakeAt: null };
     }
     receive = fetch;

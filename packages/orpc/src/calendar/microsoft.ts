@@ -25,6 +25,7 @@ import {
   calendarWallTimeToInstant,
 } from "@quieter/calendar/time";
 import { resolveCalendarTimeZone } from "@quieter/calendar/time-zones";
+import { serverEnv } from "@quieter/env/server";
 import { convert } from "html-to-text";
 import { z } from "zod";
 
@@ -288,6 +289,15 @@ const withCalendar = async <T>(
       const calendar = calendarSchema.parse(
         JSON.parse(await readBoundedMicrosoftContent(response, 64 * 1024))
       );
+      if (
+        mutates &&
+        serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
+        !calendar.isDefaultCalendar
+      ) {
+        throw new ORPCError("FORBIDDEN", {
+          message: "Staging can only change the primary test calendar.",
+        });
+      }
       if (mutates && !calendar.canEdit) {
         throw new ORPCError("FORBIDDEN", {
           message:
@@ -784,6 +794,11 @@ export const respondToMicrosoftCalendarEventForUser = async (
       throw new ORPCError("CONFLICT", {
         message:
           "This event changed since you opened it. Refresh your calendar before trying again.",
+      });
+    }
+    if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+      throw new ORPCError("FORBIDDEN", {
+        message: "Staging cannot send invitation responses.",
       });
     }
     if (!toEvent(context, current).permissions.respond) {
