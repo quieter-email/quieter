@@ -57,7 +57,6 @@ import {
   managedMailMessage,
 } from "@quieter/database/schema";
 import type { ChatMessagePart } from "@quieter/database/schema";
-import { serverEnv } from "@quieter/env/server";
 import type { CapturedMailSnapshot } from "@quieter/mail/capture";
 import { mailCategorySchema } from "@quieter/mail/data-plane";
 import { decodeMimeHeaderValue } from "@quieter/mail/message-content";
@@ -920,31 +919,17 @@ type ChatResponseInput = {
 const createAiChatResponseInRequest = async (
   input: ChatResponseInput & {
     deferBackgroundTask?: (task: () => Promise<unknown>) => void;
-    finishBackgroundTasks: () => void;
+    onResponse: (response: Response) => void;
     interruption: { persist?: (error: unknown) => Promise<void> };
+    linearScope: ReturnType<typeof createLinearMcpScope>;
+    responseAbort: AbortController;
+    validated: ValidatedChatRequest;
   }
 ) => {
-  const responseAbort = new AbortController();
-  const exchangeSignal = AbortSignal.any([
-    input.request.signal,
-    responseAbort.signal,
-  ]);
-  const linearScope = createLinearMcpScope(exchangeSignal);
-  let validated: ValidatedChatRequest;
-  try {
-    validated = validateChatRequest(input.body);
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      throw new ChatRequestError(
-        400,
-        resolveChatValidationErrorMessage(error),
-        {
-          cause: error,
-        }
-      );
-    }
-    throw error;
-  }
+  const { linearScope, responseAbort } = input;
+  const exchangeSignal = input.request.signal;
+  exchangeSignal.throwIfAborted();
+  const { validated } = input;
   const { mailboxId, threadId } = validated;
   let accessibleMailbox: Awaited<ReturnType<typeof assertAccessibleMailbox>>;
   try {
@@ -2419,160 +2404,184 @@ const createAiChatResponseInRequest = async (
       })
     ),
   });
+  // The admitted producer owns the pipe. Cancellation must settle the SDK's
+  // onEnd callback before we can release the mailbox or its database client.
+  let demand = Promise.withResolvers<boolean>();
+  let outlet: ReadableStreamDefaultController<UIMessageChunk> | undefined;
+  const stream = new ReadableStream<UIMessageChunk>(
+    {
+      cancel(reason: unknown) {
+        responseAbort.abort(reason);
+      },
+      pull() {
+        demand.resolve(true);
+      },
+      start(controller) {
+        outlet = controller;
+      },
+    },
+    { highWaterMark: 0 }
+  );
+  const stop = () => {
+    demand.resolve(false);
+    outlet?.error(exchangeSignal.reason);
+  };
   let finishChunk: Extract<UIMessageChunk, { type: "finish" }> | undefined;
-  const durableStream = responseStream.pipeThrough(
-    new TransformStream<UIMessageChunk, UIMessageChunk>({
-      flush(controller) {
-        const errorText = persistenceErrorText ?? streamErrorText;
-        if (errorText !== null) {
-          controller.enqueue({
-            errorText,
-            type: "error",
-          });
-        } else if (finishChunk !== undefined) {
-          controller.enqueue(finishChunk);
-        }
-      },
-      transform(chunk, controller) {
-        if (chunk.type === "error") {
-          streamErrorText ??= chunk.errorText;
-          return;
-        }
-        if (chunk.type === "finish") {
-          finishChunk = chunk;
-          return;
-        }
-        controller.enqueue(chunk);
-      },
+  const output = new WritableStream<UIMessageChunk>({
+    async write(chunk) {
+      if (chunk.type === "error") {
+        streamErrorText ??= chunk.errorText;
+        return;
+      }
+      if (chunk.type === "finish") {
+        finishChunk = chunk;
+        return;
+      }
+      // Only time out a stalled consumer. The model and tools have their own timeouts.
+      const timer = setTimeout(() => {
+        responseAbort.abort(
+          new DOMException("Chat response abandoned.", "AbortError")
+        );
+      }, CHAT_MODEL_IDLE_TIMEOUT_MS);
+      const ready = await demand.promise;
+      clearTimeout(timer);
+      if (ready && !exchangeSignal.aborted) {
+        demand = Promise.withResolvers<boolean>();
+        outlet?.enqueue(chunk);
+      }
+    },
+  });
+  input.onResponse(
+    createUIMessageStreamResponse({
+      keepAliveMs: CHAT_STREAM_KEEP_ALIVE_MS,
+      stream,
     })
   );
-
-  const reader = durableStream.getReader();
-  let consumerCancelled = false;
-  return createUIMessageStreamResponse({
-    keepAliveMs: CHAT_STREAM_KEEP_ALIVE_MS,
-    stream: new ReadableStream<UIMessageChunk>({
-      async cancel(reason: unknown) {
-        consumerCancelled = true;
-        responseAbort.abort(reason);
-        try {
-          await reader.cancel(reason);
-        } finally {
-          await linearScope.close();
-          input.finishBackgroundTasks();
-        }
-      },
-      async pull(controller) {
-        try {
-          const next = await reader.read();
-          if (consumerCancelled) {
-            return;
-          }
-          if (next.done) {
-            await linearScope.close();
-            input.finishBackgroundTasks();
-            controller.close();
-          } else {
-            controller.enqueue(next.value);
-          }
-        } catch (error) {
-          if (!consumerCancelled) {
-            await linearScope.close();
-            streamErrorText ??= resolveChatStreamErrorMessage(error);
-            await persistInterruption();
-            input.finishBackgroundTasks();
-            if (!consumerCancelled) {
-              controller.enqueue({ errorText: streamErrorText, type: "error" });
-              controller.close();
-            }
-          }
-        }
-      },
-    }),
-  });
+  exchangeSignal.addEventListener("abort", stop, { once: true });
+  try {
+    await responseStream.pipeTo(output, { signal: exchangeSignal });
+  } catch (error) {
+    if (exchangeSignal.aborted) {
+      stop();
+      return;
+    }
+    streamErrorText ??= resolveChatStreamErrorMessage(error);
+    await persistInterruption();
+  } finally {
+    exchangeSignal.removeEventListener("abort", stop);
+  }
+  if (!exchangeSignal.aborted) {
+    const errorText = persistenceErrorText ?? streamErrorText;
+    if (errorText !== null) {
+      outlet?.enqueue({ errorText, type: "error" });
+    } else if (finishChunk !== undefined) {
+      outlet?.enqueue(finishChunk);
+    }
+    outlet?.close();
+  }
 };
 
 export const createAiChatResponse = async (input: ChatResponseInput) => {
-  const tasks: (() => Promise<unknown>)[] = [];
-  const interruption: { persist?: (error: unknown) => Promise<void> } = {};
-  let finished: PromiseWithResolvers<unknown> | undefined;
-  const finishBackgroundTasks = () => {
-    const pending = tasks.splice(0);
-    if (pending.length === 0) {
-      finished?.resolve(null);
-      return;
-    }
-    const run = async () => {
-      await withRequestDatabaseClient(async () => {
-        for (const task of pending) {
-          await task();
-        }
-      });
-    };
-    const completion = run();
-    input.scheduleBackgroundTask?.(completion);
-    finished?.resolve(completion);
-  };
+  let validated: ValidatedChatRequest;
   try {
-    const start = async () =>
+    validated = validateChatRequest(input.body);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      throw new ChatRequestError(
+        400,
+        resolveChatValidationErrorMessage(error),
+        {
+          cause: error,
+        }
+      );
+    }
+    throw error;
+  }
+  const response = Promise.withResolvers<Response>();
+  let streaming = false;
+  const serve = async () => {
+    const responseAbort = new AbortController();
+    const signal = AbortSignal.any([
+      input.request.signal,
+      responseAbort.signal,
+    ]);
+    const linearScope = createLinearMcpScope(signal);
+    const interruption: { persist?: (error: unknown) => Promise<void> } = {};
+    const deferred: (() => Promise<unknown>)[] = [];
+    const background: Promise<unknown>[] = [];
+    try {
       await createAiChatResponseInRequest({
         ...input,
         deferBackgroundTask:
           input.scheduleBackgroundTask === undefined
             ? undefined
             : (task) => {
-                tasks.push(task);
+                deferred.push(task);
               },
-        finishBackgroundTasks,
         interruption,
+        linearScope,
+        onResponse: (stream) => {
+          streaming = true;
+          response.resolve(stream);
+        },
+        request: { signal },
+        responseAbort,
+        scheduleBackgroundTask:
+          input.scheduleBackgroundTask === undefined
+            ? undefined
+            : (task) => {
+                background.push(Promise.allSettled([task]));
+                input.scheduleBackgroundTask?.(task);
+              },
+        validated,
       });
-    if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
-      return await start();
-    }
-
-    const scope = z
-      .object({ mailboxId: identifierSchema })
-      .safeParse(input.body);
-    if (!scope.success) {
-      return await start();
-    }
-
-    // A Response is available before its tool calls and final model usage settle.
-    const response = Promise.withResolvers<Response>();
-    finished = Promise.withResolvers<unknown>();
-    const serve = async () => {
-      let streaming = false;
-      try {
-        await withProductionMailboxOperation(
-          scope.data.mailboxId,
-          async () => {
-            const stream = await start();
-            streaming = true;
-            response.resolve(stream);
-            await finished?.promise;
-          },
-          input.userId
-        );
-      } catch (error) {
-        if (streaming) {
-          reportError(error, { operation: "chat:mailbox-admission" });
-        } else {
-          response.reject(error);
+    } catch (error) {
+      responseAbort.abort(error);
+      await interruption.persist?.(error);
+      throw error;
+    } finally {
+      await linearScope.close();
+      for (const task of deferred) {
+        try {
+          await task();
+        } catch (error) {
+          reportError(error, { operation: "chat:deferred-task" });
         }
       }
-    };
-    const pending = serve();
-    input.scheduleBackgroundTask?.(pending);
-    return await response.promise;
-  } catch (error) {
-    await interruption.persist?.(error);
-    finishBackgroundTasks();
-    const expected = findExpectedChatError(error);
-    if (expected !== null && !(error instanceof ChatRequestError)) {
-      throw new ChatRequestError(expected.status, expected.message, {
-        cause: error,
-      });
+      while (background.length > 0) {
+        await Promise.all(background.splice(0));
+      }
     }
-    throw error;
-  }
+  };
+
+  const run = async () => {
+    try {
+      await withRequestDatabaseClient(
+        async () => {
+          await withProductionMailboxOperation(
+            validated.mailboxId,
+            serve,
+            input.userId
+          );
+        },
+        { independent: true }
+      );
+    } catch (error) {
+      if (streaming) {
+        reportError(error, { operation: "chat:mailbox-admission" });
+        return;
+      }
+      const expected = findExpectedChatError(error);
+      response.reject(
+        expected !== null && !(error instanceof ChatRequestError)
+          ? new ChatRequestError(expected.status, expected.message, {
+              cause: error,
+            })
+          : error
+      );
+    }
+  };
+  const pending = run();
+  input.scheduleBackgroundTask?.(pending);
+  return await response.promise;
 };

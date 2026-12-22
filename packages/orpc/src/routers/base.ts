@@ -57,6 +57,8 @@ export const setupProcedure = base.use(async ({ context, errors, next }) => {
 });
 
 const independentMailboxProcedures = new Set([
+  // The response producer holds its own admission until stream cleanup settles.
+  "chat.reply",
   "mail.personalGmailStatus",
   "mail.switchPersonalGmail",
   "mail.personalInboxCompose",
