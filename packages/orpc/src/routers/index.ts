@@ -121,6 +121,12 @@ export const appRouter = {
         default: searchRouter,
       }))
   ),
+  session: lazy(
+    async () =>
+      await import("./session").then(({ sessionRouter }) => ({
+        default: sessionRouter,
+      }))
+  ),
 };
 
 export type AppRouter = typeof appRouter;

@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     "./compatibility-date": "./src/compatibility-date.ts",
-    "./gmail-processing-config": "./src/gmail-processing-config.ts"
+    "./gmail-processing-config": "./src/gmail-processing-config.ts",
+    "./web-release-archive": "./src/web-release-archive.ts"
   },
   "scripts": {
     "dev": "wrangler dev --config wrangler.local.jsonc --config wrangler.processing.local.jsonc --config wrangler.maintenance.local.jsonc --persist-to ../../.wrangler/state",

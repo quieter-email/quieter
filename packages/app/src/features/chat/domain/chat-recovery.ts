@@ -100,6 +100,13 @@ const saveJournal = (
   }
 };
 
+export const flushChatRecovery = () => {
+  for (const [sessionId, journal] of unsavedJournals) {
+    saveJournal(sessionId, journal);
+  }
+  return unsavedJournals.size === 0;
+};
+
 export const loadChatQueues = (sessionId: string | undefined): ChatQueues =>
   new Map(
     Object.entries(readJournal(sessionId).queues).map(([key, items]) => [

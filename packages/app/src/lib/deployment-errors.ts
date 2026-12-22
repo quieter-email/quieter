@@ -1,7 +1,10 @@
 const assetLoadErrorPattern =
   /^(?:Failed to fetch dynamically imported module:|error loading dynamically imported module:|Importing a module script failed\.?$|Unable to preload CSS for )/iu;
 
-export const isDeploymentAssetError = (error: unknown): boolean => {
+const matchesDeploymentError = (
+  error: unknown,
+  matches: (candidate: { code?: unknown; message?: unknown }) => boolean
+): boolean => {
   let current = error;
   const visited = new Set<unknown>();
 
@@ -11,11 +14,7 @@ export const isDeploymentAssetError = (error: unknown): boolean => {
     !visited.has(current)
   ) {
     visited.add(current);
-    if (
-      "message" in current &&
-      typeof current.message === "string" &&
-      assetLoadErrorPattern.test(current.message)
-    ) {
+    if (matches(current)) {
       return true;
     }
     current = "cause" in current ? current.cause : undefined;
@@ -23,3 +22,13 @@ export const isDeploymentAssetError = (error: unknown): boolean => {
 
   return false;
 };
+
+export const isDeploymentAssetError = (error: unknown) =>
+  matchesDeploymentError(
+    error,
+    ({ message }) =>
+      typeof message === "string" && assetLoadErrorPattern.test(message)
+  );
+
+export const isDeploymentRetiredError = (error: unknown) =>
+  matchesDeploymentError(error, ({ code }) => code === "DEPLOYMENT_RETIRED");

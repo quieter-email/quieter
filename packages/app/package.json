@@ -310,6 +310,7 @@
     "./lib/demo-mail/label-automation": "./src/lib/demo-mail/label-automation.ts",
     "./lib/demo-mail/queries": "./src/lib/demo-mail/queries.ts",
     "./lib/deployment-errors": "./src/lib/deployment-errors.ts",
+    "./lib/deployment-reload": "./src/lib/deployment-reload.ts",
     "./lib/document-head": "./src/lib/document-head.ts",
     "./lib/public-home-markdown": "./src/lib/public-home-markdown.ts",
     "./lib/draft-recovery-journal": "./src/lib/draft-recovery-journal.ts",

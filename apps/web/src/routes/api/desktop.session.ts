@@ -4,8 +4,8 @@ export const Route = createFileRoute("/api/desktop/session")({
   server: {
     handlers: {
       GET: async ({ request }): Promise<Response> => {
-        const { getSessionUserForRequest } = await import("#/lib/auth.server");
-        return Response.json(await getSessionUserForRequest(request), {
+        const { getSessionUser } = await import("@quieter/orpc/session");
+        return Response.json(await getSessionUser(request.headers), {
           headers: { "cache-control": "no-store" },
         });
       },

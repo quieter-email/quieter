@@ -60,7 +60,9 @@ export const useDraftRecovery = ({
     }
   };
 
-  const persistCheckpoint = async (verify = false) => {
+  const persistCheckpoint = async (
+    mode: "background" | "keep" | "reload" = "background"
+  ) => {
     if (
       !enabled ||
       completed.current ||
@@ -88,11 +90,11 @@ export const useDraftRecovery = ({
           checkpointed.current = false;
           await recovery.remove(identity);
         }
-        return false;
+        return mode === "reload";
       }
       if (!hasComposeDraftContent(draft) && !draft.draftId) {
         await recovery.remove(identity);
-        return false;
+        return mode === "reload";
       }
       const payload = JSON.stringify(draft);
       checkpointed.current = true;
@@ -102,7 +104,7 @@ export const useDraftRecovery = ({
         payload,
         updatedAt: Date.now(),
       });
-      if (!verify) {
+      if (mode === "background") {
         return true;
       }
       const records = await recovery.list(identity);
@@ -110,7 +112,13 @@ export const useDraftRecovery = ({
         (record) =>
           record.localId === identity.localId &&
           record.editorId === identity.editorId &&
-          record.payload === payload
+          record.payload === payload &&
+          (mode !== "reload" ||
+            [...draft.attachments, ...draft.inlineImages].every(
+              (asset) =>
+                asset.gmailAttachmentId !== undefined ||
+                record.files?.[asset.id] !== undefined
+            ))
       );
     } catch (error) {
       reportCheckpointError(error);
@@ -192,7 +200,7 @@ export const useDraftRecovery = ({
         completed.current = true;
       }
     },
-    keepLocally: async () => await persistCheckpoint(true),
+    keepLocally: async () => await persistCheckpoint("keep"),
     markSaved: async (draft: ComposeDraftState, isCurrent: () => boolean) => {
       if (checkpointed.current || draft.recoveryEditorId !== undefined) {
         checkpointed.current = false;
@@ -200,6 +208,7 @@ export const useDraftRecovery = ({
         await removeCheckpoints(draft, isCurrent);
       }
     },
+    prepareForReload: async () => await persistCheckpoint("reload"),
     preserveCopy: async (
       draft: ComposeDraftState,
       identity: { editorId: string; localId: string }

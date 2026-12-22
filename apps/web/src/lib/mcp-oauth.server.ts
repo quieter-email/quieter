@@ -4,8 +4,7 @@ import {
   resumeMcpAuthorization,
 } from "@quieter/auth/mcp-oauth";
 import { getSessionWithOrganization } from "@quieter/auth/session";
-
-import { getSessionUserForRequest } from "./auth.server";
+import { getSessionUser } from "@quieter/orpc/session";
 
 export const getMcpLoginForRequest = async (
   request: Request,
@@ -38,7 +37,7 @@ export const getMcpConsentForRequest = async (
   request: Request,
   authorizationRequest: string
 ) => {
-  const user = await getSessionUserForRequest(request);
+  const user = await getSessionUser(request.headers);
   return {
     consent:
       user === null || user.needsOnboarding

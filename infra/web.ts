@@ -363,6 +363,11 @@ export const createWeb = (
                     ? []
                     : [
                         {
+                          bucketName: nativeWeb.assetBucket,
+                          name: "WebReleaseAssets",
+                          type: "r2_bucket" as const,
+                        },
+                        {
                           name: "WebApp",
                           service: nativeWeb.scriptName,
                           type: "service" as const,

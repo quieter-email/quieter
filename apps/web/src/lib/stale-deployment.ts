@@ -4,98 +4,89 @@ import {
   DEPLOYMENT_RELOAD_HEADER,
   DEPLOYMENT_STATUS_PATH,
   deploymentStatusSchema,
+  WEB_API_VERSION,
+  WEB_API_VERSION_HEADER,
 } from "@quieter/env/deployment";
 import { useSyncExternalStore } from "react";
 
-type DeploymentUpdateStatus = "current" | "available" | "required";
-type DeploymentReachability = "current" | "retained" | "retired" | "unknown";
+type DeploymentReachability = "current" | "compatible" | "retired" | "unknown";
 
-let status: DeploymentUpdateStatus = "current";
-let retirement: { currentBuild: string; deadline: number } | undefined;
+let reloadRequired = false;
 let check: Promise<DeploymentReachability> | undefined;
-let checkGeneration = 0;
+let wakeCheck: Promise<DeploymentReachability> | undefined;
 let pollTimer: number | undefined;
 const listeners = new Set<() => void>();
 
-const setStatus = (next: DeploymentUpdateStatus) => {
-  if (status === next) {
+const setReloadRequired = (next: boolean) => {
+  if (reloadRequired === next) {
     return;
   }
-  status = next;
+  reloadRequired = next;
   for (const listener of listeners) {
     listener();
   }
 };
 
+const readDeployment = async (): Promise<DeploymentReachability> => {
+  try {
+    const response = await fetch(DEPLOYMENT_STATUS_PATH, {
+      cache: "no-store",
+      headers: {
+        [DEPLOYMENT_BUILD_HEADER]: __QUIETER_BUILD_ID__,
+        [WEB_API_VERSION_HEADER]: WEB_API_VERSION,
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (
+      response.status === 409 &&
+      response.headers.get(DEPLOYMENT_RELOAD_HEADER) === "1"
+    ) {
+      return "retired";
+    }
+    if (
+      !response.ok ||
+      response.headers.get("content-type")?.includes("application/json") !==
+        true
+    ) {
+      return "unknown";
+    }
+    const result = deploymentStatusSchema.safeParse(await response.json());
+    if (!result.success) {
+      return "unknown";
+    }
+    const { current } = result.data;
+    if (current.buildId === __QUIETER_BUILD_ID__) {
+      return "current";
+    }
+    return current.apiVersion === WEB_API_VERSION ? "compatible" : "retired";
+  } catch {
+    return "unknown";
+  }
+};
+
 export const checkForDeploymentUpdate =
   async (): Promise<DeploymentReachability> => {
-    if (retirement !== undefined && performance.now() >= retirement.deadline) {
-      retirement = undefined;
-      setStatus("required");
-    }
-    if (check !== undefined) {
+    if (check) {
       return await check;
     }
-    const generation = checkGeneration;
-    check = (async (): Promise<DeploymentReachability> => {
-      try {
-        const response = await fetch(DEPLOYMENT_STATUS_PATH, {
-          cache: "no-store",
-          signal: AbortSignal.timeout(5000),
-        });
-        if (
-          !response.ok ||
-          response.headers.get("content-type")?.includes("application/json") !==
-            true
-        ) {
-          return "unknown";
-        }
-        const result = deploymentStatusSchema.safeParse(await response.json());
-        if (!result.success || checkGeneration !== generation) {
-          return "unknown";
-        }
-        const deployment = result.data;
-        const currentBuild = deployment.current.buildId;
-        if (currentBuild === __QUIETER_BUILD_ID__) {
-          retirement = undefined;
-          setStatus("current");
-          return "current";
-        }
-        if (
-          deployment.previous?.buildId === __QUIETER_BUILD_ID__ &&
-          deployment.previous.expiresAt > deployment.serverTime
-        ) {
-          // Use the server clock so the local clock cannot shorten the grace period.
-          const deadline =
-            performance.now() +
-            deployment.previous.expiresAt -
-            deployment.serverTime;
-          retirement = {
-            currentBuild,
-            deadline:
-              retirement?.currentBuild === currentBuild
-                ? Math.min(retirement.deadline, deadline)
-                : deadline,
-          };
-          setStatus("available");
-          return "retained";
-        }
-        if (deployment.unverifiedPreviousBuildId === __QUIETER_BUILD_ID__) {
-          return "unknown";
-        }
-        retirement = undefined;
-        setStatus("required");
-        return "retired";
-      } catch {
-        return "unknown";
-      } finally {
-        if (checkGeneration === generation) {
-          check = undefined;
-        }
-      }
-    })();
-    return await check;
+    const pending = readDeployment();
+    check = pending;
+    const result = await pending;
+    if (check !== pending) {
+      return "unknown";
+    }
+    check = undefined;
+    if (result !== "unknown") {
+      setReloadRequired(result === "retired");
+    }
+    return result;
   };
+
+const retiredError = () =>
+  Object.assign(new Error("Reload the site to continue."), {
+    code: "DEPLOYMENT_RETIRED",
+    status: 409,
+  });
 
 export const deploymentFetch: typeof fetch = async (input, init) => {
   const url = new URL(
@@ -110,24 +101,31 @@ export const deploymentFetch: typeof fetch = async (input, init) => {
   ) {
     return await fetch(input, init);
   }
+  const method =
+    init?.method ?? (input instanceof Request ? input.method : "GET");
+  if (url.pathname === "/api/auth/retire-session" && method === "POST") {
+    return await fetch(input, init);
+  }
+  if (wakeCheck) {
+    await wakeCheck;
+  }
+  if (reloadRequired) {
+    throw retiredError();
+  }
   const headers = new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined)
   );
   headers.set(DEPLOYMENT_BUILD_HEADER, __QUIETER_BUILD_ID__);
+  headers.set(WEB_API_VERSION_HEADER, WEB_API_VERSION);
   const response = await fetch(input, { ...init, headers });
   if (
     response.status === 409 &&
     response.headers.get(DEPLOYMENT_RELOAD_HEADER) === "1"
   ) {
-    checkGeneration += 1;
     check = undefined;
-    retirement = undefined;
-    setStatus("required");
+    setReloadRequired(true);
     await response.body?.cancel();
-    throw Object.assign(new Error("Reload the site to continue."), {
-      code: "DEPLOYMENT_RETIRED",
-      status: 409,
-    });
+    throw retiredError();
   }
   return response;
 };
@@ -136,46 +134,52 @@ export const handleDeploymentPreloadError = (event: Event) => {
   if (!("payload" in event && isDeploymentAssetError(event.payload))) {
     return;
   }
-  // Preserve the original rejection so lazy loaders reach their route boundary.
   void checkForDeploymentUpdate();
 };
 
-const checkForVisibleDeploymentUpdate = () => {
+const checkVisibleTab = () => {
   if (document.visibilityState === "visible") {
     void checkForDeploymentUpdate();
+  }
+};
+
+const resume = () => {
+  if (document.visibilityState === "visible" && !wakeCheck) {
+    wakeCheck = (async () => {
+      try {
+        return await checkForDeploymentUpdate();
+      } finally {
+        wakeCheck = undefined;
+      }
+    })();
   }
 };
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   if (listeners.size === 1) {
-    pollTimer = window.setInterval(checkForVisibleDeploymentUpdate, 60_000);
-    window.addEventListener("focus", checkForVisibleDeploymentUpdate);
-    window.addEventListener("online", checkForVisibleDeploymentUpdate);
-    document.addEventListener(
-      "visibilitychange",
-      checkForVisibleDeploymentUpdate
-    );
-    checkForVisibleDeploymentUpdate();
+    pollTimer = window.setInterval(checkVisibleTab, 60_000);
+    window.addEventListener("focus", resume);
+    window.addEventListener("pageshow", resume);
+    window.addEventListener("online", resume, true);
+    window.addEventListener("visibilitychange", resume, true);
+    checkVisibleTab();
   }
   return () => {
     listeners.delete(listener);
     if (listeners.size === 0) {
       window.clearInterval(pollTimer);
-      pollTimer = undefined;
-      window.removeEventListener("focus", checkForVisibleDeploymentUpdate);
-      window.removeEventListener("online", checkForVisibleDeploymentUpdate);
-      document.removeEventListener(
-        "visibilitychange",
-        checkForVisibleDeploymentUpdate
-      );
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("pageshow", resume);
+      window.removeEventListener("online", resume, true);
+      window.removeEventListener("visibilitychange", resume, true);
     }
   };
 };
 
-export const useDeploymentUpdateStatus = () =>
-  useSyncExternalStore<DeploymentUpdateStatus>(
+export const useDeploymentReloadRequired = () =>
+  useSyncExternalStore(
     subscribe,
-    () => status,
-    () => "current"
+    () => reloadRequired,
+    () => false
   );

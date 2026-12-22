@@ -1,7 +1,10 @@
 /* oxlint-disable eslint/no-await-in-loop -- Keep retries ordered and bound concurrent production probes. */
+import { readFile, readdir } from "node:fs/promises";
+import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 import {
+  DEPLOYMENT_ASSET_PREFIX,
   DEPLOYMENT_RELOAD_HEADER,
   DEPLOYMENT_VERSION_HEADER,
 } from "@quieter/env/deployment";
@@ -175,6 +178,35 @@ export const checkDeploymentWithRetry = async (
   await retry(async () => {
     await checkDeployment(...args);
   });
+};
+
+export const checkArchivedAssetsWithRetry = async (
+  origin: string,
+  output: string,
+  buildId: string
+) => {
+  const prefix = `${DEPLOYMENT_ASSET_PREFIX}${buildId}/assets/`;
+  const directory = path.join(output, "assets", prefix);
+  const files = await readdir(directory);
+  for (const extension of [".js", ".css"]) {
+    const name = files.find((file) => file.endsWith(extension));
+    if (!name) {
+      throw new Error(`Missing ${extension} release assets.`);
+    }
+    const expected = await readFile(path.join(directory, name));
+    await retry(async () => {
+      const response = await fetch(new URL(prefix + name, origin), {
+        ...fetchOptions,
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (
+        !response.ok ||
+        !expected.equals(new Uint8Array(await response.arrayBuffer()))
+      ) {
+        throw new Error(`The router could not serve archived asset ${name}.`);
+      }
+    });
+  }
 };
 
 export const checkPublicSiteWithRetry = async (origin: string) => {

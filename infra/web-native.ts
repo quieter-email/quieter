@@ -54,6 +54,27 @@ export const createNativeWeb = (input: {
     observability: cloudflareWorkerObservability,
     subdomain: { enabled: false, previewsEnabled: false },
   });
+  const assetBucket = new cloudflare.R2Bucket("WebReleaseAssets", {
+    accountId: input.accountId,
+    name: "quieter-production-web-release-assets",
+  });
+  const assetLifecycle = new cloudflare.R2BucketLifecycle(
+    "WebReleaseAssetLifecycle",
+    {
+      accountId: input.accountId,
+      bucketName: assetBucket.name,
+      rules: [
+        {
+          conditions: { prefix: "" },
+          deleteObjectsTransition: {
+            condition: { maxAge: 14 * 24 * 60 * 60, type: "Age" },
+          },
+          enabled: true,
+          id: "expire-web-release-assets",
+        },
+      ],
+    }
+  );
   const user = new aws.iam.User("WebNativeAwsUser", {});
   const policy = aws.iam.getPolicyDocumentOutput({
     statements: $util
@@ -111,6 +132,7 @@ export const createNativeWeb = (input: {
   );
   const runtime = new sst.Linkable("WebReleaseRuntime", {
     properties: {
+      assetBucket: assetLifecycle.bucketName,
       hyperdriveId: input.hyperdriveId,
       name: worker.name,
       probeToken,
@@ -125,6 +147,7 @@ export const createNativeWeb = (input: {
     },
   });
   return {
+    assetBucket: runtime.properties.assetBucket,
     probeToken: runtime.properties.probeToken,
     scriptName: runtime.properties.name,
     workerId: worker.id,

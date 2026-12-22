@@ -1,12 +1,17 @@
 "use client";
 
-import { isDeploymentAssetError } from "@quieter/app/lib/deployment-errors";
+import {
+  isDeploymentAssetError,
+  isDeploymentRetiredError,
+} from "@quieter/app/lib/deployment-errors";
 import { Button, LinkButton } from "@quieter/ui/button";
 import * as Sentry from "@sentry/react";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { StatusScreen } from "#/components/root/status-screen";
+
+import { useSafeReload } from "./deployment-update-dialog";
 
 export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
   useEffect(() => {
@@ -16,7 +21,9 @@ export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
     }
   }, [error]);
 
-  const reloadRequired = isDeploymentAssetError(error);
+  const { checking, label, reload, warning } = useSafeReload();
+  const retired = isDeploymentRetiredError(error);
+  const reloadRequired = retired || isDeploymentAssetError(error);
   const developerMessage =
     import.meta.env.DEV && error instanceof Error && error.message
       ? error.message
@@ -27,15 +34,16 @@ export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
       actions={
         <>
           <Button
+            disabled={checking}
             onClick={() => {
               if (reloadRequired) {
-                window.location.reload();
+                void reload();
               } else {
                 reset();
               }
             }}
           >
-            {reloadRequired ? "Reload page" : "Try again"}
+            {reloadRequired ? label : "Try again"}
           </Button>
           <LinkButton to="/" variant="secondary">
             Back to inbox
@@ -54,15 +62,17 @@ export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
           </Button>
         </>
       }
-      ghost="5XX"
-      danger
+      ghost={reloadRequired ? "Reload" : "5XX"}
+      danger={!reloadRequired}
       description={
         reloadRequired
-          ? "Part of this page could not load. Reload the page to try again."
+          ? (warning ?? "Reload the page to get the latest version of Quieter.")
           : "An error occurred while loading this page. Please try again."
       }
       note={developerMessage}
-      title="Something broke on our end."
+      title={
+        reloadRequired ? "Reload to continue" : "Something broke on our end."
+      }
     />
   );
 };

@@ -1,17 +1,22 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 
 import { COMPATIBILITY_DATE } from "@quieter/cloudflare/compatibility-date";
-import { deploymentManifestSchema } from "@quieter/env/deployment";
+import {
+  deploymentManifestSchema,
+  WEB_API_VERSION,
+} from "@quieter/env/deployment";
 import {
   diagnoseLocalEnv,
   parseEnvFile,
   serializeEnvFile,
 } from "@quieter/env/local-doctor";
 import { z } from "zod";
+
+import { packageWebReleaseAssets } from "./web-release-assets.ts";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const [currentArgument, previousOrPort, portArgument] = process.argv.slice(2);
@@ -137,6 +142,8 @@ if (currentArgument === "--help" || currentArgument === "-h") {
     compatibility_flags: ["nodejs_compat"],
   };
   const configs: string[] = [];
+  const archiveBucket = `quieter-skew-${port}-archive`;
+  const persistTo = path.join(previewDirectory, "state");
   for (const [slot, snapshot] of [
     ["a", current],
     ["b", previous],
@@ -174,14 +181,44 @@ if (currentArgument === "--help" || currentArgument === "-h") {
         mode: 0o600,
       }
     );
+    const { body, key } = await packageWebReleaseAssets(
+      path.dirname(snapshot.assets),
+      snapshot.buildId
+    );
+    const archive = path.join(directory, "assets.bin");
+    await writeFile(archive, body);
+    execFileSync(
+      process.platform === "win32" ? "vp.exe" : "vp",
+      [
+        "exec",
+        "wrangler",
+        "r2",
+        "object",
+        "put",
+        `${archiveBucket}/${key}`,
+        "--file",
+        archive,
+        "--local",
+        "--persist-to",
+        persistTo,
+        "--config",
+        config,
+      ],
+      { cwd: path.join(projectRoot, "apps/web"), stdio: "inherit" }
+    );
     configs.push(config);
   }
   const manifest = deploymentManifestSchema.parse({
-    current: { buildId: current.buildId, slot: "a" },
+    current: {
+      apiVersion: WEB_API_VERSION,
+      buildId: current.buildId,
+      slot: "a",
+    },
     previous:
       previous === null
         ? null
         : {
+            apiVersion: WEB_API_VERSION,
             buildId: previous.buildId,
             expiresAt: Date.now() + 12 * 60 * 60 * 1000,
             slot: "b",
@@ -197,6 +234,13 @@ if (currentArgument === "--help" || currentArgument === "-h") {
         ...base,
         main: path.join(projectRoot, "packages/cloudflare/src/web-router.ts"),
         name: `quieter-skew-${port}-router`,
+        r2_buckets: [
+          {
+            binding: "WebReleaseAssets",
+            bucket_name: archiveBucket,
+            remote: false,
+          },
+        ],
         services: [
           { binding: "WebReleaseA", service: `quieter-skew-${port}-a` },
           {
@@ -222,6 +266,8 @@ if (currentArgument === "--help" || currentArgument === "-h") {
       "--ip",
       "127.0.0.1",
       "--local",
+      "--persist-to",
+      persistTo,
       "--inspector-port",
       "0",
       "--port",

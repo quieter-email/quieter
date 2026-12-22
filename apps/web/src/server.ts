@@ -7,6 +7,8 @@ import {
   DEPLOYMENT_STATUS_PATH,
   DEPLOYMENT_VERSION_HEADER,
   PERSONAL_ACTION_PROTOCOL,
+  WEB_API_VERSION,
+  WEB_API_VERSION_HEADER,
 } from "@quieter/env/deployment";
 import { fetchPublicSite } from "@quieter/env/public";
 import { fetchPublicApi } from "@quieter/mail/public-api-routing";
@@ -29,12 +31,14 @@ type WebWorkerEnvironment = PublicApiBindings & {
 
 const serverEntry = {
   async fetch(request: Request, runtimeEnv: WebWorkerEnvironment = {}) {
+    const apiVersion = request.headers.get(WEB_API_VERSION_HEADER);
     const requestedBuild = request.headers.get(DEPLOYMENT_BUILD_HEADER);
     const requestedVersion = request.headers.get(DEPLOYMENT_VERSION_HEADER);
     const { pathname } = new URL(request.url);
     const native = runtimeEnv.QUIETER_WEB_RELEASE !== undefined;
     const releaseAsset = native && pathname.startsWith(DEPLOYMENT_ASSET_PREFIX);
     if (
+      (apiVersion !== null && apiVersion !== WEB_API_VERSION) ||
       (requestedBuild !== null && requestedBuild !== __QUIETER_BUILD_ID__) ||
       (requestedVersion !== null &&
         requestedVersion !== runtimeEnv.QUIETER_WORKER_VERSION?.id) ||
@@ -83,6 +87,7 @@ const serverEntry = {
         ? createNativeWebDeploymentEnv(runtimeEnv, __QUIETER_BUILD_ID__)
         : {
             current: {
+              apiVersion: WEB_API_VERSION,
               buildId: __QUIETER_BUILD_ID__,
               protocol: PERSONAL_ACTION_PROTOCOL,
               slot: "a",

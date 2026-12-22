@@ -1,9 +1,10 @@
-import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
+import { rpc } from "@quieter/app/lib/orpc";
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getRequestHeaders } from "@tanstack/react-start/server";
 
-export const getSessionUser = createServerFn({ method: "GET" }).handler(
-  async () => {
-    const { getSessionUserForRequest } = await import("./auth.server");
-    return await getSessionUserForRequest(getRequest());
-  }
-);
+export const getSessionUser = createIsomorphicFn()
+  .server(async () => {
+    const session = await import("@quieter/orpc/session");
+    return await session.getSessionUser(getRequestHeaders());
+  })
+  .client(async () => await rpc.session.user());

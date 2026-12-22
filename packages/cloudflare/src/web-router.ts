@@ -10,6 +10,7 @@ import {
   DEPLOYMENT_VERSION_HEADER,
   deploymentStatusSchema,
   webReleaseProbeSchema,
+  WEB_API_VERSION_HEADER,
 } from "@quieter/env/deployment";
 import type { DeploymentManifest } from "@quieter/env/deployment";
 import { fetchPublicSite } from "@quieter/env/public";
@@ -17,12 +18,15 @@ import { fetchPublicApi } from "@quieter/mail/public-api-routing";
 import type { PublicApiBindings } from "@quieter/mail/public-api-routing";
 
 import { timingSafeEqual } from "./crypto-utils";
+import { releaseArchiveKey } from "./web-release-archive";
+import { fetchWebReleaseAsset } from "./web-release-assets";
 
 type WebRouterEnv = PublicApiBindings & {
   PublicSite?: Fetcher;
   QUIETER_WEB_DEPLOYMENT?: string;
   WebApp?: Fetcher;
   WebAppScriptName?: string;
+  WebReleaseAssets?: R2Bucket;
   WebReleaseA?: Fetcher;
   WebReleaseB?: Fetcher;
   WebReleaseProbeToken?: string;
@@ -30,6 +34,11 @@ type WebRouterEnv = PublicApiBindings & {
 
 const textEncoder = new TextEncoder();
 const noStore = { "cache-control": "no-store" };
+const reloadRequired = () =>
+  new Response("Reload the site to continue.", {
+    headers: { ...noStore, [DEPLOYMENT_RELOAD_HEADER]: "1" },
+    status: 409,
+  });
 const manifestCache = new WeakMap<
   Fetcher,
   { expiresAt: number; manifest: DeploymentManifest }
@@ -189,6 +198,29 @@ const deploymentStatus = async (
       status: 405,
     });
   }
+  const clientVersion = request.headers.get(WEB_API_VERSION_HEADER);
+  const clientBuild = request.headers.get(DEPLOYMENT_BUILD_HEADER);
+  if (clientVersion !== null && clientBuild !== null) {
+    if (clientVersion !== manifest.current.apiVersion) {
+      return reloadRequired();
+    }
+    if (
+      clientBuild !== manifest.current.buildId &&
+      (clientBuild !== manifest.previous?.buildId ||
+        manifest.previous.expiresAt <= Date.now()) &&
+      (!/^[\w.-]{1,128}$/u.test(clientBuild) ||
+        !(await env.WebReleaseAssets?.head(releaseArchiveKey(clientBuild))))
+    ) {
+      return reloadRequired();
+    }
+    if (request.method === "HEAD") {
+      return new Response(null, { headers: noStore });
+    }
+    return Response.json(
+      { current: manifest.current, previous: null, serverTime: Date.now() },
+      { headers: noStore }
+    );
+  }
   let { previous } = manifest;
   let retainedStatus:
     | "retained-unavailable"
@@ -311,6 +343,15 @@ export default {
       url.pathname.startsWith("/api/") ||
       url.pathname.startsWith("/_serverFn/")
     ) {
+      const apiVersion = request.headers.get(WEB_API_VERSION_HEADER);
+      if (apiVersion !== null) {
+        if (apiVersion !== manifest.current.apiVersion) {
+          return reloadRequired();
+        }
+        if (url.pathname.startsWith("/api/")) {
+          return await forwardRelease(request, env, manifest.current);
+        }
+      }
       requestedBuild = request.headers.get(DEPLOYMENT_BUILD_HEADER);
     }
     let release = null;
@@ -334,12 +375,33 @@ export default {
     ) {
       release = manifest.previous;
     }
-    if (release === null) {
-      return new Response("Reload the site to continue.", {
-        headers: { ...noStore, [DEPLOYMENT_RELOAD_HEADER]: "1" },
-        status: 409,
-      });
+    if (release === manifest.current) {
+      return await forwardRelease(request, env, release);
     }
-    return await forwardRelease(request, env, release);
+    if (
+      env.WebReleaseAssets &&
+      url.pathname.startsWith(DEPLOYMENT_ASSET_PREFIX) &&
+      requestedBuild &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      try {
+        const asset = await fetchWebReleaseAsset(
+          env.WebReleaseAssets,
+          requestedBuild,
+          url.pathname,
+          request.method
+        );
+        if (asset) {
+          return asset;
+        }
+      } catch {
+        if (release === null) {
+          return new Response(null, { headers: noStore, status: 503 });
+        }
+      }
+    }
+    return release === null
+      ? reloadRequired()
+      : await forwardRelease(request, env, release);
   },
 } satisfies ExportedHandler<WebRouterEnv>;

@@ -619,6 +619,7 @@ export const orpcActions = {
     prepare: ["write", "Prepare a mailbox for history search."],
     status: ["read", "Check readiness for mail history search."],
   },
+  session: { operationsAccess: "internal", user: "internal" },
 } satisfies Actions;
 
 export const resolveOrpcAction = async (name: string) => {
