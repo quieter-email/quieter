@@ -292,7 +292,7 @@ const withCalendar = async <T>(
       if (
         mutates &&
         serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
-        !calendar.isDefaultCalendar
+        calendar.isDefaultCalendar !== true
       ) {
         throw new ORPCError("FORBIDDEN", {
           message: "Staging can only change the primary test calendar.",

@@ -323,7 +323,7 @@ const getAuthorizedCalendarAccount = async (
       .select({ subject: gmailCredential.googleSubject })
       .from(gmailCredential)
       .where(eq(gmailCredential.mailboxId, account.mailboxId));
-    if (!credential) {
+    if (credential === undefined) {
       throw new ORPCError("FORBIDDEN", {
         message: "Connect an approved test mailbox for staging.",
       });
@@ -389,7 +389,7 @@ const withCalendar = async <T>(
         if (
           serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
           access !== "read" &&
-          !calendar.primary
+          calendar.primary !== true
         ) {
           throw new ORPCError("FORBIDDEN", {
             message: "Staging can only change the primary test calendar.",
@@ -539,9 +539,9 @@ const assertStagingCalendarGuests = (
 ) => {
   if (
     serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
-    (guests?.length ||
-      current?.attendees?.length ||
-      current?.attendeesOmitted ||
+    ((guests?.length ?? 0) > 0 ||
+      (current?.attendees?.length ?? 0) > 0 ||
+      current?.attendeesOmitted === true ||
       current?.organizer?.self === false)
   ) {
     throw new ORPCError("FORBIDDEN", {

@@ -36,6 +36,9 @@ export const googleMailboxSignInPlugin = {
         }),
       },
       async (ctx) => {
+        if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+          throw ctx.redirect(new URL("/auth", ctx.context.baseURL).href);
+        }
         const rawState = ctx.query.state;
         const state =
           rawState?.startsWith(GOOGLE_MAILBOX_STATE_PREFIX) === true
@@ -120,6 +123,9 @@ export const googleMailboxSignInPlugin = {
         use: [formCsrfMiddleware],
       },
       async (ctx) => {
+        if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+          return await ctx.json({ identityOnly: true });
+        }
         if (
           !(
             serverEnv.BETTER_AUTH_URL &&

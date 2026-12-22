@@ -53,7 +53,7 @@ export const getPolarClient = async () => {
 
   const { createPolar } = await import("@polar-sh/sdk/2026-04");
   const client = createPolar({ accessToken, environment });
-  polarClient = { accessToken, environment, client };
+  polarClient = { accessToken, client, environment };
   return client;
 };
 

@@ -299,9 +299,9 @@ export const assertStagingConnectorAccount = (
 ) => {
   if (
     serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
-    !serverEnv.QUIETER_STAGING_CONNECTOR_ACCOUNTS?.split(",").some(
+    serverEnv.QUIETER_STAGING_CONNECTOR_ACCOUNTS?.split(",").some(
       (entry) => entry.trim() === `${provider}:${providerAccountId}`
-    )
+    ) !== true
   ) {
     throw new ORPCError("FORBIDDEN", {
       message: "Choose an approved test account for staging.",

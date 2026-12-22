@@ -45,6 +45,30 @@ const GMAIL_ACCESS_TOKEN_EXPIRY_BUFFER_MS = 60 * 1000;
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const permanentGoogleTokenErrors = new Set(["invalid_grant", "invalid_token"]);
 
+export const assertGmailSubjectAllowed = (subject: string) => {
+  const stage = serverEnv.QUIETER_DEPLOYMENT_ENV;
+  if (stage === "local") {
+    return;
+  }
+  const reserved =
+    serverEnv.QUIETER_STAGING_GMAIL_SUBJECTS?.split(",").some(
+      (value) => value.trim() === subject
+    ) ?? false;
+  if (stage === "production" && !reserved) {
+    return;
+  }
+  if (
+    stage === "staging" &&
+    reserved &&
+    subject !== serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT?.trim()
+  ) {
+    return;
+  }
+  throw new ORPCError("FORBIDDEN", {
+    message: "This Gmail account cannot be connected in this environment.",
+  });
+};
+
 const googleRefreshResponseSchema = z.object({
   access_token: z.string().min(1),
   expires_in: z.number().int().positive(),
@@ -160,6 +184,7 @@ const getOwnedGmailCredential = async (mailboxId: string, userId: string) => {
       id: mailbox.id,
       scopes: gmailCredential.scopes,
       status: mailbox.status,
+      subject: gmailCredential.googleSubject,
     })
     .from(mailbox)
     .innerJoin(gmailCredential, eq(gmailCredential.mailboxId, mailbox.id))
@@ -175,7 +200,9 @@ const getOwnedGmailCredential = async (mailboxId: string, userId: string) => {
   if (record === undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
   }
-  const rotated = await rotateGmailCredentialSecrets(record);
+  const { subject, ...credential } = record;
+  assertGmailSubjectAllowed(subject);
+  const rotated = await rotateGmailCredentialSecrets(credential);
   return rotated.record;
 };
 
