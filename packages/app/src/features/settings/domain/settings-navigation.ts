@@ -2,7 +2,7 @@ import type { SettingsTab } from "@quieter/app/features/settings/domain/settings
 
 export const SETTINGS_TITLES = {
   account: "Account",
-  ai: "Memories",
+  ai: "AI and memories",
   appearance: "Appearance",
   billing: "Billing",
   connectors: "Connected apps",

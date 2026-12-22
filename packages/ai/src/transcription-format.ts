@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const OPENROUTER_TRANSCRIPTION_MODEL =
-  "microsoft/mai-transcribe-1.5" as const;
+  "microsoft/mai-transcribe-2.5" as const;
 
 export const openRouterAudioFormatSchema = z.enum([
   "wav",

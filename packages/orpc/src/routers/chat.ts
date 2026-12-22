@@ -7,7 +7,7 @@ import {
 } from "@quieter/ai/chat-context";
 import {
   resolveBackgroundModel,
-  resolveChatModel,
+  resolveChatRoute,
 } from "@quieter/ai/model-config";
 import { getChatModelTokenRates } from "@quieter/ai/openrouter";
 import {
@@ -15,7 +15,10 @@ import {
   openRouterAudioFormatSchema,
 } from "@quieter/ai/transcription-format";
 import { reportAiUsage } from "@quieter/billing";
-import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
+import {
+  createMailboxAiBillingContext,
+  getStrictAiPrivacy,
+} from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
 import { chat, chatMessage } from "@quieter/database/schema";
 import { mailCategorySchema } from "@quieter/mail/data-plane";
@@ -197,7 +200,12 @@ export const chatRouter = {
     }),
   defaults: protectedProcedure
     .route({ method: "GET" })
-    .handler(() => ({ model: resolveChatModel() })),
+    .handler(async ({ context }) => {
+      const strictAiPrivacy = await getStrictAiPrivacy(context.userId);
+      const { availableModels, model } =
+        await resolveChatRoute(strictAiPrivacy);
+      return { availableModels, model };
+    }),
   delete: protectedProcedure
     .input(z.object({ chatId: chatIdSchema, mailboxId: mailboxIdSchema }))
     .handler(async ({ context, input }) => {

@@ -71,6 +71,7 @@ import {
 } from "./settings-sidebar-layout";
 
 const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
+  "AI and memories": AiChat01Icon,
   Account: UserIcon,
   "Agent inboxes": InboxIcon,
   Appearance: PaintBoardIcon,
@@ -82,7 +83,6 @@ const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
   "Mailbox activity": ChartHistogramIcon,
   Mailboxes: Mail01Icon,
   "Members & invitations": UserGroupIcon,
-  Memories: AiChat01Icon,
   Preferences: Settings01Icon,
   "Usage & limits": CreditCardIcon,
 };

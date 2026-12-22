@@ -177,6 +177,10 @@ const TermsConsent = ({
         Privacy Policy
       </PublicSiteLink>
       .
+      <span className="mt-1 block text-caption">
+        AI providers may keep inputs and replies to prevent abuse. You can opt
+        out in Settings.
+      </span>
     </span>
   </label>
 );

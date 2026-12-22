@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import type { MAIL_MODEL, VERIFICATION_CODE_MODEL } from "./mail-models";
 import { aiProviderAdmission } from "./provider-admission";
+import { privateProviderRouting } from "./provider-privacy";
 
 export const providerUsageResponseSchema = z.object({
   id: z.string().optional(),
@@ -24,7 +25,7 @@ const mailRequestBudget = {
   provider: {
     max_price: { completion: 0, prompt: 0.042, request: 0 },
     only: ["liquid"],
-    zdr: true,
+    ...privateProviderRouting,
   },
 } as const;
 

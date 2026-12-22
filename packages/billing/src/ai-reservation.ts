@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
-import { aiCreditReservation, mailbox } from "@quieter/database/schema";
+import { aiCreditReservation, mailbox, user } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import {
@@ -31,12 +31,26 @@ export type AiBillingContext =
   | {
       kind: "team";
       account: BillingAccount | null;
+      actorUserId?: string;
       admittedAt: Date;
       groupId: string;
       includedOnly?: boolean;
       organizationId: string;
+      strictAiPrivacy?: boolean;
       usageKind: BillingUsageKind;
     };
+
+export const getStrictAiPrivacy = async (userId: string): Promise<boolean> => {
+  const [account] = await db
+    .select({ strictAiPrivacy: user.strictAiPrivacy })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  if (account === undefined) {
+    throw new ORPCError("NOT_FOUND", { message: "Account not found." });
+  }
+  return account.strictAiPrivacy ?? false;
+};
 
 export const createMailboxAiBillingContext = async (input: {
   externalId: string;
@@ -47,8 +61,12 @@ export const createMailboxAiBillingContext = async (input: {
   userId: string;
 }): Promise<Extract<AiBillingContext, { kind: "team" }>> => {
   const [row] = await db
-    .select({ organizationId: mailbox.organizationId })
+    .select({
+      organizationId: mailbox.organizationId,
+      strictAiPrivacy: user.strictAiPrivacy,
+    })
     .from(mailbox)
+    .innerJoin(user, eq(user.id, input.userId))
     .where(eq(mailbox.id, input.mailboxId))
     .limit(1);
   if (row === undefined) {
@@ -77,11 +95,13 @@ export const createMailboxAiBillingContext = async (input: {
   }
   return {
     account: entitlement.hasUnlimitedAccess ? null : entitlement.account,
+    actorUserId: input.userId,
     admittedAt: new Date(),
     groupId: input.externalId,
     includedOnly: input.includedOnly,
     kind: "team",
     organizationId: row.organizationId,
+    strictAiPrivacy: row.strictAiPrivacy ?? false,
     usageKind: input.usageKind,
   };
 };
@@ -107,6 +127,16 @@ const tryReserveAiCreditUsage = async (
     }
     return null;
   }
+  // A tool call can fetch more mail after the user has opted out mid-run.
+  if (
+    context.actorUserId !== undefined &&
+    context.strictAiPrivacy !== true &&
+    (await getStrictAiPrivacy(context.actorUserId))
+  ) {
+    throw new ORPCError("CONFLICT", {
+      message: "Your AI privacy settings changed. Please try again.",
+    });
+  }
   const { account } = context;
   if (account === null) {
     const id = crypto.randomUUID();
@@ -118,6 +148,7 @@ const tryReserveAiCreditUsage = async (
       organizationId: context.organizationId,
       reservedCostMicroCents: 0,
       status: "settled",
+      strictAiPrivacy: context.strictAiPrivacy,
       usageKind: context.usageKind,
     });
     return id;
@@ -194,6 +225,7 @@ const tryReserveAiCreditUsage = async (
       organizationId: account.organizationId,
       reservedCostMicroCents,
       status: "reserved",
+      strictAiPrivacy: context.strictAiPrivacy,
       usageKind: context.usageKind,
     });
     return id;
@@ -393,8 +425,7 @@ const settleKnownAiCosts = async (input: {
 export const reconcileAiCreditReservations = async (
   input: { limit?: number; reservationId?: string } = {}
 ) => {
-  const apiKey = serverEnv.OPENROUTER_API_KEY;
-  if (apiKey) {
+  if (serverEnv.OPENROUTER_API_KEY || serverEnv.OPENROUTER_STRICT_API_KEY) {
     const unknown = await retryIdempotentDatabaseQuery(
       async () =>
         await db
@@ -428,7 +459,11 @@ export const reconcileAiCreditReservations = async (
           .limit(input.limit ?? 100)
     );
     for (const row of unknown) {
-      if (row.providerGenerationId === null) {
+      const apiKey =
+        row.strictAiPrivacy === true
+          ? serverEnv.OPENROUTER_STRICT_API_KEY
+          : serverEnv.OPENROUTER_API_KEY;
+      if (!apiKey || row.providerGenerationId === null) {
         continue;
       }
       try {

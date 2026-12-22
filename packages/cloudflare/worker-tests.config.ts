@@ -15,6 +15,7 @@ export default defineConfig({
           LINEAR_CLIENT_ID: "linear-client-id",
           LINEAR_CLIENT_SECRET: "linear-client-secret",
           OPENROUTER_API_KEY: "openrouter-key",
+          OPENROUTER_STRICT_API_KEY: "openrouter-strict-key",
           POLAR_ACCESS_TOKEN: "polar-access-token",
           QUIETER_GMAIL_EVENTS_ENABLED: "false",
           SST_RESOURCE_GmailLiveSyncTokenSecret: JSON.stringify({

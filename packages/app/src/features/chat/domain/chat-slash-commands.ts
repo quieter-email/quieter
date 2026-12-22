@@ -1,3 +1,4 @@
+import type { ChatModel } from "@quieter/ai/chat-models";
 import type { ConnectorProvider } from "@quieter/orpc/connectors/contracts";
 import type { CommandMenuItem } from "@quieter/ui/command-menu";
 
@@ -85,6 +86,7 @@ export const getChatSlashCommand = (
 
 export const getChatSlashItems = (
   command: ChatSlashCommand,
+  availableModels: readonly ChatModel[],
   snippets: readonly { bodyText: string; id: string; name: string }[],
   connectors: readonly {
     displayName: string;
@@ -92,7 +94,7 @@ export const getChatSlashItems = (
   }[] = []
 ): ChatSlashItem[] => {
   if (command.kind === "model") {
-    return getChatModelItems(command.query);
+    return getChatModelItems(command.query, availableModels);
   }
   const search = command.query.toLocaleLowerCase().replaceAll(/\s+/gu, "");
   const matchingSnippets: ChatSlashItem[] = snippets

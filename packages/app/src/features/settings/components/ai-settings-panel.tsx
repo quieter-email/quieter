@@ -44,6 +44,25 @@ export const AiSettingsPanel = () => {
     staleTime: AI_SETTINGS_STALE_TIME,
   });
   const settings = useQuery(settingsQuery);
+  const updatePrivacy = useMutation(
+    orpc.ai.updatePrivacy.mutationOptions({
+      onError(error) {
+        toastError(error, { boundary: "ai-settings" });
+      },
+      async onSettled() {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: settingsQuery.queryKey }),
+          queryClient.resetQueries({ queryKey: orpc.chat.defaults.key() }),
+        ]);
+      },
+      onSuccess({ strictAiPrivacy }) {
+        queryClient.setQueryData<RouterOutputs["ai"]["settings"]>(
+          settingsQuery.queryKey,
+          (current) => current && { ...current, strictAiPrivacy }
+        );
+      },
+    })
+  );
   const update = useMutation(
     orpc.ai.updatePersonalization.mutationOptions({
       onError(error) {
@@ -120,12 +139,12 @@ export const AiSettingsPanel = () => {
   };
 
   if (settings.isPending) {
-    return <SettingsPanelLoading label="Loading memories" />;
+    return <SettingsPanelLoading label="Loading AI settings" />;
   }
   if (settings.isError) {
     return (
       <SettingsErrorState
-        message="Could not load memories."
+        message="Could not load AI settings."
         onRetry={() => {
           void retrySettings();
         }}
@@ -143,6 +162,24 @@ export const AiSettingsPanel = () => {
   return (
     <SettingsSection>
       <div className="w-full max-w-xl space-y-4">
+        <div className="flex items-center gap-4">
+          <SettingsRowText className="flex-1" title="Allow safety retention">
+            AI providers may keep inputs and replies only to prevent abuse. They
+            never use them for training. Turn this off to require zero data
+            retention. Some models and features will be unavailable.
+          </SettingsRowText>
+          <Switch
+            aria-label="Allow safety retention"
+            checked={!settings.data.strictAiPrivacy}
+            onCheckedChange={(allowed) => {
+              updatePrivacy.mutate({ strictAiPrivacy: !allowed });
+            }}
+            pending={updatePrivacy.isPending}
+            size="sm"
+          >
+            <SwitchThumb />
+          </Switch>
+        </div>
         <div className="flex items-center gap-4">
           <SettingsRowText className="flex-1" title="Learn automatically">
             Learn from eligible mail and chat to personalize future answers.

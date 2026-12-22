@@ -11,6 +11,11 @@ sending or receiving mail, using billing, or enabling AI features.
 Controller: Leander Timon Riefel, Cosimaplatz 5, Berlin, Germany,
 legal@quieter.email.
 
+AI providers may retain inputs and replies to prevent abuse. Turn off Allow
+safety retention in Settings under AI and memories to limit future requests
+to providers with zero data retention. We do not allow model training or
+general logging of this content.
+
 Full policy: ${siteUrl}/privacy
 `;
 

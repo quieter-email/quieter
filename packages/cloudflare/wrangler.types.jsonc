@@ -97,6 +97,7 @@
     "LINEAR_CLIENT_ID": "linear-client-id",
     "LINEAR_CLIENT_SECRET": "linear-client-secret",
     "OPENROUTER_API_KEY": "openrouter-key",
+    "OPENROUTER_STRICT_API_KEY": "openrouter-strict-key",
     "POLAR_ACCESS_TOKEN": "polar-access-token",
     "POLAR_ORGANIZATION_ID": "organization-id",
     "POLAR_SANDBOX": "true",

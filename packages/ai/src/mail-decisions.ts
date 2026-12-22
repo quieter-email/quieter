@@ -1,5 +1,4 @@
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
-import { serverEnv } from "@quieter/env/server";
 import { APICallError } from "ai";
 import { z } from "zod";
 
@@ -11,6 +10,7 @@ import {
 import type { AiUsageReport } from "./chat-usage";
 import { MAIL_MODEL } from "./mail-models";
 import { AI_PROMPT_SECURITY_POLICY } from "./prompt-security";
+import { getInferenceKey } from "./provider-privacy";
 
 export { MAIL_MODEL as MAIL_DECISION_MODEL } from "./mail-models";
 
@@ -61,10 +61,7 @@ export const runMailDecisions = async ({
   state: Record<string, unknown>;
   timeoutMs: number;
 }) => {
-  const apiKey = serverEnv.OPENROUTER_API_KEY;
-  if (!apiKey) {
-    throw new Error("AI features are temporarily unavailable.");
-  }
+  const apiKey = getInferenceKey(billing);
   signal?.throwIfAborted();
   const requestBudget = await getMailAiRequestBudget(billing, MAIL_MODEL);
   const payload = await runBilledAiRequest({

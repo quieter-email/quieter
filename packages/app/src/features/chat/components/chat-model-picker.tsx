@@ -21,6 +21,7 @@ import {
   getChatModelItems,
   getSelectedChatModel,
 } from "../domain/chat-model-options";
+import type { ChatModelCatalog } from "../domain/chat-model-options";
 
 const modelRateFormatter = new Intl.NumberFormat("en", {
   maximumSignificantDigits: 2,
@@ -52,43 +53,46 @@ const followLabelWidth = (label: HTMLSpanElement) => {
 export const ChatModelPicker = ({
   disabled,
   model,
+  modelCatalog,
   onModelChange,
 }: {
   disabled?: boolean;
   model: ChatModel | "auto";
+  modelCatalog: ChatModelCatalog;
   onModelChange: (model: ChatModel | "auto") => void;
 }) => {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const listId = useId();
-  const defaults = useQuery({
-    ...orpc.chat.defaults.queryOptions(),
-    enabled: open,
-    staleTime: Infinity,
-  });
+  const { availableModels } = modelCatalog;
   const rates = useQuery({
     ...orpc.chat.modelTokenRates.queryOptions(),
     enabled: open,
     staleTime: 15 * 60 * 1000,
   });
-  const autoModel =
-    defaults.data === undefined
-      ? undefined
-      : getSelectedChatModel(defaults.data.model)?.label;
+  const autoModel = getSelectedChatModel(
+    modelCatalog.model,
+    availableModels
+  )?.label;
   const tokenRates = new Map<ChatModel, number>();
   let lowestPaidRate = Infinity;
   for (const { model: ratedModel, tokenPairRate } of rates.data ?? []) {
+    if (!availableModels.includes(ratedModel)) {
+      continue;
+    }
     tokenRates.set(ratedModel, tokenPairRate);
     if (tokenPairRate > 0) {
       lowestPaidRate = Math.min(lowestPaidRate, tokenPairRate);
     }
   }
   const hasRateComparison = Number.isFinite(lowestPaidRate);
-  const items = getChatModelItems(search);
+  const items = getChatModelItems(search, availableModels);
   let menuStatus =
     "Model, message length, and tool use affect AI credit usage.";
-  if (items.length === 0) {
+  if (modelCatalog.status !== undefined) {
+    menuStatus = modelCatalog.status;
+  } else if (items.length === 0) {
     menuStatus = "No matching models.";
   } else if (hasRateComparison) {
     menuStatus =
@@ -98,7 +102,7 @@ export const ChatModelPicker = ({
     0,
     items.findIndex(({ id }) => id === highlightedId)
   );
-  const selectedModel = getSelectedChatModel(model);
+  const selectedModel = getSelectedChatModel(model, availableModels);
   const currentModel = selectedModel?.value ?? "auto";
 
   const selectModel = (index: number) => {

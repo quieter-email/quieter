@@ -412,6 +412,7 @@ export const user = pgTable("user", {
   name: text("name").notNull(),
   onboardingCompletedAt: timestamp("onboardingCompletedAt"),
   showWorkspaceShortcut: boolean("showWorkspaceShortcut"),
+  strictAiPrivacy: boolean("strictAiPrivacy"),
   termsAcceptedAt: timestamp("termsAcceptedAt"),
   termsAcceptedVersion: text("termsAcceptedVersion"),
   timeFormat: text("timeFormat").$type<"12h" | "24h">(),
@@ -4075,6 +4076,7 @@ export const aiCreditReservation = pgTable(
     status: text("status")
       .$type<"reserved" | "settled" | "released">()
       .notNull(),
+    strictAiPrivacy: boolean("strictAiPrivacy"),
     usageKind: text("usageKind").notNull(),
   },
   (table) => [

@@ -1,6 +1,5 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
-import { serverEnv } from "@quieter/env/server";
 import { wrapLanguageModel } from "ai";
 import { z } from "zod";
 
@@ -13,8 +12,8 @@ import {
   resolveModelFallbacks,
 } from "./chat-models";
 import { openRouterStreamMiddleware } from "./openrouter-stream";
+import { getInferenceKey, privateProviderRouting } from "./provider-privacy";
 
-let cachedProvider: ReturnType<typeof createOpenRouter> | null = null;
 const memoryLearningMaxPrice = { completion: 0.5, prompt: 0.1, request: 0 };
 
 const catalogTokenPriceSchema = z
@@ -37,7 +36,7 @@ const modelCatalogSchema = z.object({
 });
 
 export const getChatModelTokenRates = async () => {
-  const response = await fetch("https://openrouter.ai/api/v1/models?zdr=true", {
+  const response = await fetch("https://openrouter.ai/api/v1/models", {
     signal: AbortSignal.timeout(3000),
   });
   if (!response.ok) {
@@ -51,21 +50,6 @@ export const getChatModelTokenRates = async () => {
       ? []
       : [{ model: value, tokenPairRate: price.prompt + price.completion }];
   });
-};
-
-const getOpenRouterProvider = () => {
-  const apiKey = serverEnv.OPENROUTER_API_KEY;
-
-  if (apiKey === undefined || apiKey === "") {
-    throw new Error("AI features are temporarily unavailable.");
-  }
-
-  cachedProvider ??= createOpenRouter({
-    apiKey,
-    appName: "quieter",
-    appUrl: "https://quieter.email",
-  });
-  return cachedProvider;
 };
 
 const openRouterUsageMetadataSchema = z.looseObject({
@@ -84,11 +68,6 @@ export const readChatUsageCostUsd = (
   openRouterUsageMetadataSchema.safeParse(providerMetadata).data?.openrouter
     ?.usage?.cost;
 
-/**
- * Keeps zero-data-retention routing and usage accounting enabled. Latest
- * family choices stay in that family; pinned configurations retain their
- * provider-constrained failover order.
- */
 export const createChatModel = (
   model: GenerationModel,
   options: {
@@ -96,23 +75,39 @@ export const createChatModel = (
     onProviderStart?: () => void;
     allowFallbacks?: boolean;
     prioritizeLatency?: boolean;
+    providers?: string[];
   }
 ) => {
   const automaticMemory = model === "automaticMemory";
   const parsedModel = automaticMemory
     ? memoryLearningModel
     : chatModelSchema.parse(model);
+  const strict =
+    options.billing.kind === "team" && options.billing.strictAiPrivacy === true;
+  // These releases require Anthropic's abuse monitoring and are outside the ZDR catalog.
+  const coveredModel =
+    !strict &&
+    (parsedModel === "anthropic/claude-opus-5.6" ||
+      parsedModel === "anthropic/claude-fable-5.2");
   const fallbacks =
-    options.allowFallbacks === false || automaticMemory
+    options.allowFallbacks === false || automaticMemory || coveredModel
       ? []
       : resolveModelFallbacks(parsedModel);
   const providerRouting = {
     ...(options.prioritizeLatency === true ? { sort: "latency" } : {}),
+    ...(options.providers ? { only: options.providers } : {}),
     ...(automaticMemory
       ? { max_price: memoryLearningMaxPrice, only: ["azure"] }
       : {}),
-    zdr: true,
+    ...(coveredModel
+      ? { allow_fallbacks: false, data_collection: "deny", only: ["anthropic"] }
+      : privateProviderRouting),
   };
+  const provider = createOpenRouter({
+    apiKey: getInferenceKey(options.billing),
+    appName: "quieter",
+    appUrl: "https://quieter.email",
+  });
   return wrapLanguageModel({
     middleware: [
       openRouterStreamMiddleware,
@@ -157,7 +152,7 @@ export const createChatModel = (
           : undefined
       ),
     ],
-    model: getOpenRouterProvider().chat(parsedModel, {
+    model: provider.chat(parsedModel, {
       extraBody: {
         ...(fallbacks.length > 0 ? { models: fallbacks } : {}),
         provider: providerRouting,

@@ -1,9 +1,9 @@
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
-import { serverEnv } from "@quieter/env/server";
 import { APICallError } from "ai";
 import { z } from "zod";
 
 import { providerUsageResponseSchema, runBilledAiRequest } from "./billing";
+import { getInferenceKey, privateProviderRouting } from "./provider-privacy";
 import { OPENROUTER_TRANSCRIPTION_MODEL } from "./transcription-format";
 import type { OpenRouterAudioFormat } from "./transcription-format";
 
@@ -61,11 +61,7 @@ export const generateOpenRouterTranscription = async (input: {
   format: OpenRouterAudioFormat;
   signal?: AbortSignal;
 }): Promise<{ text: string; usage: OpenRouterTranscriptionUsage }> => {
-  const apiKey = serverEnv.OPENROUTER_API_KEY;
-
-  if (apiKey === undefined || apiKey === "") {
-    throw new Error("AI features are temporarily unavailable.");
-  }
+  const apiKey = getInferenceKey(input.billing);
 
   input.signal?.throwIfAborted();
   const timeout = AbortSignal.timeout(OPENROUTER_TRANSCRIPTION_TIMEOUT_MS);
@@ -91,6 +87,7 @@ export const generateOpenRouterTranscription = async (input: {
                 format: input.format,
               },
               model: OPENROUTER_TRANSCRIPTION_MODEL,
+              provider: privateProviderRouting,
             }),
             headers: {
               Authorization: `Bearer ${apiKey}`,
