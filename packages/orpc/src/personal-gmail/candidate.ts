@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { ORPCError } from "@orpc/server";
 import type { MailAutoLabelCandidate } from "@quieter/ai/classify-gmail-message";
+import { serverEnv } from "@quieter/env/server";
 import { partitionAutoLabelCandidates } from "@quieter/mail/auto-label-matching";
 import type { z } from "zod";
 
@@ -10,7 +12,7 @@ import {
   maxDecisionBytes,
 } from "./candidate-contract";
 import type { decisionRequest } from "./candidate-contract";
-import { getPersonalGmailRoute } from "./ownership";
+import { getPersonalGmailRoute, withPersonalGmailOperation } from "./ownership";
 
 type Candidate = {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
@@ -48,6 +50,30 @@ export const probePersonalGmailCandidate = async (
     signal: AbortSignal.timeout(5000),
   });
   return response.ok && response.headers.get("x-quieter-build") === buildId;
+};
+
+export const tryMailboxMaintenance = async <T>(
+  mailboxId: string,
+  run: () => Promise<T>
+): Promise<T | null> => {
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
+    return await run();
+  }
+  let started = false;
+  try {
+    return await withPersonalGmailOperation(
+      { mailboxId, source: "background" },
+      async () => {
+        started = true;
+        return await run();
+      }
+    );
+  } catch (error) {
+    if (!started && error instanceof ORPCError && error.code === "CONFLICT") {
+      return null;
+    }
+    throw error;
+  }
 };
 
 const decide = async (

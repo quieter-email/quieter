@@ -6,6 +6,7 @@ import { reportError } from "@quieter/observability";
 import { and, eq, gt, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 
 import { listMailUpdateRecipients } from "./mail-updates";
+import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import { requestSearchPreparation } from "./semantic-index-request";
 
 export const enrollMailboxSearch = async (input: {
@@ -92,6 +93,7 @@ export const enrollMailboxSearchPage = async (cursor: string | null) => {
       and(
         eq(mailbox.status, "connected"),
         isNotNull(mailbox.organizationId),
+        mailboxAutomationFilter(mailbox.id, {}),
         cursor === null ? undefined : gt(mailbox.id, cursor),
         notExists(
           db

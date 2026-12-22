@@ -762,12 +762,7 @@ export const seedMissingMailMemoryBootstrap = async (
         .where(
           and(
             eq(mailbox.status, "connected"),
-            input.mailboxId === undefined
-              ? undefined
-              : eq(mailbox.id, input.mailboxId),
-            input.provider === undefined
-              ? undefined
-              : eq(mailbox.provider, input.provider),
+            mailboxAutomationFilter(mailbox.id, input),
             or(
               isNull(aiMemoryMailboxState.mailboxId),
               sql`${aiMemoryMailboxState.userId} is distinct from (${mailboxPersonalContextOwner})`

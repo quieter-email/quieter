@@ -775,10 +775,7 @@ export const backfillMissingMailImportanceWork = async (
     .from(mailbox)
     .where(
       and(
-        input.mailboxId ? eq(mailbox.id, input.mailboxId) : undefined,
-        input.provider === undefined
-          ? undefined
-          : eq(mailbox.provider, input.provider),
+        mailboxAutomationFilter(mailbox.id, input),
         mailboxAllowsImportance(mailbox.id),
         sql`(
     exists (select 1 from ${gmailCapturedMessage} c where c."mailboxId" = ${mailbox.id} and c."deletedAt" is null and c.source <> 'search' and not (${gmailCapturedLabelIds(sql`c.snapshot`)} ?| array['SENT','DRAFT']) and not exists (select 1 from ${mailMessageImportance} i where i."mailboxId" = c."mailboxId" and i."messageId" = c."messageId"))

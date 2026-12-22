@@ -28,6 +28,7 @@ import {
 } from "@quieter/orpc/managed-mail/ingestion";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
+import { withPersonalGmailCandidate } from "@quieter/orpc/personal-gmail/candidate";
 import { reconcileReminderSchedules } from "@quieter/orpc/reminders/clock";
 import {
   processReminderJobs,
@@ -254,7 +255,7 @@ export default withSentryReporting({
           purgeExpiredAiGeneratedMailBodies(),
           cleanupGmailComposeOperations(),
           cleanupMailCommandReceipts(),
-          backfillGmailCapturedBodies(),
+          withPersonalGmailCandidate(env, backfillGmailCapturedBodies),
           cleanupMailObjects(),
           cleanupRateLimitBuckets(),
           cleanupExpiredImapSessions(),
