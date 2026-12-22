@@ -35,7 +35,7 @@
     "./deployment-health": "./src/deployment-health.ts",
     ".": "./src/client.ts",
     "./context": "./src/context.ts",
-    "./operations-access": "./src/operations-access.ts",
+    "./session": "./src/session.ts",
     "./abuse-protection": "./src/abuse-protection.ts",
     "./batching": "./src/batching.ts",
     "./errors": "./src/errors.ts",
