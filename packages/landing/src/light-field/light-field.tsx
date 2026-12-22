@@ -26,9 +26,12 @@ export const LightFieldContext = createContext<LightFieldContextValue>({
 });
 
 export const LightField = ({
+  preload = false,
   section,
   seed: fixedSeed,
 }: {
+  /** Draws the first frame on mount instead of when the canvas comes near the screen. */
+  preload?: boolean;
   section: LightFieldSection;
   seed?: number;
 }) => {
@@ -180,6 +183,12 @@ export const LightField = ({
       { rootMargin: "120px 0px" }
     );
     intersection.observe(canvas);
+    if (preload) {
+      void (async () => {
+        await start();
+        await draw();
+      })();
+    }
 
     return () => {
       cancelled = true;
@@ -191,7 +200,7 @@ export const LightField = ({
       delete canvas.dataset.ready;
       renderer?.dispose();
     };
-  }, []);
+  }, [preload]);
 
   return (
     <canvas

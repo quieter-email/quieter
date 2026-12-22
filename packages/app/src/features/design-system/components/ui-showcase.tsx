@@ -239,7 +239,7 @@ export const UiShowcase = ({ light }: { light: LightTiles }) => (
                 )}
                 data-showcase={wash ? "tile wash" : "tile"}
                 key={id}
-                style={{ "--tile-index": Math.min(index, 12) } as TileStyle}
+                style={{ "--tile-index": index } as TileStyle}
               >
                 {backdrop}
                 {content}

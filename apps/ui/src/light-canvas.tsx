@@ -28,7 +28,7 @@ export const LightCanvas = ({
   );
   return (
     <LightFieldContext value={context}>
-      <LightField section={section} seed={seed} />
+      <LightField preload section={section} seed={seed} />
     </LightFieldContext>
   );
 };
