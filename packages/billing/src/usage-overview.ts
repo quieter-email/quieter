@@ -19,6 +19,7 @@ import {
   inArray,
   isNotNull,
   lt,
+  not,
   notExists,
   sql,
 } from "drizzle-orm";
@@ -26,6 +27,7 @@ import {
 import { getAiUsageCostMicroCents } from "./ai-pricing.ts";
 import { BILLING_USAGE_KINDS, billingCreditUsageKind } from "./credits.ts";
 import type { BillingUsageKind, getBillingCreditUsage } from "./credits.ts";
+import { isPersonalGmailUsage } from "./personal-gmail.ts";
 
 type RecordedUsage = Omit<
   Awaited<ReturnType<typeof getBillingCreditUsage>>,
@@ -146,6 +148,7 @@ export const getRecordedUsageOverview = async (
         and(
           inArray(aiCreditReservation.organizationId, organizationIds),
           eq(aiCreditReservation.status, "settled"),
+          not(isPersonalGmailUsage),
           isNotNull(aiCreditReservation.actualCostMicroCents),
           "billingOwnerUserId" in target
             ? sql`(${aiCreditReservation.billingUserId} is null or ${aiCreditReservation.billingUserId} = ${target.billingOwnerUserId})`
@@ -208,7 +211,7 @@ export const getRecordedUsageOverview = async (
           lt(sql`source.created_at`, period.end.toISOString()),
           sql`source.cost_usd > 0`,
           sql`not exists (select 1 from ${billingCreditUsageEvent} where ${billingCreditUsageEvent.dedupeKey} = 'ai:' || source.external_id)`,
-          sql`not exists (select 1 from ${aiCreditReservation} where ${aiCreditReservation.groupId} = source.group_id and ${aiCreditReservation.account} is not null)`
+          sql`not exists (select 1 from ${aiCreditReservation} where ${aiCreditReservation.groupId} = source.group_id and (${aiCreditReservation.account} is not null or ${isPersonalGmailUsage}))`
         )
       )
       .groupBy(

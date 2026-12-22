@@ -1,0 +1,284 @@
+"use client";
+
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
+import { toastError } from "@quieter/app/lib/error-toast";
+import { orpc } from "@quieter/app/lib/orpc";
+import { isGmailSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import { appRuntime } from "@quieter/app/runtime";
+import type { RouterInputs } from "@quieter/orpc";
+import {
+  AlertDialog,
+  AlertDialogBody,
+  AlertDialogCloseButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@quieter/ui/alert-dialog";
+import { Button } from "@quieter/ui/button";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, domAnimation, LazyMotion } from "motion/react";
+import { useRef, useState } from "react";
+
+import { PersonalGmailInbox } from "./personal-gmail-inbox";
+import {
+  SettingsCard,
+  SettingsErrorState,
+  SettingsInsetFieldRow,
+  SettingsRowText,
+  SettingsSection,
+} from "./settings-layout";
+
+type SwitchRequest = RouterInputs["mail"]["switchPersonalGmail"];
+
+export const PersonalGmailSettings = ({
+  emailAddress,
+  mailboxId,
+}: {
+  emailAddress: string;
+  mailboxId: string;
+}) => {
+  const client = useQueryClient();
+  const summary = useRef<HTMLOutputElement>(null);
+  const options = orpc.mail.personalGmailStatus.queryOptions({
+    input: { mailboxId },
+  });
+  const status = useQuery({
+    ...options,
+    enabled:
+      appRuntime.platform !== "desktop" && !isGmailSandboxMailboxId(mailboxId),
+    refetchInterval: ({ state }) => {
+      if (!state.data) {
+        return false;
+      }
+      return state.data.blockers.length > 0 ? 5000 : 30_000;
+    },
+  });
+  const [request, setRequest] = useState<SwitchRequest | null>(null);
+  const change = useMutation(
+    orpc.mail.switchPersonalGmail.mutationOptions({
+      mutationKey: ["mail", "switch-personal-gmail", mailboxId],
+      onError: (error) => {
+        toastError(error, {
+          boundary: "mailbox-settings",
+          fallback:
+            "Could not confirm the switch. Check the mailbox status before trying again.",
+        });
+      },
+      onSettled: async () => {
+        setRequest(null);
+        await client.invalidateQueries({ queryKey: options.queryKey });
+      },
+    })
+  );
+
+  const current = status.data;
+  if (status.isError && !current) {
+    return (
+      <SettingsErrorState
+        message="Could not check the mailbox status."
+        onRetry={() => {
+          void status.refetch();
+        }}
+      />
+    );
+  }
+  if (!current) {
+    return null;
+  }
+
+  const active = current.phase === "active";
+  const staging = current.owner === "staging";
+  const blocked = current.blockers.length > 0;
+  const inboxBuild = current.buildId ?? current.availableBuildId;
+  let title = "Switch needs attention";
+  let description =
+    "Mail keeps arriving. Changes are paused until the switch finishes.";
+  if (active) {
+    title = `Active in ${current.owner}`;
+    description =
+      "Only the active environment can change mail, run automations or send alerts.";
+  } else if (current.phase === "switching" && current.target !== null) {
+    title = `Switching to ${current.target}`;
+    description = "Confirm the switch again to resume processing new mail.";
+  }
+  const start = (target: SwitchRequest["target"]) => {
+    change.reset();
+    setRequest({
+      buildId: target === "staging" ? current.availableBuildId : null,
+      expectedEpoch: current.epoch,
+      mailboxId,
+      requestId: crypto.randomUUID(),
+      target,
+    });
+  };
+  const returning = request?.target === "production";
+  const outdated =
+    request !== null &&
+    (status.isError ||
+      request.expectedEpoch !== current.epoch ||
+      (!returning &&
+        (request.buildId !== current.availableBuildId || blocked)));
+  return (
+    <SettingsSection title="Mailbox processing">
+      <SettingsCard>
+        <SettingsInsetFieldRow>
+          <SettingsRowText
+            title={
+              <output ref={summary} tabIndex={-1}>
+                {title}
+              </output>
+            }
+          >
+            {status.isError
+              ? "Could not refresh the mailbox status."
+              : description}
+            {active && staging && current.buildId !== null && (
+              <p>Active build {current.buildId}</p>
+            )}
+            {current.availableBuildId === null && !staging && (
+              <p>No staging build is available.</p>
+            )}
+            <LazyMotion features={domAnimation}>
+              <AnimatePresence initial={false}>
+                {blocked && (
+                  <MailLayoutRegion>
+                    <ul
+                      aria-live="polite"
+                      className="mt-2 list-inside list-disc"
+                    >
+                      {current.blockers.map((reason) => (
+                        <li key={reason}>{reason}</li>
+                      ))}
+                    </ul>
+                  </MailLayoutRegion>
+                )}
+              </AnimatePresence>
+            </LazyMotion>
+          </SettingsRowText>
+          <div className="flex w-full flex-col gap-2 @md:w-auto @md:shrink-0">
+            {active && inboxBuild !== null && (
+              <PersonalGmailInbox
+                mailboxId={mailboxId}
+                epoch={current.epoch}
+                buildId={inboxBuild}
+                active={staging}
+              />
+            )}
+            {status.isError && (
+              <Button
+                onClick={() => {
+                  void status.refetch();
+                }}
+                pending={status.isFetching}
+                size="sm"
+                variant="secondary"
+              >
+                Retry status check
+              </Button>
+            )}
+            {!status.isError &&
+              (active ? !staging : current.target === "staging") && (
+                <Button
+                  disabled={
+                    change.isPending ||
+                    current.availableBuildId === null ||
+                    blocked
+                  }
+                  onClick={() => {
+                    start("staging");
+                  }}
+                  size="sm"
+                  variant="secondary"
+                >
+                  {active ? "Switch to staging" : "Resume switch"}
+                </Button>
+              )}
+            {!status.isError && (staging || !active) && (
+              <Button
+                disabled={change.isPending}
+                onClick={() => {
+                  start("production");
+                }}
+                size="sm"
+                variant="secondary"
+              >
+                Return to production
+              </Button>
+            )}
+          </div>
+        </SettingsInsetFieldRow>
+      </SettingsCard>
+      <AlertDialog
+        open={request !== null}
+        onOpenChange={(open) => {
+          if (!open && !change.isPending) {
+            setRequest(null);
+          }
+        }}
+      >
+        <AlertDialogContent
+          finalFocus={() =>
+            change.isPending || change.isSuccess ? summary.current : true
+          }
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {returning ? "Return to production?" : "Switch to staging?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Changes to <span className="wrap-anywhere">{emailAddress}</span>{" "}
+              pause while work in progress finishes.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogBody spacing="3">
+            {returning ? (
+              <p className="text-body text-muted-fg">
+                Production will resume automations and alerts once pending
+                changes are resolved. Changes already made in staging will
+                remain in Gmail and connected apps.
+              </p>
+            ) : (
+              <>
+                <p className="text-body text-muted-fg">
+                  Staging will process real mail. Your automations can change
+                  Gmail and connected apps.
+                </p>
+                <p className="text-body text-muted-fg">
+                  You can send to one recipient at a time. Once you confirm in
+                  production, the message sends immediately without Undo.
+                </p>
+                <p className="text-caption wrap-anywhere text-muted-fg">
+                  Staging build {request?.buildId}
+                </p>
+              </>
+            )}
+            {outdated && (
+              <p className="text-body text-destructive" role="alert">
+                Mailbox status changed. Cancel and review the current settings.
+              </p>
+            )}
+          </AlertDialogBody>
+          <AlertDialogFooter>
+            <AlertDialogCloseButton disabled={change.isPending}>
+              Cancel
+            </AlertDialogCloseButton>
+            <Button
+              disabled={outdated || request === null || change.isPending}
+              onClick={() => {
+                if (request && !outdated) {
+                  change.mutate(request);
+                }
+              }}
+              pending={change.isPending}
+              pendingLabel="Switching…"
+            >
+              {returning ? "Return" : "Switch to staging"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </SettingsSection>
+  );
+};

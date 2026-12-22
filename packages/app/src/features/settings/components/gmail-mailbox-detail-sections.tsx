@@ -22,6 +22,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { PersonalGmailSettings } from "./personal-gmail-settings";
+
 export const GmailCalendarConnectionRow = ({
   connectionStatus,
   emailAddress,
@@ -264,6 +266,11 @@ export const GmailMailboxDetailSections = ({
         </SettingsInsetRows>
       </SettingsCard>
     </SettingsSection>
+    <PersonalGmailSettings
+      key={mailboxId}
+      mailboxId={mailboxId}
+      emailAddress={emailAddress}
+    />
     <MailboxRemovalSettings
       key={emailAddress}
       emailAddress={emailAddress}

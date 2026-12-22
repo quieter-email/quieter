@@ -1,7 +1,8 @@
 import { db } from "@quieter/database/client";
-import { mailbox } from "@quieter/database/schema";
+import { mailbox, personalGmailOwnership } from "@quieter/database/schema";
 import type { PersistedMailboxProvider } from "@quieter/database/schema";
-import { and, eq, exists } from "drizzle-orm";
+import { serverEnv } from "@quieter/env/server";
+import { and, eq, exists, notExists } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 export type MailboxAutomationScope = {
@@ -15,6 +16,17 @@ export const mailboxAutomationFilter = (
 ) =>
   and(
     scope.mailboxId === undefined ? undefined : eq(mailboxId, scope.mailboxId),
+    // Only the mailbox executor can supply a pinned build to controlled Gmail work.
+    scope.mailboxId === undefined &&
+      scope.provider !== "managed" &&
+      serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
+      ? notExists(
+          db
+            .select({ id: personalGmailOwnership.mailboxId })
+            .from(personalGmailOwnership)
+            .where(eq(personalGmailOwnership.mailboxId, mailboxId))
+        )
+      : undefined,
     scope.provider === undefined
       ? undefined
       : exists(

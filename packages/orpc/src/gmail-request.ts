@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "./context";
 import { classifyGmailRequestError } from "./gmail-errors";
 import { runAuthorizedGmailMailbox } from "./gmail-mailbox-access";
+import { withProductionMailboxOperation } from "./personal-gmail/admission";
 
 export type MailRequestContext = Pick<
   OrpcContext,
@@ -16,36 +17,40 @@ export const callGmail = async <T>(
   context: MailRequestContext,
   mailboxId: string,
   operation: (accessToken: string, signal?: AbortSignal) => Promise<T>,
-  options?: { kind: "send" }
+  options?: { kind: "send" | "read" }
 ): Promise<T> => {
   let operationStarted = false;
   const authorizationStartedAt = performance.now();
   try {
-    return await runAuthorizedGmailMailbox(
-      {
-        mailboxId,
-        retryUnauthorized: context.retryUnauthorized,
-        userId: context.userId,
-      },
-      async (token) => {
-        if (!operationStarted) {
-          context.resHeaders?.append(
-            "Server-Timing",
-            `mail_authorization;dur=${(performance.now() - authorizationStartedAt).toFixed(1)}`
-          );
+    const run = async () =>
+      await runAuthorizedGmailMailbox(
+        {
+          mailboxId,
+          retryUnauthorized: context.retryUnauthorized,
+          userId: context.userId,
+        },
+        async (token) => {
+          if (!operationStarted) {
+            context.resHeaders?.append(
+              "Server-Timing",
+              `mail_authorization;dur=${(performance.now() - authorizationStartedAt).toFixed(1)}`
+            );
+          }
+          operationStarted = true;
+          const providerStartedAt = performance.now();
+          try {
+            return await operation(token, context.signal);
+          } finally {
+            context.resHeaders?.append(
+              "Server-Timing",
+              `mail_provider;dur=${(performance.now() - providerStartedAt).toFixed(1)}`
+            );
+          }
         }
-        operationStarted = true;
-        const providerStartedAt = performance.now();
-        try {
-          return await operation(token, context.signal);
-        } finally {
-          context.resHeaders?.append(
-            "Server-Timing",
-            `mail_provider;dur=${(performance.now() - providerStartedAt).toFixed(1)}`
-          );
-        }
-      }
-    );
+      );
+    return options?.kind === "read"
+      ? await run()
+      : await withProductionMailboxOperation(mailboxId, run, context.userId);
   } catch (error) {
     const failure =
       classifyGmailRequestError(error, { headers: context.resHeaders }) ??

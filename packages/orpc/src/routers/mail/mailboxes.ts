@@ -2,9 +2,11 @@ import { ORPCError } from "@orpc/server";
 import { filterMcpMailboxes } from "@quieter/auth/mcp";
 import { db } from "@quieter/database/client";
 import { user } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { getRequestHeaders } from "../../context";
 import {
   createMailUpdateConnection,
   listMailUpdateRecipients,
@@ -46,15 +48,22 @@ import {
   backfillApiMessagesForManagedMailbox,
   createManagedMailboxForApiMessage,
 } from "../../organization-api-mail";
+import {
+  getPersonalGmailStatus,
+  switchPersonalGmail,
+} from "../../personal-gmail/ownership";
 import { attachMailboxPictures } from "../../sender-pictures";
 import {
+  browserSessionProcedure,
   mailboxIdSchema,
   mailboxSwitcherOrderSchema,
   protectedProcedure,
   setupProcedure,
 } from "../base";
+import { personalInboxProcedures } from "./personal-inbox";
 
 export const mailboxProcedures = {
+  ...personalInboxProcedures,
   changeManagedMailboxAccess: protectedProcedure
     .input(
       z.object({
@@ -290,6 +299,12 @@ export const mailboxProcedures = {
       async ({ context, input }) =>
         await moveGmailMailbox({ ...input, userId: context.userId })
     ),
+  personalGmailStatus: browserSessionProcedure
+    .input(z.strictObject({ mailboxId: mailboxIdSchema }))
+    .handler(async ({ context, input }) => {
+      context.resHeaders?.set("Cache-Control", "private, no-store");
+      return await getPersonalGmailStatus({ ...input, userId: context.userId });
+    }),
   setDefaultMailbox: protectedProcedure
     .input(z.object({ mailboxId: mailboxIdSchema.nullable() }))
     .handler(async ({ context, input }) => {
@@ -412,6 +427,30 @@ export const mailboxProcedures = {
       async ({ context, input }) =>
         await startGmailOAuth({ ...input, userId: context.userId })
     ),
+  switchPersonalGmail: browserSessionProcedure
+    .input(
+      z.strictObject({
+        buildId: z
+          .string()
+          .regex(/^[a-f0-9]{40}$/u)
+          .nullable(),
+        expectedEpoch: z.int().nonnegative(),
+        mailboxId: mailboxIdSchema,
+        requestId: z.uuid(),
+        target: z.enum(["production", "staging"]),
+      })
+    )
+    .handler(async ({ context, input }) => {
+      const url = serverEnv.BETTER_AUTH_URL;
+      if (
+        !url ||
+        getRequestHeaders(context).get("origin") !== new URL(url).origin
+      ) {
+        throw new ORPCError("FORBIDDEN");
+      }
+      context.resHeaders?.set("Cache-Control", "private, no-store");
+      return await switchPersonalGmail({ ...input, userId: context.userId });
+    }),
   updateGmailMailboxDisplayName: protectedProcedure
     .input(
       z.object({

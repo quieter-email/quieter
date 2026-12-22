@@ -1,0 +1,363 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import { ORPCError } from "@orpc/server";
+import { db } from "@quieter/database/client";
+import type {
+  DatabaseExecutor,
+  DatabaseTransaction,
+} from "@quieter/database/client";
+import {
+  gmailCredential,
+  mailbox,
+  personalGmailAdmission,
+  personalGmailOwnership,
+} from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
+import { and, eq } from "drizzle-orm";
+
+import { enqueueMailDispatch } from "../mail-dispatch";
+import { readPersonalGmailBlockers } from "./blockers";
+
+type Ownership = typeof personalGmailOwnership.$inferSelect;
+type Operation = Pick<
+  typeof personalGmailAdmission.$inferInsert,
+  "mailboxId" | "source"
+> & {
+  actorUserId?: string;
+  epoch?: number;
+  buildId?: string;
+};
+type Route =
+  | { kind: "production" }
+  | { kind: "paused" }
+  | { kind: "candidate"; buildId: string; epoch: number };
+type OwnerRequest = { mailboxId: string; userId: string };
+type Switch = OwnerRequest & {
+  expectedEpoch: number;
+  target: Ownership["owner"];
+  requestId: string;
+  buildId: string | null;
+};
+
+const admitted = new AsyncLocalStorage<{
+  mailboxId: string;
+  route: Route;
+  open: boolean;
+}>();
+const subject = () =>
+  serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
+    ? serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT?.trim()
+    : undefined;
+const availableBuild = () => {
+  const id = serverEnv.QUIETER_PERSONAL_BUILD_ID;
+  return id && /^[0-9a-f]{40}$/u.test(id) ? id : null;
+};
+const denied = () =>
+  new ORPCError("CONFLICT", {
+    message:
+      "Mailbox processing has changed. Refresh the mailbox and try again.",
+  });
+
+const eligible = async (
+  tx: DatabaseExecutor,
+  mailboxId: string,
+  userId?: string
+) => {
+  const configured = subject();
+  if (!configured) {
+    return null;
+  }
+  const [credential] = await tx
+    .select({
+      googleSubject: gmailCredential.googleSubject,
+      ownerUserId: mailbox.ownerUserId,
+    })
+    .from(gmailCredential)
+    .innerJoin(mailbox, eq(mailbox.id, gmailCredential.mailboxId))
+    .where(
+      and(
+        eq(gmailCredential.mailboxId, mailboxId),
+        eq(gmailCredential.googleSubject, configured),
+        eq(mailbox.provider, "gmail"),
+        eq(mailbox.status, "connected"),
+        userId === undefined ? undefined : eq(mailbox.ownerUserId, userId)
+      )
+    );
+  return credential ?? null;
+};
+
+const ownershipKey = (mailboxId: string) =>
+  eq(personalGmailOwnership.mailboxId, mailboxId);
+const lockOwner = async (
+  tx: DatabaseTransaction,
+  mailboxId: string,
+  googleSubject: string
+) => {
+  await tx
+    .insert(personalGmailOwnership)
+    .values({ googleSubject, mailboxId })
+    .onConflictDoNothing();
+  const [state] = await tx
+    .select()
+    .from(personalGmailOwnership)
+    .where(ownershipKey(mailboxId))
+    .for("update");
+  if (state?.googleSubject !== googleSubject) {
+    throw denied();
+  }
+  return state;
+};
+
+const routeFor = (state: Ownership): Route => {
+  if (state.target !== null || state.googleSubject !== subject()) {
+    return { kind: "paused" };
+  }
+  if (state.owner === "production") {
+    return { kind: "production" };
+  }
+  if (!state.buildId || state.buildId !== availableBuild()) {
+    return { kind: "paused" };
+  }
+  return { buildId: state.buildId, epoch: state.epoch, kind: "candidate" };
+};
+
+export const getPersonalGmailRoute = async (
+  mailboxId: string
+): Promise<Route> => {
+  const current = admitted.getStore();
+  if (current?.mailboxId === mailboxId) {
+    return current.open ? current.route : { kind: "paused" };
+  }
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
+    return { kind: "production" };
+  }
+  const [state] = await db
+    .select()
+    .from(personalGmailOwnership)
+    .where(ownershipKey(mailboxId));
+  return state === undefined ? { kind: "production" } : routeFor(state);
+};
+
+const blockingWork = async (tx: DatabaseExecutor, mailboxId: string) => {
+  const [pending] = await tx
+    .select({ id: personalGmailAdmission.id })
+    .from(personalGmailAdmission)
+    .where(eq(personalGmailAdmission.mailboxId, mailboxId))
+    .limit(1);
+  const blockers = await readPersonalGmailBlockers(mailboxId, tx);
+  if (pending !== undefined) {
+    blockers.push(
+      "A mailbox operation is still in progress. Wait for it to finish or review the operation."
+    );
+  }
+  return blockers;
+};
+
+export const getPersonalGmailStatus = async (
+  { mailboxId, userId }: OwnerRequest,
+  { includeBlockers = true } = {}
+) => {
+  if (!(await eligible(db, mailboxId, userId))) {
+    return null;
+  }
+  const [row] = await db
+    .select()
+    .from(personalGmailOwnership)
+    .where(ownershipKey(mailboxId));
+  const blockers = includeBlockers ? await blockingWork(db, mailboxId) : [];
+  let phase: "active" | "switching" | "attention" = "active";
+  if (row?.target) {
+    phase = blockers.length > 0 ? "attention" : "switching";
+  } else if (row !== undefined && routeFor(row).kind === "paused") {
+    phase = "attention";
+    blockers.push("The approved build is unavailable. Return to production.");
+  }
+  return {
+    availableBuildId: availableBuild(),
+    blockers,
+    buildId: row?.buildId ?? null,
+    epoch: row?.epoch ?? 0,
+    owner: row?.owner ?? "production",
+    phase,
+    target: row?.target ?? null,
+  };
+};
+
+export const switchPersonalGmail = async (input: Switch) => {
+  const { mailboxId, userId, target, expectedEpoch, requestId, buildId } =
+    input;
+  await db.transaction(async (tx) => {
+    const account = await eligible(tx, mailboxId, userId);
+    if (!account) {
+      throw new ORPCError("FORBIDDEN");
+    }
+    const row = await lockOwner(tx, mailboxId, account.googleSubject);
+    if (
+      row.requestId === requestId &&
+      row.target === null &&
+      row.owner === target &&
+      row.buildId === buildId
+    ) {
+      return;
+    }
+    if (
+      row.epoch !== expectedEpoch ||
+      (target === "staging"
+        ? !buildId || availableBuild() !== buildId
+        : buildId !== null)
+    ) {
+      throw denied();
+    }
+    if (
+      row.target === null &&
+      row.owner === target &&
+      row.buildId === buildId
+    ) {
+      return;
+    }
+    if (
+      row.target !== null &&
+      target !== "production" &&
+      (row.target !== target || row.targetBuildId !== buildId)
+    ) {
+      throw denied();
+    }
+    if (row.target === null) {
+      const blockers = await readPersonalGmailBlockers(mailboxId, tx);
+      if (blockers.length > 0) {
+        throw denied();
+      }
+    }
+    await tx
+      .update(personalGmailOwnership)
+      .set({ requestId, target, targetBuildId: buildId, updatedAt: new Date() })
+      .where(ownershipKey(mailboxId));
+  });
+  // Commit the pause before checking for operations that ran outside a DB transaction.
+  await db.transaction(async (tx) => {
+    const account = await eligible(tx, mailboxId, userId);
+    if (!account) {
+      throw new ORPCError("FORBIDDEN");
+    }
+    const row = await lockOwner(tx, mailboxId, account.googleSubject);
+    if (row.requestId !== requestId) {
+      if (
+        row.target !== null ||
+        row.owner !== target ||
+        row.buildId !== buildId
+      ) {
+        throw denied();
+      }
+      return;
+    }
+    if (row.target === null) {
+      return;
+    }
+    if (
+      row.target !== target ||
+      row.targetBuildId !== buildId ||
+      row.epoch !== expectedEpoch ||
+      (target === "staging" && buildId !== availableBuild())
+    ) {
+      throw denied();
+    }
+    const blockers = await blockingWork(tx, mailboxId);
+    if (blockers.length > 0) {
+      return;
+    }
+    await tx
+      .update(personalGmailOwnership)
+      .set({
+        buildId,
+        epoch: row.epoch + 1,
+        owner: target,
+        target: null,
+        targetBuildId: null,
+        updatedAt: new Date(),
+      })
+      .where(ownershipKey(mailboxId));
+    await enqueueMailDispatch(tx, {
+      kind: "gmail",
+      mailboxId,
+      tasks: [
+        "sync",
+        "fresh",
+        "catchup",
+        "actions",
+        "importance",
+        "memory",
+        "reminders",
+      ],
+    });
+  });
+  return await getPersonalGmailStatus(input);
+};
+
+export const withPersonalGmailOperation = async <T>(
+  input: Operation,
+  run: () => Promise<T>
+): Promise<T> => {
+  const { mailboxId, source } = input;
+  const current = admitted.getStore();
+  if (
+    current?.mailboxId === mailboxId &&
+    current.open &&
+    source !== "candidate"
+  ) {
+    return await run();
+  }
+  const account = await eligible(db, mailboxId);
+  if (!account) {
+    const route = await getPersonalGmailRoute(mailboxId);
+    if (source === "candidate" || route.kind !== "production") {
+      throw denied();
+    }
+    return await run();
+  }
+  if (
+    input.actorUserId !== undefined &&
+    input.actorUserId !== account.ownerUserId
+  ) {
+    throw new ORPCError("NOT_FOUND");
+  }
+  const id = crypto.randomUUID();
+  const route = await db.transaction(async (tx) => {
+    const state = await lockOwner(tx, mailboxId, account.googleSubject);
+    const selected = routeFor(state);
+    if (
+      selected.kind === "paused" ||
+      (source === "production" && selected.kind !== "production") ||
+      (source === "candidate" &&
+        (selected.kind !== "candidate" ||
+          selected.epoch !== input.epoch ||
+          selected.buildId !== input.buildId))
+    ) {
+      throw denied();
+    }
+    await tx
+      .insert(personalGmailAdmission)
+      .values({ epoch: state.epoch, id, mailboxId, source });
+    return selected;
+  });
+  const scope = { mailboxId, open: true, route };
+  try {
+    return await admitted.run(scope, async () => {
+      if (route.kind === "candidate") {
+        const { withPersonalGmailBilling } =
+          await import("@quieter/billing/ai-reservation");
+        return await withPersonalGmailBilling(mailboxId, run);
+      }
+      return await run();
+    });
+  } finally {
+    scope.open = false;
+    await db
+      .delete(personalGmailAdmission)
+      .where(
+        and(
+          eq(personalGmailAdmission.id, id),
+          eq(personalGmailAdmission.mailboxId, mailboxId)
+        )
+      );
+  }
+};

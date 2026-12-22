@@ -1,0 +1,111 @@
+name: Prepare personal Gmail candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Full commit SHA of the tested staging branch
+        type: string
+        required: true
+      approved_sha256:
+        description: Leave blank to inspect the bundle. Enter its reviewed SHA-256 to publish the private Worker.
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    if: github.repository == 'quieter-email/quieter' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require a tested staging commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          ACTIVE_BATCH: ${{ vars.QUIETER_STAGING_BRANCH }}
+          CANDIDATE: ${{ inputs.candidate }}
+        with:
+          script: |
+            const branch = process.env.ACTIVE_BATCH;
+            const sha = process.env.CANDIDATE;
+            if (!/^staging\/[A-Za-z0-9_-]+$/.test(branch) || !/^[0-9a-f]{40}$/.test(sha)) {
+              throw new Error('Specify the active staging branch and exact candidate commit.');
+            }
+            const { data: ref } = await github.rest.repos.getBranch({ ...context.repo, branch });
+            if (!ref.protected || ref.commit.sha !== sha) throw new Error('Expected the current protected staging head.');
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              ...context.repo, workflow_id: 'staging-deploy.yml', branch, head_sha: sha, per_page: 1
+            });
+            const run = data.workflow_runs[0];
+            if (run?.conclusion !== 'success' || run.head_sha !== sha || run.head_branch !== branch ||
+                run.head_repository?.full_name !== 'quieter-email/quieter' ||
+                !['push', 'workflow_dispatch'].includes(run.event)) {
+              throw new Error('No successful deployment for this staging commit.');
+            }
+            const jobs = await github.rest.actions.listJobsForWorkflowRun({
+              ...context.repo, run_id: run.id, filter: 'latest'
+            });
+            if (!jobs.data.jobs.some(job => job.name === 'Deploy staging' && job.conclusion === 'success' &&
+                job.run_attempt === run.run_attempt &&
+                job.steps?.some(step => step.name === 'Verify staging' && step.conclusion === 'success'))) {
+              throw new Error('The deployment needs successful staging smoke checks.');
+            }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          version-file: pnpm-workspace.yaml
+          node-version-file: .node-version
+          cache: false
+          cache-toolchain: false
+          run-install: false
+      - name: Build without production access
+        run: |
+          vp install --frozen-lockfile
+          node --conditions=development packages/cloudflare/scripts/personal-gmail-candidate.ts build candidate.mjs
+          sha256sum candidate.mjs >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: personal-candidate
+          path: candidate.mjs
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.ref_protected && inputs.approved_sha256 != ''
+    environment: production
+    concurrency:
+      group: quieter-personal-gmail-candidate
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Require restricted production and staging environments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTIVE_BATCH: ${{ vars.QUIETER_STAGING_BRANCH }}
+        run: node scripts/verify-staging-environments.ts "$ACTIVE_BATCH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: personal-candidate
+          path: ${{ runner.temp }}/candidate
+      - name: Publish only the operator-approved bundle
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_DEFAULT_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
+          QUIETER_BUILD_ID: ${{ inputs.candidate }}
+          REVIEWED_SHA256: ${{ inputs.approved_sha256 }}
+        run: |
+          node packages/cloudflare/scripts/personal-gmail-candidate.ts deploy \
+            "$RUNNER_TEMP/candidate/candidate.mjs" "$QUIETER_BUILD_ID" "$REVIEWED_SHA256"

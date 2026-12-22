@@ -25,6 +25,13 @@ import { lockBillingAccount, recordBillingCreditUsage } from "./credits.ts";
 import type { BillingUsageKind } from "./credits.ts";
 import { hasUserBillingFeature } from "./entitlements.ts";
 import type { BillingAccount } from "./entitlements.ts";
+import {
+  isPersonalGmailUsage,
+  personalBillingMailbox,
+  reservePersonalGmailUsage,
+} from "./personal-gmail.ts";
+
+export { withPersonalGmailBilling } from "./personal-gmail.ts";
 
 export type AiBillingContext =
   | { kind: "development" }
@@ -36,6 +43,7 @@ export type AiBillingContext =
       groupId: string;
       includedOnly?: boolean;
       organizationId: string;
+      personalMailboxId?: string;
       strictAiPrivacy?: boolean;
       usageKind: BillingUsageKind;
     };
@@ -101,6 +109,7 @@ export const createMailboxAiBillingContext = async (input: {
     includedOnly: input.includedOnly,
     kind: "team",
     organizationId: row.organizationId,
+    personalMailboxId: personalBillingMailbox(input.mailboxId),
     strictAiPrivacy: row.strictAiPrivacy ?? false,
     usageKind: input.usageKind,
   };
@@ -136,6 +145,17 @@ const tryReserveAiCreditUsage = async (
     throw new ORPCError("CONFLICT", {
       message: "Your AI privacy settings changed. Please try again.",
     });
+  }
+  if (
+    personalBillingMailbox(context.personalMailboxId) !==
+    context.personalMailboxId
+  ) {
+    throw new ORPCError("CONFLICT", {
+      message: "Personal Gmail billing has ended. Try again.",
+    });
+  }
+  if (context.personalMailboxId !== undefined) {
+    return await reservePersonalGmailUsage(context, maximumCostMicroCents);
   }
   const { account } = context;
   if (account === null) {
@@ -621,7 +641,14 @@ export const releaseAiCreditUsage = async (reservationId: string | null) => {
       .where(
         and(
           eq(aiCreditReservation.id, reservationId),
-          eq(aiCreditReservation.status, "reserved"),
+          or(
+            eq(aiCreditReservation.status, "reserved"),
+            and(
+              eq(aiCreditReservation.status, "settled"),
+              isNull(aiCreditReservation.account),
+              isPersonalGmailUsage
+            )
+          ),
           isNull(aiCreditReservation.actualCostMicroCents)
         )
       );

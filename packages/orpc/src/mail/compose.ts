@@ -143,7 +143,8 @@ const readComposeSendStatus = async ({
           input.mailboxId,
           input,
           context.signal
-        )
+        ),
+      { kind: "read" }
     );
   }
   const [operation] = await db
@@ -337,7 +338,8 @@ export const composeMailOperations = {
           };
         }
         return { ...outbound, from: mailbox.emailAddress, requestHash };
-      }
+      },
+      { kind: "read" }
     );
   },
   saveDraft: async ({

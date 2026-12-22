@@ -30,6 +30,10 @@ import {
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { readRawMailObject } from "../managed-mail/messages/raw-object";
 import { storeRawMailObject } from "../managed-mail/messages/raw-object-lifecycle";
+import {
+  productionMailboxTask,
+  productionMailboxWake,
+} from "../personal-gmail/admission";
 import { hashRequest } from "../request-hash";
 import {
   assertScheduledSendAttemptActive,
@@ -609,7 +613,7 @@ const createScheduledSendWithinLock = async (
   return toSummary(current);
 };
 
-const createMailDelivery = async (
+const createMailDeliveryTask = async (
   input: z.infer<typeof createScheduledSendSchema> & {
     userId: string;
     deliveryKind: ScheduledSend["deliveryKind"];
@@ -666,6 +670,8 @@ const createMailDelivery = async (
     });
   }
 };
+
+const createMailDelivery = productionMailboxTask(createMailDeliveryTask);
 
 export const createScheduledSend = async (
   input: z.infer<typeof createScheduledSendSchema> & { userId: string }
@@ -1109,7 +1115,7 @@ export const undoHeldSend = async (scope: SendOperationScope) => {
   return { draftId: cancelled.draftId, status: "canceled" as const };
 };
 
-export const dispatchScheduledSend = async (
+const dispatchScheduledSendTask = async (
   scope: ScheduledSendScope
 ): Promise<{ nextWakeAt: number | null }> => {
   let row = await getScopedSend(scope);
@@ -1375,3 +1381,7 @@ export const dispatchScheduledSend = async (
     return { nextWakeAt };
   }
 };
+
+export const dispatchScheduledSend = productionMailboxWake(
+  dispatchScheduledSendTask
+);

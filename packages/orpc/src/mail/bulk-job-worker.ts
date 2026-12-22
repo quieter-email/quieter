@@ -15,6 +15,7 @@ import { reportError } from "@quieter/observability";
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import { classifyGmailRequestError } from "../gmail-errors";
+import { productionMailboxWake } from "../personal-gmail/admission";
 import {
   authorizeBulkMail,
   authorizeBulkMailMcpGrant,
@@ -749,10 +750,7 @@ const runClaimedJob = async (job: JobLease, run: BulkMailRun["runGmail"]) => {
   }
 };
 
-export const runBulkMailJobPage = async ({
-  mailboxId,
-  runGmail,
-}: BulkMailRun) => {
+const runBulkMailJobPageTask = async ({ mailboxId, runGmail }: BulkMailRun) => {
   await flushBulkMailboxRefresh(mailboxId);
   const job = await claimBulkMailJob(mailboxId);
   if (job === null) {
@@ -762,3 +760,5 @@ export const runBulkMailJobPage = async ({
   }
   return { nextWakeAt: await getNextBulkMailWake(mailboxId) };
 };
+
+export const runBulkMailJobPage = productionMailboxWake(runBulkMailJobPageTask);

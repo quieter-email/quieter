@@ -221,6 +221,29 @@ const runGmailMailboxTask = async (
   };
 };
 
+const runAdmittedTask = async (dispatch: GmailDispatch, env: Env) => {
+  if (
+    serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" ||
+    dispatch.task === "sync" ||
+    dispatch.task === "discover"
+  ) {
+    return await runGmailMailboxTask(dispatch, env);
+  }
+  const [{ withPersonalGmailOperation }, { withPersonalGmailCandidate }] =
+    await Promise.all([
+      import("@quieter/orpc/personal-gmail"),
+      import("@quieter/orpc/personal-gmail/candidate"),
+    ]);
+  return await withPersonalGmailCandidate(
+    env,
+    async () =>
+      await withPersonalGmailOperation(
+        { mailboxId: dispatch.mailboxId, source: "background" },
+        async () => await runGmailMailboxTask(dispatch, env)
+      )
+  );
+};
+
 export const executeGmailMailboxDispatch = async (
   batch: MessageBatch,
   env: Env
@@ -258,7 +281,7 @@ export const executeGmailMailboxDispatch = async (
               await withProjectGmailQuota(
                 env,
                 dispatch,
-                async () => await runGmailMailboxTask(dispatch, env)
+                async () => await runAdmittedTask(dispatch, env)
               )
           );
         } catch (error) {

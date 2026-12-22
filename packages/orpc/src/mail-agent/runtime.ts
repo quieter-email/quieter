@@ -63,6 +63,7 @@ import {
   getMailboxSenderDomain,
   resolveOptionalDraftSender,
 } from "../mailbox/sender";
+import { candidateAllowsAction } from "../personal-gmail/candidate";
 import { assertAgentMailboxAccess } from "./access";
 import { assertMailAgentRunAuthority } from "./authority";
 import { createAutonomousRun } from "./autonomous-run";
@@ -451,40 +452,50 @@ const executeRun = async (
           "Only part of this message is available. The action could not check the approved body conditions.",
       });
     }
-    const eligible = await checkMailActionEligibility({
-      eligibility,
-      matchesSemantic: async () => {
-        const { semanticRestriction } = await assertMailAgentRunAuthority(run);
-        if (!semanticRestriction) {
-          return true;
-        }
-        billing ??= await createMailboxAiBillingContext(billingScope);
-        const matches = await matchesSemanticMailAction({
-          billing,
-          description: semanticRestriction,
-          message: {
-            ...sourceTarget,
-            bodyText: targetBody ?? sourceTarget.snippet,
-          },
-          onUsage: (report) => {
-            usage.push({ ...report, model: MAIL_ACTION_DECISION_MODEL });
-          },
-        });
-        providerStarted = true;
-        await db
-          .update(mailboxAgentRun)
-          .set({ updatedAt: new Date(), usage, usageReportedAt: null })
-          .where(
-            and(
-              eq(mailboxAgentRun.id, run.id),
-              eq(mailboxAgentRun.leaseToken, run.leaseToken)
-            )
-          );
-        return matches;
-      },
-      message: { ...sourceTarget, bodyText: targetBody },
-      semantic: authorized.semanticRestriction ?? "",
-    });
+    const eligible =
+      (await candidateAllowsAction(run.mailboxId, {
+        eligibility,
+        message: {
+          bodyText: targetBody,
+          from: sourceTarget.from,
+          subject: sourceTarget.subject,
+        },
+      })) &&
+      (await checkMailActionEligibility({
+        eligibility,
+        matchesSemantic: async () => {
+          const { semanticRestriction } =
+            await assertMailAgentRunAuthority(run);
+          if (!semanticRestriction) {
+            return true;
+          }
+          billing ??= await createMailboxAiBillingContext(billingScope);
+          const matches = await matchesSemanticMailAction({
+            billing,
+            description: semanticRestriction,
+            message: {
+              ...sourceTarget,
+              bodyText: targetBody ?? sourceTarget.snippet,
+            },
+            onUsage: (report) => {
+              usage.push({ ...report, model: MAIL_ACTION_DECISION_MODEL });
+            },
+          });
+          providerStarted = true;
+          await db
+            .update(mailboxAgentRun)
+            .set({ updatedAt: new Date(), usage, usageReportedAt: null })
+            .where(
+              and(
+                eq(mailboxAgentRun.id, run.id),
+                eq(mailboxAgentRun.leaseToken, run.leaseToken)
+              )
+            );
+          return matches;
+        },
+        message: { ...sourceTarget, bodyText: targetBody },
+        semantic: authorized.semanticRestriction ?? "",
+      }));
     if (!eligible) {
       const [skipped] = await db
         .update(mailboxAgentRun)

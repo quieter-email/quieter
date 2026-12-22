@@ -14,6 +14,7 @@ import type { z } from "zod";
 
 import { enqueueMailDispatch } from "../mail-dispatch";
 import { assertAccessibleMailbox } from "../mailbox/service";
+import { productionMailboxTask } from "../personal-gmail/admission";
 import {
   authorizeBulkMail,
   authorizeBulkMailMcpGrant,
@@ -86,7 +87,7 @@ const enqueueBulkMail = async (tx: DatabaseExecutor, mailboxId: string) =>
     task: "bulk-mail-jobs",
   });
 
-export const prepareBulkMailJob = async (
+const prepareBulkMailJobTask = async (
   input: BulkMailPrepare & {
     maxAutoStartMatched?: number;
     mcpClientId?: string;
@@ -185,6 +186,8 @@ export const prepareBulkMailJob = async (
   });
 };
 
+export const prepareBulkMailJob = productionMailboxTask(prepareBulkMailJobTask);
+
 export const listBulkMailJobs = async (input: {
   mailboxId: string;
   userId: string;
@@ -249,7 +252,7 @@ const operations = {
   Partial<Record<BulkMailJobRow["status"], BulkMailJobRow["status"]>>
 >;
 
-export const controlBulkMailJob = async (
+const controlBulkMailJobTask = async (
   input: BulkMailControl & {
     mcpClientId?: string;
     mcpConsentId?: string;
@@ -296,3 +299,5 @@ export const controlBulkMailJob = async (
     return bulkMailJobView(updated);
   });
 };
+
+export const controlBulkMailJob = productionMailboxTask(controlBulkMailJobTask);

@@ -152,6 +152,22 @@ const deliverNextEvent = async (
   return result === "delivered";
 };
 
+const deliverPending = async (subscriptionId: string, receive?: Receiver) => {
+  for (let sent = 0; sent < 5; sent += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Stop draining on the first failure.
+    if (!(await deliverNextEvent(subscriptionId, receive))) {
+      break;
+    }
+  }
+  const [next] = await db
+    .select({ dueAt: delivery.dueAt })
+    .from(delivery)
+    .where(eq(delivery.subscriptionId, subscriptionId))
+    .orderBy(...retryFirstOrder)
+    .limit(1);
+  return { nextWakeAt: next?.dueAt.getTime() ?? null };
+};
+
 export const deliverMcpEvents = async (
   subscriptionId: string,
   fixture?: Receiver
@@ -172,19 +188,22 @@ export const deliverMcpEvents = async (
   if (!receive && !hasPublicWebhookTransport()) {
     return { nextWakeAt: null };
   }
-  for (let sent = 0; sent < 5; sent += 1) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Stop draining on the first failure.
-    if (!(await deliverNextEvent(subscriptionId, receive))) {
-      break;
-    }
+  if (!serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT) {
+    return await deliverPending(subscriptionId, receive);
   }
-  const [next] = await db
-    .select({ dueAt: delivery.dueAt })
-    .from(delivery)
-    .where(eq(delivery.subscriptionId, subscriptionId))
-    .orderBy(...retryFirstOrder)
-    .limit(1);
-  return { nextWakeAt: next?.dueAt.getTime() ?? null };
+  const [target] = await db
+    .select({ mailboxId: subscription.mailboxId })
+    .from(subscription)
+    .where(eq(subscription.id, subscriptionId));
+  if (target === undefined) {
+    return { nextWakeAt: null };
+  }
+  const { withPersonalGmailOperation } =
+    await import("../personal-gmail/ownership");
+  return await withPersonalGmailOperation(
+    { mailboxId: target.mailboxId, source: "background" },
+    async () => await deliverPending(subscriptionId, receive)
+  );
 };
 
 export const removeExpiredMcpEvents = async () => {

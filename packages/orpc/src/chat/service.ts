@@ -57,6 +57,7 @@ import {
   managedMailMessage,
 } from "@quieter/database/schema";
 import type { ChatMessagePart } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import type { CapturedMailSnapshot } from "@quieter/mail/capture";
 import { mailCategorySchema } from "@quieter/mail/data-plane";
 import { decodeMimeHeaderValue } from "@quieter/mail/message-content";
@@ -93,6 +94,7 @@ import { createLinearMcpScope } from "../connectors/linear-mcp";
 import { composeMailOperations } from "../mail/compose";
 import { dispatchOrdinaryMail } from "../mail/dispatch";
 import { assertAccessibleMailbox } from "../mailbox/service";
+import { withProductionMailboxOperation } from "../personal-gmail/admission";
 import {
   createReminder,
   changeReminder,
@@ -2493,9 +2495,11 @@ const createAiChatResponseInRequest = async (
 export const createAiChatResponse = async (input: ChatResponseInput) => {
   const tasks: (() => Promise<unknown>)[] = [];
   const interruption: { persist?: (error: unknown) => Promise<void> } = {};
+  let finished: PromiseWithResolvers<unknown> | undefined;
   const finishBackgroundTasks = () => {
     const pending = tasks.splice(0);
     if (pending.length === 0) {
+      finished?.resolve(null);
       return;
     }
     const run = async () => {
@@ -2505,20 +2509,61 @@ export const createAiChatResponse = async (input: ChatResponseInput) => {
         }
       });
     };
-    input.scheduleBackgroundTask?.(run());
+    const completion = run();
+    input.scheduleBackgroundTask?.(completion);
+    finished?.resolve(completion);
   };
   try {
-    return await createAiChatResponseInRequest({
-      ...input,
-      deferBackgroundTask:
-        input.scheduleBackgroundTask === undefined
-          ? undefined
-          : (task) => {
-              tasks.push(task);
-            },
-      finishBackgroundTasks,
-      interruption,
-    });
+    const start = async () =>
+      await createAiChatResponseInRequest({
+        ...input,
+        deferBackgroundTask:
+          input.scheduleBackgroundTask === undefined
+            ? undefined
+            : (task) => {
+                tasks.push(task);
+              },
+        finishBackgroundTasks,
+        interruption,
+      });
+    if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
+      return await start();
+    }
+
+    const scope = z
+      .object({ mailboxId: identifierSchema })
+      .safeParse(input.body);
+    if (!scope.success) {
+      return await start();
+    }
+
+    // A Response is available before its tool calls and final model usage settle.
+    const response = Promise.withResolvers<Response>();
+    finished = Promise.withResolvers<unknown>();
+    const serve = async () => {
+      let streaming = false;
+      try {
+        await withProductionMailboxOperation(
+          scope.data.mailboxId,
+          async () => {
+            const stream = await start();
+            streaming = true;
+            response.resolve(stream);
+            await finished?.promise;
+          },
+          input.userId
+        );
+      } catch (error) {
+        if (streaming) {
+          reportError(error, { operation: "chat:mailbox-admission" });
+        } else {
+          response.reject(error);
+        }
+      }
+    };
+    const pending = serve();
+    input.scheduleBackgroundTask?.(pending);
+    return await response.promise;
   } catch (error) {
     await interruption.persist?.(error);
     finishBackgroundTasks();
