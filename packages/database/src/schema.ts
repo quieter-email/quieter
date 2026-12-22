@@ -1313,6 +1313,54 @@ export const gmailCredential = pgTable(
   ]
 );
 
+export const personalGmailOwnership = pgTable(
+  "personalGmailOwnership",
+  {
+    buildId: text("buildId"),
+    epoch: integer("epoch").notNull().default(0),
+    googleSubject: text("googleSubject").notNull().unique(),
+    mailboxId: text("mailboxId")
+      .primaryKey()
+      .references(() => gmailCredential.mailboxId, { onDelete: "cascade" }),
+    owner: text("owner")
+      .$type<"production" | "staging">()
+      .notNull()
+      .default("production"),
+    requestId: text("requestId"),
+    target: text("target").$type<"production" | "staging">(),
+    targetBuildId: text("targetBuildId"),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      "personal_gmail_owner_check",
+      sql`(${table.owner} = 'production' and ${table.buildId} is null) or (${table.owner} = 'staging' and ${table.buildId} is not null)`
+    ),
+    check(
+      "personal_gmail_target_check",
+      sql`(${table.target} is null and ${table.targetBuildId} is null) or (${table.target} is not null and ((${table.target} = 'production' and ${table.targetBuildId} is null) or (${table.target} = 'staging' and ${table.targetBuildId} is not null)))`
+    ),
+  ]
+);
+
+export const personalGmailAdmission = pgTable(
+  "personalGmailAdmission",
+  {
+    epoch: integer("epoch").notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => personalGmailOwnership.mailboxId, {
+        onDelete: "restrict",
+      }),
+    source: text("source")
+      .$type<"production" | "background" | "candidate">()
+      .notNull(),
+    startedAt: timestamp("startedAt").notNull().defaultNow(),
+  },
+  (table) => [index("personal_gmail_admission_mailbox_idx").on(table.mailboxId)]
+);
+
 export const connectorCredential = pgTable(
   "connectorCredential",
   {
@@ -5714,6 +5762,8 @@ export const tables = {
   organizationMailUsageEvent,
   organizationMailUsageSettings,
   passkey,
+  personalGmailAdmission,
+  personalGmailOwnership,
   platformAdmin,
   rateLimitBucket,
   scheduledMailSend,

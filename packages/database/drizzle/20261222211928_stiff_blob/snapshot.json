@@ -1,0 +1,447 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "de21268b-4740-422f-98a4-ab9fe348d398",
+  "prevIds": ["a2ed04ec-b5f4-4898-85b7-715a38da76c8"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "personalGmailAdmission"],
+      "writes": [
+        "s|tbl|public.personalGmailAdmission",
+        "n|tbl|public.personalGmailAdmission",
+        "e|tbl|public.personalGmailAdmission",
+        "n|rel|public.personalGmailAdmission",
+        "n|type|public.personalGmailAdmission",
+        "n|rel|public.personalGmailAdmission_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "personalGmailOwnership"],
+      "writes": [
+        "s|tbl|public.personalGmailOwnership",
+        "n|tbl|public.personalGmailOwnership",
+        "e|tbl|public.personalGmailOwnership",
+        "n|rel|public.personalGmailOwnership",
+        "n|type|public.personalGmailOwnership",
+        "n|rel|public.personalGmailOwnership_pkey",
+        "n|rel|public.personalGmailOwnership_googleSubject_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "personalGmailAdmission",
+        "personal_gmail_admission_mailbox_idx"
+      ],
+      "writes": [
+        "s|idx|public.personal_gmail_admission_mailbox_idx",
+        "n|idx|public.personal_gmail_admission_mailbox_idx",
+        "e|idx|public.personal_gmail_admission_mailbox_idx",
+        "n|rel|public.personal_gmail_admission_mailbox_idx"
+      ],
+      "reads": [
+        "n|tbl|public.personalGmailAdmission",
+        "n|sch|public",
+        "n|col|public.personalGmailAdmission.mailboxId"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "personalGmailAdmission"],
+      "writes": [
+        "s|fk|public.personalGmailAdmission.personalGmailAdmission_k23rjFbNI0Z5_fkey",
+        "n|fk|public.personalGmailAdmission.personalGmailAdmission_k23rjFbNI0Z5_fkey",
+        "e|fk|public.personalGmailAdmission.personalGmailAdmission_k23rjFbNI0Z5_fkey",
+        "n|con|public.personalGmailAdmission.personalGmailAdmission_k23rjFbNI0Z5_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.personalGmailAdmission",
+        "n|sch|public",
+        "n|tbl|public.personalGmailOwnership",
+        "n|sch|public",
+        "n|col|public.personalGmailAdmission.mailboxId",
+        "n|col|public.personalGmailOwnership.mailboxId",
+        "e|uniqueness|public.personalGmailOwnership.mailboxId"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "personalGmailOwnership"],
+      "writes": [
+        "s|fk|public.personalGmailOwnership.personalGmailOwnership_mailboxId_gmailCredential_mailboxId_fkey",
+        "n|fk|public.personalGmailOwnership.personalGmailOwnership_mailboxId_gmailCredential_mailboxId_fkey",
+        "e|fk|public.personalGmailOwnership.personalGmailOwnership_mailboxId_gmailCredential_mailboxId_fkey",
+        "n|con|public.personalGmailOwnership.personalGmailOwnership_mailboxId_gmailCredential_mailboxId_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.personalGmailOwnership",
+        "n|sch|public",
+        "n|tbl|public.gmailCredential",
+        "n|sch|public",
+        "n|col|public.personalGmailOwnership.mailboxId",
+        "n|col|public.gmailCredential.mailboxId",
+        "e|uniqueness|public.gmailCredential.mailboxId"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "personalGmailAdmission",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "personalGmailOwnership",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailAdmission",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailAdmission",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailAdmission",
+        "name": "epoch",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailAdmission",
+        "name": "source",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailAdmission",
+        "name": "startedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "googleSubject",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "owner",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'production'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "epoch",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "buildId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "target",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "targetBuildId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "requestId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "updatedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailAdmission",
+        "name": "personal_gmail_admission_mailbox_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "mailboxId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailAdmission",
+        "name": "personalGmailAdmission_k23rjFbNI0Z5_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "personalGmailOwnership",
+        "columnsTo": ["mailboxId"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "personalGmailOwnership_mailboxId_gmailCredential_mailboxId_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "gmailCredential",
+        "columnsTo": ["mailboxId"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailAdmission",
+        "name": "personalGmailAdmission_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "personalGmailOwnership_pkey",
+        "columns": ["mailboxId"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "personalGmailOwnership_googleSubject_key",
+        "nameExplicit": false,
+        "columns": ["googleSubject"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "personal_gmail_owner_check",
+        "value": "(\"owner\" = 'production' and \"buildId\" is null) or (\"owner\" = 'staging' and \"buildId\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "personal_gmail_target_check",
+        "value": "(\"target\" is null and \"targetBuildId\" is null) or (\"target\" is not null and ((\"target\" = 'production' and \"targetBuildId\" is null) or (\"target\" = 'staging' and \"targetBuildId\" is not null)))",
+        "entityType": "checks"
+      }
+    }
+  ]
+}
