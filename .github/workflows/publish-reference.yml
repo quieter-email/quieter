@@ -115,7 +115,7 @@ jobs:
           for delay in 0 5 5 10 10 10; do
             sleep "$delay"
             if curl "${curl_args[@]}" --output "$studio_html" "$studio_url/" &&
-              grep -Fq '<title>Quieter shaders</title>' "$studio_html" &&
+              grep -Fq '<title>quieter shaders</title>' "$studio_html" &&
               [[ "$(sed -n "$module_src" "$studio_html")" == "$entry" ]] &&
               curl "${curl_args[@]}" --output "$RUNNER_TEMP/shaders.js" "$studio_url$entry" &&
               cmp -s "apps/shaders/dist$entry" "$RUNNER_TEMP/shaders.js"; then
