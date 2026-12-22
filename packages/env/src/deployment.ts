@@ -22,7 +22,7 @@ const deploymentBuildSchema = z.object({
   apiVersion: z.string().min(1).optional(),
   buildId: z.string().regex(/^[\w.-]{1,128}$/u),
   protocol: z.string().min(1).optional(),
-  slot: z.enum(["a", "b"]),
+  slot: z.enum(["a", "b", "c"]),
   versionId: z.uuid().optional(),
 });
 
@@ -82,7 +82,7 @@ export const webReleasePlanSchema = z
     manifest: deploymentManifestSchema,
     sourceBuildId: deploymentBuildSchema.shape.buildId.nullable(),
     sourceDeployment: deploymentBuildSchema.nullable().optional(),
-    updateSlot: z.enum(["a", "b"]).nullable(),
+    updateSlot: deploymentBuildSchema.shape.slot.nullable(),
   })
   .refine(
     ({ manifest, updateSlot }) =>

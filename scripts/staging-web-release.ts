@@ -50,7 +50,7 @@ const domains = z
   .array(
     z.object({
       hostname: z.literal(hostname),
-      service: z.string().startsWith("quieter-staging-"),
+      service: z.string().regex(/^quieter-staging-[\w-]+$/u),
     })
   )
   .max(1)
@@ -81,14 +81,18 @@ if (bootstrap) {
     await writeFile(input.planFile, JSON.stringify(plan), { flag: "wx" });
   }
 } else {
-  if (domains.length !== 1) {
+  const router = domains.at(0);
+  if (router === undefined) {
     throw new Error(
       "No staging router. Bootstrap the first deployment manually."
     );
   }
+  // Public status can omit an unverified predecessor. The deployed binding
+  // is the authority on which Workers are still in use.
+  const stagingManifest = await api.readRouterManifest(router.service);
   if (mode === "prepare") {
-    await prepareWebRelease(input);
+    await prepareWebRelease({ ...input, stagingManifest });
   } else {
-    await verifyWebRelease(input);
+    await verifyWebRelease({ ...input, stagingManifest });
   }
 }

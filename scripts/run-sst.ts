@@ -7,6 +7,7 @@ import { parseArgs, parseEnv } from "node:util";
 
 import {
   assertSstWebReleasePlan,
+  deriveStagingWebReleaseScope,
   deriveWebReleaseScope,
 } from "../infra/web-release-scope.ts";
 
@@ -112,6 +113,7 @@ export const prepareSstArguments = async (input: {
     cutoverBuildId: deploymentEnv.QUIETER_ACTION_CUTOVER_BUILD_ID,
     nativeMode,
     plan,
+    staging: stage === "staging",
   });
   const fingerprint = JSON.stringify({
     bootstrap,
@@ -137,7 +139,10 @@ export const prepareSstArguments = async (input: {
       "The web release plan changed or has no preview. Run vp run sst diff again."
     );
   }
-  const scope = deriveWebReleaseScope(plan);
+  const scope =
+    stage === "staging"
+      ? deriveStagingWebReleaseScope(plan)
+      : deriveWebReleaseScope(plan);
   if (scope.excludedSlots.length === 0) {
     return args;
   }

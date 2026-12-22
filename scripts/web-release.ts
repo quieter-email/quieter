@@ -12,6 +12,7 @@ import {
 import type { DeploymentManifest } from "@quieter/env/deployment";
 import type { z } from "zod";
 
+import { STAGING_WEB_RELEASE_SLOTS } from "../infra/web-release-scope.ts";
 import { createCloudflareReleases } from "./cloudflare-releases.ts";
 import {
   hasWebAppChanges,
@@ -69,6 +70,7 @@ export const prepareWebRelease = async (input: {
   buildId: string;
   head?: string;
   planFile: string;
+  stagingManifest?: DeploymentManifest;
   readRetainedManifest?: () => Promise<DeploymentManifest>;
 }) => {
   const { origin, head, planFile } = input;
@@ -84,7 +86,27 @@ export const prepareWebRelease = async (input: {
     !hasWebAppChanges(readWebReleaseChanges(previous.current.buildId, head))
       ? previous.current.buildId
       : input.buildId;
-  let updateSlot: "a" | "b" | null = previous?.current.slot === "a" ? "b" : "a";
+  let updateSlot: DeploymentManifest["current"]["slot"] | null =
+    previous?.current.slot === "a" ? "b" : "a";
+  const { stagingManifest } = input;
+  if (stagingManifest) {
+    const free = STAGING_WEB_RELEASE_SLOTS.find(
+      ({ slot }) =>
+        slot !== stagingManifest.current.slot &&
+        slot !== stagingManifest.previous?.slot
+    );
+    if (
+      !free ||
+      previous?.current.buildId !== stagingManifest.current.buildId ||
+      previous.current.slot !== stagingManifest.current.slot ||
+      previous.previous?.slot === free.slot
+    ) {
+      throw new Error(
+        "The staging router and public deployment disagree. Prepare a fresh release."
+      );
+    }
+    updateSlot = free.slot;
+  }
   if (previous?.current.buildId === buildId) {
     updateSlot = null;
   }
@@ -135,6 +157,7 @@ export const verifyWebRelease = async (input: {
   origin: string;
   buildId: string;
   planFile: string;
+  stagingManifest?: DeploymentManifest;
 }) => {
   const plan = webReleasePlanSchema.parse(
     JSON.parse(await readFile(input.planFile, "utf-8"))
@@ -143,6 +166,18 @@ export const verifyWebRelease = async (input: {
     throw new Error("The prepared web routing belongs to another build.");
   }
   const { deployment, sourceBuildId } = await readWebRelease(input.origin);
+  const { stagingManifest } = input;
+  if (
+    stagingManifest &&
+    (plan.sourceDeployment?.buildId !== stagingManifest.current.buildId ||
+      plan.sourceDeployment.slot !== stagingManifest.current.slot ||
+      plan.updateSlot === null ||
+      plan.updateSlot === stagingManifest.current.slot ||
+      plan.updateSlot === stagingManifest.previous?.slot ||
+      plan.updateSlot === deployment?.previous?.slot)
+  ) {
+    throw new Error("The staging release slot is no longer safe to update.");
+  }
   const expected =
     plan.updateSlot === null
       ? plan.manifest.current
