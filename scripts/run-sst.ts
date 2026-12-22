@@ -69,7 +69,7 @@ export const prepareSstArguments = async (input: {
       "Specify --stage or SST_STAGE, or save a personal stage in .sst/stage, before diff or deploy."
     );
   }
-  if (stage !== "production") {
+  if (stage !== "production" && stage !== "staging") {
     return args;
   }
   if (
@@ -84,7 +84,7 @@ export const prepareSstArguments = async (input: {
     );
   }
 
-  const stageEnvFile = path.join(configDirectory, ".env.production");
+  const stageEnvFile = path.join(configDirectory, `.env.${stage}`);
   const deploymentEnv = createSstCommandEnv({
     ...environment,
     ...(existsSync(stageEnvFile)
@@ -116,6 +116,7 @@ export const prepareSstArguments = async (input: {
     buildId: plan.manifest.current.buildId,
     nativeMode,
     plan: createHash("sha256").update(planBytes).digest("hex"),
+    stage,
   });
   const fingerprintPath = path.join(
     projectRoot,

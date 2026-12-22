@@ -1,12 +1,14 @@
 import { createAgentInboxDomain } from "./agent-inbox-domain";
 import type { DeploymentContext } from "./runtime";
-import { requireSecretResource } from "./secrets";
-import { deploymentEnvironment } from "./stage";
+import { getDeploymentGuardResources, requireSecretResource } from "./secrets";
+import { deploymentEnvironment, staging } from "./stage";
 import type { SecretResources } from "./types";
 
 const mailObjectKeyPrefix = "ses/landing/";
 const legacyMailObjectKeyPrefix = "mail/inbound/";
-export const mailReceiptRuleSetName = "quieter-mail";
+export const mailReceiptRuleSetName = staging
+  ? "quieter-staging-mail"
+  : "quieter-mail";
 
 export const createMailResources = async (
   context: DeploymentContext,
@@ -353,6 +355,7 @@ export const createMailResources = async (
             "QUIETER_BACKGROUND_MODEL",
           ] as const
         ).map((name) => requireSecretResource(secretResources, name)),
+        ...getDeploymentGuardResources(secretResources),
       ],
       timeout: "60 seconds",
     },
@@ -389,6 +392,7 @@ export const createMailResources = async (
           "QUIETER_BACKGROUND_MODEL",
         ] as const
       ).map((name) => requireSecretResource(secretResources, name)),
+      ...getDeploymentGuardResources(secretResources),
     ],
     timeout: "60 seconds",
     url: true,

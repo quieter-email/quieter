@@ -1,15 +1,20 @@
 import type { webReleasePlanSchema } from "@quieter/env/deployment";
 import type { z } from "zod";
 
+export const getWebReleaseServiceName = (
+  stage: "production" | "staging",
+  slot: "a" | "b"
+) => `quieter-${stage}-web-release-${slot}`;
+
 export const WEB_RELEASE_SLOTS = [
   {
     componentName: "WebReleaseA",
-    serviceName: "quieter-production-web-release-a",
+    serviceName: getWebReleaseServiceName("production", "a"),
     slot: "a",
   },
   {
     componentName: "WebReleaseB",
-    serviceName: "quieter-production-web-release-b",
+    serviceName: getWebReleaseServiceName("production", "b"),
     slot: "b",
   },
 ] as const;

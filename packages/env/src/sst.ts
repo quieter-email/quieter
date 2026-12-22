@@ -20,7 +20,22 @@ const polarProductVariableNames = [
   "POLAR_PRODUCT_PRO_ID",
 ] as const;
 
+const stagingVariableNames = [
+  "CLOUDFLARE_DEFAULT_ACCOUNT_ID",
+  "QUIETER_AUTH_MAIL_SENDER",
+  "QUIETER_PRODUCTION_AWS_ACCOUNT_ID",
+  "QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID",
+  "QUIETER_STAGING_AWS_ACCOUNT_ID",
+  "QUIETER_STAGING_GOOGLE_PROJECT_ID",
+  "QUIETER_STAGING_GOOGLE_PROJECT_NUMBER",
+] as const;
+
 const r2VariableNames = ["R2_ACCOUNT_ID", "R2_BUCKET"] as const;
+
+const awsAccountId = z
+  .string()
+  .regex(/^\d{12}$/u)
+  .optional();
 
 const isMissing = (value: string | undefined) =>
   value === undefined || value === "";
@@ -35,14 +50,16 @@ const assertCompleteOrEmpty = (
   }
 };
 
-const assertRequiredInProduction = (
-  production: boolean,
+type DeploymentEnvironment = "local" | "production" | "staging";
+
+const assertRequiredWhenHosted = (
+  environment: DeploymentEnvironment,
   label: string,
   missing: readonly string[]
 ) => {
-  if (production && missing.length > 0) {
+  if (environment !== "local" && missing.length > 0) {
     throw new Error(
-      `${label} is required in production: ${missing.join(", ")}`
+      `${label} is required in ${environment}: ${missing.join(", ")}`
     );
   }
 };
@@ -53,13 +70,14 @@ const assertRequiredInProduction = (
  * resources under infra/.
  */
 export const createSstConfigEnv = (
-  options: { production: boolean },
+  options: { environment: DeploymentEnvironment },
   runtimeEnv: RuntimeEnvironment = process.env
 ) => {
   const env = createEnv({
     emptyStringAsUndefined: true,
     onValidationError: throwEnvironmentValidationError,
     runtimeEnvStrict: {
+      CLOUDFLARE_DEFAULT_ACCOUNT_ID: runtimeEnv.CLOUDFLARE_DEFAULT_ACCOUNT_ID,
       GMAIL_BODY_STORAGE_ENABLED: runtimeEnv.GMAIL_BODY_STORAGE_ENABLED,
       GMAIL_PUBSUB_PUSH_AUDIENCE: runtimeEnv.GMAIL_PUBSUB_PUSH_AUDIENCE,
       GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT:
@@ -73,6 +91,7 @@ export const createSstConfigEnv = (
       POLAR_PRODUCT_PRO_ID: runtimeEnv.POLAR_PRODUCT_PRO_ID,
       POLAR_SANDBOX: runtimeEnv.POLAR_SANDBOX,
       QUIETER_AGENT_INBOX_ROLLOUT: runtimeEnv.QUIETER_AGENT_INBOX_ROLLOUT,
+      QUIETER_AUTH_MAIL_SENDER: runtimeEnv.QUIETER_AUTH_MAIL_SENDER,
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED:
         runtimeEnv.QUIETER_GMAIL_AI_AUTOMATION_ENABLED,
       QUIETER_GMAIL_BACKGROUND_AI_REQUESTS_PER_MINUTE:
@@ -85,11 +104,21 @@ export const createSstConfigEnv = (
         runtimeEnv.QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED:
         runtimeEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED,
+      QUIETER_PRODUCTION_AWS_ACCOUNT_ID:
+        runtimeEnv.QUIETER_PRODUCTION_AWS_ACCOUNT_ID,
+      QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID:
+        runtimeEnv.QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID,
+      QUIETER_STAGING_AWS_ACCOUNT_ID: runtimeEnv.QUIETER_STAGING_AWS_ACCOUNT_ID,
+      QUIETER_STAGING_GOOGLE_PROJECT_ID:
+        runtimeEnv.QUIETER_STAGING_GOOGLE_PROJECT_ID,
+      QUIETER_STAGING_GOOGLE_PROJECT_NUMBER:
+        runtimeEnv.QUIETER_STAGING_GOOGLE_PROJECT_NUMBER,
       R2_ACCOUNT_ID: runtimeEnv.R2_ACCOUNT_ID,
       R2_BUCKET: runtimeEnv.R2_BUCKET,
       R2_ENDPOINT: runtimeEnv.R2_ENDPOINT,
     },
     server: {
+      CLOUDFLARE_DEFAULT_ACCOUNT_ID: z.string().optional(),
       GMAIL_BODY_STORAGE_ENABLED: optionalBooleanString,
       GMAIL_PUBSUB_PUSH_AUDIENCE: optionalString,
       GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT: z.email().optional(),
@@ -104,6 +133,7 @@ export const createSstConfigEnv = (
       QUIETER_AGENT_INBOX_ROLLOUT: z
         .enum(["off", "prepare", "active"])
         .default("off"),
+      QUIETER_AUTH_MAIL_SENDER: z.email().optional(),
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED: optionalBooleanString,
       QUIETER_GMAIL_BACKGROUND_AI_REQUESTS_PER_MINUTE: z.coerce
         .number()
@@ -121,6 +151,17 @@ export const createSstConfigEnv = (
       QUIETER_MAIL_DISPATCH_ENABLED: optionalBooleanString,
       QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13: optionalBooleanString,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: optionalBooleanString,
+      QUIETER_PRODUCTION_AWS_ACCOUNT_ID: awsAccountId,
+      QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID: z
+        .string()
+        .regex(/^[\da-f]{32}$/u)
+        .optional(),
+      QUIETER_STAGING_AWS_ACCOUNT_ID: awsAccountId,
+      QUIETER_STAGING_GOOGLE_PROJECT_ID: optionalString,
+      QUIETER_STAGING_GOOGLE_PROJECT_NUMBER: z
+        .string()
+        .regex(/^\d+$/u)
+        .optional(),
       R2_ACCOUNT_ID: optionalString,
       R2_BUCKET: optionalString,
       R2_ENDPOINT: optionalString,
@@ -135,21 +176,68 @@ export const createSstConfigEnv = (
     missingGmailPubSubVariables,
     gmailPubSubVariableNames.length
   );
-  assertRequiredInProduction(
-    options.production,
+  assertRequiredWhenHosted(
+    options.environment,
     "Gmail Pub/Sub configuration",
     missingGmailPubSubVariables
   );
-  assertRequiredInProduction(
-    options.production,
+  assertRequiredWhenHosted(
+    options.environment,
     "Polar product configuration",
     polarProductVariableNames.filter((name) => isMissing(env[name]))
   );
-  assertRequiredInProduction(
-    options.production,
+  assertRequiredWhenHosted(
+    options.environment,
     "R2 raw mail storage configuration",
     r2VariableNames.filter((name) => isMissing(env[name]))
   );
+
+  if (options.environment === "staging") {
+    assertRequiredWhenHosted(
+      options.environment,
+      "Isolation configuration",
+      stagingVariableNames.filter((name) => isMissing(env[name]))
+    );
+    const googleProject = env.QUIETER_STAGING_GOOGLE_PROJECT_ID;
+    const conflicts = Object.entries({
+      "CLOUDFLARE_DEFAULT_ACCOUNT_ID must be a Cloudflare account separate from production":
+        !/^[\da-f]{32}$/u.test(env.CLOUDFLARE_DEFAULT_ACCOUNT_ID ?? "") ||
+        env.CLOUDFLARE_DEFAULT_ACCOUNT_ID ===
+          env.QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID,
+      "GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT must belong to the staging Google project":
+        env.GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT?.endsWith(
+          `@${googleProject}.iam.gserviceaccount.com`
+        ) !== true,
+      "GMAIL_PUBSUB_SUBSCRIPTION must belong to the staging Google project":
+        env.GMAIL_PUBSUB_SUBSCRIPTION?.startsWith(
+          `projects/${googleProject}/subscriptions/`
+        ) !== true,
+      "GMAIL_PUBSUB_TOPIC must belong to the staging Google project":
+        env.GMAIL_PUBSUB_TOPIC?.startsWith(
+          `projects/${googleProject}/topics/`
+        ) !== true,
+      "IMAP_HOST must be under staging.quieter.email":
+        env.IMAP_HOST !== undefined &&
+        !env.IMAP_HOST.endsWith(".staging.quieter.email"),
+      "POLAR_SANDBOX cannot be disabled": env.POLAR_SANDBOX === false,
+      "QUIETER_AGENT_INBOX_ROLLOUT must be off":
+        env.QUIETER_AGENT_INBOX_ROLLOUT !== "off",
+      "QUIETER_AUTH_MAIL_SENDER cannot use the production domain":
+        env.QUIETER_AUTH_MAIL_SENDER?.toLowerCase().endsWith(
+          "@quieter.email"
+        ) === true,
+      "QUIETER_STAGING_AWS_ACCOUNT_ID must differ from production":
+        env.QUIETER_STAGING_AWS_ACCOUNT_ID ===
+        env.QUIETER_PRODUCTION_AWS_ACCOUNT_ID,
+      "R2_ACCOUNT_ID must match CLOUDFLARE_DEFAULT_ACCOUNT_ID":
+        env.R2_ACCOUNT_ID !== env.CLOUDFLARE_DEFAULT_ACCOUNT_ID,
+      "R2_BUCKET must start with quieter-staging-":
+        env.R2_BUCKET?.startsWith("quieter-staging-") !== true,
+    }).flatMap(([message, conflict]) => (conflict ? [message] : []));
+    if (conflicts.length > 0) {
+      throw new Error(`Unsafe staging configuration: ${conflicts.join("; ")}`);
+    }
+  }
 
   return {
     ...env,

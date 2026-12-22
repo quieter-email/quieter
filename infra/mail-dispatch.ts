@@ -6,8 +6,17 @@ import {
   cloudflareWorkerBuild,
   cloudflareWorkerObservability,
 } from "./runtime";
-import { requireSecretBinding, requireSecretResource } from "./secrets";
-import { deploymentEnvironment, mailDispatchDomain, production } from "./stage";
+import {
+  getDeploymentGuardBindings,
+  requireSecretBinding,
+  requireSecretResource,
+} from "./secrets";
+import {
+  deploymentEnvironment,
+  hosted,
+  hostedZone,
+  mailDispatchDomain,
+} from "./stage";
 import type { SecretBindings, SecretResources } from "./types";
 
 export const createMailDispatchWorker = (input: {
@@ -32,6 +41,7 @@ export const createMailDispatchWorker = (input: {
       repairQueue,
       ...(input.gmailProcessor === undefined ? [] : [input.gmailProcessor]),
       requireSecretBinding(input.secretBindings, "SENTRY_DSN"),
+      ...getDeploymentGuardBindings(input.secretBindings),
       requireSecretResource(
         input.secretResources,
         "GMAIL_LIVE_SYNC_TOKEN_SECRET"
@@ -60,7 +70,7 @@ export const createMailDispatchWorker = (input: {
         args.observability = cloudflareWorkerObservability;
       },
     },
-    url: !production,
+    url: !hosted,
   });
   const { accountId, scriptName } = worker.nodes.worker;
   const workerAccountId = accountId.apply((id) => {
@@ -69,17 +79,17 @@ export const createMailDispatchWorker = (input: {
     }
     return id;
   });
-  if (production && input.requireTls13) {
+  if (hosted && input.requireTls13) {
     const zoneId = cloudflare
       .getZonesOutput({
         account: { id: workerAccountId },
-        name: "quieter.email",
+        name: hostedZone,
       })
       .results.apply((zones) => {
         const zone = zones.at(0);
         if (zones.length !== 1 || zone === undefined) {
           throw new Error(
-            "Mail dispatch requires exactly one quieter.email zone."
+            `Mail dispatch requires exactly one ${hostedZone} zone.`
           );
         }
         return zone.id;

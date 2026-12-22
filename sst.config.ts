@@ -3,6 +3,17 @@
 
 export default $config({
   app(input) {
+    const hosted = input.stage === "production" || input.stage === "staging";
+    const stagingAccountId = process.env.QUIETER_STAGING_AWS_ACCOUNT_ID;
+    if (
+      input.stage === "staging" &&
+      (!stagingAccountId ||
+        stagingAccountId === process.env.QUIETER_PRODUCTION_AWS_ACCOUNT_ID)
+    ) {
+      throw new Error(
+        "Staging requires QUIETER_STAGING_AWS_ACCOUNT_ID for an account separate from production."
+      );
+    }
     return {
       home: "aws",
       name: "quieter",
@@ -10,9 +21,17 @@ export default $config({
         ...(input.stage === "production"
           ? { aws: { region: "eu-central-1" } }
           : {}),
+        ...(input.stage === "staging"
+          ? {
+              aws: {
+                allowedAccountIds: [stagingAccountId],
+                region: "eu-central-1",
+              },
+            }
+          : {}),
         cloudflare: "6.15.0",
       },
-      protect: input.stage === "production",
+      protect: hosted,
       removal: input.stage === "production" ? "retain" : "remove",
       state: {
         compress: true,
@@ -21,6 +40,11 @@ export default $config({
     };
   },
   async run() {
+    if (!$dev && $app.stage !== "production" && $app.stage !== "staging") {
+      throw new Error(
+        "Only the production and staging stages can be deployed. Use sst.local.config.ts for development."
+      );
+    }
     $transform(sst.aws.Function, (args) => {
       args.nodejs ??= {};
       args.nodejs.esbuild ??= {};
@@ -31,11 +55,9 @@ export default $config({
     const { createInfrastructure } = await import("./infra/app");
     const { createSecretInfrastructure } = await import("./infra/secrets");
     const { createSstConfigEnv } = await import("@quieter/env/sst");
-    const env = createSstConfigEnv({ production: $app.stage === "production" });
-    const secrets = createSecretInfrastructure(
-      env.GMAIL_BODY_STORAGE_ENABLED === true,
-      env.QUIETER_AGENT_INBOX_ROLLOUT
-    );
+    const { deploymentEnvironment } = await import("./infra/stage");
+    const env = createSstConfigEnv({ environment: deploymentEnvironment });
+    const secrets = createSecretInfrastructure(env);
     return createInfrastructure(secrets);
   },
 });

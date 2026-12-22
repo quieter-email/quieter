@@ -1,0 +1,188 @@
+name: Deploy staging
+
+on:
+  push:
+    branches: ["staging/*"]
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: Initialize a new staging router with no existing deployment
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  authorize:
+    name: Verify the active batch
+    if: >-
+      github.repository == 'quieter-email/quieter' && github.ref_type == 'branch' && github.ref_protected && github.ref_name == vars.QUIETER_STAGING_BRANCH && startsWith(github.ref, 'refs/heads/staging/') && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require trusted deployment helpers
+        run: |
+          git diff --exit-code --no-patch origin/main HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts
+
+      - uses: ./.github/actions/setup
+
+      - &verify-batch
+        name: Require current batch head and restricted environments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTIVE_BATCH: ${{ vars.QUIETER_STAGING_BRANCH }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "$ACTIVE_BATCH"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$ACTIVE_BATCH" --jq .object.sha)" = "$GITHUB_SHA"
+          node scripts/verify-staging-environments.ts "$ACTIVE_BATCH"
+
+  deploy:
+    name: Deploy staging
+    needs: authorize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    concurrency:
+      group: quieter-deploy-staging
+      cancel-in-progress: false
+    environment:
+      name: staging
+      url: https://staging.quieter.email
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      BOOTSTRAP: ${{ inputs.bootstrap && '--bootstrap' || '' }}
+      SST_STAGE: staging
+      QUIETER_DEPLOYMENT_ENV: staging
+      QUIETER_BUILD_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      QUIETER_NATIVE_WEB: "false"
+      BETTER_AUTH_APP_NAME: Quieter Staging
+      BETTER_AUTH_URL: https://staging.quieter.email
+      BETTER_AUTH_TRUSTED_ORIGINS: https://staging.quieter.email
+      CLOUDFLARE_DEFAULT_ACCOUNT_ID: ${{ vars.QUIETER_STAGING_CLOUDFLARE_ACCOUNT_ID }}
+      QUIETER_STAGING_AWS_ACCOUNT_ID: ${{ vars.QUIETER_STAGING_AWS_ACCOUNT_ID }}
+      QUIETER_PRODUCTION_AWS_ACCOUNT_ID: ${{ vars.QUIETER_PRODUCTION_AWS_ACCOUNT_ID }}
+      QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID: ${{ vars.QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+      QUIETER_STAGING_GOOGLE_PROJECT_ID: ${{ vars.QUIETER_STAGING_GOOGLE_PROJECT_ID }}
+      QUIETER_STAGING_GOOGLE_PROJECT_NUMBER: ${{ vars.QUIETER_STAGING_GOOGLE_PROJECT_NUMBER }}
+      GMAIL_PUBSUB_PUSH_AUDIENCE: ${{ vars.GMAIL_PUBSUB_PUSH_AUDIENCE }}
+      GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT: ${{ vars.GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT }}
+      GMAIL_PUBSUB_SUBSCRIPTION: ${{ vars.GMAIL_PUBSUB_SUBSCRIPTION }}
+      GMAIL_PUBSUB_TOPIC: ${{ vars.GMAIL_PUBSUB_TOPIC }}
+      GMAIL_BODY_STORAGE_ENABLED: ${{ vars.GMAIL_BODY_STORAGE_ENABLED }}
+      IMAP_HOST: ${{ vars.IMAP_HOST }}
+      IMAP_ACCESS_PAUSED: ${{ vars.IMAP_ACCESS_PAUSED }}
+      POLAR_SANDBOX: "true"
+      POLAR_ORGANIZATION_ID: ${{ vars.POLAR_ORGANIZATION_ID }}
+      POLAR_PRODUCT_MANAGED_ID: ${{ vars.POLAR_PRODUCT_MANAGED_ID }}
+      POLAR_PRODUCT_PRO_ID: ${{ vars.POLAR_PRODUCT_PRO_ID }}
+      QUIETER_AGENT_INBOX_ROLLOUT: "off"
+      QUIETER_AUTH_MAIL_MODE: api
+      QUIETER_AUTH_MAIL_SENDER: ${{ vars.QUIETER_AUTH_MAIL_SENDER }}
+      QUIETER_GMAIL_AI_AUTOMATION_ENABLED: "true"
+      QUIETER_GMAIL_BACKGROUND_AI_REQUESTS_PER_MINUTE: ${{ vars.QUIETER_GMAIL_BACKGROUND_AI_REQUESTS_PER_MINUTE }}
+      QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE: ${{ vars.QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE }}
+      QUIETER_GMAIL_EVENTS_ENABLED: ${{ vars.QUIETER_GMAIL_EVENTS_ENABLED }}
+      QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: ${{ vars.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED }}
+      QUIETER_MAIL_DISPATCH_ENABLED: "true"
+      QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13: ${{ vars.QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13 }}
+      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+      SENTRY_ENVIRONMENT: staging
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+      SENTRY_URL: ${{ vars.SENTRY_URL }}
+      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+      VITE_LOGO_DEV_PUBLISHABLE_KEY: ${{ vars.VITE_LOGO_DEV_PUBLISHABLE_KEY }}
+      VITE_PUBLIC_POSTHOG_HOST: ${{ vars.VITE_PUBLIC_POSTHOG_HOST }}
+      VITE_PUBLIC_POSTHOG_PROJECT_TOKEN: ${{ vars.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN }}
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup
+      - *verify-batch
+
+      - name: Check staging targets before requesting cloud access
+        run: |
+          set -euo pipefail
+          [[ "$QUIETER_STAGING_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]
+          [[ "$CLOUDFLARE_DEFAULT_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]]
+          test "$R2_ACCOUNT_ID" = "$CLOUDFLARE_DEFAULT_ACCOUNT_ID"
+          [[ "$QUIETER_PRODUCTION_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]
+          [[ "$QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]]
+          test "$QUIETER_STAGING_AWS_ACCOUNT_ID" != "$QUIETER_PRODUCTION_AWS_ACCOUNT_ID"
+          test "$CLOUDFLARE_DEFAULT_ACCOUNT_ID" != "$QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID"
+
+      - name: Build runtime and site
+        run: |
+          vp run @quieter/observability#build
+          vp run quieter#build
+          vp run @quieter/site#build
+          vp run db:check
+
+      - name: Assume the staging role
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
+        with:
+          role-to-assume: ${{ secrets.STAGING_AWS_ROLE_TO_ASSUME }}
+          allowed-account-ids: ${{ vars.QUIETER_STAGING_AWS_ACCOUNT_ID }}
+          aws-region: eu-central-1
+
+      - name: Preview the staging stack
+        timeout-minutes: 15
+        env: &staging-tokens
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.STAGING_SENTRY_AUTH_TOKEN }}
+        run: |
+          test "$(aws sts get-caller-identity --query Account --output text)" = "$QUIETER_STAGING_AWS_ACCOUNT_ID"
+          vp exec sst install --stage staging
+          vp exec node scripts/staging-web-release.ts prepare "$BOOTSTRAP"
+          vp run sst diff --config sst.config.ts --stage staging
+
+      - *verify-batch
+
+      - name: Verify the staging web predecessor
+        env: &cloudflare
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+        run: vp exec node scripts/staging-web-release.ts verify "$BOOTSTRAP"
+
+      - name: Apply staging migrations
+        env:
+          DATABASE_MIGRATION_URL: ${{ secrets.STAGING_DATABASE_MIGRATION_URL }}
+          QUIETER_ALLOW_REMOTE_MIGRATIONS: staging
+          QUIETER_STAGING_DATABASE_HOST: ${{ secrets.QUIETER_STAGING_DATABASE_HOST }}
+        run: |
+          : "${DATABASE_MIGRATION_URL:?Set the direct staging migration endpoint}"
+          vp run db:deploy
+
+      - name: Apply the preview
+        env: *staging-tokens
+        run: vp run sst deploy --config sst.config.ts --stage staging
+
+      - name: Verify staging
+        timeout-minutes: 5
+        env: *cloudflare
+        run: |
+          set -euo pipefail
+          vp exec node scripts/check-action-deployment.ts secure-private-staging
+          vp exec node scripts/check-deployment.ts "$BETTER_AUTH_URL" "$QUIETER_BUILD_ID" https://updates.staging.quieter.email/mail/live
+          vp exec node scripts/check-deployment.ts "$BETTER_AUTH_URL" --public-site
+          vp exec node scripts/check-deployment.ts "$BETTER_AUTH_URL" --public-apis
+          vp exec sst shell --stage staging -- node scripts/check-mail-updates.ts https://updates.staging.quieter.email
+          vp exec sst shell --stage staging -- node scripts/check-mail-updates.ts https://updates.staging.quieter.email --dispatch
+          if [[ "$QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13" == true ]]; then
+            vp exec node scripts/check-mail-dispatch-tls.ts https://dispatch.staging.quieter.email
+          fi
+          if [[ -n "$IMAP_HOST" ]]; then
+            vp exec node scripts/check-imap-tls.ts "$IMAP_HOST"
+          fi
+          echo "Verified staging build $QUIETER_BUILD_ID at tree $(git rev-parse HEAD^{tree})." >> "$GITHUB_STEP_SUMMARY"

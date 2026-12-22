@@ -1,0 +1,69 @@
+name: Verify staging release
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  provenance:
+    name: Staging release provenance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check the release tree against the tested batch
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          ACTIVE_BATCH: ${{ vars.QUIETER_STAGING_BRANCH }}
+        with:
+          script: |
+            const repo = context.repo;
+            let pr = context.payload.pull_request;
+            if (context.eventName === 'merge_group') {
+              // main currently limits each merge group to one PR.
+              const match = /^refs\/heads\/gh-readonly-queue\/main\/pr-(\d+)-/.exec(context.payload.merge_group.head_ref);
+              if (!match) throw new Error('Unrecognized merge group. Check the queue configuration.');
+              ({ data: pr } = await github.rest.pulls.get({ ...repo, pull_number: Number(match[1]) }));
+            }
+            if (!pr.head.ref.startsWith('staging/')) {
+              core.info('Direct PR to main. Full main checks still apply.');
+              return;
+            }
+            const { ref, sha } = pr.head;
+            const fullName = repo.owner + '/' + repo.repo;
+            if (pr.head.repo?.full_name !== fullName || ref !== process.env.ACTIVE_BATCH ||
+                !/^staging\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(ref)) {
+              throw new Error('Only the active staging branch can be promoted.');
+            }
+            const commit = async commit_sha => (await github.rest.git.getCommit({ ...repo, commit_sha })).data;
+            const [head, candidate] = await Promise.all([commit(sha), commit(context.sha)]);
+            if (head.tree.sha !== candidate.tree.sha) {
+              throw new Error('The merged tree differs from staging. Rebuild and retest the batch on current main.');
+            }
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              ...repo, workflow_id: 'staging-deploy.yml', branch: ref, head_sha: sha, per_page: 1
+            });
+            const run = data.workflow_runs[0];
+            if (!run || run.head_sha !== sha || run.head_branch !== ref ||
+                run.head_repository?.full_name !== fullName ||
+                run.path !== '.github/workflows/staging-deploy.yml' ||
+                !['push', 'workflow_dispatch'].includes(run.event) ||
+                run.status !== 'completed' || run.conclusion !== 'success') {
+              throw new Error('Wait for a successful staging deployment of this exact commit.');
+            }
+            const jobs = await github.rest.actions.listJobsForWorkflowRun({
+              ...repo, run_id: run.id, filter: 'latest'
+            });
+            const deploy = jobs.data.jobs.find(job => job.name === 'Deploy staging');
+            if (deploy?.conclusion !== 'success' || deploy.run_attempt !== run.run_attempt ||
+                !deploy.steps?.some(step => step.name === 'Verify staging' && step.conclusion === 'success')) {
+              throw new Error('Deployment and smoke checks must both pass.');
+            }
+            core.info('Staging deployment: ' + run.html_url);

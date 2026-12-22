@@ -6,7 +6,7 @@ import {
   cloudflareWorkerBuild,
   cloudflareWorkerObservability,
 } from "./runtime";
-import { requireSecretBinding } from "./secrets";
+import { getDeploymentGuardBindings, requireSecretBinding } from "./secrets";
 import { production } from "./stage";
 import type { SecretBindings, SecretResource, SstLinkable } from "./types";
 
@@ -61,6 +61,7 @@ export const createPublicApiWorkers = (input: {
           "R2_SECRET_ACCESS_KEY",
         ] as const
       ).map((name) => requireSecretBinding(secrets, name)),
+      ...getDeploymentGuardBindings(secrets),
     ],
     transform: {
       worker(args) {

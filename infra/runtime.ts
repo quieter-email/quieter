@@ -7,10 +7,10 @@ import { createSstCommandEnv, createSstConfigEnv } from "@quieter/env/sst";
 import { requireSecretResource } from "./secrets";
 import {
   deploymentEnvironment,
-  getEnvironmentValue,
   mailDispatchDomain,
   production,
-  stage,
+  sentryEnvironment,
+  staging,
 } from "./stage";
 import type { SecretResources } from "./types";
 
@@ -68,11 +68,39 @@ const createR2Environment = (
 
 const createSentryEnvironment = (secretResources: SecretResources) => ({
   SENTRY_DSN: requireSecretResource(secretResources, "SENTRY_DSN").value,
-  SENTRY_ENVIRONMENT: getEnvironmentValue("SENTRY_ENVIRONMENT", stage),
+  SENTRY_ENVIRONMENT: sentryEnvironment,
 });
 
+/** Binds the pinned private build only while a personal account is enrolled. */
+const createPersonalGmailCandidateBindings = (
+  secretResources: SecretResources
+) => {
+  const buildId = secretResources.QUIETER_PERSONAL_BUILD_ID?.value;
+  const subject = secretResources.QUIETER_PERSONAL_GMAIL_SUBJECT?.value;
+  if (!production || buildId === undefined || subject === undefined) {
+    return $util.output([]);
+  }
+  // The build is a commit SHA and only the presence of the subject is exposed.
+  return $util.unsecret(
+    $util.all([buildId, subject]).apply(([build, account]) => {
+      if (build !== "" && !/^[\da-f]{40}$/u.test(build)) {
+        throw new Error("QuieterPersonalBuildId must be a full commit SHA.");
+      }
+      return build === "" || account === ""
+        ? []
+        : [
+            {
+              name: "PersonalGmailCandidate",
+              service: `quieter-personal-gmail-${build}`,
+              type: "service",
+            },
+          ];
+    })
+  );
+};
+
 export const createDeploymentContext = (secretResources: SecretResources) => {
-  const env = createSstConfigEnv({ production });
+  const env = createSstConfigEnv({ environment: deploymentEnvironment });
   const { QUIETER_ACTION_CUTOVER_BUILD_ID, QUIETER_BUILD_ID } =
     createSstCommandEnv();
   if (
@@ -90,7 +118,9 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
       POLAR_ORGANIZATION_ID: env.POLAR_ORGANIZATION_ID ?? "",
       POLAR_PRODUCT_MANAGED_ID: env.POLAR_PRODUCT_MANAGED_ID ?? "",
       POLAR_PRODUCT_PRO_ID: env.POLAR_PRODUCT_PRO_ID ?? "",
-      POLAR_SANDBOX: production ? "false" : String(env.POLAR_SANDBOX ?? ""),
+      POLAR_SANDBOX: production
+        ? "false"
+        : String(staging || (env.POLAR_SANDBOX ?? "")),
       QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
     },
     connectorTokenEncryptionKey: requireSecretResource(
@@ -128,6 +158,8 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
       secretResources,
       "OPENROUTER_API_KEY"
     ).value,
+    personalGmailCandidateBindings:
+      createPersonalGmailCandidateBindings(secretResources),
     polarAccessToken: requireSecretResource(
       secretResources,
       "POLAR_ACCESS_TOKEN"

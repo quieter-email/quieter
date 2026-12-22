@@ -1,4 +1,4 @@
-import { production } from "./stage";
+import { production, staging } from "./stage";
 import type { SecretResource } from "./types";
 
 const productionHyperdriveId = "6521686112444b3ca0eaa88e4d1f8b5f";
@@ -24,14 +24,35 @@ const parsePostgresOrigin = (connectionString: string) => {
   };
 };
 
-export const createAppDatabase = (databaseSecret: SecretResource) => {
+const stagingDatabase = "quieter_staging";
+
+export const createAppDatabase = (
+  databaseSecret: SecretResource,
+  stagingHost: SecretResource | undefined
+) => {
   if (production) {
     return sst.cloudflare.Hyperdrive.get("AppDatabaseV2", {
       hyperdriveId: productionHyperdriveId,
     });
   }
 
-  const origin = databaseSecret.value.apply(parsePostgresOrigin);
+  if (staging && stagingHost === undefined) {
+    throw new Error("Staging requires QuieterStagingDatabaseHost.");
+  }
+  const origin = $util
+    .all([databaseSecret.value, stagingHost?.value])
+    .apply(([connectionString, expectedHost]) => {
+      const parsed = parsePostgresOrigin(connectionString);
+      if (
+        staging &&
+        (parsed.host !== expectedHost || parsed.database !== stagingDatabase)
+      ) {
+        throw new Error(
+          `DatabaseUrl must use QuieterStagingDatabaseHost and the ${stagingDatabase} database.`
+        );
+      }
+      return parsed;
+    });
 
   return new sst.cloudflare.Hyperdrive("AppDatabaseV2", {
     caching: false,

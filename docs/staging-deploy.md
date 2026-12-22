@@ -1,0 +1,58 @@
+# Deploy a staging batch
+
+Use one protected branch per batch and one persistent staging site at `https://staging.quieter.email`. PRs into the batch run [Staging checks](../.github/workflows/staging-checks.yml). Only a trusted merge or a manual dispatch from the active branch can run [Deploy staging](../.github/workflows/staging-deploy.yml). This workflow deploys the general test environment. It does not activate a build for a personal inbox.
+
+## Restrict access before creating the first batch
+
+1. Land the workflows on `main` through the full release process. Restrict the Production GitHub environment to the single **branch** `main`. Remove any wildcard, tag or protected-branches policy. Move production credentials out of repository and organization secrets accessible to other branches. Keep production cloud role trust restricted to the protected production environment.
+2. Create the Staging GitHub environment. Restrict it to one exact branch, such as `staging/42`. Set the **repository** variable `QUIETER_STAGING_BRANCH` to that branch. Use 1 to 64 characters after `staging/`. Start with a letter or digit. The remaining characters can also include underscores and hyphens.
+3. Require PRs, up-to-date branches, trusted reviews and the `Staging checks` status on the batch branch. Block direct pushes, force pushes and unreviewed workflow, build script, permission and infrastructure changes. Restrict who can create matching branches. Anyone who can alter deployed code can use staging credentials. Do not rely on workflow checks alone to enforce this boundary.
+4. Require `Staging release provenance` on `main` after the workflow is available. Keep all existing required checks and the single-PR merge queue. Changes to workflows, shared actions and the branch-policy verifier must ship through `main` first.
+5. Check the two environment policies with `vp exec node scripts/verify-staging-environments.ts staging/42` using an authenticated GitHub CLI. A mismatch stops the workflow before the deployment job starts.
+
+## Configure isolated resources
+
+Use a separate AWS account in `eu-central-1` for SST state, mail transport, domain cleanup and storage. Restrict the staging OIDC role to the audience `sts.amazonaws.com` and subject `repo:quieter-email/quieter:environment:staging`. Check the account ID with `aws sts get-caller-identity` before using any SST command. Never share the SES receiving account or domains with production.
+
+Use a separate Cloudflare account with its own `staging.quieter.email` zone. Arrange delegation from the parent zone with the DNS owner before bootstrap. Confirm the account supports the delegated zone. Scope the staging token to that account and zone only. Use separate R2, Hyperdrive, queue and Durable Object resources. Create a fresh `quieter_staging` database with the [required extensions](database-safety.md) and separate application and migration roles. No production copies.
+
+Add the following **Staging environment secrets** to GitHub. Never store these values in workflow YAML.
+
+| Secret | Purpose |
+| --- | --- |
+| `STAGING_AWS_ROLE_TO_ASSUME` | Staging OIDC deploy role ARN |
+| `STAGING_CLOUDFLARE_API_TOKEN` | Staging Workers, storage and zone management |
+| `STAGING_SENTRY_AUTH_TOKEN` | Upload staging source maps |
+| `STAGING_DATABASE_MIGRATION_URL` | Direct TLS Postgres URL on port 5432, database `quieter_staging` |
+| `QUIETER_STAGING_DATABASE_HOST` | Expected database hostname, matching the SST secret |
+
+Set these **Staging environment variables** in GitHub.
+
+- Provide the expected account IDs as `QUIETER_STAGING_AWS_ACCOUNT_ID`, `QUIETER_PRODUCTION_AWS_ACCOUNT_ID`, `QUIETER_STAGING_CLOUDFLARE_ACCOUNT_ID` and `QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID`. The two accounts must differ for each provider.
+- Set `QUIETER_STAGING_GOOGLE_PROJECT_ID`, `QUIETER_STAGING_GOOGLE_PROJECT_NUMBER`, `GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_SUBSCRIPTION`, `GMAIL_PUBSUB_PUSH_AUDIENCE` and `GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT` from the staging Google project. Use a staging push subscription. Grant Gmail publish access to the staging topic. Register distinct sign-in and Gmail OAuth clients with the staging callback origins.
+- Set `R2_ACCOUNT_ID` to the staging Cloudflare account. Set `R2_BUCKET` to a name beginning with `quieter-staging-`. Set `QUIETER_AUTH_MAIL_SENDER` to an address on a verified test domain.
+- Configure sandbox `POLAR_PRODUCT_MANAGED_ID` and `POLAR_PRODUCT_PRO_ID`, plus `SENTRY_ORG` and `SENTRY_PROJECT` for staging. Use separate analytics and monitoring projects.
+- Review the [deployment variables](../.github/workflows/staging-deploy.yml) for optional IMAP, storage, mail dispatch, telemetry and AI quota settings. Set an AI spend limit in the staging model account. The workflow enables Gmail AI, forces sandbox billing and uses retained web release slots.
+
+Set runtime credentials in the staging SST secret store using the [secret catalog](../packages/env/src/sst-secrets.ts). Use distinct encryption keys, OAuth grants, billing tokens, R2 keys and a nonempty site password. The staging `DatabaseUrl` must point at the same host and database as the migration role. Configure these additional SST secrets.
+
+| SST secret | Value |
+| --- | --- |
+| `QuieterStagingDatabaseHost` | Staging database hostname |
+| `QuieterStagingGmailSubjects` | Comma-separated verified subjects of dedicated test accounts |
+| `QuieterPersonalGmailSubject` | Excluded personal Gmail subject. Keep it out of the test list. |
+| `QuieterStagingRecipients` | Comma-separated approved test addresses |
+| `QuieterStagingConnectorAccounts` | Optional approved `provider:providerAccountId` entries |
+| `QuieterStagingWebhookSha256` | Optional lowercase SHA-256 digests of canonical test webhook URLs |
+
+Use dedicated test workspaces. Leave external connector and webhook permissions empty until their destinations are verified. Reserve the same dedicated Gmail subjects in production before connecting them to staging.
+
+## Deploy and promote
+
+1. Create the active batch from current `main`. For the first deployment only, manually dispatch **Deploy staging** against that branch with **bootstrap** selected. The workflow checks that the Cloudflare account has no existing staging router before initializing both release slots. Configure authenticated Gmail push delivery to the staging ingress and test with a dedicated mailbox.
+2. Target feature PRs at the active batch. Merge after the fast checks and review. Deployment runs serialize. A superseded commit stops before migration. A running migration and deployment finish together. The nightly job dispatches the full **Checks** workflow against the protected batch outside the deployment path.
+3. Check **Verify staging** for the build and tree IDs. It checks server health, the database, assets, public APIs, live updates and signed mail dispatch. Manually sign in, receive test mail and confirm a live refresh, one expected automation and isolated billing. Rehearse switching only with disposable mailboxes before enrolling a real one.
+4. Freeze the batch. Open one PR from that branch to `main`. [Release verification](../.github/workflows/staging-release.yml) requires a successful deployment with smoke checks for the exact head and compares its Git tree with the merge candidate. The existing production PR and merge queue checks still run in full. Direct hotfix PRs retain the existing checks.
+5. After a squash merge, start a fresh branch from updated `main`. Change the staging environment branch policy and the repository variable together. Recheck the policies. Unset the repository variable when no batch is active.
+
+If `main` advances and changes the combined tree, rebuild the batch from current `main` and retest it. If smoke checks fail, stop promotion. Revert the affected changes through a new batch PR or deploy a compatible forward fix. Keep applied migrations intact. Retain the queue records and previous build until recovery is verified. Do not run production web recovery scripts on staging.

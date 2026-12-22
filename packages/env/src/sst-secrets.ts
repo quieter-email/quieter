@@ -32,12 +32,39 @@ export const activeSstSecretNames = {
   QUIETER_BACKGROUND_MODEL: "QuieterBackgroundModel",
   QUIETER_CHAT_MODEL: "QuieterChatModel",
   QUIETER_MAIL_API_KEY: "QuieterMailApiKey",
+  QUIETER_PERSONAL_BUILD_ID: "QuieterPersonalBuildId",
+  QUIETER_PERSONAL_GMAIL_SUBJECT: "QuieterPersonalGmailSubject",
+  QUIETER_STAGING_CONNECTOR_ACCOUNTS: "QuieterStagingConnectorAccounts",
+  QUIETER_STAGING_DATABASE_HOST: "QuieterStagingDatabaseHost",
+  QUIETER_STAGING_GMAIL_SUBJECTS: "QuieterStagingGmailSubjects",
+  QUIETER_STAGING_RECIPIENTS: "QuieterStagingRecipients",
+  QUIETER_STAGING_WEBHOOK_SHA256: "QuieterStagingWebhookSha256",
   R2_ACCESS_KEY_ID: "R2AccessKeyId",
   R2_SECRET_ACCESS_KEY: "R2SecretAccessKey",
   SENTRY_DSN: "SentryDsn",
   TODOIST_CLIENT_ID: "TodoistClientId",
   TODOIST_CLIENT_SECRET: "TodoistClientSecret",
 } as const;
+
+/** Limits which accounts and destinations each hosted environment may use. */
+export const deploymentGuardSecretNames = {
+  production: [
+    "QUIETER_PERSONAL_BUILD_ID",
+    "QUIETER_PERSONAL_GMAIL_SUBJECT",
+    "QUIETER_STAGING_GMAIL_SUBJECTS",
+  ],
+  staging: [
+    "QUIETER_PERSONAL_GMAIL_SUBJECT",
+    "QUIETER_STAGING_CONNECTOR_ACCOUNTS",
+    "QUIETER_STAGING_DATABASE_HOST",
+    "QUIETER_STAGING_GMAIL_SUBJECTS",
+    "QUIETER_STAGING_RECIPIENTS",
+    "QUIETER_STAGING_WEBHOOK_SHA256",
+  ],
+} as const satisfies Record<
+  "production" | "staging",
+  readonly (keyof typeof activeSstSecretNames)[]
+>;
 
 // Keep the original SST resources for rollback without linking them to runtimes.
 export const sstSecretNames = {

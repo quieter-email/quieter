@@ -29,7 +29,10 @@ const read = (path: string): unknown =>
 
 const errors: string[] = [];
 const [batch] = process.argv.slice(2);
-if (batch === undefined || !/^staging\/[a-zA-Z0-9_-]+$/u.test(batch)) {
+if (
+  batch === undefined ||
+  !/^staging\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(batch)
+) {
   throw new Error("Supply a staging/<batch> branch name.");
 }
 const { environments } = environmentList.parse(

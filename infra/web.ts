@@ -19,23 +19,32 @@ import {
   appOrigin,
   deploymentEnvironment,
   getEnvironmentValue,
+  hosted,
+  hostedZone,
   production,
+  sentryEnvironment,
   stage,
+  staging,
 } from "./stage";
 import type { SecretBindings, SecretResource, SstLinkable } from "./types";
 import { createNativeWeb } from "./web-native";
 import {
   assertSstWebReleasePlan,
   deriveWebReleaseScope,
+  getWebReleaseServiceName,
   WEB_RELEASE_SLOTS,
 } from "./web-release-scope";
 
 const webSitePath = "apps/web";
 
-const webDomain: string | { name: string; redirects: string[] } | undefined =
-  production
-    ? { name: "quieter.email", redirects: ["www.quieter.email"] }
-    : undefined;
+const releaseStage = production ? "production" : "staging";
+
+const resolveWebDomain = () => {
+  if (production) {
+    return { name: "quieter.email", redirects: ["www.quieter.email"] };
+  }
+  return staging ? hostedZone : undefined;
+};
 
 /**
  * SST hardcodes the Worker `main` to TanStack's default server entry, which
@@ -109,12 +118,15 @@ export const createWeb = (
   }
 ) => {
   const commandEnv = createSstCommandEnv();
+  if (staging && commandEnv.QUIETER_NATIVE_WEB === "true") {
+    throw new Error("Staging does not support native web releases yet.");
+  }
   const nativeMode =
     production && !$dev && commandEnv.QUIETER_NATIVE_WEB === "true";
   const nativeBootstrap =
     nativeMode && commandEnv.QUIETER_NATIVE_WEB_BOOTSTRAP === "true";
   const deployment =
-    production && !$dev
+    hosted && !$dev
       ? webReleasePlanSchema.parse(
           JSON.parse(readFileSync(".sst/web-deployment.json", "utf-8"))
         )
@@ -124,6 +136,11 @@ export const createWeb = (
     deployment.manifest.current.buildId !== commandEnv.QUIETER_BUILD_ID
   ) {
     throw new Error("The prepared web routing belongs to another build.");
+  }
+  if (staging && deployment?.updateSlot === null) {
+    throw new Error(
+      "Staging must publish a new web build on every deployment."
+    );
   }
   if (deployment !== null) {
     assertSstWebReleasePlan({
@@ -139,10 +156,9 @@ export const createWeb = (
       "BETTER_AUTH_APP_NAME",
       "quieter"
     ),
-    BETTER_AUTH_TRUSTED_ORIGINS: getEnvironmentValue(
-      "BETTER_AUTH_TRUSTED_ORIGINS",
-      ""
-    ),
+    BETTER_AUTH_TRUSTED_ORIGINS: staging
+      ? ""
+      : getEnvironmentValue("BETTER_AUTH_TRUSTED_ORIGINS", ""),
     BETTER_AUTH_URL: appOrigin,
     NODE_ENV: "production",
     QUIETER_AUTH_MAIL_MODE: getEnvironmentValue(
@@ -160,7 +176,7 @@ export const createWeb = (
       "QUIETER_PREVIEW_PERSONAS_ENABLED",
       "false"
     ),
-    SENTRY_ENVIRONMENT: getEnvironmentValue("SENTRY_ENVIRONMENT", stage),
+    SENTRY_ENVIRONMENT: sentryEnvironment,
     VITE_LOGO_DEV_PUBLISHABLE_KEY: getEnvironmentValue(
       "VITE_LOGO_DEV_PUBLISHABLE_KEY",
       ""
@@ -226,7 +242,7 @@ export const createWeb = (
       if (deployment !== null) {
         const scope = deriveWebReleaseScope(deployment);
         const promotionEtags: $util.Output<string>[] = [];
-        for (const { componentName, serviceName, slot } of WEB_RELEASE_SLOTS) {
+        for (const { componentName, slot } of WEB_RELEASE_SLOTS) {
           const release = new sst.cloudflare.Worker(componentName, {
             assets: {
               directory: $util
@@ -251,7 +267,7 @@ export const createWeb = (
             transform: {
               worker(args) {
                 args.observability = cloudflareWorkerObservability;
-                args.scriptName = serviceName;
+                args.scriptName = getWebReleaseServiceName(releaseStage, slot);
               },
             },
             url: false,
@@ -297,13 +313,13 @@ export const createWeb = (
         }
       : undefined
   );
-  const legacyBuildCommand = production
+  const legacyBuildCommand = hosted
     ? `vp exec node ../../scripts/prepared-web-build.ts ${$cli.command}`
     : "vp run build";
   const web = new RetainedWebTanStackStart("Web", {
     buildCommand: reuseWebBuild ? "true" : legacyBuildCommand,
     dev: { command: "vp run dev" },
-    domain: webDomain,
+    domain: resolveWebDomain(),
     environment: legacyWebEnvironment,
     link: releaseLinks,
     path: webSitePath,
@@ -351,13 +367,11 @@ export const createWeb = (
                       binding.name === "QUIETER_WEB_DEPLOYMENT" ||
                       binding.name === "SST_RESOURCE_App"
                   ),
-                  ...WEB_RELEASE_SLOTS.map(
-                    ({ componentName, serviceName }) => ({
-                      name: componentName,
-                      service: serviceName,
-                      type: "service" as const,
-                    })
-                  ),
+                  ...WEB_RELEASE_SLOTS.map(({ componentName, slot }) => ({
+                    name: componentName,
+                    service: getWebReleaseServiceName(releaseStage, slot),
+                    type: "service" as const,
+                  })),
                   ...siteBindings,
                   ...(nativeWeb === null || nativeBootstrap
                     ? []
