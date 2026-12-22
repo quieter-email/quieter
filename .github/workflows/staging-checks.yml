@@ -19,18 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Identify changes to the batch
         id: changes
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^1)" = "$BASE"
-          if ! git diff --quiet "$BASE" HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts; then
-            echo "::error::Ship workflow changes through main before starting a new batch."
+          git rev-parse --verify HEAD^2 >/dev/null
+          BASE="$(git rev-parse HEAD^1)"
+          if ! git diff --quiet origin/main HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts; then
+            echo "::error::Ship deployment helpers through main first, then sync the batch with main."
             exit 1
           fi
           for scope in database cloudflare aws billing; do

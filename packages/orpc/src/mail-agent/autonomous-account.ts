@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type { ActionSpecification } from "@quieter/ai/action-specification";
+import { hasDeploymentAccess } from "@quieter/auth/deployment-access";
 import { mcpAuthBaseUrl } from "@quieter/auth/mcp";
 import type { McpAccess } from "@quieter/auth/mcp";
 import { db } from "@quieter/database/client";
@@ -381,7 +382,11 @@ export const createAutonomousAccountTools = async (
     .from(user)
     .where(eq(user.id, input.context.userId))
     .limit(1);
-  if (!actor?.onboardingCompletedAt || !actor.termsAcceptedAt) {
+  if (
+    !actor?.onboardingCompletedAt ||
+    !actor.termsAcceptedAt ||
+    !(await hasDeploymentAccess(actor.id))
+  ) {
     throw new ORPCError("FORBIDDEN", {
       message: "This account is unavailable.",
     });

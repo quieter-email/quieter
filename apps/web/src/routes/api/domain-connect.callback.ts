@@ -1,3 +1,4 @@
+import { serverEnv } from "@quieter/env/server";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { reportServerError } from "#/lib/server-error-reporting";
@@ -16,6 +17,9 @@ export const Route = createFileRoute("/api/domain-connect/callback")({
   server: {
     handlers: {
       GET: async ({ request }) => {
+        if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+          return new Response(null, { status: 404 });
+        }
         const url = new URL(request.url);
         const state = url.searchParams.get("state");
         if (state === null || state === "") {

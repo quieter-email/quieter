@@ -6,6 +6,7 @@
     "./site-password": "./src/site-password.ts",
     ".": "./src/index.ts",
     "./cookie-plugin": "./src/cookie-plugin.ts",
+    "./deployment-access": "./src/deployment-access.ts",
     "./desktop": "./src/desktop.ts",
     "./google-identity": "./src/google-identity.ts",
     "./google-scopes": "./src/google-scopes.ts",

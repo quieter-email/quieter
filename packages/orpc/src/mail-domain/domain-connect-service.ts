@@ -59,6 +59,9 @@ const getCachedDomainConnectDiscovery = async (input: {
 };
 
 const getDomainConnectPrivateKey = () => {
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+    return null;
+  }
   const encoded = serverEnv.DOMAIN_CONNECT_PRIVATE_KEY_B64;
   if (!encoded) {
     return null;
@@ -184,6 +187,9 @@ export const completeDomainConnect = async (input: {
   headers: Headers;
   state: string;
 }) => {
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+    throw new ORPCError("NOT_FOUND");
+  }
   const { auth } = await import("@quieter/auth");
   const session = await auth.api.getSession({ headers: input.headers });
   if (session?.user === undefined || session.session === undefined) {

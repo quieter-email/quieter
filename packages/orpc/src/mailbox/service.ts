@@ -1349,7 +1349,7 @@ export const connectGmailOAuthGrant = async (
   }
 ) => {
   const { target, tokenInfo, tokenResponse, userId } = input;
-  assertGmailSubjectAllowed(tokenInfo.sub);
+  await assertGmailSubjectAllowed(tokenInfo.sub, userId);
   const grantedScopes = new Set(tokenResponse.scope.trim().split(/\s+/u));
   const wantsCalendar =
     target.kind === "connect" && target.capability === "calendar";

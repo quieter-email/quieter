@@ -1,6 +1,7 @@
 import {
   activeSstSecretNames,
   deploymentGuardSecretNames,
+  mailDatabaseSecretNames,
   sstSecretNames,
 } from "@quieter/env/sst-secrets";
 import type { SstSecretName } from "@quieter/env/sst-secrets";
@@ -81,6 +82,11 @@ export const getDeploymentGuardBindings = (secretBindings: SecretBindings) =>
     return binding;
   });
 
+export const getMailDatabaseResources = (secretResources: SecretResources) =>
+  mailDatabaseSecretNames(deploymentEnvironment).map((name) =>
+    requireSecretResource(secretResources, name)
+  );
+
 export const getDeploymentGuardResources = (secretResources: SecretResources) =>
   activeGuardSecretNames.map((name) => {
     const secret = secretResources[name];
@@ -131,7 +137,10 @@ export const createSecretInfrastructure = (env: DeploymentContext["env"]) => {
   const gmailBodyStorageEnabled = env.GMAIL_BODY_STORAGE_ENABLED === true;
   const secretResources: SecretResources = {};
   for (const [environmentName, secretName] of Object.entries(sstSecretNames)) {
-    if (environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY" && !production) {
+    if (
+      (!production && environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY") ||
+      (staging && !Object.hasOwn(activeSstSecretNames, environmentName))
+    ) {
       continue;
     }
     if (!isSecretName(environmentName)) {

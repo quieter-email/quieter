@@ -1,6 +1,10 @@
 import { createAgentInboxDomain } from "./agent-inbox-domain";
 import type { DeploymentContext } from "./runtime";
-import { getDeploymentGuardResources, requireSecretResource } from "./secrets";
+import {
+  getDeploymentGuardResources,
+  getMailDatabaseResources,
+  requireSecretResource,
+} from "./secrets";
 import { deploymentEnvironment, staging } from "./stage";
 import type { SecretResources } from "./types";
 
@@ -227,13 +231,15 @@ export const createMailResources = async (
     );
   mailOutboundFeedbackTopic.subscribe("MailOutboundFeedbackProcessor", {
     environment: {
-      DATABASE_URL: context.databaseUrl,
       QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
+      SENTRY_ENVIRONMENT: context.sentryEnvironment.SENTRY_ENVIRONMENT,
       SES_FEEDBACK_TOPIC_ARN: mailOutboundFeedbackTopic.arn,
-      ...context.sentryEnvironment,
     },
     handler: "packages/aws/src/outbound-feedback.handler",
-    link: [mailOutboundFeedbackDeadLetterQueue],
+    link: [
+      mailOutboundFeedbackDeadLetterQueue,
+      ...getMailDatabaseResources(secretResources),
+    ],
     retries: 2,
     timeout: "60 seconds",
     transform: {

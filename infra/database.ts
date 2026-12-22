@@ -1,3 +1,4 @@
+import { assertStagingRuntimeDatabaseUrl } from "../packages/database/scripts/database-target-guard";
 import { production, staging } from "./stage";
 import type { SecretResource } from "./types";
 
@@ -24,8 +25,6 @@ const parsePostgresOrigin = (connectionString: string) => {
   };
 };
 
-const stagingDatabase = "quieter_staging";
-
 export const createAppDatabase = (
   databaseSecret: SecretResource,
   stagingHost: SecretResource | undefined
@@ -42,16 +41,13 @@ export const createAppDatabase = (
   const origin = $util
     .all([databaseSecret.value, stagingHost?.value])
     .apply(([connectionString, expectedHost]) => {
-      const parsed = parsePostgresOrigin(connectionString);
-      if (
-        staging &&
-        (parsed.host !== expectedHost || parsed.database !== stagingDatabase)
-      ) {
-        throw new Error(
-          `DatabaseUrl must use QuieterStagingDatabaseHost and the ${stagingDatabase} database.`
-        );
+      if (staging) {
+        assertStagingRuntimeDatabaseUrl(connectionString, {
+          isLinkedHyperdrive: false,
+          stagingDatabaseHost: expectedHost,
+        });
       }
-      return parsed;
+      return parsePostgresOrigin(connectionString);
     });
 
   return new sst.cloudflare.Hyperdrive("AppDatabaseV2", {

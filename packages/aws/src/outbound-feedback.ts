@@ -7,7 +7,7 @@ import type {
   OrganizationMailFeedbackRecipient,
 } from "@quieter/orpc/organization-mail-delivery";
 
-import { reportAwsError } from "./sentry";
+import { configureMailDatabaseSecrets } from "./mail-processing-secrets";
 
 type JsonObject = Record<string, unknown>;
 
@@ -266,6 +266,8 @@ const processNotification = async (notification: SnsNotification) => {
 };
 
 export const handler = async (event: SnsEvent) => {
+  configureMailDatabaseSecrets();
+  const { reportAwsError } = await import("./sentry");
   await withRequestDatabaseClient(async () => {
     await Promise.all(
       event.Records.map(async (record) => {

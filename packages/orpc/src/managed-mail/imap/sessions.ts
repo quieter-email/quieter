@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
+import { hasDeploymentAccess } from "@quieter/auth/deployment-access";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
 import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
@@ -76,15 +77,20 @@ const getOptionalAuthorizedManagedMailbox = async (
   mailboxId: string,
   userId: string,
   database: Pick<typeof db, "select"> = db
-) =>
-  await getAuthorizedManagedMailbox({ mailboxId, userId }, database).catch(
-    (error: unknown) => {
-      if (error instanceof ORPCError && error.code === "NOT_FOUND") {
-        return null;
-      }
-      throw error;
+) => {
+  if (!(await hasDeploymentAccess(userId, database))) {
+    return null;
+  }
+  return await getAuthorizedManagedMailbox(
+    { mailboxId, userId },
+    database
+  ).catch((error: unknown) => {
+    if (error instanceof ORPCError && error.code === "NOT_FOUND") {
+      return null;
     }
-  );
+    throw error;
+  });
+};
 
 export const revokeCredentialAndSessions = async (
   input: {

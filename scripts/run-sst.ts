@@ -44,7 +44,8 @@ export const prepareSstArguments = async (input: {
   ) {
     return args;
   }
-  const { createSstCommandEnv } = await import("@quieter/env/sst");
+  const { createSstCommandEnv, getStagingDomain } =
+    await import("@quieter/env/sst");
 
   // SST loads the root dotenv before stage selection, then overrides stage dotenv.
   const envFile = path.join(projectRoot, ".env");
@@ -85,12 +86,13 @@ export const prepareSstArguments = async (input: {
   }
 
   const stageEnvFile = path.join(configDirectory, `.env.${stage}`);
-  const deploymentEnv = createSstCommandEnv({
+  const deployInput = {
     ...environment,
     ...(existsSync(stageEnvFile)
       ? parseEnv(await readFile(stageEnvFile, "utf-8"))
       : {}),
-  });
+  };
+  const deploymentEnv = createSstCommandEnv(deployInput);
   const planBytes = await readFile(
     path.join(projectRoot, ".sst", "web-deployment.json")
   );
@@ -117,6 +119,8 @@ export const prepareSstArguments = async (input: {
     nativeMode,
     plan: createHash("sha256").update(planBytes).digest("hex"),
     stage,
+    stagingDomain:
+      stage === "staging" ? getStagingDomain(deployInput) : undefined,
   });
   const fingerprintPath = path.join(
     projectRoot,
