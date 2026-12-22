@@ -32,6 +32,24 @@ const stagingVariableNames = [
 
 const r2VariableNames = ["R2_ACCOUNT_ID", "R2_BUCKET"] as const;
 
+const stagingDomain = z
+  .hostname()
+  .max(253 - "dispatch.".length)
+  .regex(/^[a-z0-9.-]+\.[a-z]{2,63}$/u)
+  .refine((host) => !/(?:^|\.)quieter\.(?:email|dev)$/u.test(host));
+
+export const getStagingDomain = (
+  runtimeEnv: RuntimeEnvironment = process.env
+) => {
+  const result = stagingDomain.safeParse(runtimeEnv.QUIETER_STAGING_DOMAIN);
+  if (!result.success) {
+    throw new Error(
+      "QUIETER_STAGING_DOMAIN must be a lowercase DNS zone separate from quieter.email and quieter.dev."
+    );
+  }
+  return result.data;
+};
+
 const awsAccountId = z
   .string()
   .regex(/^\d{12}$/u)
@@ -73,6 +91,10 @@ export const createSstConfigEnv = (
   options: { environment: DeploymentEnvironment },
   runtimeEnv: RuntimeEnvironment = process.env
 ) => {
+  const stagingZone =
+    options.environment === "staging"
+      ? getStagingDomain(runtimeEnv)
+      : undefined;
   const env = createEnv({
     emptyStringAsUndefined: true,
     onValidationError: throwEnvironmentValidationError,
@@ -216,16 +238,17 @@ export const createSstConfigEnv = (
         env.GMAIL_PUBSUB_TOPIC?.startsWith(
           `projects/${googleProject}/topics/`
         ) !== true,
-      "IMAP_HOST must be under staging.quieter.email":
+      "IMAP_HOST must be a DNS hostname under QUIETER_STAGING_DOMAIN":
         env.IMAP_HOST !== undefined &&
-        !env.IMAP_HOST.endsWith(".staging.quieter.email"),
+        (!z.hostname().safeParse(env.IMAP_HOST).success ||
+          !env.IMAP_HOST.endsWith(`.${stagingZone}`)),
       "POLAR_SANDBOX cannot be disabled": env.POLAR_SANDBOX === false,
       "QUIETER_AGENT_INBOX_ROLLOUT must be off":
         env.QUIETER_AGENT_INBOX_ROLLOUT !== "off",
-      "QUIETER_AUTH_MAIL_SENDER cannot use the production domain":
+      "QUIETER_AUTH_MAIL_SENDER must use QUIETER_STAGING_DOMAIN":
         env.QUIETER_AUTH_MAIL_SENDER?.toLowerCase().endsWith(
-          "@quieter.email"
-        ) === true,
+          `@${stagingZone}`
+        ) !== true,
       "QUIETER_STAGING_AWS_ACCOUNT_ID must differ from production":
         env.QUIETER_STAGING_AWS_ACCOUNT_ID ===
         env.QUIETER_PRODUCTION_AWS_ACCOUNT_ID,
@@ -242,6 +265,7 @@ export const createSstConfigEnv = (
   return {
     ...env,
     GMAIL_PUBSUB_ENABLED: missingGmailPubSubVariables.length === 0,
+    QUIETER_STAGING_DOMAIN: stagingZone,
   };
 };
 

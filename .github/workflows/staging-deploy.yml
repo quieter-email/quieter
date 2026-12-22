@@ -55,7 +55,7 @@ jobs:
       cancel-in-progress: false
     environment:
       name: staging
-      url: https://staging.quieter.email
+      url: ${{ steps.targets.outputs.origin }}
     permissions:
       contents: read
       actions: read
@@ -67,8 +67,7 @@ jobs:
       QUIETER_BUILD_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       QUIETER_NATIVE_WEB: "false"
       BETTER_AUTH_APP_NAME: Quieter Staging
-      BETTER_AUTH_URL: https://staging.quieter.email
-      BETTER_AUTH_TRUSTED_ORIGINS: https://staging.quieter.email
+      QUIETER_STAGING_DOMAIN: ${{ vars.QUIETER_STAGING_DOMAIN }}
       CLOUDFLARE_DEFAULT_ACCOUNT_ID: ${{ vars.QUIETER_STAGING_CLOUDFLARE_ACCOUNT_ID }}
       QUIETER_STAGING_AWS_ACCOUNT_ID: ${{ vars.QUIETER_STAGING_AWS_ACCOUNT_ID }}
       QUIETER_PRODUCTION_AWS_ACCOUNT_ID: ${{ vars.QUIETER_PRODUCTION_AWS_ACCOUNT_ID }}
@@ -113,6 +112,7 @@ jobs:
       - *verify-batch
 
       - name: Check staging targets before requesting cloud access
+        id: targets
         run: |
           set -euo pipefail
           [[ "$QUIETER_STAGING_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]
@@ -122,6 +122,9 @@ jobs:
           [[ "$QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]]
           test "$QUIETER_STAGING_AWS_ACCOUNT_ID" != "$QUIETER_PRODUCTION_AWS_ACCOUNT_ID"
           test "$CLOUDFLARE_DEFAULT_ACCOUNT_ID" != "$QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID"
+          node --input-type=module -e 'import { createSstConfigEnv } from "@quieter/env/sst"; createSstConfigEnv({ environment: "staging" });'
+          echo "origin=https://$QUIETER_STAGING_DOMAIN" >> "$GITHUB_OUTPUT"
+          echo "BETTER_AUTH_URL=https://$QUIETER_STAGING_DOMAIN" >> "$GITHUB_ENV"
 
       - name: Build runtime and site
         run: |
@@ -174,13 +177,13 @@ jobs:
         run: |
           set -euo pipefail
           vp exec node scripts/check-action-deployment.ts secure-private-staging
-          vp exec node scripts/check-deployment.ts "$BETTER_AUTH_URL" "$QUIETER_BUILD_ID" https://updates.staging.quieter.email/mail/live
+          vp exec node scripts/check-deployment.ts "$BETTER_AUTH_URL" "$QUIETER_BUILD_ID" "https://updates.$QUIETER_STAGING_DOMAIN/mail/live"
           vp exec node scripts/check-deployment.ts "$BETTER_AUTH_URL" --public-site
           vp exec node scripts/check-deployment.ts "$BETTER_AUTH_URL" --public-apis
-          vp exec sst shell --stage staging -- node scripts/check-mail-updates.ts https://updates.staging.quieter.email
-          vp exec sst shell --stage staging -- node scripts/check-mail-updates.ts https://updates.staging.quieter.email --dispatch
+          vp exec sst shell --stage staging -- node scripts/check-mail-updates.ts "https://updates.$QUIETER_STAGING_DOMAIN"
+          vp exec sst shell --stage staging -- node scripts/check-mail-updates.ts "https://updates.$QUIETER_STAGING_DOMAIN" --dispatch
           if [[ "$QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13" == true ]]; then
-            vp exec node scripts/check-mail-dispatch-tls.ts https://dispatch.staging.quieter.email
+            vp exec node scripts/check-mail-dispatch-tls.ts "https://dispatch.$QUIETER_STAGING_DOMAIN"
           fi
           if [[ -n "$IMAP_HOST" ]]; then
             vp exec node scripts/check-imap-tls.ts "$IMAP_HOST"

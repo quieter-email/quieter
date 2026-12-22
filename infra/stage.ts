@@ -1,9 +1,10 @@
+import { getStagingDomain } from "@quieter/env/sst";
+
 export const { stage } = $app;
 export const production = stage === "production";
 export const staging = stage === "staging";
 export const hosted = production || staging;
-/** Staging uses its own delegated zone in a separate Cloudflare account. */
-export const hostedZone = staging ? "staging.quieter.email" : "quieter.email";
+export const hostedZone = staging ? getStagingDomain() : "quieter.email";
 const hostPrefix = hosted ? "" : `${stage}-`;
 export const mailDispatchDomain = `${hostPrefix}dispatch.${hostedZone}`;
 export const mailUpdatesDomain = `${hostPrefix}updates.${hostedZone}`;
