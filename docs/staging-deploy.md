@@ -18,7 +18,7 @@ Use a separate Cloudflare account and an independent DNS zone that you control. 
 
 Host the app at the zone root, live updates on `updates.<zone>` and mail dispatch on `dispatch.<zone>`. Register OAuth callbacks for the root HTTPS origin. Choose an IMAP host under the same zone if enabled. Confirm DNS and TLS for these hosts before granting mailbox access.
 
-Use separate R2, Hyperdrive, queue and Durable Object resources. Create a fresh `quieter_staging` database with the [required extensions](database-safety.md) and separate application and migration roles. No production copies.
+Use separate R2, Hyperdrive, queue and Durable Object resources. Create a fresh `quieter_staging` database with [separate application and migration roles](database-safety.md). Install the `vector` extension before running historical migrations, which create vector columns. Do not copy production data.
 
 Add the following **Staging environment secrets** to GitHub. Never store these values in workflow YAML.
 
@@ -64,7 +64,9 @@ INSERT INTO "stagingAccess" ("email") VALUES ('tester@example.org');
 SELECT "email", "grantedAt" FROM "stagingAccess" ORDER BY "email";
 ```
 
-The tester can then sign in with a Google account that has that verified address. To use email links, also add the address to `QuieterStagingRecipients` and deploy. For the first account, use Google sign-in, then create the team API key stored in `QuieterMailApiKey`. Keep an owner of that team approved, or staging cannot send sign-in email. Changing an account to an unapproved address ends its access.
+Use Google sign-in for the first approved account. The verified Google address must match the approved address. Changing to an unapproved address ends access.
+
+To enable email links, register and verify the domain of `QUIETER_AUTH_MAIL_SENDER` in the staging team that will issue the API key. Confirm that team's `mailDomain` record is ready for outbound mail. Create the team key, store it in `QuieterMailApiKey`, add each tester's address to `QuieterStagingRecipients` and deploy. Keep at least one team owner approved so the key can send sign-in mail.
 
 To revoke a tester, disconnect their mailboxes and turn off their automations first. Run the following transaction with their address.
 
@@ -82,7 +84,7 @@ Removing the approval blocks the next request on both retained web builds withou
 
 ## Deploy and promote
 
-1. Create the active batch from current `main`. For the first deployment only, manually dispatch **Deploy staging** against that branch with **bootstrap** selected. The workflow checks that the Cloudflare account has no existing staging router before initializing both release slots. [Approve the first test account](#approve-test-accounts). Configure authenticated Gmail push delivery to the staging ingress and test with a dedicated mailbox.
+1. Create the active batch from current `main`. For the first deployment only, manually dispatch **Deploy staging** against that branch with **bootstrap** selected. The workflow checks that the Cloudflare account has no existing staging router before initializing three private web Workers. Each later deployment updates only a Worker outside the live router’s current and previous slots. If publication fails, both builds remain available under the original retention policy. [Approve the first test account](#approve-test-accounts). Configure authenticated Gmail push delivery to the staging ingress and test with a dedicated mailbox.
 2. Target feature PRs at the active batch. Merge after the fast checks and review. Deployment runs serialize. A superseded commit stops before migration. A running migration and deployment finish together. The nightly job dispatches the full **Checks** workflow against the protected batch outside the deployment path.
 3. Check **Verify staging** for the build and tree IDs. It checks server health, the database, assets, public APIs, live updates and signed mail dispatch. Manually sign in, receive test mail and confirm a live refresh, one expected automation and isolated billing. Rehearse switching only with disposable mailboxes before enrolling a real one.
 4. Freeze the batch. Open one PR from that branch to `main`. [Release verification](../.github/workflows/staging-release.yml) requires a successful deployment with smoke checks for the exact head and compares its Git tree with the merge candidate. The existing production PR and merge queue checks still run in full. Direct hotfix PRs retain the existing checks.

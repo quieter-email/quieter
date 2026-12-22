@@ -75,13 +75,13 @@ const getDatabaseNames = (url: URL, label: string) => {
 };
 
 const assertVerifyFullSsl = (url: URL, label: string) => {
-  const sslModes = [...url.searchParams]
-    .filter(([key]) => key.toLowerCase() === "sslmode")
-    .map(([, paramValue]) => paramValue);
+  const sslModes = [...url.searchParams].filter(
+    ([key]) => key.toLowerCase() === "sslmode"
+  );
 
   if (
     sslModes.length === 0 ||
-    sslModes.some((mode) => mode !== "verify-full")
+    sslModes.some(([key, mode]) => key !== "sslmode" || mode !== "verify-full")
   ) {
     throw new Error(`${label} must enforce sslmode=verify-full.`);
   }
