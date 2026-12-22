@@ -34,6 +34,7 @@
     "./public-api": "./src/public-api.ts",
     "./public-api-routing": "./src/public-api-routing.ts",
     "./send": "./src/send.ts",
+    "./staging-recipients": "./src/staging-recipients.ts",
     "./sender-avatar": "./src/sender-avatar.ts",
     "./tracking": "./src/tracking.ts",
     "./messages": "./src/messages.ts",
