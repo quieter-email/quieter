@@ -20,6 +20,7 @@ import { signMailPayload } from "@quieter/mail/updates";
 import { and, eq } from "drizzle-orm";
 
 import { enqueueMailDispatch } from "../mail-dispatch";
+import { hasPlatformOperationsAccess } from "../operations-access";
 import { readPersonalGmailBlockers } from "./blockers";
 
 type Ownership = typeof personalGmailOwnership.$inferSelect;
@@ -66,7 +67,7 @@ const denied = () =>
       "Mailbox processing has changed. Refresh the mailbox and try again.",
   });
 
-const eligible = async (
+const readConfiguredAccount = async (
   tx: DatabaseExecutor,
   mailboxId: string,
   userId?: string
@@ -94,12 +95,29 @@ const eligible = async (
   return credential ?? null;
 };
 
+const eligible = async (
+  tx: DatabaseExecutor,
+  mailboxId: string,
+  userId?: string,
+  options?: { lock?: boolean }
+) => {
+  const account = await readConfiguredAccount(tx, mailboxId, userId);
+  if (
+    !account?.ownerUserId ||
+    !(await hasPlatformOperationsAccess(account.ownerUserId, tx, options))
+  ) {
+    return null;
+  }
+  return account;
+};
+
 // Match the credential lock order used by account deletion and disconnect.
 // Check closure after acquiring the lock so a concurrent shutdown is visible.
 const lockAccount = async (
   tx: DatabaseTransaction,
   mailboxId: string,
-  userId: string
+  userId: string,
+  { requirePlatformAdmin = true } = {}
 ) => {
   const [credential] = await tx
     .select({ id: gmailCredential.mailboxId })
@@ -110,7 +128,9 @@ const lockAccount = async (
   if (credential === undefined) {
     throw new ORPCError("NOT_FOUND");
   }
-  const account = await eligible(tx, mailboxId, userId);
+  const account = requirePlatformAdmin
+    ? await eligible(tx, mailboxId, userId, { lock: true })
+    : await readConfiguredAccount(tx, mailboxId, userId);
   if (!account) {
     throw new ORPCError("FORBIDDEN");
   }
@@ -146,7 +166,7 @@ const lockOwner = async (
   return state;
 };
 
-const routeFor = (state: Ownership): Route => {
+const routeFor = (state: Ownership, hasStagingAccess: boolean): Route => {
   if (state.target !== null) {
     return { kind: "paused" };
   }
@@ -154,6 +174,7 @@ const routeFor = (state: Ownership): Route => {
     return { kind: "production" };
   }
   if (
+    !hasStagingAccess ||
     state.googleSubject !== subject() ||
     !state.buildId ||
     state.buildId !== availableBuild()
@@ -163,18 +184,53 @@ const routeFor = (state: Ownership): Route => {
   return { buildId: state.buildId, epoch: state.epoch, kind: "candidate" };
 };
 
+const readLiveRoute = async (
+  tx: DatabaseExecutor,
+  mailboxId: string,
+  userId?: string
+): Promise<Route> => {
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
+    return { kind: "production" };
+  }
+  const state = await readPersonalGmailOwnership(tx, mailboxId);
+  if (state === null) {
+    return { kind: "production" };
+  }
+  if (state.target !== null) {
+    return { kind: "paused" };
+  }
+  if (state.owner === "production") {
+    return { kind: "production" };
+  }
+  const account = await eligible(tx, mailboxId, userId);
+  return routeFor(
+    state,
+    account !== null && account.googleSubject === state.googleSubject
+  );
+};
+
 export const getPersonalGmailRoute = async (
   mailboxId: string
 ): Promise<Route> => {
   const current = admitted.getStore();
   if (current?.mailboxId === mailboxId) {
-    return current.open ? current.route : { kind: "paused" };
+    if (!current.open) {
+      return { kind: "paused" };
+    }
+    if (current.route.kind !== "candidate") {
+      return current.route;
+    }
+    const live = await readLiveRoute(db, mailboxId);
+    if (
+      live.kind !== "candidate" ||
+      live.buildId !== current.route.buildId ||
+      live.epoch !== current.route.epoch
+    ) {
+      return { kind: "paused" };
+    }
+    return live;
   }
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
-    return { kind: "production" };
-  }
-  const state = await readPersonalGmailOwnership(db, mailboxId);
-  return state === null ? { kind: "production" } : routeFor(state);
+  return await readLiveRoute(db, mailboxId);
 };
 
 const blockingWork = async (tx: DatabaseExecutor, mailboxId: string) => {
@@ -192,11 +248,19 @@ const blockingWork = async (tx: DatabaseExecutor, mailboxId: string) => {
   return blockers;
 };
 
-export const getPersonalGmailStatus = async (
+const readPersonalGmailStatus = async (
   { mailboxId, userId }: OwnerRequest,
-  { includeBlockers = true } = {}
+  {
+    includeBlockers = true,
+    requirePlatformAdmin = true,
+  }: { includeBlockers?: boolean; requirePlatformAdmin?: boolean } = {}
 ) => {
-  if (!(await eligible(db, mailboxId, userId))) {
+  const account = await readConfiguredAccount(db, mailboxId, userId);
+  if (!account?.ownerUserId) {
+    return null;
+  }
+  const hasAccess = await hasPlatformOperationsAccess(account.ownerUserId);
+  if (requirePlatformAdmin && !hasAccess) {
     return null;
   }
   const row = await readPersonalGmailOwnership(db, mailboxId);
@@ -204,9 +268,13 @@ export const getPersonalGmailStatus = async (
   let phase: "active" | "switching" | "attention" = "active";
   if (row?.target) {
     phase = blockers.length > 0 ? "attention" : "switching";
-  } else if (row !== null && routeFor(row).kind === "paused") {
+  } else if (row !== null && routeFor(row, hasAccess).kind === "paused") {
     phase = "attention";
-    blockers.push("The approved build is unavailable. Return to production.");
+    blockers.push(
+      hasAccess
+        ? "The approved build is unavailable. Return to production."
+        : "Platform operations access is revoked. Return to production."
+    );
   }
   return {
     availableBuildId: availableBuild(),
@@ -219,16 +287,28 @@ export const getPersonalGmailStatus = async (
   };
 };
 
+export const getPersonalGmailStatus = async (
+  owner: OwnerRequest,
+  { includeBlockers = true } = {}
+) =>
+  await readPersonalGmailStatus(owner, {
+    includeBlockers,
+    requirePlatformAdmin: true,
+  });
+
+export const getPersonalGmailRecoveryStatus = async (owner: OwnerRequest) =>
+  await readPersonalGmailStatus(owner, {
+    includeBlockers: true,
+    requirePlatformAdmin: false,
+  });
+
 const verifyCandidate = async (input: Switch) => {
+  if (!(await eligible(db, input.mailboxId, input.userId))) {
+    throw new ORPCError("FORBIDDEN");
+  }
   const url = serverEnv.MAIL_DISPATCH_URL;
   const secret = serverEnv.GMAIL_LIVE_SYNC_TOKEN_SECRET;
-  if (
-    !input.buildId ||
-    input.buildId !== availableBuild() ||
-    !url ||
-    !secret ||
-    !(await eligible(db, input.mailboxId, input.userId))
-  ) {
+  if (!input.buildId || input.buildId !== availableBuild() || !url || !secret) {
     throw denied();
   }
   const body = JSON.stringify(
@@ -259,17 +339,26 @@ const verifyCandidate = async (input: Switch) => {
   }
 };
 
-export const switchPersonalGmail = async (
+const runPersonalGmailSwitch = async (
   input: Switch,
-  verifyReview?: () => Promise<boolean>
+  verifyReview: (() => Promise<boolean>) | undefined,
+  { requirePlatformAdmin }: { requirePlatformAdmin: boolean }
 ) => {
   const { mailboxId, userId, target, expectedEpoch, requestId, buildId } =
     input;
+  if (requirePlatformAdmin && !(await hasPlatformOperationsAccess(userId))) {
+    throw new ORPCError("FORBIDDEN");
+  }
   if (target === "staging") {
+    if (!requirePlatformAdmin) {
+      throw new ORPCError("FORBIDDEN");
+    }
     await verifyCandidate(input);
   }
   const paused = await db.transaction(async (tx) => {
-    const account = await lockAccount(tx, mailboxId, userId);
+    const account = await lockAccount(tx, mailboxId, userId, {
+      requirePlatformAdmin,
+    });
     const row = await lockOwner(tx, mailboxId, account.googleSubject);
     if (
       row.requestId === requestId &&
@@ -332,33 +421,51 @@ export const switchPersonalGmail = async (
     return true;
   });
   if (!paused) {
-    return await getPersonalGmailStatus(input);
+    const status = await readPersonalGmailStatus(input, {
+      requirePlatformAdmin,
+    });
+    if (requirePlatformAdmin && !status) {
+      throw new ORPCError("FORBIDDEN");
+    }
+    return status;
   }
   if (target === "staging") {
     // No configuration edits can start while paused. Wait for older edits
     // to finish before comparing the rules and grants the owner reviewed.
     const pending = await blockingWork(db, mailboxId);
     if (pending.length > 0) {
-      return await getPersonalGmailStatus(input);
+      const status = await getPersonalGmailStatus(input);
+      if (!status) {
+        throw new ORPCError("FORBIDDEN");
+      }
+      return status;
+    }
+    if (!(await hasPlatformOperationsAccess(userId))) {
+      throw new ORPCError("FORBIDDEN");
     }
     if ((await verifyReview?.().catch(() => false)) !== true) {
-      await db
-        .update(personalGmailOwnership)
-        .set({
-          epoch: expectedEpoch + 1,
-          target: null,
-          targetBuildId: null,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            ownershipKey(mailboxId),
-            eq(personalGmailOwnership.epoch, expectedEpoch),
-            eq(personalGmailOwnership.requestId, requestId),
-            eq(personalGmailOwnership.owner, "production"),
-            eq(personalGmailOwnership.target, "staging")
-          )
-        );
+      await db.transaction(async (tx) => {
+        if (!(await hasPlatformOperationsAccess(userId, tx, { lock: true }))) {
+          throw new ORPCError("FORBIDDEN");
+        }
+        await tx
+          .update(personalGmailOwnership)
+          .set({
+            epoch: expectedEpoch + 1,
+            target: null,
+            targetBuildId: null,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              ownershipKey(mailboxId),
+              eq(personalGmailOwnership.epoch, expectedEpoch),
+              eq(personalGmailOwnership.requestId, requestId),
+              eq(personalGmailOwnership.owner, "production"),
+              eq(personalGmailOwnership.target, "staging")
+            )
+          );
+      });
       throw new ORPCError("CONFLICT", {
         message:
           "Mailbox settings could not be verified. Review them again before switching.",
@@ -367,7 +474,9 @@ export const switchPersonalGmail = async (
   }
   // Commit the pause before checking for operations that ran outside a DB transaction.
   await db.transaction(async (tx) => {
-    const account = await lockAccount(tx, mailboxId, userId);
+    const account = await lockAccount(tx, mailboxId, userId, {
+      requirePlatformAdmin,
+    });
     const row = await lockOwner(tx, mailboxId, account.googleSubject);
     if (row.requestId !== requestId) {
       if (
@@ -419,8 +528,29 @@ export const switchPersonalGmail = async (
       ],
     });
   });
-  return await getPersonalGmailStatus(input);
+  const status = await readPersonalGmailStatus(input, { requirePlatformAdmin });
+  if (requirePlatformAdmin && !status) {
+    throw new ORPCError("FORBIDDEN");
+  }
+  return status;
 };
+
+export const switchPersonalGmail = async (
+  input: Switch,
+  verifyReview?: () => Promise<boolean>
+) =>
+  await runPersonalGmailSwitch(input, verifyReview, {
+    requirePlatformAdmin: true,
+  });
+
+export const recoverPersonalGmailToProduction = async (
+  input: Omit<Switch, "buildId" | "target">
+) =>
+  await runPersonalGmailSwitch(
+    { ...input, buildId: null, target: "production" },
+    undefined,
+    { requirePlatformAdmin: false }
+  );
 
 export const withPersonalGmailOperation = async <T>(
   input: Operation,
@@ -440,12 +570,25 @@ export const withPersonalGmailOperation = async <T>(
     current.open &&
     source !== "candidate"
   ) {
+    if (current.route.kind === "candidate") {
+      const live = await readLiveRoute(db, mailboxId, input.actorUserId);
+      if (
+        live.kind !== "candidate" ||
+        live.buildId !== current.route.buildId ||
+        live.epoch !== current.route.epoch
+      ) {
+        throw denied();
+      }
+    }
     return await run();
   }
-  const account = await eligible(db, mailboxId);
+  const account = await readConfiguredAccount(db, mailboxId);
   if (!account) {
+    if (source === "candidate") {
+      throw new ORPCError("FORBIDDEN");
+    }
     const route = await getPersonalGmailRoute(mailboxId);
-    if (source === "candidate" || route.kind !== "production") {
+    if (route.kind !== "production") {
       throw denied();
     }
     return await run();
@@ -454,17 +597,22 @@ export const withPersonalGmailOperation = async <T>(
     input.actorUserId !== undefined &&
     input.actorUserId !== account.ownerUserId
   ) {
-    throw new ORPCError("NOT_FOUND");
+    throw new ORPCError(source === "candidate" ? "FORBIDDEN" : "NOT_FOUND");
   }
   const ownerId = account.ownerUserId;
   if (!ownerId) {
-    throw denied();
+    throw source === "candidate" ? new ORPCError("FORBIDDEN") : denied();
   }
   const id = crypto.randomUUID();
   const route = await db.transaction(async (tx) => {
-    await lockAccount(tx, mailboxId, ownerId);
+    await lockAccount(tx, mailboxId, ownerId, {
+      requirePlatformAdmin: source === "candidate",
+    });
+    const hasAccess =
+      source === "candidate" ||
+      (await hasPlatformOperationsAccess(ownerId, tx, { lock: true }));
     const state = await lockOwner(tx, mailboxId, account.googleSubject);
-    const selected = routeFor(state);
+    const selected = routeFor(state, hasAccess);
     if (
       selected.kind === "paused" ||
       (source === "production" && selected.kind !== "production") ||

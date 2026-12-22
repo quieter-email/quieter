@@ -26,6 +26,7 @@ import {
   mailReminderSuggestion,
   mailSnooze,
   mailSnoozeOperation,
+  personalGmailReconciliation as reconciliation,
   scheduledMailSend,
   semanticIndexRequest,
   userAiContextEvent,
@@ -38,6 +39,18 @@ import {
   AI_MEMORY_EVENT_LEASE_MS,
   BOOTSTRAP_LEASE_MS,
 } from "../mailbox/automation-timing";
+
+export const unreviewedReceipt = (kind: "action" | "compose") => {
+  const receipt =
+    kind === "action" ? mailboxAgentEffect : gmailComposeOperation;
+  return sql`not exists (
+    select 1 from ${reconciliation}
+    where ${reconciliation.mailboxId} = ${receipt.mailboxId}
+      and ${reconciliation.kind} = ${kind}
+      and ${reconciliation.operationId} = ${receipt.id}
+      and ${reconciliation.receiptUpdatedAt} = ${receipt.updatedAt}
+  )`;
+};
 
 const reason = (message: string, ...conditions: SQL[]) => {
   const blocked = sql.join(conditions, sql` or `);
@@ -74,7 +87,8 @@ export const readPersonalGmailBlockers = async (
           inner join ${mailboxAgentEffect} on ${mailboxAgentEffect.runId} = ${mailboxAgentRun.id}
           where ${mailboxAgentRun.mailboxId} = ${mailboxId}
             and ${mailboxAgentEffect.mailboxId} = ${mailboxId}
-            and ${mailboxAgentEffect.status} in ('pending', 'uncertain')
+            and (${mailboxAgentEffect.status} = 'pending'
+              or (${mailboxAgentEffect.status} = 'uncertain' and ${unreviewedReceipt("action")}))
         )`
       ),
       billing: reason(
@@ -129,7 +143,7 @@ export const readPersonalGmailBlockers = async (
         has(
           gmailComposeOperation,
           sql`
-          ${gmailComposeOperation.status} = 'unknown'
+          (${gmailComposeOperation.status} = 'unknown' and ${unreviewedReceipt("compose")})
           or (${gmailComposeOperation.status} = 'submitting' and (
             ${gmailComposeOperation.operationKey} not like 'lock:%'
             or ${gmailComposeOperation.updatedAt} >= now() - interval '2 minutes'

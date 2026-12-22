@@ -11,11 +11,19 @@ on:
           - inspect
           - return
           - reconcile
+          - record-outcome
+      outcome:
+        description: Verified provider outcome for the selected receipt
+        type: choice
+        options:
+          - unknown
+          - applied
+          - not-applied
       epoch:
         description: Current ownership version from inspect, required for changes
         type: string
       admission:
-        description: Operation UUID from inspect, required for reconciliation
+        description: Operation UUID or exact receipt reference from inspect
         type: string
       reconciled:
         description: I verified the worker stopped and reconciled all provider outcomes for this operation
@@ -54,6 +62,7 @@ jobs:
           QUIETER_DEPLOYMENT_ENV: production
           OPERATION: ${{ inputs.operation }}
           EXPECTED_EPOCH: ${{ inputs.epoch }}
+          OUTCOME: ${{ inputs.outcome }}
           ADMISSION: ${{ inputs.admission }}
           RECONCILED: ${{ inputs.reconciled }}
-        run: node scripts/recover-personal-gmail.ts "$OPERATION" "$EXPECTED_EPOCH" "$ADMISSION" "$RECONCILED"
+        run: node scripts/recover-personal-gmail.ts "$OPERATION" "$EXPECTED_EPOCH" "$ADMISSION" "$RECONCILED" "$OUTCOME" "$GITHUB_RUN_ID"

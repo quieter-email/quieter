@@ -45,6 +45,7 @@ import {
   updateGmailMailboxDisplayName,
 } from "../../mailbox/service";
 import type { MailboxListItem } from "../../mailbox/types";
+import { hasPlatformOperationsAccess } from "../../operations-access";
 import {
   backfillApiMessagesForManagedMailbox,
   createManagedMailboxForApiMessage,
@@ -340,6 +341,12 @@ export const mailboxProcedures = {
               requestId: input.reviewRequestId,
             })
           : null;
+      if (
+        review !== null &&
+        !(await hasPlatformOperationsAccess(context.userId))
+      ) {
+        return null;
+      }
       return { ...status, review };
     }),
   setDefaultMailbox: protectedProcedure
@@ -482,8 +489,8 @@ export const mailboxProcedures = {
       })
     )
     .handler(async ({ context, input }) => {
-      assertProductionOrigin(context);
       context.resHeaders?.set("Cache-Control", "private, no-store");
+      assertProductionOrigin(context);
       const { reviewDigest, ...request } = input;
       if (request.target === "staging" && !reviewDigest) {
         throw new ORPCError("FORBIDDEN");

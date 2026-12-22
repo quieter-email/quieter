@@ -1,5 +1,8 @@
 import { db } from "@quieter/database/client";
 import {
+  gmailComposeOperation,
+  mailboxAgentEffect,
+  personalGmailReconciliation,
   mailbox,
   personalGmailAdmission as admission,
   personalGmailOwnership as ownership,
@@ -8,9 +11,14 @@ import { requireServerEnv, serverEnv } from "@quieter/env/server";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { getPersonalGmailStatus, switchPersonalGmail } from "./ownership";
+import { unreviewedReceipt } from "./blockers";
+import {
+  getPersonalGmailRecoveryStatus,
+  recoverPersonalGmailToProduction,
+} from "./ownership";
 
-const [operation, version, interrupted, confirmed] = process.argv.slice(2);
+const [operation, version, interrupted, confirmed, outcome] =
+  process.argv.slice(2);
 const subject = requireServerEnv("QUIETER_PERSONAL_GMAIL_SUBJECT");
 if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
   throw new Error("Expected the production coordinator.");
@@ -27,7 +35,7 @@ if (!account?.userId) {
   throw new Error("No matching enrollment.");
 }
 const owner = { mailboxId: account.mailboxId, userId: account.userId };
-const status = await getPersonalGmailStatus(owner);
+const status = await getPersonalGmailRecoveryStatus(owner);
 if (!status) {
   throw new Error("No connected mailbox.");
 }
@@ -49,23 +57,92 @@ if (operation === "inspect") {
       `${row.id} ${row.source} ${row.startedAt.toISOString()}\n`
     );
   }
+  for (const kind of ["action", "compose"] as const) {
+    const table =
+      kind === "action" ? mailboxAgentEffect : gmailComposeOperation;
+    const rows = await db
+      .select({ id: table.id, updatedAt: table.updatedAt })
+      .from(table)
+      .where(
+        and(
+          eq(table.mailboxId, owner.mailboxId),
+          sql`${table.status} = ${kind === "action" ? "uncertain" : "unknown"}`,
+          unreviewedReceipt(kind)
+        )
+      );
+    for (const row of rows) {
+      process.stdout.write(
+        `Review ${kind}/${row.id}/${row.updatedAt.getTime()}\n`
+      );
+    }
+  }
   for (const blocker of status.blockers) {
     process.stdout.write(`${blocker}\n`);
   }
 } else if (version !== String(status.epoch)) {
   throw new Error("Inspect the current version first.");
 } else if (operation === "return") {
-  const result = await switchPersonalGmail({
+  const result = await recoverPersonalGmailToProduction({
     ...owner,
-    buildId: null,
     expectedEpoch: status.epoch,
     requestId: crypto.randomUUID(),
-    target: "production",
   });
   if (result?.phase !== "active" || result.owner !== "production") {
     throw new Error("The mailbox has not finished draining.");
   }
   process.stdout.write(`Production active at version ${result.epoch}.\n`);
+} else if (operation === "record-outcome" && confirmed === "true") {
+  const [kind, id, revision] = z
+    .tuple([
+      z.enum(["action", "compose"]),
+      z.uuid(),
+      z.coerce.number().int().positive(),
+    ])
+    .parse(interrupted?.split("/"));
+  const table = kind === "action" ? mailboxAgentEffect : gmailComposeOperation;
+  const decision = z.enum(["applied", "not-applied"]).parse(outcome);
+  const workflowRunId = z.string().regex(/^\d+$/u).parse(process.argv[7]);
+  await db.transaction(async (tx) => {
+    const [state] = await tx
+      .select()
+      .from(ownership)
+      .where(
+        and(
+          eq(ownership.mailboxId, owner.mailboxId),
+          eq(ownership.googleSubject, subject)
+        )
+      )
+      .for("update");
+    if (state?.epoch !== status.epoch) {
+      throw new Error("The mailbox version changed.");
+    }
+    const [record] = await tx
+      .select({ id: table.id, updatedAt: table.updatedAt })
+      .from(table)
+      .where(
+        and(
+          eq(table.id, id),
+          eq(table.mailboxId, owner.mailboxId),
+          eq(table.updatedAt, new Date(revision)),
+          sql`${table.status} = ${kind === "action" ? "uncertain" : "unknown"}`
+        )
+      )
+      .for("update");
+    if (!record?.id) {
+      throw new Error("Receipt changed or no longer needs review.");
+    }
+    await tx.insert(personalGmailReconciliation).values({
+      kind,
+      mailboxId: owner.mailboxId,
+      operationId: id,
+      outcome: decision,
+      receiptUpdatedAt: record.updatedAt,
+      workflowRunId,
+    });
+  });
+  process.stdout.write(
+    "Outcome recorded. No operation was retried. Inspect again before switching.\n"
+  );
 } else if (operation === "reconcile" && confirmed === "true") {
   const id = z.uuid().parse(interrupted);
   await db.transaction(async (tx) => {

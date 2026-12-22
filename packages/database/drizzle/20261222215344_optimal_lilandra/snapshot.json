@@ -1,0 +1,201 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d71a020b-94ea-4fe5-8bad-4fef68b0f558",
+  "prevIds": ["0bf452e8-a0d0-4172-8abc-96b3a48e71af"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "personalGmailReconciliation"],
+      "writes": [
+        "s|tbl|public.personalGmailReconciliation",
+        "n|tbl|public.personalGmailReconciliation",
+        "e|tbl|public.personalGmailReconciliation",
+        "n|rel|public.personalGmailReconciliation",
+        "n|type|public.personalGmailReconciliation",
+        "n|rel|public.personalGmailReconciliation_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "personalGmailReconciliation"],
+      "writes": [
+        "s|fk|public.personalGmailReconciliation.personalGmailReconciliation_dxZwkbWONMwj_fkey",
+        "n|fk|public.personalGmailReconciliation.personalGmailReconciliation_dxZwkbWONMwj_fkey",
+        "e|fk|public.personalGmailReconciliation.personalGmailReconciliation_dxZwkbWONMwj_fkey",
+        "n|con|public.personalGmailReconciliation.personalGmailReconciliation_dxZwkbWONMwj_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.personalGmailReconciliation",
+        "n|sch|public",
+        "n|tbl|public.gmailCredential",
+        "n|sch|public",
+        "n|col|public.personalGmailReconciliation.mailboxId",
+        "n|col|public.gmailCredential.mailboxId",
+        "e|uniqueness|public.gmailCredential.mailboxId"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "personalGmailReconciliation",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailReconciliation",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailReconciliation",
+        "name": "operationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailReconciliation",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailReconciliation",
+        "name": "receiptUpdatedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailReconciliation",
+        "name": "outcome",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailReconciliation",
+        "name": "reviewedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailReconciliation",
+        "name": "workflowRunId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailReconciliation",
+        "name": "personalGmailReconciliation_dxZwkbWONMwj_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "gmailCredential",
+        "columnsTo": ["mailboxId"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailReconciliation",
+        "name": "personalGmailReconciliation_pkey",
+        "columns": ["mailboxId", "kind", "operationId", "receiptUpdatedAt"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailReconciliation",
+        "name": "personal_gmail_reconciliation_outcome",
+        "value": "\"outcome\" in ('applied', 'not-applied')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

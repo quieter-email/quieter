@@ -20,6 +20,7 @@ import { dispatchOrdinaryMail } from "../../mail/dispatch";
 import type { MailInputs } from "../../mail/inputs";
 import { mailInputSchemas } from "../../mail/inputs";
 import { mutationsMailOperations } from "../../mail/mutations";
+import { hasPlatformOperationsAccess } from "../../operations-access";
 import {
   getPersonalGmailStatus,
   withPersonalGmailOperation,
@@ -40,6 +41,7 @@ const authorizeInbox = async (
   input: z.infer<typeof inboxScope>,
   write = false
 ) => {
+  context.resHeaders?.set("Cache-Control", "private, no-store");
   const origin = serverEnv.BETTER_AUTH_URL;
   if (
     serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" ||
@@ -50,7 +52,6 @@ const authorizeInbox = async (
       message: "Open this inbox from production settings.",
     });
   }
-  context.resHeaders?.set("Cache-Control", "private, no-store");
   const status = await getPersonalGmailStatus(
     {
       mailboxId: input.mailboxId,
@@ -58,8 +59,10 @@ const authorizeInbox = async (
     },
     { includeBlockers: write }
   );
+  if (!status) {
+    throw new ORPCError("FORBIDDEN");
+  }
   if (
-    !status ||
     status.phase !== "active" ||
     status.epoch !== input.epoch ||
     (status.buildId ?? status.availableBuildId) !== input.buildId ||
@@ -117,7 +120,13 @@ export const personalInboxProcedures = {
       await authorizeInbox(context, input, true);
       const { mailboxId, buildId, epoch, requestId, action } = input;
       return await withPersonalGmailOperation(
-        { buildId, epoch, mailboxId, source: "candidate" },
+        {
+          actorUserId: context.userId,
+          buildId,
+          epoch,
+          mailboxId,
+          source: "candidate",
+        },
         async () => {
           const message = {
             attachments: [],
@@ -165,6 +174,9 @@ export const personalInboxProcedures = {
           }),
         { kind: "read" }
       );
+      if (!(await hasPlatformOperationsAccess(context.userId))) {
+        throw new ORPCError("FORBIDDEN");
+      }
       return page.messages.map(
         ({ threadId, subject, from, isUnread, internalDate }) => ({
           from,
@@ -189,7 +201,13 @@ export const personalInboxProcedures = {
         requestId,
       } = input;
       return await withPersonalGmailOperation(
-        { buildId, epoch, mailboxId, source: "candidate" },
+        {
+          actorUserId: context.userId,
+          buildId,
+          epoch,
+          mailboxId,
+          source: "candidate",
+        },
         async () => {
           if (action.kind === "label") {
             const labels = await callGmail(
@@ -246,11 +264,11 @@ export const personalInboxProcedures = {
     .input(threadScope)
     .handler(async ({ context, input }) => {
       await authorizeInbox(context, input);
-      return await callGmail(
+      const thread = await callGmail(
         context,
         input.mailboxId,
         async (token, signal) => {
-          const [thread, labels] = await Promise.all([
+          const [result, labels] = await Promise.all([
             getThreadWithDetails(token, input.threadId, signal, undefined, 100),
             listLabels(token, signal),
           ]);
@@ -258,7 +276,7 @@ export const personalInboxProcedures = {
             labels: labels
               .filter((label) => label.type === "user")
               .map(({ id, name }) => ({ id, name })),
-            messages: thread.messages.map(
+            messages: result.messages.map(
               ({ id, from, bodyText, bodyHtml, snippet, labelIds }) => ({
                 body:
                   bodyText ||
@@ -269,10 +287,14 @@ export const personalInboxProcedures = {
                 labelIds: labelIds ?? [],
               })
             ),
-            subject: thread.subject,
+            subject: result.subject,
           };
         },
         { kind: "read" }
       );
+      if (!(await hasPlatformOperationsAccess(context.userId))) {
+        throw new ORPCError("FORBIDDEN");
+      }
+      return thread;
     }),
 };

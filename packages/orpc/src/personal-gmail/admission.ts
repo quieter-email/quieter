@@ -69,3 +69,22 @@ export const productionMailboxWake =
       input.mailboxId,
       async () => await run(input)
     )) ?? { nextWakeAt: Date.now() + 60_000 };
+
+// Personal sends need an interactive confirmation. Timers and bulk work
+// cannot be started in the restricted inbox.
+export const unsupportedPersonalTool = ({
+  id,
+  effect,
+}: {
+  id: string;
+  effect: string;
+}) =>
+  effect === "send" ||
+  [
+    "create_reminder",
+    "snooze",
+    "prepare_bulk_mail",
+    "stop_bulk_mail",
+    "quieter_reminders_create",
+    "quieter_reminders_change",
+  ].includes(id);

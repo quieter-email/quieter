@@ -1378,6 +1378,38 @@ export const personalGmailAdmission = pgTable(
   (table) => [index("personal_gmail_admission_mailbox_idx").on(table.mailboxId)]
 );
 
+// A reviewed outcome never changes the original receipt or authorizes a retry.
+export const personalGmailReconciliation = pgTable(
+  "personalGmailReconciliation",
+  {
+    kind: text("kind").$type<"action" | "compose">().notNull(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => gmailCredential.mailboxId, { onDelete: "cascade" }),
+    operationId: text("operationId").notNull(),
+    outcome: text("outcome").$type<"applied" | "not-applied">().notNull(),
+    receiptUpdatedAt: timestamp("receiptUpdatedAt").notNull(),
+    reviewedAt: timestamp("reviewedAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    workflowRunId: text("workflowRunId").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.mailboxId,
+        table.kind,
+        table.operationId,
+        table.receiptUpdatedAt,
+      ],
+    }),
+    check(
+      "personal_gmail_reconciliation_outcome",
+      sql`${table.outcome} in ('applied', 'not-applied')`
+    ),
+  ]
+);
+
 export const connectorCredential = pgTable(
   "connectorCredential",
   {
@@ -5781,6 +5813,7 @@ export const tables = {
   passkey,
   personalGmailAdmission,
   personalGmailOwnership,
+  personalGmailReconciliation,
   platformAdmin,
   rateLimitBucket,
   scheduledMailSend,

@@ -14,6 +14,7 @@ import { agentDigest, getAgentAccounts } from "../mail-agent/catalog";
 import { connectorMentionPattern } from "../mail-agent/contracts";
 import { labelsMailOperations } from "../mail/labels";
 import { getEffectiveMailboxAutomationPreference } from "../mailbox/preference-values";
+import { unsupportedPersonalTool } from "./admission";
 
 const readLabelRules = async (
   context: MailRequestContext,
@@ -139,6 +140,11 @@ export const reviewPersonalGmail = async (
       connectorMentionPattern,
       "connected account"
     );
+    if (parsed.data.automation?.tools.some(unsupportedPersonalTool) === true) {
+      problems.push(
+        `Disable “${name}” before switching. Personal staging cannot send automated mail, schedule work or make bulk changes.`
+      );
+    }
     const connections = new Set([
       ...parsed.data.connectors.map((connector) => connector.connectionId),
       ...(parsed.data.automation?.connectionIds ?? []),
