@@ -1,0 +1,57 @@
+name: Recover personal Gmail
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Inspect, request production, or clear one verified interrupted operation
+        required: true
+        type: choice
+        options:
+          - inspect
+          - return
+          - reconcile
+      epoch:
+        description: Current ownership version from inspect, required for changes
+        type: string
+      admission:
+        description: Operation UUID from inspect, required for reconciliation
+        type: string
+      reconciled:
+        description: I verified the worker stopped and reconciled all provider outcomes for this operation
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quieter-deploy-production
+  queue: max
+
+jobs:
+  recover:
+    if: github.repository == 'quieter-email/quieter' && github.ref == 'refs/heads/main' && github.ref_protected
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Require current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Recover only the enrolled Gmail account
+        env:
+          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+          QUIETER_PERSONAL_GMAIL_SUBJECT: ${{ secrets.QUIETER_PERSONAL_GMAIL_SUBJECT }}
+          QUIETER_ALLOW_REMOTE_MIGRATIONS: production
+          QUIETER_DEPLOYMENT_ENV: production
+          OPERATION: ${{ inputs.operation }}
+          EXPECTED_EPOCH: ${{ inputs.epoch }}
+          ADMISSION: ${{ inputs.admission }}
+          RECONCILED: ${{ inputs.reconciled }}
+        run: node scripts/recover-personal-gmail.ts "$OPERATION" "$EXPECTED_EPOCH" "$ADMISSION" "$RECONCILED"

@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { getRequestHeaders } from "../../context";
+import type { OrpcContext } from "../../context";
 import {
   createMailUpdateConnection,
   listMailUpdateRecipients,
@@ -52,6 +53,7 @@ import {
   getPersonalGmailStatus,
   switchPersonalGmail,
 } from "../../personal-gmail/ownership";
+import { reviewPersonalGmail } from "../../personal-gmail/review";
 import { attachMailboxPictures } from "../../sender-pictures";
 import {
   browserSessionProcedure,
@@ -61,6 +63,16 @@ import {
   setupProcedure,
 } from "../base";
 import { personalInboxProcedures } from "./personal-inbox";
+
+const assertProductionOrigin = (context: OrpcContext) => {
+  const url = serverEnv.BETTER_AUTH_URL;
+  if (
+    !url ||
+    getRequestHeaders(context).get("origin") !== new URL(url).origin
+  ) {
+    throw new ORPCError("FORBIDDEN");
+  }
+};
 
 export const mailboxProcedures = {
   ...personalInboxProcedures,
@@ -300,10 +312,35 @@ export const mailboxProcedures = {
         await moveGmailMailbox({ ...input, userId: context.userId })
     ),
   personalGmailStatus: browserSessionProcedure
-    .input(z.strictObject({ mailboxId: mailboxIdSchema }))
+    .input(
+      z.strictObject({
+        mailboxId: mailboxIdSchema,
+        reviewRequestId: z.uuid().optional(),
+      })
+    )
     .handler(async ({ context, input }) => {
       context.resHeaders?.set("Cache-Control", "private, no-store");
-      return await getPersonalGmailStatus({ ...input, userId: context.userId });
+      if (input.reviewRequestId) {
+        assertProductionOrigin(context);
+      }
+      const status = await getPersonalGmailStatus({
+        mailboxId: input.mailboxId,
+        userId: context.userId,
+      });
+      if (!status) {
+        return null;
+      }
+      const review =
+        input.reviewRequestId &&
+        status.availableBuildId &&
+        !status.blockers.length
+          ? await reviewPersonalGmail(context, input.mailboxId, {
+              buildId: status.availableBuildId,
+              expectedEpoch: status.epoch,
+              requestId: input.reviewRequestId,
+            })
+          : null;
+      return { ...status, review };
     }),
   setDefaultMailbox: protectedProcedure
     .input(z.object({ mailboxId: mailboxIdSchema.nullable() }))
@@ -437,19 +474,31 @@ export const mailboxProcedures = {
         expectedEpoch: z.int().nonnegative(),
         mailboxId: mailboxIdSchema,
         requestId: z.uuid(),
+        reviewDigest: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/u)
+          .optional(),
         target: z.enum(["production", "staging"]),
       })
     )
     .handler(async ({ context, input }) => {
-      const url = serverEnv.BETTER_AUTH_URL;
-      if (
-        !url ||
-        getRequestHeaders(context).get("origin") !== new URL(url).origin
-      ) {
+      assertProductionOrigin(context);
+      context.resHeaders?.set("Cache-Control", "private, no-store");
+      const { reviewDigest, ...request } = input;
+      if (request.target === "staging" && !reviewDigest) {
         throw new ORPCError("FORBIDDEN");
       }
-      context.resHeaders?.set("Cache-Control", "private, no-store");
-      return await switchPersonalGmail({ ...input, userId: context.userId });
+      return await switchPersonalGmail(
+        { ...request, userId: context.userId },
+        async () => {
+          const review = await reviewPersonalGmail(context, request.mailboxId, {
+            buildId: request.buildId,
+            expectedEpoch: request.expectedEpoch,
+            requestId: request.requestId,
+          });
+          return review.problems.length === 0 && review.digest === reviewDigest;
+        }
+      );
     }),
   updateGmailMailboxDisplayName: protectedProcedure
     .input(

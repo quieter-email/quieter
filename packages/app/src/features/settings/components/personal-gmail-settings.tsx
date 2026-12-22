@@ -25,6 +25,7 @@ import { PersonalGmailInbox } from "./personal-gmail-inbox";
 import {
   SettingsCard,
   SettingsErrorState,
+  SettingsInlineLoading,
   SettingsInsetFieldRow,
   SettingsRowText,
   SettingsSection,
@@ -56,6 +57,15 @@ export const PersonalGmailSettings = ({
     },
   });
   const [request, setRequest] = useState<SwitchRequest | null>(null);
+  const approval = useQuery({
+    ...orpc.mail.personalGmailStatus.queryOptions({
+      input: { mailboxId, reviewRequestId: request?.requestId },
+    }),
+    enabled: request?.target === "staging" && request.mailboxId === mailboxId,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
   const change = useMutation(
     orpc.mail.switchPersonalGmail.mutationOptions({
       mutationKey: ["mail", "switch-personal-gmail", mailboxId],
@@ -114,12 +124,27 @@ export const PersonalGmailSettings = ({
     });
   };
   const returning = request?.target === "production";
+  const review = approval.data?.review;
   const outdated =
     request !== null &&
     (status.isError ||
+      request.mailboxId !== mailboxId ||
       request.expectedEpoch !== current.epoch ||
       (!returning &&
-        (request.buildId !== current.availableBuildId || blocked)));
+        (request.buildId !== current.availableBuildId ||
+          blocked ||
+          (approval.isSuccess &&
+            (!review ||
+              approval.data?.epoch !== request.expectedEpoch ||
+              approval.data.availableBuildId !== request.buildId)))));
+  const canConfirm =
+    request !== null &&
+    !change.isPending &&
+    !outdated &&
+    (returning ||
+      (approval.isSuccess &&
+        !approval.isFetching &&
+        review?.problems.length === 0));
   return (
     <SettingsSection title="Mailbox processing">
       <SettingsCard>
@@ -219,6 +244,7 @@ export const PersonalGmailSettings = ({
         }}
       >
         <AlertDialogContent
+          className="flex max-h-[85dvh] flex-col"
           finalFocus={() =>
             change.isPending || change.isSuccess ? summary.current : true
           }
@@ -232,7 +258,10 @@ export const PersonalGmailSettings = ({
               pause while work in progress finishes.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogBody spacing="3">
+          <AlertDialogBody
+            className="min-h-0 overflow-y-auto wrap-anywhere"
+            spacing="3"
+          >
             {returning ? (
               <p className="text-body text-muted-fg">
                 Production will resume automations and alerts once pending
@@ -245,6 +274,54 @@ export const PersonalGmailSettings = ({
                   Staging will process real mail. Your automations can change
                   Gmail and connected apps.
                 </p>
+                {approval.isPending && (
+                  <SettingsInlineLoading label="Checking automations" />
+                )}
+                {approval.isError && (
+                  <SettingsErrorState
+                    message="Could not check the mailbox automations."
+                    onRetry={() => {
+                      void approval.refetch();
+                    }}
+                  />
+                )}
+                {review && !outdated && (
+                  <dl className="grid gap-3 text-body">
+                    <div>
+                      <dt className="font-medium">Enabled label rules</dt>
+                      <dd className="text-muted-fg">
+                        {review.labels.join(", ") || "None"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium">Enabled Actions</dt>
+                      <dd className="whitespace-pre-line text-muted-fg">
+                        {review.actions.map(({ name }) => name).join("\n") ||
+                          "None"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium">
+                        Connected accounts used by Actions
+                      </dt>
+                      <dd className="whitespace-pre-line text-muted-fg">
+                        {[
+                          ...new Set(
+                            review.actions.flatMap(({ accounts }) => accounts)
+                          ),
+                        ].join("\n") || "None"}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+                {review && review.problems.length > 0 && (
+                  <p
+                    className="text-body whitespace-pre-line text-destructive"
+                    role="alert"
+                  >
+                    {review.problems.join("\n")}
+                  </p>
+                )}
                 <p className="text-body text-muted-fg">
                   You can send to one recipient at a time. Once you confirm in
                   production, the message sends immediately without Undo.
@@ -265,10 +342,13 @@ export const PersonalGmailSettings = ({
               Cancel
             </AlertDialogCloseButton>
             <Button
-              disabled={outdated || request === null || change.isPending}
+              disabled={!canConfirm}
               onClick={() => {
-                if (request && !outdated) {
-                  change.mutate(request);
+                if (canConfirm) {
+                  change.mutate({
+                    ...request,
+                    reviewDigest: returning ? undefined : review?.digest,
+                  });
                 }
               }}
               pending={change.isPending}

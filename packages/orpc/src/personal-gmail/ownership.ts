@@ -28,6 +28,7 @@ type Operation = Pick<
   "mailboxId" | "source"
 > & {
   actorUserId?: string;
+  independent?: boolean;
   epoch?: number;
   buildId?: string;
 };
@@ -43,11 +44,14 @@ type Switch = OwnerRequest & {
   buildId: string | null;
 };
 
-const admitted = new AsyncLocalStorage<{
-  mailboxId: string;
-  route: Route;
-  open: boolean;
-}>();
+const admitted = new AsyncLocalStorage<
+  | {
+      mailboxId: string;
+      route: Route;
+      open: boolean;
+    }
+  | undefined
+>();
 const subject = () =>
   serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
     ? serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT?.trim()
@@ -255,13 +259,16 @@ const verifyCandidate = async (input: Switch) => {
   }
 };
 
-export const switchPersonalGmail = async (input: Switch) => {
+export const switchPersonalGmail = async (
+  input: Switch,
+  verifyReview?: () => Promise<boolean>
+) => {
   const { mailboxId, userId, target, expectedEpoch, requestId, buildId } =
     input;
   if (target === "staging") {
     await verifyCandidate(input);
   }
-  await db.transaction(async (tx) => {
+  const paused = await db.transaction(async (tx) => {
     const account = await lockAccount(tx, mailboxId, userId);
     const row = await lockOwner(tx, mailboxId, account.googleSubject);
     if (
@@ -270,7 +277,7 @@ export const switchPersonalGmail = async (input: Switch) => {
       row.owner === target &&
       row.buildId === buildId
     ) {
-      return;
+      return false;
     }
     if (
       row.epoch !== expectedEpoch ||
@@ -285,13 +292,31 @@ export const switchPersonalGmail = async (input: Switch) => {
       row.owner === target &&
       row.buildId === buildId
     ) {
-      return;
+      return false;
     }
     if (
       row.target !== null &&
       target !== "production" &&
       (row.target !== target || row.targetBuildId !== buildId)
     ) {
+      throw denied();
+    }
+    if (target === "production" && row.owner === "production") {
+      // Cancelling a pause never hands the mailbox to a second writer. Its
+      // original owner can resolve any timers that finished being scheduled.
+      await tx
+        .update(personalGmailOwnership)
+        .set({
+          epoch: row.epoch + 1,
+          requestId,
+          target: null,
+          targetBuildId: null,
+          updatedAt: new Date(),
+        })
+        .where(ownershipKey(mailboxId));
+      return false;
+    }
+    if (target === "staging" && row.owner !== "production") {
       throw denied();
     }
     if (row.target === null) {
@@ -304,7 +329,42 @@ export const switchPersonalGmail = async (input: Switch) => {
       .update(personalGmailOwnership)
       .set({ requestId, target, targetBuildId: buildId, updatedAt: new Date() })
       .where(ownershipKey(mailboxId));
+    return true;
   });
+  if (!paused) {
+    return await getPersonalGmailStatus(input);
+  }
+  if (target === "staging") {
+    // No configuration edits can start while paused. Wait for older edits
+    // to finish before comparing the rules and grants the owner reviewed.
+    const pending = await blockingWork(db, mailboxId);
+    if (pending.length > 0) {
+      return await getPersonalGmailStatus(input);
+    }
+    if ((await verifyReview?.().catch(() => false)) !== true) {
+      await db
+        .update(personalGmailOwnership)
+        .set({
+          epoch: expectedEpoch + 1,
+          target: null,
+          targetBuildId: null,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            ownershipKey(mailboxId),
+            eq(personalGmailOwnership.epoch, expectedEpoch),
+            eq(personalGmailOwnership.requestId, requestId),
+            eq(personalGmailOwnership.owner, "production"),
+            eq(personalGmailOwnership.target, "staging")
+          )
+        );
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Mailbox settings could not be verified. Review them again before switching.",
+      });
+    }
+  }
   // Commit the pause before checking for operations that ran outside a DB transaction.
   await db.transaction(async (tx) => {
     const account = await lockAccount(tx, mailboxId, userId);
@@ -368,6 +428,13 @@ export const withPersonalGmailOperation = async <T>(
 ): Promise<T> => {
   const { mailboxId, source } = input;
   const current = admitted.getStore();
+  if (input.independent === true && current !== undefined) {
+    // A deferred task can outlive the request that admitted it.
+    return await admitted.run(
+      undefined,
+      async () => await withPersonalGmailOperation(input, run)
+    );
+  }
   if (
     current?.mailboxId === mailboxId &&
     current.open &&
