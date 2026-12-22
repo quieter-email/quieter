@@ -7,6 +7,7 @@ import type {
   ReminderNotifications,
   ReminderNotificationStatus,
 } from "@quieter/app/runtime";
+import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 import { app, Notification } from "electron";
 import { z } from "zod";
 
@@ -35,6 +36,9 @@ export class ReminderNotificationService {
   constructor(options: {
     origin: string;
     getSession: () => Promise<NotificationSession | null>;
+    getReminder: (
+      input: RouterInputs["reminders"]["get"]
+    ) => Promise<RouterOutputs["reminders"]["get"] | null>;
     onOpen: () => void;
     onStatusChange: (status: ReminderNotificationStatus) => void;
     onError: (error: unknown) => void;
@@ -222,6 +226,22 @@ export class ReminderNotificationService {
     ) {
       return "inactive";
     }
+    // Live hints and recovery pages can both predate a switch. Check the
+    // ownership-gated reminder at display time, after deduplicating locally.
+    const reminder = await this.options.getReminder({
+      mailboxId: event.mailboxId,
+      reminderId: event.reminderId,
+    });
+    if (
+      generation !== this.generation ||
+      !reminder ||
+      reminder.status !== "active" ||
+      reminder.firedAt === null ||
+      reminder.scheduleVersion !== event.scheduleVersion ||
+      Date.parse(reminder.dueAt) > Date.now()
+    ) {
+      return "inactive";
+    }
     if (this.delivered.has(key)) {
       return "duplicate";
     }
@@ -291,7 +311,13 @@ export class ReminderNotificationService {
             active?.userId === session.userId &&
             active.sessionId === session.sessionId
           ) {
-            this.pendingOpen = event;
+            this.pendingOpen = {
+              ...event,
+              threadId:
+                reminder.target.kind === "thread"
+                  ? reminder.target.threadId
+                  : undefined,
+            };
             this.options.onOpen();
           }
         } catch (error) {

@@ -76,25 +76,14 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
       if ((await native.getStatus()) !== "enabled") {
         return;
       }
-      const reminder = await rpc.reminders.get({ mailboxId, reminderId });
-      if (
-        disposed ||
-        reminder.status !== "active" ||
-        reminder.firedAt === null ||
-        reminder.scheduleVersion !== scheduleVersion ||
-        Date.parse(reminder.dueAt) > Date.now()
-      ) {
-        return;
+      if (!disposed) {
+        await native.show({
+          id: eventId,
+          mailboxId,
+          reminderId,
+          scheduleVersion,
+        });
       }
-      await native.show({
-        id: eventId,
-        mailboxId,
-        reminderId,
-        scheduleVersion,
-        ...(reminder.target.kind === "thread"
-          ? { threadId: reminder.target.threadId }
-          : {}),
-      });
     } catch (error) {
       if (!disposed && !isExpectedClientError(error)) {
         Sentry.captureException(error, {
@@ -168,6 +157,13 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
             reminderWatermarks.set(mailboxId, Date.parse(checkpoint));
           }
         } catch (error) {
+          if (
+            error instanceof Error &&
+            "code" in error &&
+            error.code === "CONFLICT"
+          ) {
+            continue;
+          }
           if (!disposed && !isExpectedClientError(error)) {
             Sentry.captureException(error, {
               tags: { boundary: "reminder-reconnect" },
@@ -397,6 +393,37 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
           predicate: ({ queryKey }) => {
             if (partialMatchKey(queryKey, managedMailboxSettingsQueryKeyRoot)) {
               return changes.has("*");
+            }
+            if (
+              Array.isArray(queryKey[0]) &&
+              (partialMatchKey(queryKey, orpc.mail.personalInboxList.key()) ||
+                partialMatchKey(queryKey, orpc.mail.personalInboxThread.key()))
+            ) {
+              for (const [mailboxId, change] of changes) {
+                if (mailboxId === "*") {
+                  return true;
+                }
+                if (
+                  !change.types.has("mailbox.changed") &&
+                  !change.types.has("labels.changed")
+                ) {
+                  continue;
+                }
+                const filter = { input: { mailboxId } };
+                if (
+                  partialMatchKey(
+                    queryKey,
+                    orpc.mail.personalInboxList.key(filter)
+                  ) ||
+                  partialMatchKey(
+                    queryKey,
+                    orpc.mail.personalInboxThread.key(filter)
+                  )
+                ) {
+                  return true;
+                }
+              }
+              return false;
             }
             if (partialMatchKey(queryKey, orpc.scheduledSends.list.key())) {
               for (const [mailboxId, change] of changes) {

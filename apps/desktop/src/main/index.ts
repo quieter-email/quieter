@@ -12,6 +12,7 @@ import {
 import { createWebClientEnv } from "@quieter/env/client";
 import { createDesktopEnv } from "@quieter/env/desktop";
 import { prepareReportedEvent } from "@quieter/observability";
+import { createOrpcClient } from "@quieter/orpc";
 import * as Sentry from "@sentry/node";
 import { createAuthClient } from "better-auth/client";
 import {
@@ -145,7 +146,33 @@ authClient.setupMain({
 
 let reminderSignOut = false;
 let reminderSessionBinding = Promise.resolve();
+const reminderClient = createOrpcClient({
+  fetch: async (request, init) =>
+    await fetch(request, { ...init, redirect: "error" }),
+  headers: () => ({
+    cookie: authClient.getCookie(),
+    origin: `${DESKTOP_AUTH_PROTOCOL_SCHEME}:/`,
+  }),
+  url: new URL("/api/orpc", env.DESKTOP_SERVER_URL),
+});
 const reminderNotifications = new ReminderNotificationService({
+  getReminder: async (input) => {
+    try {
+      return await reminderClient.reminders.get(input, {
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        "status" in error &&
+        typeof error.status === "number" &&
+        [401, 403, 404, 409].includes(error.status)
+      ) {
+        return null;
+      }
+      throw error;
+    }
+  },
   getSession: async () => {
     const result = await authClient.getSession();
     return result.data
