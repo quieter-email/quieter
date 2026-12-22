@@ -430,6 +430,23 @@ export const platformAdmin = pgTable("platformAdmin", {
     .references(() => user.id, { onDelete: "cascade" }),
 });
 
+/** Addresses approved for the isolated staging site. Unused in production. */
+export const stagingAccess = pgTable(
+  "stagingAccess",
+  {
+    email: text("email").primaryKey(),
+    grantedAt: timestamp("grantedAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "staging_access_email_check",
+      sql`${table.email} = lower(btrim(${table.email})) and ${table.email} like '%_@_%'`
+    ),
+  ]
+);
+
 export const userAiContext = pgTable(
   "userAiContext",
   {
@@ -5772,6 +5789,7 @@ export const tables = {
   semanticIndexRequest,
   semanticSearchLease,
   session,
+  stagingAccess,
   user,
   userAiContext,
   userAiContextEvent,

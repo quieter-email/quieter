@@ -40,6 +40,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - name: Build runtime dependencies
+        run: vp run @quieter/observability#build
       - name: Require current main
         env:
           GH_TOKEN: ${{ github.token }}

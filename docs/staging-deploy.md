@@ -51,9 +51,38 @@ Set runtime credentials in the staging SST secret store using the [secret catalo
 
 Use dedicated test workspaces. Leave external connector and webhook permissions empty until their destinations are verified. Reserve the same dedicated Gmail subjects in production before connecting them to staging.
 
+## Approve test accounts
+
+Staging admits only accounts whose verified email address is in the `stagingAccess` table of `quieter_staging`. The table starts empty, so nobody can sign in after the first deployment. Signing in never adds an address, and staging never checks production. Approval gives ordinary account access. It does not open Operations, which still needs a separate `platformAdmin` row.
+
+Each session read, new sign-in, connected app token, IMAP login and team API key checks this table. Production ignores it. A team API key works only while an owner of that team is approved.
+
+Run these statements against `quieter_staging` on the staging host with the staging migration role. Confirm `SELECT current_database();` returns `quieter_staging` first. Approve only an address the tester controls, in lowercase.
+
+```sql
+INSERT INTO "stagingAccess" ("email") VALUES ('tester@example.org');
+SELECT "email", "grantedAt" FROM "stagingAccess" ORDER BY "email";
+```
+
+The tester can then sign in with a Google account that has that verified address. To use email links, also add the address to `QuieterStagingRecipients` and deploy. For the first account, use Google sign-in, then create the team API key stored in `QuieterMailApiKey`. Keep an owner of that team approved, or staging cannot send sign-in email. Changing an account to an unapproved address ends its access.
+
+To revoke a tester, disconnect their mailboxes and turn off their automations first. Run the following transaction with their address.
+
+```sql
+BEGIN;
+DELETE FROM "stagingAccess" WHERE "email" = 'tester@example.org';
+DELETE FROM "oauthAccessToken" WHERE "userId" IN (SELECT "id" FROM "user" WHERE lower("email") = 'tester@example.org');
+DELETE FROM "oauthRefreshToken" WHERE "userId" IN (SELECT "id" FROM "user" WHERE lower("email") = 'tester@example.org');
+DELETE FROM "oauthConsent" WHERE "userId" IN (SELECT "id" FROM "user" WHERE lower("email") = 'tester@example.org');
+DELETE FROM "session" WHERE "userId" IN (SELECT "id" FROM "user" WHERE lower("email") = 'tester@example.org');
+COMMIT;
+```
+
+Removing the approval blocks the next request on both retained web builds without a deployment. The other statements stop old sessions and connected apps from returning if the address is approved again. A request already running can finish, and an open live update connection can last up to five minutes. Gmail callbacks and credential access check the verified owner again. Previously queued work and managed mail may still need separate cleanup. Rotate any team API key the tester could read if another approved owner remains. Remove the address from `QuieterStagingRecipients` at the next deployment.
+
 ## Deploy and promote
 
-1. Create the active batch from current `main`. For the first deployment only, manually dispatch **Deploy staging** against that branch with **bootstrap** selected. The workflow checks that the Cloudflare account has no existing staging router before initializing both release slots. Configure authenticated Gmail push delivery to the staging ingress and test with a dedicated mailbox.
+1. Create the active batch from current `main`. For the first deployment only, manually dispatch **Deploy staging** against that branch with **bootstrap** selected. The workflow checks that the Cloudflare account has no existing staging router before initializing both release slots. [Approve the first test account](#approve-test-accounts). Configure authenticated Gmail push delivery to the staging ingress and test with a dedicated mailbox.
 2. Target feature PRs at the active batch. Merge after the fast checks and review. Deployment runs serialize. A superseded commit stops before migration. A running migration and deployment finish together. The nightly job dispatches the full **Checks** workflow against the protected batch outside the deployment path.
 3. Check **Verify staging** for the build and tree IDs. It checks server health, the database, assets, public APIs, live updates and signed mail dispatch. Manually sign in, receive test mail and confirm a live refresh, one expected automation and isolated billing. Rehearse switching only with disposable mailboxes before enrolling a real one.
 4. Freeze the batch. Open one PR from that branch to `main`. [Release verification](../.github/workflows/staging-release.yml) requires a successful deployment with smoke checks for the exact head and compares its Git tree with the merge candidate. The existing production PR and merge queue checks still run in full. Direct hotfix PRs retain the existing checks.
@@ -63,7 +92,7 @@ If `main` advances and changes the combined tree, merge current `main` into the 
 
 ## Test a personal Gmail account
 
-Use dedicated Gmail accounts for the complete staging app. Ordinary staging accepts Google sign-in but cannot store or refresh the personal Gmail grant. To test a real mailbox, the trusted production site offers a separate inbox in Gmail settings. Only an authenticated browser session for the enrolled owner can open it. This keeps the token, history cursor, watch, work queue, receipts and live connection in production.
+Use dedicated Gmail accounts for the complete staging app. Ordinary staging accepts Google sign-in but cannot store or refresh the personal Gmail grant. To test a real mailbox, the trusted production site offers a separate inbox in Gmail settings. The owner must have Operations access in production and match the explicitly enrolled Google subject. An approved staging tester does not gain access to this inbox. This keeps the token, history cursor, watch, work queue, receipts and live connection in production.
 
 The approved build can narrow the set of label rules and Actions eligible for a message. The trusted service still calls the models and executes approved writes. This exercises a subset of a staging change. It does not expose a production inbox to every branch deployment. Personal mode uses production rules and shared history. Edits to those rules stay disabled during the handoff. The inbox shows recent threads, supports read state, labels, archive and plain text drafts, and confirms immediate sends to one recipient. Sends have no Undo Send. Test scheduling, attachments and the full staging UX on dedicated accounts.
 

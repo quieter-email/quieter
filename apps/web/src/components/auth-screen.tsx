@@ -460,6 +460,9 @@ export const AuthScreen = () => {
     authError =
       "This sign-in link has expired or was already used. Request a new link.";
   }
+  if (error === "STAGING_ACCESS_REQUIRED") {
+    authError = "This account does not have access to the test site.";
+  }
   if (error === "google_account_mismatch") {
     authError = "Use the Google account already linked to quieter.";
   }

@@ -1,3 +1,4 @@
+import { hasOrganizationDeploymentAccess } from "@quieter/auth/deployment-access";
 import {
   ORGANIZATION_API_KEY_CONFIG_ID,
   ORGANIZATION_API_KEY_RATE_LIMIT,
@@ -41,7 +42,8 @@ export const authorizeOrganizationApiKey = async (
     !verifiedApiKey.valid ||
     verifiedApiKey.key === null ||
     verifiedApiKey.key === undefined ||
-    verifiedApiKey.key.configId !== ORGANIZATION_API_KEY_CONFIG_ID
+    verifiedApiKey.key.configId !== ORGANIZATION_API_KEY_CONFIG_ID ||
+    !(await hasOrganizationDeploymentAccess(verifiedApiKey.key.referenceId))
   ) {
     return unauthorized();
   }

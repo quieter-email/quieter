@@ -45,7 +45,10 @@ const GMAIL_ACCESS_TOKEN_EXPIRY_BUFFER_MS = 60 * 1000;
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const permanentGoogleTokenErrors = new Set(["invalid_grant", "invalid_token"]);
 
-export const assertGmailSubjectAllowed = (subject: string) => {
+export const assertGmailSubjectAllowed = async (
+  subject: string,
+  userId: string
+) => {
   const stage = serverEnv.QUIETER_DEPLOYMENT_ENV;
   if (stage === "local") {
     return;
@@ -62,7 +65,12 @@ export const assertGmailSubjectAllowed = (subject: string) => {
     reserved &&
     subject !== serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT?.trim()
   ) {
-    return;
+    // Background jobs and callbacks may run after the owner's session ends.
+    const { hasDeploymentAccess } =
+      await import("@quieter/auth/deployment-access");
+    if (await hasDeploymentAccess(userId)) {
+      return;
+    }
   }
   throw new ORPCError("FORBIDDEN", {
     message: "This Gmail account cannot be connected in this environment.",
@@ -201,7 +209,7 @@ const getOwnedGmailCredential = async (mailboxId: string, userId: string) => {
     throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
   }
   const { subject, ...credential } = record;
-  assertGmailSubjectAllowed(subject);
+  await assertGmailSubjectAllowed(subject, userId);
   const rotated = await rotateGmailCredentialSecrets(credential);
   return rotated.record;
 };
