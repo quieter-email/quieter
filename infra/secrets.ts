@@ -137,7 +137,10 @@ export const createSecretInfrastructure = (env: DeploymentContext["env"]) => {
   const gmailBodyStorageEnabled = env.GMAIL_BODY_STORAGE_ENABLED === true;
   const secretResources: SecretResources = {};
   for (const [environmentName, secretName] of Object.entries(sstSecretNames)) {
-    if (environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY" && !production) {
+    if (
+      (!production && environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY") ||
+      (staging && !Object.hasOwn(activeSstSecretNames, environmentName))
+    ) {
       continue;
     }
     if (!isSecretName(environmentName)) {

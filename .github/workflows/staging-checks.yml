@@ -24,11 +24,10 @@ jobs:
 
       - name: Identify changes to the batch
         id: changes
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^1)" = "$BASE"
+          git rev-parse --verify HEAD^2 >/dev/null
+          BASE="$(git rev-parse HEAD^1)"
           if ! git diff --quiet origin/main HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts; then
             echo "::error::Ship deployment helpers through main first, then sync the batch with main."
             exit 1

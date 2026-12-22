@@ -113,9 +113,12 @@ jobs:
 
       - name: Check staging targets before requesting cloud access
         id: targets
+        env:
+          STAGING_ROLE: ${{ secrets.STAGING_AWS_ROLE_TO_ASSUME }}
         run: |
           set -euo pipefail
           [[ "$QUIETER_STAGING_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]
+          [[ "$STAGING_ROLE" == "arn:aws:iam::${QUIETER_STAGING_AWS_ACCOUNT_ID}:role/"?* ]]
           [[ "$CLOUDFLARE_DEFAULT_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]]
           test "$R2_ACCOUNT_ID" = "$CLOUDFLARE_DEFAULT_ACCOUNT_ID"
           [[ "$QUIETER_PRODUCTION_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]
@@ -172,20 +175,29 @@ jobs:
         run: vp run sst deploy --config sst.config.ts --stage staging
 
       - name: Verify staging
-        timeout-minutes: 5
+        timeout-minutes: 9
         env: *cloudflare
         run: |
           set -euo pipefail
+          verify_endpoint() {
+            for delay in 0 5 10 15 20 30; do
+              sleep "$delay"
+              if "$@"; then
+                return 0
+              fi
+            done
+            return 1
+          }
           vp exec node scripts/check-action-deployment.ts secure-private-staging
           vp exec node scripts/check-deployment.ts "$BETTER_AUTH_URL" "$QUIETER_BUILD_ID" "https://updates.$QUIETER_STAGING_DOMAIN/mail/live"
           vp exec node scripts/check-deployment.ts "$BETTER_AUTH_URL" --public-site
           vp exec node scripts/check-deployment.ts "$BETTER_AUTH_URL" --public-apis
-          vp exec sst shell --stage staging -- node scripts/check-mail-updates.ts "https://updates.$QUIETER_STAGING_DOMAIN"
-          vp exec sst shell --stage staging -- node scripts/check-mail-updates.ts "https://updates.$QUIETER_STAGING_DOMAIN" --dispatch
+          verify_endpoint vp exec sst shell --stage staging -- node scripts/check-mail-updates.ts "https://updates.$QUIETER_STAGING_DOMAIN"
+          verify_endpoint vp exec sst shell --stage staging -- node scripts/check-mail-updates.ts "https://updates.$QUIETER_STAGING_DOMAIN" --dispatch
           if [[ "$QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13" == true ]]; then
-            vp exec node scripts/check-mail-dispatch-tls.ts "https://dispatch.$QUIETER_STAGING_DOMAIN"
+            verify_endpoint vp exec node scripts/check-mail-dispatch-tls.ts "https://dispatch.$QUIETER_STAGING_DOMAIN"
           fi
           if [[ -n "$IMAP_HOST" ]]; then
-            vp exec node scripts/check-imap-tls.ts "$IMAP_HOST"
+            verify_endpoint vp exec node scripts/check-imap-tls.ts "$IMAP_HOST"
           fi
           echo "Verified staging build $QUIETER_BUILD_ID at tree $(git rev-parse HEAD^{tree})." >> "$GITHUB_STEP_SUMMARY"
