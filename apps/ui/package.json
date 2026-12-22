@@ -7,7 +7,9 @@
     "dev": "vp dev --host 127.0.0.1 --strictPort"
   },
   "dependencies": {
+    "@hugeicons/core-free-icons": "catalog:",
     "@quieter/app": "workspace:*",
+    "@quieter/landing": "workspace:*",
     "@quieter/ui": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
@@ -26,6 +28,7 @@
     "cf": "1.0.0-rc.2",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
+    "vgpu": "0.6.0",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }

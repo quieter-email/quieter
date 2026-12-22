@@ -42,11 +42,16 @@ export const PopupMenuSearch = ({
 export const PopupMenuButton = ({
   className,
   highlighted = false,
+  tone = "default",
   ...props
-}: Omit<ComponentProps<"button">, "type"> & { highlighted?: boolean }) => (
+}: Omit<ComponentProps<"button">, "type"> & {
+  highlighted?: boolean;
+  tone?: "default" | "destructive";
+}) => (
   <button
     className={cn(
       menuItemClassName,
+      { "text-destructive": tone === "destructive" },
       "w-full enabled:hover:bg-popover-highlight disabled:opacity-50 aria-pressed:not-data-highlighted:not-hover:bg-popover-highlight/60",
       className
     )}

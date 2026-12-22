@@ -262,8 +262,11 @@ export const ComposerEditorFrame = ({
   );
 };
 
+/** The parts of an `AnalyserNode` that the waveform reads. */
+type DictationMeter = Pick<AnalyserNode, "fftSize" | "getByteTimeDomainData">;
+
 export type ComposerDictationState =
-  | { phase: "recording"; analyser: AnalyserNode | null }
+  | { phase: "recording"; analyser: DictationMeter | null }
   | { phase: "starting" | "transcribing" };
 
 const waveformBars = Array.from({ length: 18 }, (_, index) => index);
@@ -273,7 +276,11 @@ const dictationLabels = {
   transcribing: "Transcribing dictation",
 };
 
-const DictationWaveform = ({ analyser }: { analyser: AnalyserNode | null }) => {
+const DictationWaveform = ({
+  analyser,
+}: {
+  analyser: DictationMeter | null;
+}) => {
   const waveformRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
