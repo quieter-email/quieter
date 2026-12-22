@@ -21,7 +21,7 @@ import { z } from "zod";
 import { readBoundedJson } from "./bounded-json";
 import { handleMailSnoozeWake } from "./mail-snooze-wake";
 import { handleReminderWake } from "./reminder-wake";
-import { retryMailBroadcast } from "./retry-mail-broadcast";
+import { retryDurableObject } from "./retry-durable-object";
 import { handleScheduledSendWake } from "./scheduled-send-wake";
 import { readLinkedSecret, reportWorkerError } from "./worker-runtime";
 
@@ -40,7 +40,7 @@ export const broadcastMailUpdate = async (
   for (let offset = 0; offset < recipients.length; offset += 10) {
     const results = await Promise.allSettled(
       recipients.slice(offset, offset + 10).map(async (userId) => {
-        const response = await retryMailBroadcast(async () => {
+        const response = await retryDurableObject(async () => {
           const stub = env.MailLiveUser.get(
             env.MailLiveUser.idFromName(userId)
           );

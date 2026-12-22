@@ -34,9 +34,9 @@ describe("mail verification code extraction", () => {
       vi.fn<typeof fetch>().mockResolvedValue(
         Response.json({
           answers: {
-            code: { type: "text", value: "482 193" },
-            expiresInSeconds: { type: "number", value: 600 },
-            service: { type: "text", value: "Example" },
+            code: { type: "extract_text", value: "482 193" },
+            expiresInSeconds: { type: "extract_number", value: 600 },
+            service: { type: "extract_text", value: "Example" },
           },
           usage,
         })

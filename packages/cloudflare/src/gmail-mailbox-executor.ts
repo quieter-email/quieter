@@ -14,6 +14,7 @@ import type {
 } from "./gmail-mailbox-scheduler";
 import { withProjectGmailQuota } from "./gmail-project-quota";
 import { broadcastMailUpdate } from "./mail-updates";
+import { retryDurableObject } from "./retry-durable-object";
 import { reportWorkerError } from "./worker-runtime";
 
 type ExecutionOutcome = Parameters<GmailMailboxScheduler["finish"]>[1];
@@ -237,9 +238,16 @@ export const executeGmailMailboxDispatch = async (
         return;
       }
       const dispatch = parsed.data;
-      const scheduler = gmailMailboxScheduler(env, dispatch.mailboxId);
       try {
-        if (!(await scheduler.start(dispatch))) {
+        const executionId = crypto.randomUUID();
+        const started = await retryDurableObject(
+          async () =>
+            await gmailMailboxScheduler(env, dispatch.mailboxId).start(
+              dispatch,
+              executionId
+            )
+        );
+        if (!started) {
           message.ack();
           return;
         }
@@ -272,15 +280,14 @@ export const executeGmailMailboxDispatch = async (
             outcome = { nextAt: retryAt, retryAt };
           }
         }
-        let applied: boolean;
-        try {
-          applied = await scheduler.finish(dispatch, outcome);
-        } catch {
-          applied = await gmailMailboxScheduler(env, dispatch.mailboxId).finish(
-            dispatch,
-            outcome
-          );
-        }
+        const applied = await retryDurableObject(
+          async () =>
+            await gmailMailboxScheduler(env, dispatch.mailboxId).finish(
+              dispatch,
+              outcome
+            ),
+          "finish"
+        );
         if (
           applied &&
           serverEnv.QUIETER_GMAIL_EVENTS_ENABLED !== true &&

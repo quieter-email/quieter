@@ -20,11 +20,20 @@ const reportedErrorTypes = new Set([
 export const backgroundFailureTags = (error: unknown, startedAt: number) => {
   let current = error;
   let errorType = "Error";
+  let sqlState: string | undefined;
   let statusCode: number | undefined;
   // Wrapped exceptions can contain private payloads, even in their names.
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
     if (reportedErrorTypes.has(current.name)) {
       errorType = current.name;
+    }
+    if (
+      current.name === "PostgresError" &&
+      "code" in current &&
+      typeof current.code === "string" &&
+      /^[A-Z0-9]{5}$/u.test(current.code)
+    ) {
+      sqlState = current.code;
     }
     const status: unknown =
       Reflect.get(current, "statusCode") ?? Reflect.get(current, "status");
@@ -44,6 +53,7 @@ export const backgroundFailureTags = (error: unknown, startedAt: number) => {
       Math.floor((performance.now() - startedAt) / 1000)
     ),
     errorType,
+    sqlState,
     statusCode,
   };
 };

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { db } from "@quieter/database/client";
+import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   gmailCapturedMessage,
   gmailCaptureState,
@@ -382,18 +383,21 @@ const captureMessage = async (input: {
   source: typeof gmailCapturedMessage.$inferInsert.source;
   leaseId: string;
 }) => {
-  const [retained] = await db
-    .select({ messageId: gmailCapturedMessage.messageId })
-    .from(gmailCapturedMessage)
-    .where(
-      and(
-        eq(gmailCapturedMessage.mailboxId, input.mailboxId),
-        eq(gmailCapturedMessage.messageId, input.messageId),
-        ne(gmailCapturedMessage.source, "search"),
-        sql`${gmailCapturedMessage.providerRevision}::numeric >= ${input.providerRevision}::numeric`
-      )
-    )
-    .limit(1);
+  const [retained] = await retryIdempotentDatabaseQuery(
+    async () =>
+      await db
+        .select({ messageId: gmailCapturedMessage.messageId })
+        .from(gmailCapturedMessage)
+        .where(
+          and(
+            eq(gmailCapturedMessage.mailboxId, input.mailboxId),
+            eq(gmailCapturedMessage.messageId, input.messageId),
+            ne(gmailCapturedMessage.source, "search"),
+            sql`${gmailCapturedMessage.providerRevision}::numeric >= ${input.providerRevision}::numeric`
+          )
+        )
+        .limit(1)
+  );
   if (retained !== undefined) {
     return;
   }

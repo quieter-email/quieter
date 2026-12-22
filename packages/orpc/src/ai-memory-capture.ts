@@ -344,14 +344,16 @@ export const queueMailboxMessageMemory = async (input: {
   messageIds: string[];
   userId: string;
 }) => {
+  const startedAt = performance.now();
   let actor: Awaited<ReturnType<typeof getMailboxMemoryActor>>;
   try {
     actor = await getMailboxMemoryActor({
       actorUserId: input.userId,
       mailboxId: input.mailboxId,
     });
-  } catch {
+  } catch (error) {
     reportError(new Error("Mail action context could not be queued."), {
+      ...backgroundFailureTags(error, startedAt),
       operation: "ai-memory:queue-mail",
     });
     return;

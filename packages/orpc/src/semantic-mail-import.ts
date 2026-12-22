@@ -144,7 +144,12 @@ export const advanceSemanticMailImport = async (
         await assertAccessibleMailbox(input);
         input.onPhase?.("capture");
         for (const result of snapshots) {
-          const snapshot = result.status === "fulfilled" ? result.value : null;
+          input.signal?.throwIfAborted();
+          if (result.status === "rejected") {
+            input.onPhase?.("read");
+            throw result.reason;
+          }
+          const snapshot = result.value;
           const internalDate = snapshot?.internalDate ?? "";
           if (
             snapshot !== null &&
@@ -161,13 +166,8 @@ export const advanceSemanticMailImport = async (
               source: "search",
             });
           }
+          completedCount += 1;
         }
-        const failed = snapshots.find((result) => result.status === "rejected");
-        if (failed?.status === "rejected") {
-          input.onPhase?.("read");
-          throw failed.reason;
-        }
-        completedCount += snapshots.length;
       }
       const pendingIds = messageIds.slice(batch.length);
       const complete =

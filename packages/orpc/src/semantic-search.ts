@@ -12,6 +12,7 @@ import type {
 import { reportAiUsage } from "@quieter/billing";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
+import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   aiMemory,
   chat,
@@ -21,6 +22,7 @@ import {
   semanticEmbedding,
   semanticIndexRequest,
   semanticSearchLease,
+  user as memoryUser,
 } from "@quieter/database/schema";
 import {
   SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
@@ -30,6 +32,7 @@ import { reportError } from "@quieter/observability";
 import { and, eq, gt, isNotNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { backgroundFailureTags } from "./background-failure";
 import { normalizeCapturedMailMetadata } from "./mail-capture-normalization";
 import { assertAccessibleMailbox } from "./mailbox/service";
 import {
@@ -70,15 +73,18 @@ const readMailBackfill = async (input: SemanticSearchScope) => {
   if (input.kind !== "mail") {
     return null;
   }
-  const [request] = await db
-    .select({
-      admittedCount: sql<number>`coalesce(cardinality(${semanticIndexRequest.mailBackfillMessageIds}), 0)`,
-      startedAt: sql<Date>`${effectiveMailBackfillStart}`.mapWith(
-        semanticIndexRequest.requestedAt
-      ),
-    })
-    .from(semanticIndexRequest)
-    .where(mailBackfillIdentity(input));
+  const [request] = await retryIdempotentDatabaseQuery(
+    async () =>
+      await db
+        .select({
+          admittedCount: sql<number>`coalesce(cardinality(${semanticIndexRequest.mailBackfillMessageIds}), 0)`,
+          startedAt: sql<Date>`${effectiveMailBackfillStart}`.mapWith(
+            semanticIndexRequest.requestedAt
+          ),
+        })
+        .from(semanticIndexRequest)
+        .where(mailBackfillIdentity(input))
+  );
   return request ?? { admittedCount: 0, startedAt: new Date() };
 };
 
@@ -193,13 +199,16 @@ const historyMatchSchema = z.discriminatedUnion("kind", [
 const readCoverage = async (
   sourceQuery: ReturnType<typeof semanticSourceQuery>
 ) => {
-  const rows = await db.execute(sql`with sources as (${sourceQuery})
+  const rows = await retryIdempotentDatabaseQuery(
+    async () =>
+      await db.execute(sql`with sources as (${sourceQuery})
     select count(*) as "totalSources",
       count(*) filter (where sources."sourceRevision" is not null and
         (select count(*) from ${semanticEmbedding} e
           where e."sourceKey" = sources."sourceKey" and e.model = ${SEARCH_EMBEDDING_MODEL_KEY}
             and e."sourceRevision" = sources."sourceRevision") = ceil(char_length(content)::numeric / 2000)) as "indexedSources"
-      from sources`);
+      from sources`)
+  );
   const [coverage] = z.array(coverageSchema).parse(rows);
   return {
     complete: coverage?.indexedSources === coverage?.totalSources,
@@ -379,7 +388,9 @@ const runSemanticPreparation = async (
       }
       const candidates = ownsPreparation
         ? z.array(chunkSchema).parse(
-            await db.execute(sql`with sources as (${preparationSources})
+            await retryIdempotentDatabaseQuery(
+              async () =>
+                await db.execute(sql`with sources as (${preparationSources})
         select sources."sourceKey", sources."sourceRevision", sources."newBackfillSource", sources.id as "messageId", chunks."chunkIndex",
           substring(content from chunks."chunkIndex" * 2000 + 1 for 2000) as content
         from sources cross join lateral generate_series(0, ceil(char_length(content)::numeric / 2000)::integer - 1) as chunks("chunkIndex")
@@ -387,6 +398,7 @@ const runSemanticPreparation = async (
           where e."sourceKey" = sources."sourceKey" and e.model = ${SEARCH_EMBEDDING_MODEL_KEY}
             and e."sourceRevision" = sources."sourceRevision" and e."chunkIndex" = chunks."chunkIndex")
         order by sources."updatedAt" desc, sources."sourceKey", chunks."chunkIndex" limit 16`)
+            )
           )
         : [];
       const historicalMessageIds = candidates
@@ -493,6 +505,7 @@ const runSemanticPreparation = async (
       } finally {
         recordStage(null, true);
         if (usage !== undefined) {
+          const usageStartedAt = performance.now();
           try {
             recordStage("usage");
             await reportAiUsage({
@@ -506,9 +519,10 @@ const runSemanticPreparation = async (
               userId: input.userId,
             });
             recordStage(null);
-          } catch {
+          } catch (error) {
             recordStage(null, true);
             reportError(new Error("Search usage could not be recorded."), {
+              ...backgroundFailureTags(error, usageStartedAt),
               operation: "semantic-search:usage",
             });
           }
@@ -528,6 +542,14 @@ const runSemanticPreparation = async (
       if (pending.length > 0) {
         recordStage("persist");
         await db.transaction(async (tx) => {
+          // User memories can be shared across mailbox leases. Match the lock order of memory edits.
+          if (input.kind === "memory") {
+            await tx
+              .select({ id: memoryUser.id })
+              .from(memoryUser)
+              .where(eq(memoryUser.id, input.userId))
+              .for("no key update");
+          }
           const [activeLease] = await tx
             .select({ token: semanticSearchLease.token })
             .from(semanticSearchLease)

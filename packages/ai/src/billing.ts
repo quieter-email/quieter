@@ -10,7 +10,7 @@ import { APICallError } from "ai";
 import type { LanguageModelMiddleware } from "ai";
 import { z } from "zod";
 
-import { MAIL_MODEL } from "./mail-models";
+import type { MAIL_MODEL, VERIFICATION_CODE_MODEL } from "./mail-models";
 import { aiProviderAdmission } from "./provider-admission";
 
 export const providerUsageResponseSchema = z.object({
@@ -21,7 +21,6 @@ export const providerUsageResponseSchema = z.object({
 const mailRequestBudget = {
   contextLength: 65_536,
   maximumCostUsd: (65_536 * 0.042) / 1_000_000,
-  model: MAIL_MODEL,
   provider: {
     max_price: { completion: 0, prompt: 0.042, request: 0 },
     only: ["liquid"],
@@ -29,7 +28,7 @@ const mailRequestBudget = {
   },
 } as const;
 
-let mailContextVerifiedUntil = 0;
+const mailContextVerifiedUntil = new Map<string, number>();
 const mailEndpointsSchema = z.object({
   data: z.object({
     endpoints: z.array(
@@ -38,14 +37,17 @@ const mailEndpointsSchema = z.object({
   }),
 });
 
-export const getMailAiRequestBudget = async (billing: AiBillingContext) => {
+export const getMailAiRequestBudget = async (
+  billing: AiBillingContext,
+  model: typeof MAIL_MODEL | typeof VERIFICATION_CODE_MODEL
+) => {
   if (
     billing.kind === "team" &&
     billing.account !== null &&
-    mailContextVerifiedUntil <= Date.now()
+    (mailContextVerifiedUntil.get(model) ?? 0) <= Date.now()
   ) {
     const response = await fetch(
-      `https://openrouter.ai/api/v1/models/${MAIL_MODEL}/endpoints`,
+      `https://openrouter.ai/api/v1/models/${model}/endpoints`,
       { signal: AbortSignal.timeout(5000) }
     );
     if (!response.ok) {
@@ -65,9 +67,9 @@ export const getMailAiRequestBudget = async (billing: AiBillingContext) => {
     ) {
       throw new Error("The mail AI spending ceiling has changed.");
     }
-    mailContextVerifiedUntil = Date.now() + 300_000;
+    mailContextVerifiedUntil.set(model, Date.now() + 300_000);
   }
-  return mailRequestBudget;
+  return { ...mailRequestBudget, model };
 };
 
 export type AiRequestStageMeasurement = {

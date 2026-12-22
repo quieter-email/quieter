@@ -1,6 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 const connectionErrorCodes = new Set([
+  "08006",
+  "57P01",
+  "57P02",
+  "57P03",
   "CONNECTION_CLOSED",
   "CONNECT_TIMEOUT",
   "ECONNRESET",
@@ -24,6 +28,7 @@ export const retryIdempotentDatabaseQuery = async <Result>(
         const code: unknown = Reflect.get(cause, "code");
         if (
           (typeof code === "string" && connectionErrorCodes.has(code)) ||
+          cause.message === "Egress connection severed outside of Hyperdrive" ||
           (code === undefined && cause.message === "Network connection lost.")
         ) {
           connectionLost = true;

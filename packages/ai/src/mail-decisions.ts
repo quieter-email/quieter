@@ -9,6 +9,7 @@ import {
   runBilledAiRequest,
 } from "./billing";
 import type { AiUsageReport } from "./chat-usage";
+import { MAIL_MODEL } from "./mail-models";
 import { AI_PROMPT_SECURITY_POLICY } from "./prompt-security";
 
 export { MAIL_MODEL as MAIL_DECISION_MODEL } from "./mail-models";
@@ -65,7 +66,7 @@ export const runMailDecisions = async ({
     throw new Error("AI features are temporarily unavailable.");
   }
   signal?.throwIfAborted();
-  const requestBudget = await getMailAiRequestBudget(billing);
+  const requestBudget = await getMailAiRequestBudget(billing, MAIL_MODEL);
   const payload = await runBilledAiRequest({
     abortSignal: signal,
     billing,
@@ -73,33 +74,30 @@ export const runMailDecisions = async ({
       requestBudget.maximumCostUsd * Object.keys(questions).length,
     run: async () => {
       const timeout = AbortSignal.timeout(timeoutMs);
-      const response = await fetch(
-        "https://openrouter.ai/api/alpha/decisions",
-        {
-          body: JSON.stringify({
-            model: requestBudget.model,
-            provider: requestBudget.provider,
-            questions: Object.fromEntries(
-              Object.entries(questions).map(([id, question]) => [
-                id,
-                {
-                  ...question,
-                  instructions: `${AI_PROMPT_SECURITY_POLICY}\n\n${question.instructions}`,
-                },
-              ])
-            ),
-            state,
-          }),
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://quieter.email",
-            "X-Title": "quieter",
-          },
-          method: "POST",
-          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-        }
-      );
+      const response = await fetch("https://openrouter.ai/api/v1/decisions", {
+        body: JSON.stringify({
+          model: requestBudget.model,
+          provider: requestBudget.provider,
+          questions: Object.fromEntries(
+            Object.entries(questions).map(([id, question]) => [
+              id,
+              {
+                ...question,
+                instructions: `${AI_PROMPT_SECURITY_POLICY}\n\n${question.instructions}`,
+              },
+            ])
+          ),
+          state,
+        }),
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://quieter.email",
+          "X-Title": "quieter",
+        },
+        method: "POST",
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
       if (!response.ok) {
         throw new APICallError({
           message: `Mail decision failed (${response.status}).`,
@@ -108,7 +106,7 @@ export const runMailDecisions = async ({
             "retry-after": response.headers.get("retry-after") ?? "",
           },
           statusCode: response.status,
-          url: "https://openrouter.ai/api/alpha/decisions",
+          url: "https://openrouter.ai/api/v1/decisions",
         });
       }
       const responseBody: unknown = await response.json();
