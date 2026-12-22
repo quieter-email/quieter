@@ -3,7 +3,7 @@ import { defineConfig } from "cf/config";
 
 export default defineConfig({
   worker: {
-    assets: { notFoundHandling: "none" },
+    assets: { notFoundHandling: "single-page-application" },
     compatibilityDate: COMPATIBILITY_DATE,
     domains: ["ui.quieter.email"],
     name: "quieter-ui-catalog",

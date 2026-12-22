@@ -443,15 +443,17 @@ export const PickersShowcase = () => {
             value={time}
           />
         </div>
-        <div className="grid w-64 max-w-full grid-cols-2 gap-2">
+        <div className="flex gap-2">
           <DatePicker
             aria-label="Quiet sample date"
+            className="w-fit"
             chrome="ghost"
             onValueChange={setDate}
             value={date}
           />
           <TimePicker
             aria-label="Quiet sample time"
+            className="w-fit"
             chrome="ghost"
             onValueChange={setTime}
             value={time}

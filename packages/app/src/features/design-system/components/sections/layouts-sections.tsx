@@ -349,7 +349,7 @@ export const SettingsLayoutsShowcase = () => {
           }
         >
           <SettingsCard>
-            <SettingsInsetRows density="compact">
+            <SettingsInsetRows>
               <SettingsInsetRow>
                 <Text className="flex-1">Product updates</Text>
                 <Switch

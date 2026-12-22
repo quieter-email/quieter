@@ -47,12 +47,13 @@ export const BarChart = ({
       series.map((item) => point.values[item.key] ?? 0)
     )
   );
-  const axisStep =
-    maximum > 0 && maximum < 1 ? 10 ** Math.floor(Math.log10(maximum)) : 1;
-  const ceiling = Math.max(
-    2 * axisStep,
-    Math.ceil(maximum / (2 * axisStep)) * 2 * axisStep
-  );
+  // Both labels read as round numbers: half of every step is whole, except for
+  // values below one.
+  const magnitude = maximum > 0 ? 10 ** Math.floor(Math.log10(maximum)) : 1;
+  const ceiling =
+    (magnitude >= 10 ? [1, 2, 3, 4, 5, 6, 8] : [2, 4, 6, 8])
+      .map((step) => step * magnitude)
+      .find((step) => step >= maximum) ?? 10 * magnitude;
   const dense = data.length > 14;
   const tickLayouts = [5, 4, 3]
     .filter((count) => count <= data.length)
