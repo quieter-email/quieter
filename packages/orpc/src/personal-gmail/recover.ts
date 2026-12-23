@@ -13,7 +13,7 @@ import {
   personalGmailReconciliation,
 } from "@quieter/database/schema";
 import { requireServerEnv, serverEnv } from "@quieter/env/server";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -35,6 +35,12 @@ import {
   getPersonalGmailRecoveryStatus,
   recoverPersonalGmailToProduction,
 } from "./ownership";
+
+// These are operator instructions only. Never print an upstream exception.
+const recoveryStopped = (reason: string) => {
+  process.stderr.write(`Recovery stopped. ${reason}\n`);
+  return new Error("Recovery stopped.");
+};
 
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/u);
 
@@ -109,7 +115,7 @@ const [operation, version, interrupted, confirmed, outcome] =
   process.argv.slice(2);
 const subject = requireServerEnv("QUIETER_PERSONAL_GMAIL_SUBJECT");
 if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
-  throw new Error("Expected the production coordinator.");
+  throw recoveryStopped("Expected the production coordinator.");
 }
 const [account] = await db
   .select({
@@ -129,12 +135,12 @@ const [account] = await db
     and(eq(ownership.googleSubject, subject), eq(mailbox.provider, "gmail"))
   );
 if (!account?.userId) {
-  throw new Error("No matching enrollment.");
+  throw recoveryStopped("No matching enrollment.");
 }
 const owner = { mailboxId: account.mailboxId, userId: account.userId };
 const status = await getPersonalGmailRecoveryStatus(owner);
 if (!status) {
-  throw new Error("No connected mailbox.");
+  throw recoveryStopped("No connected mailbox.");
 }
 const scope = eq(admission.mailboxId, owner.mailboxId);
 
@@ -155,7 +161,7 @@ const lockRecoveryOwnership = async (tx: DatabaseTransaction) => {
     )
     .for("update");
   if (lockedAccount === undefined) {
-    throw new Error("The enrolled mailbox owner or credential changed.");
+    throw recoveryStopped("The enrolled mailbox owner or credential changed.");
   }
   const [state] = await tx
     .select()
@@ -172,7 +178,7 @@ const lockRecoveryOwnership = async (tx: DatabaseTransaction) => {
     state.owner !== status.owner ||
     state.target !== status.target
   ) {
-    throw new Error("The mailbox version or ownership changed.");
+    throw recoveryStopped("The mailbox version or ownership changed.");
   }
   return state;
 };
@@ -284,7 +290,7 @@ if (operation === "inspect") {
     process.stdout.write(`${blocker}\n`);
   }
 } else if (version !== String(status.epoch)) {
-  throw new Error("Inspect the current version first.");
+  throw recoveryStopped("Inspect the current version first.");
 } else if (operation === "return") {
   const result = await recoverPersonalGmailToProduction({
     ...owner,
@@ -298,11 +304,11 @@ if (operation === "inspect") {
       `Mailbox paused for recovery at version ${result.epoch}. Inspect and reconcile remaining blockers before running return again.\n`
     );
   } else {
-    throw new Error("The mailbox has not finished draining.");
+    throw recoveryStopped("The mailbox has not finished draining.");
   }
 } else if (operation === "fence-action" && confirmed === "true") {
   if (outcome !== undefined && outcome !== "" && outcome !== "unknown") {
-    throw new Error(
+    throw recoveryStopped(
       "Fencing an Action run moves pending effects to review without recording an outcome. Leave outcome as unknown."
     );
   }
@@ -312,7 +318,7 @@ if (operation === "inspect") {
   const movedCount = await db.transaction(async (tx) => {
     const state = await lockRecoveryOwnership(tx);
     if (state.target === null && state.owner !== "production") {
-      throw new Error(
+      throw recoveryStopped(
         "Pause the mailbox before fencing an interrupted Action run."
       );
     }
@@ -333,7 +339,7 @@ if (operation === "inspect") {
       )
       .for("update");
     if (lockedRun === undefined) {
-      throw new Error("Action run not found.");
+      throw recoveryStopped("Action run not found.");
     }
     const effects = await tx
       .select({ id: mailboxAgentEffect.id })
@@ -360,7 +366,7 @@ if (operation === "inspect") {
         )
       );
     if (verified?.revision !== expectedRevision) {
-      throw new Error("Action run changed or no longer needs fencing.");
+      throw recoveryStopped("Action run changed or no longer needs fencing.");
     }
     const now = new Date();
     const moved = await tx
@@ -455,14 +461,14 @@ if (operation === "inspect") {
         )
         .for("update");
       if (!record?.id) {
-        throw new Error("Receipt changed or no longer needs review.");
+        throw recoveryStopped("Receipt changed or no longer needs review.");
       }
       if (
         record.status === "submitting" &&
         state.target === null &&
         state.owner !== "production"
       ) {
-        throw new Error(
+        throw recoveryStopped(
           "Pause the mailbox before reconciling an interrupted submission."
         );
       }
@@ -495,14 +501,14 @@ if (operation === "inspect") {
         )
         .for("update");
       if (!record?.id) {
-        throw new Error("Receipt changed or no longer needs review.");
+        throw recoveryStopped("Receipt changed or no longer needs review.");
       }
       if (
         record.status !== "uncertain" &&
         state.target === null &&
         state.owner !== "production"
       ) {
-        throw new Error(
+        throw recoveryStopped(
           "Pause the mailbox before reconciling an interrupted placement."
         );
       }
@@ -529,7 +535,7 @@ if (operation === "inspect") {
         returning "operationId"
       `);
       if (inserted.length !== 1) {
-        throw new Error("Receipt changed or no longer needs review.");
+        throw recoveryStopped("Receipt changed or no longer needs review.");
       }
     } else {
       const [, key, expectedDigest] = z
@@ -554,14 +560,14 @@ if (operation === "inspect") {
         .for("update");
       const [record] = records;
       if (records.length !== 1 || record === undefined) {
-        throw new Error("Receipt changed or no longer needs review.");
+        throw recoveryStopped("Receipt changed or no longer needs review.");
       }
       if (
         record.result === null &&
         state.target === null &&
         state.owner !== "production"
       ) {
-        throw new Error(
+        throw recoveryStopped(
           "Pause the mailbox before reconciling an interrupted command."
         );
       }
@@ -589,7 +595,7 @@ if (operation === "inspect") {
         returning "operationId"
       `);
       if (inserted.length !== 1) {
-        throw new Error("Receipt changed or no longer needs review.");
+        throw recoveryStopped("Receipt changed or no longer needs review.");
       }
     }
   });
@@ -597,30 +603,42 @@ if (operation === "inspect") {
     "Outcome recorded. No operation was retried. Inspect again before switching.\n"
   );
 } else if (operation === "reconcile" && confirmed === "true") {
-  const id = z.uuid().parse(interrupted);
+  const parsed = z
+    .array(z.uuid())
+    .min(1)
+    .max(25)
+    .safeParse(interrupted?.split(",").map((id) => id.trim()));
+  if (!parsed.success || new Set(parsed.data).size !== parsed.data.length) {
+    throw recoveryStopped(
+      "Supply 1 to 25 distinct operation UUIDs from inspect."
+    );
+  }
+  const ids = parsed.data;
   await db.transaction(async (tx) => {
     const state = await lockRecoveryOwnership(tx);
     if (state.target === null && state.owner !== "production") {
-      throw new Error("Pause the mailbox before reconciliation.");
+      throw recoveryStopped("Pause the mailbox before reconciliation.");
     }
     const removed = await tx
       .delete(admission)
       .where(
         and(
           scope,
-          eq(admission.id, id),
+          inArray(admission.id, ids),
           sql`${admission.epoch} <= ${status.epoch}`,
           sql`${admission.startedAt} < timezone('UTC', now()) - interval '1 hour'`
         )
       )
       .returning({ id: admission.id });
-    if (removed.length !== 1) {
-      throw new Error("Expected one confirmed interrupted operation.");
+    if (removed.length !== ids.length) {
+      throw recoveryStopped(
+        "Every operation must still be pending for this mailbox and over one hour old. No operations were cleared."
+      );
     }
   });
   process.stdout.write(
-    "Cleared one reviewed operation. Inspect before requesting production.\n"
+    `Cleared ${ids.length} reviewed operation(s). Inspect before requesting production.\n`
   );
 } else {
-  throw new Error("Invalid recovery operation.");
+  throw recoveryStopped("Invalid recovery operation.");
 }

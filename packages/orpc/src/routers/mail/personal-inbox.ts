@@ -125,6 +125,7 @@ export const personalInboxProcedures = {
           buildId,
           epoch,
           mailboxId,
+          procedure: "mail.personalInboxCompose",
           source: "candidate",
         },
         async () => {
@@ -206,6 +207,7 @@ export const personalInboxProcedures = {
           buildId,
           epoch,
           mailboxId,
+          procedure: "mail.personalInboxModify",
           source: "candidate",
         },
         async () => {

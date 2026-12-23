@@ -1378,7 +1378,13 @@ export const personalGmailAdmission = pgTable(
         onDelete: "restrict",
       }),
     source: text("source")
-      .$type<"production" | "background" | "candidate">()
+      .$type<
+        | "production"
+        | "background"
+        | "candidate"
+        | `production:${string}`
+        | `candidate:${string}`
+      >()
       .notNull(),
     startedAt: timestamp("startedAt").notNull().defaultNow(),
   },

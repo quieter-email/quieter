@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { ORPCError } from "@orpc/server";
-import { db } from "@quieter/database/client";
+import { db, withDatabaseRequestLifetime } from "@quieter/database/client";
 import type {
   DatabaseExecutor,
   DatabaseTransaction,
@@ -24,10 +24,10 @@ import { hasPlatformOperationsAccess } from "../operations-access";
 import { readPersonalGmailBlockers } from "./blockers";
 
 type Ownership = typeof personalGmailOwnership.$inferSelect;
-type Operation = Pick<
-  typeof personalGmailAdmission.$inferInsert,
-  "mailboxId" | "source"
-> & {
+type Operation = {
+  mailboxId: string;
+  source: "production" | "background" | "candidate";
+  procedure?: string;
   actorUserId?: string;
   independent?: boolean;
   epoch?: number;
@@ -661,75 +661,84 @@ export const withPersonalGmailOperation = async <T>(
   if (!ownerId) {
     throw source === "candidate" ? new ORPCError("FORBIDDEN") : denied();
   }
-  const id = crypto.randomUUID();
-  const route = await db.transaction(async (tx) => {
-    const locked = await lockAccount(tx, mailboxId, ownerId, {
-      requireConnected: source === "candidate",
-      requirePlatformAdmin: source === "candidate",
-    });
-    const hasAccess =
-      source === "candidate" ||
-      (await hasPlatformOperationsAccess(ownerId, tx, { lock: true }));
-    let state = await lockOwner(tx, mailboxId, account.googleSubject);
-    // If approval was revoked during an outbound pause, the next production
-    // admission can cancel it. Ownership never left production. Advance the
-    // epoch so even an in-flight confirmation cannot finish that switch.
-    if (
-      state.owner === "production" &&
-      state.target === "staging" &&
-      (!hasAccess ||
-        locked.status !== "connected" ||
-        state.targetBuildId !== availableBuild())
-    ) {
-      [state] = await tx
-        .update(personalGmailOwnership)
-        .set({
-          epoch: state.epoch + 1,
-          target: null,
-          targetBuildId: null,
-          updatedAt: new Date(),
-        })
-        .where(ownershipKey(mailboxId))
-        .returning();
-    }
-    const selected = routeFor(
-      state,
-      hasAccess && locked.status === "connected"
-    );
-    if (
-      selected.kind === "paused" ||
-      (source === "production" && selected.kind !== "production") ||
-      (source === "candidate" &&
-        (selected.kind !== "candidate" ||
-          selected.epoch !== input.epoch ||
-          selected.buildId !== input.buildId))
-    ) {
-      throw denied();
-    }
-    await tx
-      .insert(personalGmailAdmission)
-      .values({ epoch: state.epoch, id, mailboxId, source });
-    return selected;
-  });
-  const scope = { mailboxId, open: true, route };
-  try {
-    return await admitted.run(scope, async () => {
-      if (route.kind === "candidate") {
-        const { withPersonalGmailBilling } =
-          await import("@quieter/billing/ai-reservation");
-        return await withPersonalGmailBilling(mailboxId, run);
+  return await withDatabaseRequestLifetime(async () => {
+    const { procedure } = input;
+    const origin =
+      source !== "background" &&
+      procedure &&
+      /^[a-zA-Z]+(?:\.[a-zA-Z]+)+$/u.test(procedure)
+        ? (`${source}:${procedure}` as const)
+        : source;
+    const id = crypto.randomUUID();
+    const route = await db.transaction(async (tx) => {
+      const locked = await lockAccount(tx, mailboxId, ownerId, {
+        requireConnected: source === "candidate",
+        requirePlatformAdmin: source === "candidate",
+      });
+      const hasAccess =
+        source === "candidate" ||
+        (await hasPlatformOperationsAccess(ownerId, tx, { lock: true }));
+      let state = await lockOwner(tx, mailboxId, account.googleSubject);
+      // If approval was revoked during an outbound pause, the next production
+      // admission can cancel it. Ownership never left production. Advance the
+      // epoch so even an in-flight confirmation cannot finish that switch.
+      if (
+        state.owner === "production" &&
+        state.target === "staging" &&
+        (!hasAccess ||
+          locked.status !== "connected" ||
+          state.targetBuildId !== availableBuild())
+      ) {
+        [state] = await tx
+          .update(personalGmailOwnership)
+          .set({
+            epoch: state.epoch + 1,
+            target: null,
+            targetBuildId: null,
+            updatedAt: new Date(),
+          })
+          .where(ownershipKey(mailboxId))
+          .returning();
       }
-      return await run();
-    });
-  } finally {
-    scope.open = false;
-    await db
-      .delete(personalGmailAdmission)
-      .where(
-        and(
-          eq(personalGmailAdmission.id, id),
-          eq(personalGmailAdmission.mailboxId, mailboxId)
-        )
+      const selected = routeFor(
+        state,
+        hasAccess && locked.status === "connected"
       );
-  }
+      if (
+        selected.kind === "paused" ||
+        (source === "production" && selected.kind !== "production") ||
+        (source === "candidate" &&
+          (selected.kind !== "candidate" ||
+            selected.epoch !== input.epoch ||
+            selected.buildId !== input.buildId))
+      ) {
+        throw denied();
+      }
+      await tx
+        .insert(personalGmailAdmission)
+        .values({ epoch: state.epoch, id, mailboxId, source: origin });
+      return selected;
+    });
+    const scope = { mailboxId, open: true, route };
+    try {
+      return await admitted.run(scope, async () => {
+        if (route.kind === "candidate") {
+          const { withPersonalGmailBilling } =
+            await import("@quieter/billing/ai-reservation");
+          return await withPersonalGmailBilling(mailboxId, run);
+        }
+        return await run();
+      });
+    } finally {
+      scope.open = false;
+      await db
+        .delete(personalGmailAdmission)
+        .where(
+          and(
+            eq(personalGmailAdmission.id, id),
+            eq(personalGmailAdmission.mailboxId, mailboxId)
+          )
+        );
+    }
+  });
 };

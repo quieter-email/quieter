@@ -4,14 +4,15 @@ import { serverEnv } from "@quieter/env/server";
 export const withProductionMailboxOperation = async <T>(
   mailboxId: string,
   run: () => Promise<T>,
-  actorUserId?: string
+  actorUserId?: string,
+  procedure?: string
 ): Promise<T> => {
   if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
     return await run();
   }
   const { withPersonalGmailOperation } = await import("./ownership");
   return await withPersonalGmailOperation(
-    { actorUserId, mailboxId, source: "production" },
+    { actorUserId, mailboxId, procedure, source: "production" },
     run
   );
 };

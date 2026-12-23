@@ -105,6 +105,7 @@ const independentMailboxProcedures = new Set([
   "scheduledSends.getByOperation",
   "scheduledSends.list",
   "scheduledSends.preview",
+  "search.status",
 ]);
 
 export const protectedProcedure = setupProcedure.use(
@@ -125,7 +126,8 @@ export const protectedProcedure = setupProcedure.use(
       return await withProductionMailboxOperation(
         input.mailboxId.trim(),
         async () => await next(),
-        context.userId
+        context.userId,
+        name
       );
     }
     return await next();

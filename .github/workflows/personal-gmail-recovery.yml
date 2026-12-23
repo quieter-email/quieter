@@ -24,10 +24,10 @@ on:
         description: Current ownership version from inspect, required for changes
         type: string
       admission:
-        description: Operation UUID, action-run reference, or exact receipt reference from inspect
+        description: Up to 25 comma-separated operation UUIDs, one action-run reference, or one receipt from inspect
         type: string
       reconciled:
-        description: I verified the worker stopped and confirmed all provider state for this operation
+        description: I verified the workers stopped and confirmed provider state for every listed operation
         type: boolean
         default: false
 

@@ -135,11 +135,32 @@ const createDatabaseClient = (
   });
 };
 
-const requestDatabaseClient = new AsyncLocalStorage<DatabaseClient>();
+type RequestDatabaseScope = {
+  client: DatabaseClient;
+  defer?: (task: Promise<boolean>) => void;
+};
+const requestDatabaseClient = new AsyncLocalStorage<RequestDatabaseScope>();
+
+// A disconnected Worker request must keep its admission alive through cleanup.
+// Register before starting work, and return errors only to the original caller.
+export const withDatabaseRequestLifetime = async <T>(run: () => Promise<T>) => {
+  const defer = requestDatabaseClient.getStore()?.defer;
+  if (!defer) {
+    return await run();
+  }
+  const done = Promise.withResolvers<boolean>();
+  defer(done.promise);
+  try {
+    return await run();
+  } finally {
+    done.resolve(true);
+  }
+};
+
 let directDatabaseClient: DatabaseClient | undefined;
 
 const getDatabaseClient = () => {
-  const scopedClient = requestDatabaseClient.getStore();
+  const scopedClient = requestDatabaseClient.getStore()?.client;
 
   if (scopedClient) {
     return scopedClient;
@@ -191,13 +212,13 @@ const deliverMailDispatchWake = async (
 export const withRequestDatabaseClient = async <Result>(
   run: (client: DatabaseClient) => Result | Promise<Result>,
   options: {
-    defer?: (task: Promise<boolean>) => void;
+    defer?: RequestDatabaseScope["defer"];
     independent?: boolean;
   } = {}
 ): Promise<Result> => {
   const requestClient = requestDatabaseClient.getStore();
   if (requestClient && options.independent !== true) {
-    return await run(requestClient);
+    return await run(requestClient.client);
   }
 
   const runScoped = async (client: DatabaseClient) => {
@@ -211,7 +232,7 @@ export const withRequestDatabaseClient = async <Result>(
       }
     }
     return await requestDatabaseClient.run(
-      client,
+      { client, defer: options.defer ?? requestClient?.defer },
       async () => await run(client)
     );
   };
