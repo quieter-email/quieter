@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   backfill:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prod'
     name: Backfill managed mail raw objects
     runs-on: ubuntu-24.04
     environment: production

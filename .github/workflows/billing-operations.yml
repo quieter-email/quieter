@@ -48,7 +48,7 @@ concurrency:
 
 jobs:
   administer:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/prod'
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -57,16 +57,16 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Require administrator and current protected main
+      - name: Require administrator and current protected prod
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF" = refs/heads/prod
           test "$GITHUB_REF_PROTECTED" = true
           test "$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq '.permission')" = admin
           test "$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq '.permission')" = admin
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq '.object.sha')" = "$GITHUB_SHA"
       - name: Reject public account inputs for the AI memory report
         if: >-
           inputs.action == 'inspect-ai-memory-usage' && (inputs.user_id != '' || inputs.event_id != '' || inputs.reason != '' || inputs.expires_at != '' || inputs.permanent || inputs.accept_unfunded_owned_organizations)
@@ -79,18 +79,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/sst-deploy.yml/runs?status=success&branch=main&per_page=100" > deploy-runs.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/sst-deploy.yml/runs?status=success&branch=prod&per_page=100" > deploy-runs.json
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/web-recovery.yml/runs?status=success&per_page=100" > recovery-runs.json
           jq -e --arg sha "$GITHUB_SHA" '
             [.[].workflow_runs[] | select(
               .path == ".github/workflows/sst-deploy.yml" and
-              .head_branch == "main" and .status == "completed" and
+              .head_branch == "prod" and .status == "completed" and
               .conclusion == "success" and
               (.event == "push" or .event == "workflow_dispatch")
             )] | max_by(.updated_at) |
             select(.head_sha == $sha and (.updated_at | type == "string"))
           ' deploy-runs.json > deployed-run.json || {
-            echo "::error::Write-off requires a successful full production deployment of current main. Run a full production redeploy before retrying."
+            echo "::error::Write-off requires a successful full production deployment of current prod. Run a full production redeploy before retrying."
             exit 1
           }
           deployed_run_id="$(jq -r .id deployed-run.json)"

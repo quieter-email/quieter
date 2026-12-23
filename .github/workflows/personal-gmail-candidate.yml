@@ -18,21 +18,20 @@ permissions:
 
 jobs:
   build:
-    if: github.repository == 'quieter-email/quieter' && github.ref == 'refs/heads/main' && github.ref_protected
+    if: github.repository == 'quieter-email/quieter' && github.ref == 'refs/heads/prod' && github.ref_protected
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Require a tested staging commit
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
-          ACTIVE_BATCH: ${{ vars.QUIETER_STAGING_BRANCH }}
           CANDIDATE: ${{ inputs.candidate }}
         with:
           script: |
-            const branch = process.env.ACTIVE_BATCH;
+            const branch = 'main';
             const sha = process.env.CANDIDATE;
-            if (!/^staging\/[A-Za-z0-9_-]+$/.test(branch) || !/^[0-9a-f]{40}$/.test(sha)) {
-              throw new Error('Specify the active staging branch and exact candidate commit.');
+            if (!/^[0-9a-f]{40}$/.test(sha)) {
+              throw new Error('Specify the exact candidate commit on main.');
             }
             const { data: ref } = await github.rest.repos.getBranch({ ...context.repo, branch });
             if (!ref.protected || ref.commit.sha !== sha) throw new Error('Expected the current protected staging head.');
@@ -79,7 +78,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && github.ref_protected && inputs.approved_sha256 != ''
+    if: github.ref == 'refs/heads/prod' && github.ref_protected && inputs.approved_sha256 != ''
     environment: production
     concurrency:
       group: quieter-personal-gmail-candidate
@@ -95,8 +94,7 @@ jobs:
       - name: Require restricted production and staging environments
         env:
           GH_TOKEN: ${{ github.token }}
-          ACTIVE_BATCH: ${{ vars.QUIETER_STAGING_BRANCH }}
-        run: node scripts/verify-staging-environments.ts "$ACTIVE_BATCH"
+        run: node scripts/verify-staging-environments.ts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: personal-candidate

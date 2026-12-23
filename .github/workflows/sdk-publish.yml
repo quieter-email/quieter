@@ -6,6 +6,10 @@ on:
     types: [completed]
   workflow_dispatch:
     inputs:
+      request_run_id:
+        description: SDK release request run ID for automatic publication
+        required: false
+        type: string
       version:
         description: SDK version to publish from packages/sdk/package.json
         required: true
@@ -20,26 +24,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  relay:
+    if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Forward the release request to prod
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            if (run.event !== 'release' || run.path !== '.github/workflows/sdk-release-request.yml' ||
+                run.head_repository?.full_name !== `${context.repo.owner}/${context.repo.repo}` ||
+                !run.head_branch?.startsWith('sdk-v')) {
+              throw new Error('An authorized SDK release request is required.');
+            }
+            await github.rest.actions.createWorkflowDispatch({
+              ...context.repo, workflow_id: 'sdk-publish.yml', ref: 'prod',
+              inputs: { version: run.head_branch.slice(5), request_run_id: String(run.id) }
+            });
+
   authorize:
     name: Authorize SDK revision
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.ref == 'refs/heads/main')
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prod'
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.revision.outputs.sha }}
       tag: ${{ steps.revision.outputs.tag }}
     steps:
-      - name: Verify protected main ancestry
+      - name: Verify protected prod ancestry
         id: revision
         uses: actions/github-script@v9
         with:
           script: |
             let sha = context.sha;
             let tag = '';
-            if (context.eventName === 'workflow_run') {
+            if (context.payload.inputs.request_run_id) {
               const { data: run } = await github.rest.actions.getWorkflowRun({
                 ...context.repo,
-                run_id: context.payload.workflow_run.id,
+                run_id: Number(context.payload.inputs.request_run_id),
               });
               if (run.event !== 'release' || run.conclusion !== 'success' ||
                   run.path !== '.github/workflows/sdk-release-request.yml' ||
@@ -53,13 +78,13 @@ jobs:
             const { data } = await github.rest.repos.compareCommits({
               ...context.repo,
               base: sha,
-              head: 'main',
+              head: 'prod',
             });
             if (data.status !== 'ahead' && data.status !== 'identical') {
-              throw new Error('The SDK revision must be reachable from main.');
+              throw new Error('The SDK revision must be reachable from prod.');
             }
             if (sha !== context.sha) {
-              throw new Error('The SDK revision must match the publishing workflow revision for provenance. Release the current main commit instead.');
+              throw new Error('The SDK revision must match the publishing workflow revision for provenance. Release the current prod commit instead.');
             }
             core.info(`Authorized SDK revision: ${sha}`);
             core.setOutput('sha', sha);

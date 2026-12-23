@@ -90,7 +90,7 @@ const fixture = {
   now: Date.parse("2026-11-06T11:00:00Z"),
   run: {
     event: "workflow_dispatch",
-    head_branch: "main",
+    head_branch: "prod",
     head_repository: { full_name: "quieter-email/quieter" },
     head_sha: sourceCommit,
     id: 123,
@@ -122,7 +122,7 @@ describe("interrupted Action cutover recovery", () => {
   test("rejects unrelated or incomplete deployment evidence", () => {
     const mutations: ((input: typeof fixture) => void)[] = [
       (input) => {
-        input.run.head_branch = "feature";
+        input.run.head_branch = "main";
       },
       (input) => {
         input.run.head_repository.full_name = "foreign/repo";

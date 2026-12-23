@@ -3,7 +3,7 @@ name: Deploy SST Stack
 on:
   push:
     branches:
-      - main
+      - prod
   workflow_dispatch:
     inputs:
       execute_personal_action_cutover:
@@ -33,7 +33,7 @@ jobs:
   web:
     name: Prepare native web candidate
     needs: verify
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.verify.outputs.verified == 'true' && github.run_attempt == 1 }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/prod' && needs.verify.outputs.verified == 'true' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -86,14 +86,14 @@ jobs:
           fi
           vp exec node scripts/native-web-release.ts plan "${args[@]}" >> "$GITHUB_OUTPUT"
 
-      - name: Require current main before uploading source maps
+      - name: Require current prod before uploading source maps
         if: steps.web-plan.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: &require-main |
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
-            echo "A newer commit is on main. This run stopped before deployment." >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::This release no longer matches main."
+        run: &require-prod |
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on prod. This run stopped before deployment." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::This release no longer matches prod."
             exit 1
           fi
 
@@ -124,7 +124,7 @@ jobs:
   deploy:
     name: Deploy production
     needs: verify
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.verify.outputs.verified == 'true' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/prod' && needs.verify.outputs.verified == 'true' }}
     concurrency:
       group: quieter-deploy-production
       queue: max
@@ -179,10 +179,10 @@ jobs:
       VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
     steps:
       - &check-head
-        name: Require current main
+        name: Require current prod
         env:
           GH_TOKEN: ${{ github.token }}
-        run: *require-main
+        run: *require-prod
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -535,7 +535,7 @@ jobs:
           vp exec node packages/database/scripts/run-personal-action-cutover.ts status > action-cutover-after.json
           echo '### Personal Action cutover' >> "$GITHUB_STEP_SUMMARY"
           jq '{required,pending,state}' action-cutover-after.json >> "$GITHUB_STEP_SUMMARY"
-          echo 'Failure or cancellation never releases the fence. Resume this same commit with: gh workflow run sst-deploy.yml --ref main -f execute_personal_action_cutover=true' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Failure or cancellation never releases the fence. Resume this same commit with: gh workflow run sst-deploy.yml --ref prod -f execute_personal_action_cutover=true' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Retain nonsecret cutover evidence
         if: always() && github.event_name == 'workflow_dispatch' && inputs.execute_personal_action_cutover

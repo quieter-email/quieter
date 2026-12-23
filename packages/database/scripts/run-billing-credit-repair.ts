@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 
 import postgres from "postgres";
 
+import { PRODUCTION_REF } from "./database-target-guard.ts";
 import {
   assertMigrationExecutionAllowed,
   getMigrationDatabaseUrl,
@@ -12,7 +13,7 @@ const databaseUrl = getMigrationDatabaseUrl();
 assertMigrationExecutionAllowed(databaseUrl);
 if (
   process.env.GITHUB_ACTIONS !== "true" ||
-  process.env.GITHUB_REF !== "refs/heads/main"
+  process.env.GITHUB_REF !== PRODUCTION_REF
 ) {
   throw new Error(
     "Run this repair through the protected billing maintenance workflow."

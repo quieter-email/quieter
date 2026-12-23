@@ -161,7 +161,7 @@ describe("migration execution boundary", () => {
   const approvedProductionEnvironment = {
     CI: "true",
     GITHUB_ACTIONS: "true",
-    GITHUB_REF: "refs/heads/main",
+    GITHUB_REF: "refs/heads/prod",
     GITHUB_REF_PROTECTED: "true",
     GITHUB_REPOSITORY: "quieter-email/quieter",
     QUIETER_ALLOW_REMOTE_MIGRATIONS: "production",
@@ -197,6 +197,38 @@ describe("migration execution boundary", () => {
     }).not.toThrow();
   });
 
+  test.each(["push", "workflow_dispatch"])(
+    "allows staging migrations on protected main via %s",
+    (event) => {
+      const url =
+        "postgresql://migrator:password@db.example.com:5432/quieter_staging?sslmode=verify-full";
+      const job = {
+        ...approvedProductionEnvironment,
+        GITHUB_EVENT_NAME: event,
+        GITHUB_REF: "refs/heads/main",
+        GITHUB_WORKFLOW_REF:
+          "quieter-email/quieter/.github/workflows/staging-deploy.yml@refs/heads/main",
+        QUIETER_ALLOW_REMOTE_MIGRATIONS: "staging",
+        QUIETER_DEPLOYMENT_ENV: "staging",
+        QUIETER_STAGING_DATABASE_HOST: "db.example.com",
+      };
+      expect(assertMigrationExecutionAllowed(url, job)).toBe("staging");
+      for (const ref of [
+        "refs/heads/prod",
+        "refs/heads/staging/1",
+        "refs/tags/main",
+      ]) {
+        expect(() =>
+          assertMigrationExecutionAllowed(url, {
+            ...job,
+            GITHUB_REF: ref,
+            GITHUB_WORKFLOW_REF: `quieter-email/quieter/.github/workflows/staging-deploy.yml@${ref}`,
+          })
+        ).toThrow("approved GitHub Actions staging deployment jobs");
+      }
+    }
+  );
+
   test("rejects the development database in the approved production job", () => {
     expect(() => {
       assertMigrationExecutionAllowed(
@@ -217,7 +249,11 @@ describe("migration execution boundary", () => {
       { ...approvedProductionEnvironment, GITHUB_REF_PROTECTED: "false" },
     ],
     [
-      "non-main branch",
+      "staging branch",
+      { ...approvedProductionEnvironment, GITHUB_REF: "refs/heads/main" },
+    ],
+    [
+      "feature branch",
       { ...approvedProductionEnvironment, GITHUB_REF: "refs/heads/feature" },
     ],
     [

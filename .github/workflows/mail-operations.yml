@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   administer:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/prod'
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -38,7 +38,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Require administrator and a verified production release of current main
+      - name: Require administrator and a verified production release of current prod
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -46,8 +46,8 @@ jobs:
           test "$GITHUB_REF_PROTECTED" = true
           test "$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq '.permission')" = admin
           test "$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq '.permission')" = admin
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sst-deploy.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0]')
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq '.object.sha')" = "$GITHUB_SHA"
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sst-deploy.yml/runs?branch=prod&per_page=1" --jq '.workflow_runs[0]')
           jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .status == "completed" and .conclusion == "success"' <<< "$run" > /dev/null
           run_id=$(jq -er '.id' <<< "$run")
           attempt=$(jq -er '.run_attempt' <<< "$run")
@@ -59,7 +59,7 @@ jobs:
                ($operation == "repair-capture-labels" and any(.steps[]; .name == "Verify live native web version" and .conclusion == "success"))) and
               ($operation != "enable-dispatch" or any(.steps[]; .name == "Verify hosted mail dispatch" and .conclusion == "success")))
           ' <<< "$jobs" > /dev/null || {
-            echo '::error::Mail dispatch operations need a successful infrastructure sync of current main. Run Deploy SST Stack manually first.'
+            echo '::error::Mail dispatch operations need a successful infrastructure sync of current prod. Run Deploy SST Stack manually first.'
             exit 1
           }
 

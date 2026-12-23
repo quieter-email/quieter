@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   recover:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/prod'
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -30,16 +30,16 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Require trusted deployed main revision
+      - name: Require trusted deployed prod revision
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF" = refs/heads/prod
           test "$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq '.permission')" = admin
           test "$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq '.permission')" = admin
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
-          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sst-deploy.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | [.head_sha, .conclusion] | join(" ")')
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq '.object.sha')" = "$GITHUB_SHA"
+          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sst-deploy.yml/runs?branch=prod&per_page=1" --jq '.workflow_runs[0] | [.head_sha, .conclusion] | join(" ")')
           test "$result" = "$GITHUB_SHA success"
       - uses: ./.github/actions/setup
       - uses: aws-actions/configure-aws-credentials@v6

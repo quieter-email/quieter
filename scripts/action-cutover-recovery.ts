@@ -42,7 +42,7 @@ export type ActionEvidence = z.infer<typeof actionEvidenceSchema>;
 
 const runSchema = z.object({
   event: z.literal("workflow_dispatch"),
-  head_branch: z.literal("main"),
+  head_branch: z.literal("prod"),
   head_repository: z.object({ full_name: z.literal("quieter-email/quieter") }),
   head_sha: actionEvidenceSchema.shape.sourceCommit,
   id: z.number().int().positive(),

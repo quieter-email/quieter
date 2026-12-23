@@ -18,14 +18,14 @@ if (typeof script !== "string") {
 const createEvidence = () => {
   const context = {
     eventName: "push",
-    ref: "refs/heads/main",
+    ref: "refs/heads/prod",
     repo: { owner: "quieter-email", repo: "quieter" },
     sha: "verified-commit",
   };
   const run = {
     conclusion: "success",
     event: "merge_group",
-    head_branch: "gh-readonly-queue/main/pr-123-base",
+    head_branch: "gh-readonly-queue/prod/pr-123-base",
     head_repository: { full_name: "quieter-email/quieter" },
     head_sha: context.sha,
     id: 42,
@@ -86,8 +86,9 @@ describe("release verification reuse", () => {
 
   test.each([
     { eventName: "workflow_dispatch" },
+    { ref: "refs/heads/main" },
     { ref: "refs/heads/feature" },
-  ])("requires fresh checks outside a main push", async (change) => {
+  ])("requires fresh checks outside a prod push", async (change) => {
     const evidence = createEvidence();
     Object.assign(evidence.context, change);
     await expect(execute(evidence)).resolves.toBe("false");
@@ -98,7 +99,7 @@ describe("release verification reuse", () => {
     { event: "pull_request" },
     { path: ".github/workflows/other.yml" },
     { head_repository: { full_name: "someone/else" } },
-    { head_branch: "gh-readonly-queue/other/pr-123-base" },
+    { head_branch: "gh-readonly-queue/main/pr-123-base" },
     { status: "in_progress" },
     { conclusion: "failure" },
     { run_attempt: 0 },

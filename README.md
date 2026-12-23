@@ -43,6 +43,7 @@ Security reports are the exception. Report vulnerabilities privately through [Gi
 | [Development](docs/development.md) | Install, configure, run, test, and change the code locally |
 | [Architecture](docs/architecture.md) | Package boundaries, request flows, and system invariants |
 | [Database safety](docs/database-safety.md) | Local database rules and production role separation |
+| [Staging and promotion](docs/staging-deploy.md#deploy-and-promote) | Merge features into `main`, test on staging, then promote `main` to `prod` |
 | [Deployment](docs/deployment.md) | CI, production deployment, secrets, and operational checks |
 | [Security policy](SECURITY.md) | Private vulnerability reporting |
 | [Contribution policy](CONTRIBUTING.md) | What external changes may be accepted |

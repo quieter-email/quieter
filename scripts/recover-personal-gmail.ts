@@ -14,7 +14,7 @@ try {
     (target === "production" &&
       (process.env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
         process.env.GITHUB_WORKFLOW_REF !==
-          "quieter-email/quieter/.github/workflows/personal-gmail-recovery.yml@refs/heads/main"))
+          "quieter-email/quieter/.github/workflows/personal-gmail-recovery.yml@refs/heads/prod"))
   ) {
     throw new Error("Unapproved recovery target.");
   }
