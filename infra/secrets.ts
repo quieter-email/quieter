@@ -29,7 +29,7 @@ const activeGuardSecretNames: readonly SstSecretName[] =
     ? []
     : deploymentGuardSecretNames[deploymentEnvironment];
 
-const googleSubjects = /^\d+(?:,\d+)*$/u;
+const googleSubjects = /^(?:\d+(?:,\d+)*)?$/u;
 const stagingSecretFormats: Partial<Record<SstSecretName, RegExp>> = {
   APP_SITE_PASSWORD: /\S/u,
   QUIETER_PERSONAL_GMAIL_SUBJECT: /^\d+$/u,
