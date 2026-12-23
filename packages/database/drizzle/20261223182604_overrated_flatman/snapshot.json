@@ -1,0 +1,33 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "42e89770-fc71-4765-93e2-0260652f0a75",
+  "prevIds": ["1a2b9fd4-10ef-423f-a6fa-b029acc5e274"],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "personalGmailReconciliation"],
+      "writes": [
+        "s|ck|public.personalGmailReconciliation.personal_gmail_reconciliation_outcome"
+      ],
+      "reads": [
+        "n|tbl|public.personalGmailReconciliation",
+        "n|sch|public",
+        "n|col|public.personalGmailReconciliation.outcome",
+        "n|col|public.personalGmailReconciliation.kind",
+        "e|col|public.personalGmailReconciliation.outcome"
+      ],
+      "sqlHash": "fdee1b0723d4e591"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"personalGmailReconciliation\",\"personal_gmail_reconciliation_outcome\"]",
+      "set": {
+        "value": "\"outcome\" in ('applied', 'not-applied') or (\"outcome\" = 'unknown' and \"kind\" in ('command', 'placement'))"
+      }
+    }
+  ]
+}

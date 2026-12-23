@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import {
   mailbox,
   mailPlacementOperation,
@@ -603,6 +604,13 @@ export const applyMailPlacement = async ({
       results.push(toPlacementResult(operation, true));
       continue;
     }
+    const lockOperation = async (tx: DatabaseTransaction) => {
+      await tx
+        .select({ id: mailPlacementOperation.id })
+        .from(mailPlacementOperation)
+        .where(eq(mailPlacementOperation.id, operation.id))
+        .for("update");
+    };
     let dispatched = false;
     try {
       context.signal?.throwIfAborted();
@@ -716,6 +724,9 @@ export const applyMailPlacement = async ({
               })
               .where(eq(mailSnooze.id, registered.id));
           }
+        }
+        if (notReconciled !== undefined) {
+          await lockOperation(tx);
         }
         const [row] = await tx
           .update(mailPlacementOperation)
@@ -1106,21 +1117,29 @@ export const applyMailPlacement = async ({
           message: placementError.message,
         };
       }
-      const [failed] = await db
-        .update(mailPlacementOperation)
-        .set({
-          ...failure,
-          status: dispatched ? "uncertain" : "failed",
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(mailPlacementOperation.id, operation.id),
-            inArray(mailPlacementOperation.status, ["pending", "submitting"]),
-            notReconciled
+      const markFailed = (database: Pick<typeof db, "update">) =>
+        database
+          .update(mailPlacementOperation)
+          .set({
+            ...failure,
+            status: dispatched ? "uncertain" : "failed",
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(mailPlacementOperation.id, operation.id),
+              inArray(mailPlacementOperation.status, ["pending", "submitting"]),
+              notReconciled
+            )
           )
-        )
-        .returning();
+          .returning();
+      const [failed] =
+        notReconciled === undefined
+          ? await markFailed(db)
+          : await db.transaction(async (tx) => {
+              await lockOperation(tx);
+              return await markFailed(tx);
+            });
       if (snooze !== undefined) {
         if (snooze.leaseToken !== null && !dispatched) {
           const isTerminalSnoozeError =

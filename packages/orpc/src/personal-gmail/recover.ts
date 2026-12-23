@@ -17,32 +17,32 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
-  abandonedCommand,
-  abandonedPlacement,
   abandonedSubmission,
   commandReceiptDigest,
   commandReceiptKey,
-  commandReceiptOperationId,
-  commandReceiptUpdatedAt,
   expiredActionRun,
   placementReceiptDigest,
-  placementReceiptOperationId,
-  placementReceiptUpdatedAt,
-  uncertainCommandResult,
+  retirableCommandReceipt,
+  stalePlacementReceipt,
   unreviewedReceipt,
 } from "./blockers";
 import {
   getPersonalGmailRecoveryStatus,
   recoverPersonalGmailToProduction,
 } from "./ownership";
-
-// These are operator instructions only. Never print an upstream exception.
-const recoveryStopped = (reason: string) => {
-  process.stderr.write(`Recovery stopped. ${reason}\n`);
-  return new Error("Recovery stopped.");
-};
-
-const digestSchema = z.string().regex(/^[a-f0-9]{64}$/u);
+import {
+  digestSchema,
+  parseReceiptReference,
+  parseRetirableReceiptBatch,
+  recordCommandReconciliation,
+  recordPlacementReconciliation,
+  recoveryStopped,
+  retireUnknownReceipts,
+  reviewableCommand,
+  reviewablePlacement,
+  validateRecoveryArguments,
+} from "./recovery-operations";
+import type { RetirableReceiptReference } from "./recovery-operations";
 
 const reviewableReceipt = (kind: "action" | "compose") =>
   kind === "action"
@@ -51,12 +51,6 @@ const reviewableReceipt = (kind: "action" | "compose") =>
         ${gmailComposeOperation.status} = 'unknown'
         or (${abandonedSubmission})
       )`;
-
-const reviewablePlacement = sql`${mailPlacementOperation.status} = 'uncertain'
-  or (${abandonedPlacement})`;
-
-const reviewableCommand = sql`(${uncertainCommandResult})
-  or (${abandonedCommand})`;
 
 const hasPendingEffects = sql`exists (
   select 1 from ${mailboxAgentEffect}
@@ -111,7 +105,7 @@ const pendingEffectCount = sql<number>`(
     and ${mailboxAgentEffect.status} = 'pending'
 )`;
 
-const [operation, version, interrupted, confirmed, outcome] =
+const [requestedOperation, version, interrupted, confirmed, outcome] =
   process.argv.slice(2);
 const subject = requireServerEnv("QUIETER_PERSONAL_GMAIL_SUBJECT");
 if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
@@ -144,8 +138,6 @@ if (!status) {
 }
 const scope = eq(admission.mailboxId, owner.mailboxId);
 
-// Follow the ownership lock order (mailbox + credential -> ownership) and
-// re-check owner, subject, epoch, and ownership state inside the transaction.
 const lockRecoveryOwnership = async (tx: DatabaseTransaction) => {
   const [lockedAccount] = await tx
     .select({ id: gmailCredential.mailboxId })
@@ -186,6 +178,17 @@ const lockRecoveryOwnership = async (tx: DatabaseTransaction) => {
 process.stdout.write(
   `Owner ${status.owner}, version ${status.epoch}, target ${status.target ?? "none"}.\n`
 );
+const request = validateRecoveryArguments({
+  confirmed,
+  epoch: status.epoch,
+  operation: requestedOperation,
+  outcome,
+  version,
+});
+if ("reason" in request) {
+  throw recoveryStopped(request.reason);
+}
+const { operation } = request;
 if (operation === "inspect") {
   const pending = await db
     .select({
@@ -243,6 +246,7 @@ if (operation === "inspect") {
   const placements = await db
     .select({
       id: mailPlacementOperation.id,
+      retirable: stalePlacementReceipt,
       revision: placementReceiptDigest,
       status: mailPlacementOperation.status,
     })
@@ -257,7 +261,7 @@ if (operation === "inspect") {
     .orderBy(asc(mailPlacementOperation.sequence));
   for (const row of placements) {
     process.stdout.write(
-      `Review placement/${row.id}/${row.revision} (${row.status})\n`
+      `Review placement/${row.id}/${row.revision} (${row.status}${row.retirable ? ", retirable" : ""})\n`
     );
   }
   const commands = await db
@@ -265,6 +269,7 @@ if (operation === "inspect") {
       executionState: mailCommandReceipt.executionState,
       key: commandReceiptKey,
       result: mailCommandReceipt.result,
+      retirable: retirableCommandReceipt,
       revision: commandReceiptDigest,
     })
     .from(mailCommandReceipt)
@@ -283,14 +288,12 @@ if (operation === "inspect") {
     const label =
       row.result?.receipt?.status ?? row.executionState?.phase ?? "in-flight";
     process.stdout.write(
-      `Review command/${row.key}/${row.revision} (${label})\n`
+      `Review command/${row.key}/${row.revision} (${label}${row.retirable ? ", retirable" : ""})\n`
     );
   }
   for (const blocker of status.blockers) {
     process.stdout.write(`${blocker}\n`);
   }
-} else if (version !== String(status.epoch)) {
-  throw recoveryStopped("Inspect the current version first.");
 } else if (operation === "return") {
   const result = await recoverPersonalGmailToProduction({
     ...owner,
@@ -306,12 +309,7 @@ if (operation === "inspect") {
   } else {
     throw recoveryStopped("The mailbox has not finished draining.");
   }
-} else if (operation === "fence-action" && confirmed === "true") {
-  if (outcome !== undefined && outcome !== "" && outcome !== "unknown") {
-    throw recoveryStopped(
-      "Fencing an Action run moves pending effects to review without recording an outcome. Leave outcome as unknown."
-    );
-  }
+} else if (operation === "fence-action") {
   const [, runId, expectedRevision] = z
     .tuple([z.literal("action-run"), z.uuid(), digestSchema])
     .parse(interrupted?.split("/"));
@@ -424,23 +422,14 @@ if (operation === "inspect") {
   process.stdout.write(
     `Fenced Action run ${runId} and moved ${movedCount} pending effect(s) to uncertain review. Inspect again and verify any uncertain effects before returning to production.\n`
   );
-} else if (operation === "record-outcome" && confirmed === "true") {
-  const parts = interrupted?.split("/") ?? [];
-  const kind = z
-    .enum(["action", "command", "compose", "placement"])
-    .parse(parts[0]);
-  const decision = z.enum(["applied", "not-applied"]).parse(outcome);
+} else if (operation === "record-outcome") {
+  const reference = parseReceiptReference(interrupted);
+  const { decision } = request;
   const workflowRunId = z.string().regex(/^\d+$/u).parse(process.argv[7]);
   await db.transaction(async (tx) => {
     const state = await lockRecoveryOwnership(tx);
-    if (kind === "action" || kind === "compose") {
-      const [, id, revision] = z
-        .tuple([
-          z.enum(["action", "compose"]),
-          z.uuid(),
-          z.coerce.number().int().positive(),
-        ])
-        .parse(parts);
+    if (reference.kind === "action" || reference.kind === "compose") {
+      const { id, kind, revision } = reference;
       const table =
         kind === "action" ? mailboxAgentEffect : gmailComposeOperation;
       const [record] = await tx
@@ -480,129 +469,46 @@ if (operation === "inspect") {
         receiptUpdatedAt: record.updatedAt,
         workflowRunId,
       });
-    } else if (kind === "placement") {
-      const [, id, expectedDigest] = z
-        .tuple([z.literal("placement"), z.uuid(), digestSchema])
-        .parse(parts);
-      const [record] = await tx
-        .select({
-          id: mailPlacementOperation.id,
-          status: mailPlacementOperation.status,
-        })
-        .from(mailPlacementOperation)
-        .where(
-          and(
-            eq(mailPlacementOperation.id, id),
-            eq(mailPlacementOperation.mailboxId, owner.mailboxId),
-            eq(placementReceiptDigest, expectedDigest),
-            reviewablePlacement,
-            unreviewedReceipt("placement")
-          )
-        )
-        .for("update");
-      if (!record?.id) {
-        throw recoveryStopped("Receipt changed or no longer needs review.");
-      }
-      if (
-        record.status !== "uncertain" &&
-        state.target === null &&
-        state.owner !== "production"
-      ) {
-        throw recoveryStopped(
-          "Pause the mailbox before reconciling an interrupted placement."
-        );
-      }
-      const inserted = await tx.execute<{ operationId: string }>(sql`
-        insert into ${personalGmailReconciliation} (
-          "kind",
-          "mailboxId",
-          "operationId",
-          "outcome",
-          "receiptUpdatedAt",
-          "workflowRunId"
-        )
-        select
-          'placement',
-          ${mailPlacementOperation.mailboxId},
-          ${placementReceiptOperationId},
-          ${decision},
-          ${placementReceiptUpdatedAt},
-          ${workflowRunId}
-        from ${mailPlacementOperation}
-        where ${mailPlacementOperation.id} = ${record.id}
-          and ${mailPlacementOperation.mailboxId} = ${owner.mailboxId}
-          and ${placementReceiptDigest} = ${expectedDigest}
-        returning "operationId"
-      `);
-      if (inserted.length !== 1) {
-        throw recoveryStopped("Receipt changed or no longer needs review.");
-      }
     } else {
-      const [, key, expectedDigest] = z
-        .tuple([z.literal("command"), digestSchema, digestSchema])
-        .parse(parts);
-      const records = await tx
-        .select({
-          actorUserId: mailCommandReceipt.actorUserId,
-          requestId: mailCommandReceipt.requestId,
-          result: mailCommandReceipt.result,
-        })
-        .from(mailCommandReceipt)
-        .where(
-          and(
-            eq(mailCommandReceipt.mailboxId, owner.mailboxId),
-            eq(commandReceiptKey, key),
-            eq(commandReceiptDigest, expectedDigest),
-            reviewableCommand,
-            unreviewedReceipt("command")
-          )
-        )
-        .for("update");
-      const [record] = records;
-      if (records.length !== 1 || record === undefined) {
-        throw recoveryStopped("Receipt changed or no longer needs review.");
-      }
-      if (
-        record.result === null &&
-        state.target === null &&
-        state.owner !== "production"
-      ) {
-        throw recoveryStopped(
-          "Pause the mailbox before reconciling an interrupted command."
-        );
-      }
-      const inserted = await tx.execute<{ operationId: string }>(sql`
-        insert into ${personalGmailReconciliation} (
-          "kind",
-          "mailboxId",
-          "operationId",
-          "outcome",
-          "receiptUpdatedAt",
-          "workflowRunId"
-        )
-        select
-          'command',
-          ${mailCommandReceipt.mailboxId},
-          ${commandReceiptOperationId},
-          ${decision},
-          ${commandReceiptUpdatedAt},
-          ${workflowRunId}
-        from ${mailCommandReceipt}
-        where ${mailCommandReceipt.actorUserId} = ${record.actorUserId}
-          and ${mailCommandReceipt.mailboxId} = ${owner.mailboxId}
-          and ${mailCommandReceipt.requestId} = ${record.requestId}
-          and ${commandReceiptDigest} = ${expectedDigest}
-        returning "operationId"
-      `);
-      if (inserted.length !== 1) {
-        throw recoveryStopped("Receipt changed or no longer needs review.");
+      const options = {
+        decision,
+        mailboxId: owner.mailboxId,
+        requireStale: false,
+        state,
+        workflowRunId,
+      } as const;
+      if (reference.kind === "placement") {
+        await recordPlacementReconciliation(tx, reference, options);
+      } else {
+        await recordCommandReconciliation(tx, reference, options);
       }
     }
   });
   process.stdout.write(
     "Outcome recorded. No operation was retried. Inspect again before switching.\n"
   );
-} else if (operation === "reconcile" && confirmed === "true") {
+} else if (operation === "retire-unknown") {
+  const workflowRunId = z.string().regex(/^\d+$/u).parse(process.argv[7]);
+  let references: RetirableReceiptReference[];
+  try {
+    references = parseRetirableReceiptBatch(interrupted);
+  } catch {
+    throw recoveryStopped(
+      "Supply 1 to 25 distinct placement or command references from inspect."
+    );
+  }
+  await db.transaction(async (tx) => {
+    const state = await lockRecoveryOwnership(tx);
+    await retireUnknownReceipts(tx, references, {
+      mailboxId: owner.mailboxId,
+      state,
+      workflowRunId,
+    });
+  });
+  process.stdout.write(
+    `Recorded ${references.length} mail receipt(s) as non-retryable with unknown outcome. No operation was retried. Inspect again before switching.\n`
+  );
+} else {
   const parsed = z
     .array(z.uuid())
     .min(1)
@@ -639,6 +545,4 @@ if (operation === "inspect") {
   process.stdout.write(
     `Cleared ${ids.length} reviewed operation(s). Inspect before requesting production.\n`
   );
-} else {
-  throw recoveryStopped("Invalid recovery operation.");
 }

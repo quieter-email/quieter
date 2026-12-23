@@ -364,6 +364,8 @@ describe.skipIf(!fixture.enabled)("durable mailbox Snooze", () => {
     await fixture.client.unsafe(`
       create table if not exists "user" (id text primary key);
       create table if not exists mailbox (id text primary key, provider text not null, "contentRevision" bigint not null default 0, "updatedAt" timestamptz not null default now());
+      create table if not exists "personalGmailOwnership" ("mailboxId" text primary key references mailbox(id) on delete cascade, "googleSubject" text, owner text, epoch integer, "buildId" text, target text, "targetBuildId" text, "requestId" text, "reviewedAutomation" jsonb, "updatedAt" timestamp);
+      create table if not exists "personalGmailReconciliation" ("mailboxId" text references mailbox(id) on delete cascade, kind text, "operationId" text);
       create table if not exists "managedMailMessage" (id text primary key, "mailboxId" text not null references mailbox(id) on delete cascade, "threadId" text not null, direction text not null, "mailboxState" text not null, "createdAt" timestamptz not null, "updatedAt" timestamptz not null);
       create table if not exists "gmailCapturedMessage" ("mailboxId" text references mailbox(id) on delete cascade, "messageId" text, snapshot jsonb, "deletedAt" timestamptz, primary key ("mailboxId", "messageId"));
       create table if not exists "rateLimitBucket" (key text primary key, count integer not null, "windowStart" timestamptz not null, "expiresAt" timestamptz not null);
@@ -2073,7 +2075,13 @@ describe.skipIf(!fixture.enabled)("durable mailbox Snooze", () => {
           await failureReleased.promise;
         }
       }
-      if (result === true && !confirmationPaused) {
+      if (
+        typeof result === "object" &&
+        result !== null &&
+        "status" in result &&
+        result.status === "confirmed" &&
+        !confirmationPaused
+      ) {
         confirmationPaused = true;
         confirmationCommitted.resolve(null);
         await confirmationReleased.promise;
@@ -2314,4 +2322,64 @@ describe.skipIf(!fixture.enabled)("durable mailbox Snooze", () => {
       status: "failed",
     });
   });
+
+  test.each(["hide", "return"] as const)(
+    "stops automatic confirmation when a snooze %s placement was reconciled",
+    async (phase) => {
+      fixture.state.provider = "gmail";
+      await fixture.client`update mailbox set provider='gmail' where id='mailbox'`;
+      fixture.state.messages = [
+        {
+          id: "anchor",
+          internalDate: "1",
+          labelIds: ["INBOX"],
+          threadId: "conversation",
+        },
+      ];
+      let id: string;
+      if (phase === "hide") {
+        fixture.state.ambiguous = true;
+        const first = await snooze();
+        id = first.snooze?.id ?? "";
+        fixture.state.messages[0].labelIds = [];
+      } else {
+        const first = await snooze();
+        id = first.snooze?.id ?? "";
+        fixture.state.ambiguous = true;
+        await change({
+          command: { kind: "return-now" },
+          version: first.snooze?.version ?? -1,
+        });
+        fixture.state.messages[0].labelIds = ["INBOX"];
+      }
+      const [operation] = await fixture.client<
+        { id: string; status: string; updatedAt: Date }[]
+      >`select id, status, "updatedAt" from "mailPlacementOperation" where "mailboxId"='mailbox' order by sequence desc limit 1`;
+      expect(operation?.status).toBe("uncertain");
+      await fixture.client`
+        insert into "personalGmailReconciliation" ("mailboxId", kind, "operationId")
+        values ('mailbox', 'placement', ${`${operation?.id ?? ""}:digest`})
+      `;
+      const outcome = await dispatchMailSnooze({ id, mailboxId: "mailbox" });
+      expect(outcome).toStrictEqual({ nextWakeAt: null });
+      const [stopped] = await fixture.client<
+        {
+          code: string | null;
+          leaseToken: string | null;
+          nextWakeAt: Date | null;
+          status: string;
+        }[]
+      >`select code, "leaseToken", "nextWakeAt", status from "mailSnooze" where id=${id}`;
+      expect(stopped).toStrictEqual({
+        code: phase === "hide" ? "hide_unconfirmed" : "return_unconfirmed",
+        leaseToken: null,
+        nextWakeAt: null,
+        status: "uncertain",
+      });
+      const [afterOperation] = await fixture.client<
+        { id: string; status: string; updatedAt: Date }[]
+      >`select id, status, "updatedAt" from "mailPlacementOperation" where id=${operation?.id ?? ""}`;
+      expect(afterOperation).toStrictEqual(operation);
+    }
+  );
 });

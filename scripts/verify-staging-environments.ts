@@ -33,6 +33,7 @@ const { environments } = environmentList.parse(
 );
 for (const [name, branch] of [
   ["production", "prod"],
+  ["npm-publish", "prod"],
   ["staging", "main"],
 ] as const) {
   const environment = environments.find(

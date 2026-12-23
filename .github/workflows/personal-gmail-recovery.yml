@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Inspect, return to production, fence an expired Action run, clear a stale admission, or record a verified receipt outcome
+        description: Inspect, return to production, fence an Action run, clear stale admissions, record a verified outcome, or retire stale unverifiable command or placement receipts
         required: true
         type: choice
         options:
@@ -13,8 +13,10 @@ on:
           - fence-action
           - reconcile
           - record-outcome
+          - retire-unknown
       outcome:
-        description: Verified provider outcome for record-outcome (leave unknown for other operations)
+        description: Choose a verified result for record-outcome. Leave unknown for retire-unknown and all other operations.
+        default: unknown
         type: choice
         options:
           - unknown
@@ -24,14 +26,15 @@ on:
         description: Current ownership version from inspect, required for changes
         type: string
       admission:
-        description: Up to 25 comma-separated operation UUIDs, one action-run reference, or one receipt from inspect
+        description: For retire-unknown, enter 1 to 25 comma-separated placement/... or command/... references from inspect. Otherwise enter up to 25 operation UUIDs, one action-run reference, or one receipt.
         type: string
       reconciled:
-        description: I verified the workers stopped and confirmed provider state for every listed operation
+        description: I verified the workers stopped and confirmed provider state, or for fence-action or retire-unknown that the outcome cannot be verified
         type: boolean
         default: false
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -55,6 +58,86 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Require fully deployed production guards before retiring receipts
+        if: inputs.operation == 'retire-unknown'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            const repo = context.repo;
+            const deployRuns = await github.paginate(
+              github.rest.actions.listWorkflowRuns,
+              { ...repo, branch: 'prod', per_page: 100, workflow_id: 'sst-deploy.yml' }
+            );
+            const eligibleDeploys = deployRuns.filter((run) =>
+              run.path === '.github/workflows/sst-deploy.yml' &&
+              run.head_branch === 'prod' &&
+              ['push', 'workflow_dispatch'].includes(run.event)
+            );
+            if (
+              eligibleDeploys.some(
+                (run) =>
+                  run.status !== 'completed' ||
+                  typeof run.updated_at !== 'string' ||
+                  Number.isNaN(Date.parse(run.updated_at))
+              )
+            ) {
+              throw new Error('Retiring receipts requires all production deployments to settle. Run a full production redeploy before retrying.');
+            }
+            const maxUpdatedAt = Math.max(
+              ...eligibleDeploys.map((run) => Date.parse(run.updated_at))
+            );
+            const latestDeploys = eligibleDeploys.filter(
+              (run) => Date.parse(run.updated_at) === maxUpdatedAt
+            );
+            const latestDeploy =
+              latestDeploys.length === 1 ? latestDeploys[0] : undefined;
+            if (
+              !latestDeploy ||
+              latestDeploy.conclusion !== 'success' ||
+              latestDeploy.head_sha !== context.sha
+            ) {
+              throw new Error('Retiring receipts requires a successful full production deployment of current prod with no newer deploy attempt. Run a full production redeploy before retrying.');
+            }
+            const jobs = await github.paginate(
+              github.rest.actions.listJobsForWorkflowRun,
+              { ...repo, filter: 'latest', per_page: 100, run_id: latestDeploy.id }
+            );
+            const prodJobs = jobs.filter((job) => job.name === 'Deploy production');
+            if (
+              prodJobs.length !== 1 ||
+              prodJobs[0].status !== 'completed' ||
+              prodJobs[0].conclusion !== 'success' ||
+              !prodJobs[0].steps?.some(
+                (step) =>
+                  (step.name === 'Deploy prepared build with SST' ||
+                    step.name === 'Verify live native web version') &&
+                  step.conclusion === 'success'
+              )
+            ) {
+              throw new Error('The successful run does not prove a complete production deployment. Run a full production redeploy before retiring receipts.');
+            }
+            const deployedAt = Date.parse(latestDeploy.updated_at);
+            const recoveryRuns = await github.paginate(
+              github.rest.actions.listWorkflowRuns,
+              { ...repo, per_page: 100, workflow_id: 'web-recovery.yml' }
+            );
+            const blockingRecovery = recoveryRuns.find((run) => {
+              if (run.path !== '.github/workflows/web-recovery.yml') {
+                return false;
+              }
+              const createdAt = Date.parse(run.created_at);
+              const updatedAt = Date.parse(run.updated_at);
+              return (
+                run.status !== 'completed' ||
+                Number.isNaN(createdAt) ||
+                Number.isNaN(updatedAt) ||
+                createdAt >= deployedAt ||
+                updatedAt >= deployedAt
+              );
+            });
+            if (blockingRecovery) {
+              throw new Error('A recovery attempt may have replaced the deployed receipt guards. Run a full production redeploy before retiring receipts.');
+            }
       - name: Recover only the enrolled Gmail account
         env:
           DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
