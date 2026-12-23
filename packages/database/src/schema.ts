@@ -1402,7 +1402,9 @@ export const personalGmailReconciliation = pgTable(
       .notNull()
       .references(() => gmailCredential.mailboxId, { onDelete: "cascade" }),
     operationId: text("operationId").notNull(),
-    outcome: text("outcome").$type<"applied" | "not-applied">().notNull(),
+    outcome: text("outcome")
+      .$type<"applied" | "not-applied" | "unknown">()
+      .notNull(),
     receiptUpdatedAt: timestamp("receiptUpdatedAt").notNull(),
     reviewedAt: timestamp("reviewedAt", { withTimezone: true })
       .notNull()
@@ -1420,7 +1422,7 @@ export const personalGmailReconciliation = pgTable(
     }),
     check(
       "personal_gmail_reconciliation_outcome",
-      sql`${table.outcome} in ('applied', 'not-applied')`
+      sql`${table.outcome} in ('applied', 'not-applied') or (${table.outcome} = 'unknown' and ${table.kind} in ('command', 'placement'))`
     ),
   ]
 );

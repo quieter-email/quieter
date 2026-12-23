@@ -53,18 +53,25 @@ export const abandonedSubmission = sql`${gmailComposeOperation.status} = 'submit
   and ${gmailComposeOperation.operationKey} not like 'lock:%'
   and ${gmailComposeOperation.updatedAt} < timezone('UTC', now()) - interval '1 hour'`;
 
+export const stalePlacementReceipt = sql<boolean>`${mailPlacementOperation.updatedAt} < now() - interval '1 hour'`;
+
 export const abandonedPlacement = sql`${mailPlacementOperation.status} in ('pending', 'submitting')
-  and ${mailPlacementOperation.updatedAt} < now() - interval '1 hour'`;
+  and ${stalePlacementReceipt}`;
 
 export const uncertainCommandResult = sql`coalesce(${mailCommandReceipt.result}->'receipt'->>'status' in ('pending', 'uncertain'), false)`;
+
+export const staleCommandReceipt = sql`(${mailCommandReceipt.claimedAt} is null or ${mailCommandReceipt.claimedAt} < now() - interval '1 hour')
+  and (${mailCommandReceipt.createdAt} is null or ${mailCommandReceipt.createdAt} < now() - interval '1 hour')`;
+
+export const retirableCommandReceipt = sql<boolean>`(${mailCommandReceipt.claimedAt} is not null or ${mailCommandReceipt.createdAt} is not null)
+  and (${staleCommandReceipt})`;
 
 export const abandonedCommand = sql`${mailCommandReceipt.result} is null
   and (
     ${mailCommandReceipt.executionState}->>'phase' in ('dispatched', 'follow-up')
     or (${mailCommandReceipt.executionState} is null and ${mailCommandReceipt.claimedAt} is not null)
   )
-  and (${mailCommandReceipt.claimedAt} is null or ${mailCommandReceipt.claimedAt} < now() - interval '1 hour')
-  and (${mailCommandReceipt.createdAt} is null or ${mailCommandReceipt.createdAt} < now() - interval '1 hour')`;
+  and (${staleCommandReceipt})`;
 
 export const placementReceiptDigest = sql<string>`encode(
   sha256(
