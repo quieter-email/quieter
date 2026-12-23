@@ -13,6 +13,7 @@ import type { SecretBindings, SecretResource, SstLinkable } from "./types";
 export const createPublicApiWorkers = (input: {
   appDatabase: ReturnType<typeof createAppDatabase>;
   environment: Record<string, $util.Input<string>>;
+  mailSendResources: string[];
   permissions: SstLinkable[];
   secrets: SecretBindings;
   sentrySecret: SecretResource;
@@ -23,7 +24,7 @@ export const createPublicApiWorkers = (input: {
     include: [
       {
         actions: ["ses:SendEmail", "ses:SendRawEmail"],
-        resources: ["*"],
+        resources: input.mailSendResources,
         type: "aws.permission",
       },
     ],

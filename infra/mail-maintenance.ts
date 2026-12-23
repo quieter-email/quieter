@@ -60,6 +60,7 @@ export const createMailMaintenanceResources = (
       R2_ACCOUNT_ID: context.env.R2_ACCOUNT_ID ?? "",
       R2_BUCKET: context.env.R2_BUCKET ?? "",
       R2_ENDPOINT: context.env.R2_ENDPOINT ?? "",
+      SENTRY_ENVIRONMENT: context.sentryEnvironment.SENTRY_ENVIRONMENT,
     },
     handler: "packages/cloudflare/src/mail-maintenance-worker.ts",
     link: [

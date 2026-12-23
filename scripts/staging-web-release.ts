@@ -45,18 +45,28 @@ if (
     "The quieter.email zone must be active in the configured Cloudflare account."
   );
 }
-const domains = z
-  .array(
-    z.object({
-      hostname: z.literal(hostname),
-      service: z.string().regex(/^quieter-staging-[\w-]+$/u),
-    })
-  )
-  .max(1)
-  .parse(await api.cloudflare(`domains?hostname=${hostname}`));
+const readBinding = async (host: string) =>
+  z
+    .array(
+      z.object({
+        hostname: z.literal(host),
+        service: z.string().regex(/^quieter-staging-[\w-]+$/u),
+      })
+    )
+    .max(1)
+    .parse(await api.cloudflare(`domains?hostname=${host}`))
+    .at(0);
+
+// All three custom domains share the production zone. Reject a foreign
+// service on any of them before SST can change a binding.
+const [router] = await Promise.all([
+  readBinding(hostname),
+  readBinding(`staging-updates.${hostedZone}`),
+  readBinding(`staging-dispatch.${hostedZone}`),
+]);
 
 if (bootstrap) {
-  if (domains.length !== 0) {
+  if (router !== undefined) {
     throw new Error(
       "Staging already has a web router. Deploy without bootstrap."
     );
@@ -80,7 +90,6 @@ if (bootstrap) {
     await writeFile(input.planFile, JSON.stringify(plan), { flag: "wx" });
   }
 } else {
-  const router = domains.at(0);
   if (router === undefined) {
     throw new Error(
       "No staging router. Bootstrap the first deployment manually."

@@ -293,7 +293,7 @@ const deploymentStatus = async (
   );
 };
 
-export default {
+const router = {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (
@@ -406,5 +406,20 @@ export default {
     return release === null
       ? reloadRequired()
       : await forwardRelease(request, env, release);
+  },
+} satisfies ExportedHandler<WebRouterEnv>;
+
+export default {
+  async fetch(request, env) {
+    const response = await router.fetch(request, env);
+    if (
+      new URL(request.url).hostname !== "staging.quieter.email" ||
+      response.status === 101
+    ) {
+      return response;
+    }
+    const result = new Response(response.body, response);
+    result.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return result;
   },
 } satisfies ExportedHandler<WebRouterEnv>;

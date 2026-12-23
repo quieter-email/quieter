@@ -112,6 +112,7 @@ export const createWeb = (
   runtimeEnvironment: Record<string, $util.Input<string>>,
   links: SstLinkable[],
   nativeBindings: {
+    mailSendResources: string[];
     secretBindings: SecretBindings;
     signingSecret: SecretResource;
     sentrySecret: SecretResource;
@@ -227,6 +228,7 @@ export const createWeb = (
         ...createPublicApiWorkers({
           appDatabase,
           environment,
+          mailSendResources: nativeBindings.mailSendResources,
           permissions: links,
           secrets: nativeBindings.secretBindings,
           sentrySecret: nativeBindings.sentrySecret,
