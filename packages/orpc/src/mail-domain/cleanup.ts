@@ -4,6 +4,7 @@ import { establishedMailDomainOwnership } from "@quieter/database/mail-domain-st
 import { mailDomain, mailDomainCleanup } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
+import { isMailDomainAllowed } from "@quieter/mail/staging-recipients";
 import { and, eq, lte, ne } from "drizzle-orm";
 
 import { withMailDomainLock } from "./ownership";
@@ -19,6 +20,7 @@ export const cleanupRemovedMailDomain = async (input: {
   removingClaimId?: string;
 }) => {
   if (
+    !isMailDomainAllowed(input.domain) ||
     input.domain === AGENT_INBOX_DOMAIN ||
     input.domain.endsWith(`.${AGENT_INBOX_DOMAIN}`)
   ) {

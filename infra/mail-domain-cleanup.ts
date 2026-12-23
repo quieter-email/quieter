@@ -1,4 +1,4 @@
-import { mailReceiptRuleSetName } from "./mail";
+import { mailIdentityArns, mailReceiptRuleSetName } from "./mail";
 import type { DeploymentContext } from "./runtime";
 import { getMailDatabaseResources } from "./secrets";
 import { deploymentEnvironment } from "./stage";
@@ -22,7 +22,7 @@ export const createMailDomainCleanup = async (
       permissions: [
         {
           actions: ["ses:DeleteEmailIdentity"],
-          resources: [`arn:aws:ses:${region}:${caller.accountId}:identity/*`],
+          resources: mailIdentityArns(region, caller.accountId),
         },
         {
           actions: ["ses:DeleteReceiptRule"],

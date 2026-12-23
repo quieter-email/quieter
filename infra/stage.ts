@@ -1,11 +1,11 @@
-import { getStagingDomain } from "@quieter/env/sst";
+import { hostedZone, stagingDomain } from "@quieter/env/sst";
 
 export const { stage } = $app;
 export const production = stage === "production";
 export const staging = stage === "staging";
 export const hosted = production || staging;
-export const hostedZone = staging ? getStagingDomain() : "quieter.email";
-const hostPrefix = hosted ? "" : `${stage}-`;
+export { hostedZone } from "@quieter/env/sst";
+const hostPrefix = production ? "" : `${stage}-`;
 export const mailDispatchDomain = `${hostPrefix}dispatch.${hostedZone}`;
 export const mailUpdatesDomain = `${hostPrefix}updates.${hostedZone}`;
 
@@ -24,7 +24,7 @@ const resolveDeployment = () => {
   if (staging) {
     return {
       environment: "staging",
-      origin: `https://${hostedZone}`,
+      origin: `https://${stagingDomain}`,
     } as const;
   }
   return {

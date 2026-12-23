@@ -4,15 +4,9 @@
 export default $config({
   app(input) {
     const hosted = input.stage === "production" || input.stage === "staging";
-    const stagingAccountId = process.env.QUIETER_STAGING_AWS_ACCOUNT_ID;
-    if (
-      input.stage === "staging" &&
-      (!stagingAccountId ||
-        stagingAccountId === process.env.QUIETER_PRODUCTION_AWS_ACCOUNT_ID)
-    ) {
-      throw new Error(
-        "Staging requires QUIETER_STAGING_AWS_ACCOUNT_ID for an account separate from production."
-      );
+    const accountId = process.env.QUIETER_AWS_ACCOUNT_ID ?? "";
+    if (input.stage === "staging" && !/^\d{12}$/u.test(accountId)) {
+      throw new Error("Staging requires the shared QUIETER_AWS_ACCOUNT_ID.");
     }
     return {
       home: "aws",
@@ -24,8 +18,8 @@ export default $config({
         ...(input.stage === "staging"
           ? {
               aws: {
-                allowedAccountIds: [stagingAccountId],
-                region: "eu-central-1",
+                allowedAccountIds: [accountId],
+                region: "eu-west-1",
               },
             }
           : {}),
@@ -57,6 +51,15 @@ export default $config({
     const { createSstConfigEnv } = await import("@quieter/env/sst");
     const { deploymentEnvironment } = await import("./infra/stage");
     const env = createSstConfigEnv({ environment: deploymentEnvironment });
+    if (deploymentEnvironment === "staging") {
+      const boundary = `arn:aws:iam::${env.QUIETER_AWS_ACCOUNT_ID}:policy/quieter-staging-runtime`;
+      $transform(aws.iam.Role, (args) => {
+        args.permissionsBoundary = boundary;
+      });
+      $transform(aws.iam.User, (args) => {
+        args.permissionsBoundary = boundary;
+      });
+    }
     const secrets = createSecretInfrastructure(env);
     return createInfrastructure(secrets);
   },

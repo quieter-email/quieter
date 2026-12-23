@@ -1,3 +1,5 @@
+import { stagingDomain } from "@quieter/env/sst";
+
 import { createAgentInboxDomain } from "./agent-inbox-domain";
 import type { DeploymentContext } from "./runtime";
 import {
@@ -14,6 +16,12 @@ export const mailReceiptRuleSetName = staging
   ? "quieter-staging-mail"
   : "quieter-mail";
 
+// Staging shares the production AWS account, so its access is limited to its own domains.
+export const mailIdentityArns = (region: string, accountId: string) =>
+  (staging ? [stagingDomain, `*.${stagingDomain}`] : ["*"]).map(
+    (identity) => `arn:aws:ses:${region}:${accountId}:identity/${identity}`
+  );
+
 export const createMailResources = async (
   context: DeploymentContext,
   secretResources: SecretResources,
@@ -22,6 +30,16 @@ export const createMailResources = async (
 ) => {
   const callerIdentity = await aws.getCallerIdentity({});
   const region = await aws.getRegion({});
+  // An AWS region has one active receipt rule set. Activating the staging set in
+  // the production region would stop production mail.
+  if (staging && region.region !== "eu-west-1") {
+    throw new Error("Staging mail must be deployed to eu-west-1.");
+  }
+  const identityArns = mailIdentityArns(
+    region.region,
+    callerIdentity.accountId
+  );
+  const outboundConfigurationSetName = `quieter-${$app.stage}-outbound`;
   const mailReceiptRuleSourceArn = `arn:aws:ses:${region.region}:${callerIdentity.accountId}:receipt-rule-set/${mailReceiptRuleSetName}:receipt-rule/*`;
   const mailBucket = new sst.aws.Bucket("MailBucket", {
     policy: [
@@ -72,6 +90,8 @@ export const createMailResources = async (
 
   const mailReceiptTopic = new sst.aws.SnsTopic("MailReceiptTopic");
   const mailReceiptRole = new aws.iam.Role("MailReceiptRole", {
+    // IAM names are shared across regions. The prefix lets the deploy role be limited to staging.
+    ...(staging ? { name: "quieter-staging-MailReceiptRole" } : {}),
     assumeRolePolicy: $jsonStringify({
       Statement: [
         {
@@ -125,7 +145,7 @@ export const createMailResources = async (
   const mailOutboundConfigurationSet = new aws.sesv2.ConfigurationSet(
     "MailOutboundConfigurationSet",
     {
-      configurationSetName: `quieter-${$app.stage}-outbound`,
+      configurationSetName: outboundConfigurationSetName,
       reputationOptions: {
         reputationMetricsEnabled: true,
       },
@@ -407,7 +427,12 @@ export const createMailResources = async (
     include: [
       {
         actions: ["ses:SendEmail", "ses:SendRawEmail"],
-        resources: ["*"],
+        resources: staging
+          ? [
+              ...identityArns,
+              `arn:aws:ses:${region.region}:${callerIdentity.accountId}:configuration-set/${outboundConfigurationSetName}`,
+            ]
+          : ["*"],
         type: "aws.permission",
       },
       {
@@ -417,9 +442,7 @@ export const createMailResources = async (
           "ses:GetEmailIdentity",
           "ses:PutEmailIdentityMailFromAttributes",
         ],
-        resources: [
-          `arn:aws:ses:${region.region}:${callerIdentity.accountId}:identity/*`,
-        ],
+        resources: identityArns,
         type: "aws.permission",
       },
       {

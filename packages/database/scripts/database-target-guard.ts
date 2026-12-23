@@ -259,17 +259,7 @@ export const assertMigrationTargetAllowed = (
       );
     }
 
-    const configuredStagingHost =
-      environment.QUIETER_STAGING_DATABASE_HOST?.trim().toLowerCase();
-    if (
-      isPresent(configuredStagingHost) &&
-      hostname === configuredStagingHost
-    ) {
-      throw new Error(
-        "Production migrations cannot target QUIETER_STAGING_DATABASE_HOST."
-      );
-    }
-
+    // PlanetScale hosts quieter, quieter_dev and quieter_staging on the same cluster.
     const { decoded, raw } = getDatabaseNames(url, "DATABASE_MIGRATION_URL");
     if (raw !== PRODUCTION_DATABASE || decoded !== PRODUCTION_DATABASE) {
       throw new Error(

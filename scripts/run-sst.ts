@@ -45,7 +45,7 @@ export const prepareSstArguments = async (input: {
   ) {
     return args;
   }
-  const { createSstCommandEnv, getStagingDomain } =
+  const { createSstCommandEnv, stagingDomain } =
     await import("@quieter/env/sst");
 
   // SST loads the root dotenv before stage selection, then overrides stage dotenv.
@@ -121,8 +121,7 @@ export const prepareSstArguments = async (input: {
     nativeMode,
     plan: createHash("sha256").update(planBytes).digest("hex"),
     stage,
-    stagingDomain:
-      stage === "staging" ? getStagingDomain(deployInput) : undefined,
+    stagingDomain: stage === "staging" ? stagingDomain : undefined,
   });
   const fingerprintPath = path.join(
     projectRoot,
