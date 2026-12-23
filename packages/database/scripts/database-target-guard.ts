@@ -1,6 +1,7 @@
 import {
   getHostname,
   isExplicitLocalPlanetScaleUrl,
+  isPlanetScaleHostname,
   isPresent,
   LOOPBACK_HOSTS,
 } from "./local-development.ts";
@@ -336,6 +337,11 @@ export const assertStagingRuntimeDatabaseUrl = (
     );
   }
 
+  if (isPlanetScaleHostname(hostname) && url.port !== "6432") {
+    throw new Error(
+      "Staging DATABASE_URL must use the PlanetScale pooler on port 6432."
+    );
+  }
   assertVerifyFullSsl(url, "DATABASE_URL");
 };
 
@@ -345,13 +351,15 @@ export const assertProductionRuntimeDatabaseUrl = (
 ) => {
   const url = parsePostgresUrl(value, "DATABASE_URL");
   const { decoded, raw } = getDatabaseNames(url, "DATABASE_URL");
-  if (
-    raw === STAGING_DATABASE ||
-    decoded === STAGING_DATABASE ||
-    options.hyperdriveDatabase === STAGING_DATABASE
-  ) {
-    throw new Error(
-      `Production runtime DATABASE_URL must not target the ${STAGING_DATABASE} database.`
-    );
+  for (const name of [STAGING_DATABASE, "quieter_dev"]) {
+    if (
+      raw === name ||
+      decoded === name ||
+      options.hyperdriveDatabase === name
+    ) {
+      throw new Error(
+        `Production runtime DATABASE_URL must not target the ${name} database.`
+      );
+    }
   }
 };

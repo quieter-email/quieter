@@ -16,6 +16,7 @@ import {
   hosted,
   hostedZone,
   mailDispatchDomain,
+  sentryEnvironment,
 } from "./stage";
 import type { SecretBindings, SecretResources } from "./types";
 
@@ -33,7 +34,10 @@ export const createMailDispatchWorker = (input: {
     build: cloudflareWorkerBuild,
     compatibility: { date: COMPATIBILITY_DATE, flags: ["nodejs_compat"] },
     domain: mailDispatchDomain,
-    environment: { QUIETER_DEPLOYMENT_ENV: deploymentEnvironment },
+    environment: {
+      QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
+      SENTRY_ENVIRONMENT: sentryEnvironment,
+    },
     handler: "packages/cloudflare/src/mail-dispatch-worker.ts",
     link: [
       input.appDatabase,

@@ -1,4 +1,5 @@
 import { assertStagingRuntimeDatabaseUrl } from "../packages/database/scripts/database-target-guard";
+import { isPlanetScaleHostname } from "../packages/database/scripts/local-development";
 import { production, staging } from "./stage";
 import type { SecretResource } from "./types";
 
@@ -47,7 +48,11 @@ export const createAppDatabase = (
           stagingDatabaseHost: expectedHost,
         });
       }
-      return parsePostgresOrigin(connectionString);
+      const parsed = parsePostgresOrigin(connectionString);
+      // Hyperdrive provides its own pooling. Only direct Lambda clients use PgBouncer.
+      return staging && isPlanetScaleHostname(parsed.host)
+        ? { ...parsed, port: 5432 }
+        : parsed;
     });
 
   return new sst.cloudflare.Hyperdrive("AppDatabaseV2", {

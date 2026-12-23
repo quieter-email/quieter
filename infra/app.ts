@@ -116,6 +116,7 @@ export const createInfrastructure = async (input: {
     },
     [mail.mailBucket, mail.webAwsPermissions],
     {
+      mailSendResources: mail.mailSendResources,
       secretBindings,
       sentrySecret: requireSecretResource(secretResources, "SENTRY_DSN"),
       signingSecret: requireSecretResource(

@@ -171,7 +171,7 @@ export const createMailResources = async (
     });
   }
   const mailOutboundFeedbackTopic = new sst.aws.SnsTopic(
-    "MailOutboundFeedbackTopic"
+    staging ? "Feedback" : "MailOutboundFeedbackTopic"
   );
   const mailOutboundFeedbackTopicPolicy = new aws.sns.TopicPolicy(
     "MailOutboundFeedbackTopicPolicy",
@@ -211,6 +211,9 @@ export const createMailResources = async (
   const mailOutboundFeedbackDeadLetterAlarm = new aws.cloudwatch.MetricAlarm(
     "MailOutboundFeedbackDeadLetterAlarm",
     {
+      ...(staging
+        ? { name: "quieter-staging-MailOutboundFeedbackDeadLetterAlarm" }
+        : {}),
       alarmDescription:
         "Outbound mail feedback could not be processed after retries.",
       comparisonOperator: "GreaterThanThreshold",
@@ -249,29 +252,32 @@ export const createMailResources = async (
       },
       { dependsOn: [mailOutboundFeedbackTopicPolicy] }
     );
-  mailOutboundFeedbackTopic.subscribe("MailOutboundFeedbackProcessor", {
-    environment: {
-      QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
-      SENTRY_ENVIRONMENT: context.sentryEnvironment.SENTRY_ENVIRONMENT,
-      SES_FEEDBACK_TOPIC_ARN: mailOutboundFeedbackTopic.arn,
-    },
-    handler: "packages/aws/src/outbound-feedback.handler",
-    link: [
-      mailOutboundFeedbackDeadLetterQueue,
-      ...getMailDatabaseResources(secretResources),
-    ],
-    retries: 2,
-    timeout: "60 seconds",
-    transform: {
-      eventInvokeConfig(args) {
-        args.destinationConfig = {
-          onFailure: {
-            destination: mailOutboundFeedbackDeadLetterQueue.arn,
-          },
-        };
+  mailOutboundFeedbackTopic.subscribe(
+    staging ? "Handler" : "MailOutboundFeedbackProcessor",
+    {
+      environment: {
+        QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
+        SENTRY_ENVIRONMENT: context.sentryEnvironment.SENTRY_ENVIRONMENT,
+        SES_FEEDBACK_TOPIC_ARN: mailOutboundFeedbackTopic.arn,
       },
-    },
-  });
+      handler: "packages/aws/src/outbound-feedback.handler",
+      link: [
+        mailOutboundFeedbackDeadLetterQueue,
+        ...getMailDatabaseResources(secretResources),
+      ],
+      retries: 2,
+      timeout: "60 seconds",
+      transform: {
+        eventInvokeConfig(args) {
+          args.destinationConfig = {
+            onFailure: {
+              destination: mailOutboundFeedbackDeadLetterQueue.arn,
+            },
+          };
+        },
+      },
+    }
+  );
 
   void mailOutboundFeedbackEventDestination;
   void mailOutboundFeedbackDeadLetterAlarm;
@@ -330,6 +336,7 @@ export const createMailResources = async (
     { dependsOn: receiptQueuePolicies }
   );
   void new aws.cloudwatch.MetricAlarm("MailReceiptDeadLetterAlarm", {
+    ...(staging ? { name: "quieter-staging-MailReceiptDeadLetterAlarm" } : {}),
     alarmDescription:
       "Accepted mail could not be delivered or processed after retries.",
     comparisonOperator: "GreaterThanThreshold",
@@ -343,6 +350,7 @@ export const createMailResources = async (
     treatMissingData: "notBreaching",
   });
   void new aws.cloudwatch.MetricAlarm("MailReceiptBacklogAlarm", {
+    ...(staging ? { name: "quieter-staging-MailReceiptBacklogAlarm" } : {}),
     alarmDescription:
       "Accepted mail has been waiting more than 30 minutes for processing.",
     comparisonOperator: "GreaterThanThreshold",
@@ -423,16 +431,17 @@ export const createMailResources = async (
     timeout: "60 seconds",
     url: true,
   });
+  const mailSendResources = staging
+    ? [
+        ...identityArns,
+        `arn:aws:ses:${region.region}:${callerIdentity.accountId}:configuration-set/${outboundConfigurationSetName}`,
+      ]
+    : ["*"];
   const webAwsPermissions = new sst.Linkable("WebAwsPermissions", {
     include: [
       {
         actions: ["ses:SendEmail", "ses:SendRawEmail"],
-        resources: staging
-          ? [
-              ...identityArns,
-              `arn:aws:ses:${region.region}:${callerIdentity.accountId}:configuration-set/${outboundConfigurationSetName}`,
-            ]
-          : ["*"],
+        resources: mailSendResources,
         type: "aws.permission",
       },
       {
@@ -489,6 +498,7 @@ export const createMailResources = async (
     mailReceiptProcessor,
     mailReceiptRole,
     mailReceiptTopic,
+    mailSendResources,
     webAwsPermissions,
   };
 };
