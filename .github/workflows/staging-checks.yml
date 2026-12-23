@@ -2,7 +2,7 @@ name: Staging checks
 
 on:
   pull_request:
-    branches: ["staging/*"]
+    branches: [main]
 
 permissions:
   contents: read
@@ -22,14 +22,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Identify changes to the batch
+      - name: Identify changes to staging
         id: changes
         run: |
           set -euo pipefail
           git rev-parse --verify HEAD^2 >/dev/null
           BASE="$(git rev-parse HEAD^1)"
-          if ! git diff --quiet origin/main HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts; then
-            echo "::error::Ship deployment helpers through main first, then sync the batch with main."
+          if ! git diff --quiet origin/prod HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts; then
+            echo "::error::Ship deployment helpers through prod first, then merge prod into main."
             exit 1
           fi
           for scope in database cloudflare aws billing; do

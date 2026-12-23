@@ -10,12 +10,11 @@ export type MigrationTarget = "local" | "staging" | "production";
 
 export const APPROVED_REPOSITORY = "quieter-email/quieter";
 export const PRODUCTION_DATABASE = "quieter";
-export const PRODUCTION_REF = "refs/heads/main";
+export const PRODUCTION_REF = "refs/heads/prod";
 export const STAGING_DATABASE = "quieter_staging";
 export const STAGING_WORKFLOW_PATH = ".github/workflows/staging-deploy.yml";
 
-const STAGING_REF_PATTERN =
-  /^refs\/heads\/staging\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
+const STAGING_REF = "refs/heads/main";
 const STAGING_TRUSTED_EVENTS = new Set(["push", "workflow_dispatch"]);
 const POSTGRES_PROTOCOLS = new Set(["postgres:", "postgresql:"]);
 const TARGET_OVERRIDE_QUERY_PARAMS = new Set([
@@ -160,17 +159,9 @@ export const assertDirectMigrationEndpoint = (
   }
 };
 
-export const isStagingMigrationRef = (ref: string | undefined): ref is string =>
-  isPresent(ref) && STAGING_REF_PATTERN.test(ref);
-
 const assertApprovedStagingMigrationJob = (
   environment: Record<string, string | undefined>
 ) => {
-  const ref = environment.GITHUB_REF;
-  const expectedWorkflowRef = isStagingMigrationRef(ref)
-    ? `${APPROVED_REPOSITORY}/${STAGING_WORKFLOW_PATH}@${ref}`
-    : undefined;
-
   const isApproved =
     environment.CI === "true" &&
     environment.GITHUB_ACTIONS === "true" &&
@@ -178,14 +169,15 @@ const assertApprovedStagingMigrationJob = (
     environment.QUIETER_ALLOW_REMOTE_MIGRATIONS === "staging" &&
     environment.QUIETER_DEPLOYMENT_ENV === "staging" &&
     environment.GITHUB_REF_PROTECTED === "true" &&
-    expectedWorkflowRef !== undefined &&
+    environment.GITHUB_REF === STAGING_REF &&
     isPresent(environment.GITHUB_EVENT_NAME) &&
     STAGING_TRUSTED_EVENTS.has(environment.GITHUB_EVENT_NAME) &&
-    environment.GITHUB_WORKFLOW_REF === expectedWorkflowRef;
+    environment.GITHUB_WORKFLOW_REF ===
+      `${APPROVED_REPOSITORY}/${STAGING_WORKFLOW_PATH}@${STAGING_REF}`;
 
   if (!isApproved) {
     throw new Error(
-      "Staging database migrations are restricted to approved GitHub Actions staging deployment jobs on protected staging/<batch> refs."
+      "Staging database migrations are restricted to approved GitHub Actions staging deployment jobs on the protected main branch."
     );
   }
 };

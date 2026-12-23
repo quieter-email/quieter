@@ -91,7 +91,7 @@ export const needsReleaseRefresh = (
   since.setUTCDate(since.getUTCDate() - 31);
   const history = new Map<number, z.infer<typeof workflowRun>>();
   for (const workflow of ["sst-deploy", "web-recovery"]) {
-    const query = `workflows/${workflow}.yml/runs?branch=main&created=%3E%3D${since.toISOString().slice(0, 10)}&exclude_pull_requests=true&per_page=100`;
+    const query = `workflows/${workflow}.yml/runs?branch=prod&created=%3E%3D${since.toISOString().slice(0, 10)}&exclude_pull_requests=true&per_page=100`;
     const listed = readWorkflowRuns(read, query);
     if (!listed) {
       return true;

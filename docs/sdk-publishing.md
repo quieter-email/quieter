@@ -1,19 +1,21 @@
 # SDK publishing
 
-Publish a release tagged `sdk-v<version>` from the current main commit. The tagged commit must contain `sdk-release-request.yml`. That workflow requests publication without checking out code or receiving publishing authority.
+Tag the current `prod` commit as `sdk-v<version>` and publish the GitHub release. The tagged commit must contain `sdk-release-request.yml`. That workflow requests publication without checking out code or receiving publishing authority.
 
-The request's completion starts `sdk-publish.yml` from the default branch. It checks the request's repository, workflow path, release event, successful result, tag name, and commit ancestry before starting the publishing job. It also requires the release SHA to equal the publishing workflow's event SHA. The publishing job checks out that exact commit, validates the package version, runs checks and tests, and publishes with provenance. Artifacts from the request are never used.
+When the request completes, the default branch (`main`) relays the request to **Publish SDK** on `prod`. Only the protected `prod` run can enter the `npm-publish` environment. Check the publishing run, since a successful relay only confirms dispatch.
 
-For manual publication, dispatch Publish SDK on main with the package version. Other dispatch refs are rejected. Historical tags without the request workflow do not automatically publish through this path.
+For manual publication, dispatch **Publish SDK** on `prod` with the package version.
 
-Releases older than the publishing workflow's main revision fail before publishing authority is granted. npm generates its provenance source digest from `GITHUB_SHA`, and the signing certificate binds that same workflow event revision. Checking out an older ancestor would misidentify the package source. Overriding the variable only changes the statement, not the certificate, and is not a supported correction. See [npm's provenance generator](https://github.com/npm/cli/blob/latest/workspaces/libnpmpublish/lib/provenance.js) and [server-side verification contract](https://github.com/npm/provenance#server-side-provenance-verification-and-proof).
+```bash
+gh workflow run sdk-publish.yml --ref prod -f version=1.2.3
+```
 
-Tag the current main commit and publish before main advances. If main advances before the publishing workflow starts, that release request is rejected. Releasing an older commit would require a separate workflow and external trust design that binds its actual source revision while retaining protected workflow authority. This path does not support that operation.
+Replace `1.2.3` with the exact version in `packages/sdk/package.json`. If `prod` advances before the release request can publish, check the tag and release revision again. npm generates its provenance source digest from `GITHUB_SHA`, and the signing certificate binds that same event revision. Checking out an older ancestor would misidentify the package source. See [npm's provenance generator](https://github.com/npm/cli/blob/latest/workspaces/libnpmpublish/lib/provenance.js) and [server-side verification contract](https://github.com/npm/provenance#server-side-provenance-verification-and-proof).
 
 ## Required external protections
 
-Restrict the `npm-publish` environment to the `main` branch, with no tag rules. The default-branch relay allows this restriction while retaining automatic tagged releases. Keep main protected and require reviewed changes to its workflows. The npm trusted publisher must require this repository, `sdk-publish.yml`, and `npm-publish` environment. A publisher that accepts workflows without that environment can bypass the environment's branch restriction.
+Restrict the `npm-publish` environment to the `prod` branch, with no tag rules. Require reviewed workflow changes. The npm trusted publisher must require this repository, `sdk-publish.yml` and the `npm-publish` environment. A publisher that accepts workflows without that environment can bypass the branch restriction.
 
-Keep the Production environment restricted to protected branches for the managed mail backfill, or narrow it to main. Retain the AWS trust restriction to the intended production deployment identity. Source guards cannot prevent a writer from editing a workflow on another branch; these external controls are part of the security boundary.
+Restrict the Production environment to `prod` for the managed mail backfill. Retain the AWS trust restriction to the intended production deployment identity. A writer can edit a workflow on another branch, so the external controls must enforce deployment access.
 
 The publishing job builds and packs the workspace SDK with Vite+ so the tarball contains registry-compatible dependency ranges. It installs the tarball outside the workspace before publishing the same bytes with npm provenance. Confirm the registry's `latest` dist-tag resolves to the new version and install that version in a clean consumer before restoring any public installation callouts.

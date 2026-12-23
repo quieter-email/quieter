@@ -22,11 +22,13 @@ const backfill = parseDocument(
 
 describe("privileged workflow trust", () => {
   test.each([
-    ["workflow_dispatch", "refs/heads/main", true, true],
+    ["workflow_dispatch", "refs/heads/prod", true, true],
+    ["workflow_dispatch", "refs/heads/main", false, false],
     ["workflow_dispatch", "refs/heads/feature", false, false],
-    ["workflow_dispatch", "refs/tags/main", false, false],
+    ["workflow_dispatch", "refs/tags/prod", false, false],
     ["release", "refs/tags/sdk-v1.0.0", false, false],
-    ["workflow_run", "refs/heads/main", false, true],
+    ["workflow_run", "refs/heads/main", false, false],
+    ["workflow_run", "refs/heads/prod", false, false],
     ["workflow_run", "refs/heads/feature", false, false],
   ])("authorizes event %s at %s", (eventName, ref, allowBackfill, allowSdk) => {
     for (const [document, job, expected] of [
@@ -72,6 +74,8 @@ describe("privileged workflow trust", () => {
         `(async () => { ${script} })()`,
         {
           context: {
+            eventName: "workflow_dispatch",
+            payload: { inputs: { version: "1.0.0" } },
             repo: { owner: "owner", repo: "repo" },
             sha: "immutable-event-sha",
           },
@@ -90,8 +94,72 @@ describe("privileged workflow trust", () => {
       expect(compareCommits).toHaveBeenCalledWith(
         expect.objectContaining({
           base: "immutable-event-sha",
-          head: "main",
+          head: "prod",
         })
+      );
+    }
+  );
+
+  test.each([
+    ["refs/heads/main", "success", "owner/repo", "sdk-v1.0.0", true],
+    ["refs/heads/main", "failure", "owner/repo", "sdk-v1.0.0", false],
+    ["refs/heads/main", "success", "fork/repo", "sdk-v1.0.0", false],
+    ["refs/heads/main", "success", "owner/repo", "prod", false],
+    ["refs/heads/prod", "success", "owner/repo", "sdk-v1.0.0", false],
+  ])(
+    "relays SDK requests from %s with %s on %s at %s only to prod",
+    async (ref, conclusion, repository, branch, allowed) => {
+      const condition: unknown = sdk.getIn(["jobs", "relay", "if"]);
+      const script: unknown = sdk.getIn([
+        "jobs",
+        "relay",
+        "steps",
+        0,
+        "with",
+        "script",
+      ]);
+      if (typeof condition !== "string" || typeof script !== "string") {
+        throw new TypeError("Missing SDK release relay.");
+      }
+      const payload = {
+        workflow_run: {
+          conclusion,
+          event: "release",
+          head_branch: branch,
+          head_repository: { full_name: repository },
+          id: 42,
+          path: ".github/workflows/sdk-release-request.yml",
+        },
+      };
+      const dispatch = vi
+        .fn<(request: unknown) => Promise<void>>()
+        .mockResolvedValue();
+      const repo = { owner: "owner", repo: "repo" };
+      const enabled: unknown = runInNewContext(condition, {
+        github: { event: payload, event_name: "workflow_run", ref },
+      });
+      if (enabled === true) {
+        const execution: unknown = runInNewContext(
+          `(async () => { ${script} })()`,
+          {
+            context: { payload, repo },
+            github: { rest: { actions: { createWorkflowDispatch: dispatch } } },
+          }
+        );
+        await Promise.resolve(execution).catch((error: unknown) => {
+          if (allowed || !String(error).includes("authorized")) {
+            throw error;
+          }
+        });
+      }
+      const request = {
+        ...repo,
+        inputs: { request_run_id: "42", version: "1.0.0" },
+        ref: "prod",
+        workflow_id: "sdk-publish.yml",
+      };
+      expect(structuredClone(dispatch.mock.calls)).toStrictEqual(
+        allowed ? [[request]] : []
       );
     }
   );
@@ -180,8 +248,8 @@ describe("privileged workflow trust", () => {
         `(async () => { ${script} })()`,
         {
           context: {
-            eventName: "workflow_run",
-            payload: { workflow_run: { id: 42 } },
+            eventName: "workflow_dispatch",
+            payload: { inputs: { request_run_id: "42", version: "1.0.0" } },
             repo: { owner: "owner", repo: "repo" },
             sha: "release-sha",
           },
@@ -198,11 +266,14 @@ describe("privileged workflow trust", () => {
       expect(Object.fromEntries(outputs)).toStrictEqual(
         allowed ? { sha: "release-sha", tag: branch } : {}
       );
+      expect(getWorkflowRun).toHaveBeenCalledWith(
+        expect.objectContaining({ run_id: 42 })
+      );
       expect(compareCommits).toHaveBeenCalledTimes(allowed ? 1 : 0);
     }
   );
 
-  test("rejects an older main ancestor before granting publishing outputs", async () => {
+  test("rejects an older prod ancestor before granting publishing outputs", async () => {
     const script: unknown = sdk.getIn([
       "jobs",
       "authorize",
@@ -219,10 +290,10 @@ describe("privileged workflow trust", () => {
       `(async () => { ${script} })()`,
       {
         context: {
-          eventName: "workflow_run",
-          payload: { workflow_run: { id: 42 } },
+          eventName: "workflow_dispatch",
+          payload: { inputs: { request_run_id: "42", version: "1.0.0" } },
           repo: { owner: "owner", repo: "repo" },
-          sha: "newer-main-sha",
+          sha: "newer-prod-sha",
         },
         core: {
           info: vi.fn<(message: string) => void>(),

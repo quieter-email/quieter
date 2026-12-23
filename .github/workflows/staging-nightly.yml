@@ -10,20 +10,17 @@ permissions:
 
 jobs:
   dispatch:
-    if: github.repository == 'quieter-email/quieter' && vars.QUIETER_STAGING_BRANCH != ''
+    if: github.repository == 'quieter-email/quieter' && github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - name: Run the existing full suite on the protected staging batch
+      - name: Run the existing full suite on the protected staging branch
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        env:
-          ACTIVE_BATCH: ${{ vars.QUIETER_STAGING_BRANCH }}
         with:
           script: |
-            const branch = process.env.ACTIVE_BATCH;
-            if (!/^staging\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(branch)) throw new Error('Invalid staging batch.');
+            const branch = 'main';
             const { data } = await github.rest.repos.getBranch({ ...context.repo, branch });
-            if (!data.protected || data.name !== branch) throw new Error('The active batch must be protected.');
+            if (!data.protected || data.name !== branch) throw new Error('The staging branch must be protected.');
             await github.rest.actions.createWorkflowDispatch({
               ...context.repo, workflow_id: 'ci-main.yml', ref: branch
             });

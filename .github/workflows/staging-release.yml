@@ -2,10 +2,10 @@ name: Verify staging release
 
 on:
   pull_request:
-    branches: [main]
+    branches: [prod]
   merge_group:
     types: [checks_requested]
-    branches: [main]
+    branches: [prod]
 
 permissions:
   contents: read
@@ -18,34 +18,35 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - name: Check the release tree against the tested batch
+      - name: Check the release tree against the tested staging build
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        env:
-          ACTIVE_BATCH: ${{ vars.QUIETER_STAGING_BRANCH }}
         with:
           script: |
             const repo = context.repo;
             let pr = context.payload.pull_request;
             if (context.eventName === 'merge_group') {
-              // main currently limits each merge group to one PR.
-              const match = /^refs\/heads\/gh-readonly-queue\/main\/pr-(\d+)-/.exec(context.payload.merge_group.head_ref);
+              // prod currently limits each merge group to one PR.
+              const match = /^refs\/heads\/gh-readonly-queue\/prod\/pr-(\d+)-/.exec(context.payload.merge_group.head_ref);
               if (!match) throw new Error('Unrecognized merge group. Check the queue configuration.');
               ({ data: pr } = await github.rest.pulls.get({ ...repo, pull_number: Number(match[1]) }));
             }
-            if (!pr.head.ref.startsWith('staging/')) {
-              core.info('Direct PR to main. Full main checks still apply.');
+            if (pr.head.ref !== 'main' && !pr.head.ref.startsWith('staging/')) {
+              core.info('Direct PR to prod. Full prod checks still apply.');
               return;
             }
             const { ref, sha } = pr.head;
             const fullName = repo.owner + '/' + repo.repo;
-            if (pr.head.repo?.full_name !== fullName || ref !== process.env.ACTIVE_BATCH ||
-                !/^staging\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(ref)) {
-              throw new Error('Only the active staging branch can be promoted.');
+            if (pr.head.repo?.full_name !== fullName || ref !== 'main' || pr.base.ref !== 'prod') {
+              throw new Error('Only this repository’s main branch can be promoted.');
+            }
+            const { data: staging } = await github.rest.repos.getBranch({ ...repo, branch: ref });
+            if (!staging.protected || staging.commit.sha !== sha) {
+              throw new Error('Only the current protected main revision can be promoted.');
             }
             const commit = async commit_sha => (await github.rest.git.getCommit({ ...repo, commit_sha })).data;
             const [head, candidate] = await Promise.all([commit(sha), commit(context.sha)]);
             if (head.tree.sha !== candidate.tree.sha) {
-              throw new Error('The merged tree differs from staging. Rebuild and retest the batch on current main.');
+              throw new Error('The merged tree differs from staging. Merge prod into main and retest staging.');
             }
             const { data } = await github.rest.actions.listWorkflowRuns({
               ...repo, workflow_id: 'staging-deploy.yml', branch: ref, head_sha: sha, per_page: 1

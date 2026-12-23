@@ -23,7 +23,7 @@ concurrency:
 jobs:
   recover:
     name: Recover verified personal Actions
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/prod'
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 10

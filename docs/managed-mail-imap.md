@@ -51,7 +51,7 @@ Enable access, create an app password, and connect a client over TLS. Check fold
 
 ## Hosted rollout
 
-`IMAP_HOST` gates the hosted SST stack in `infra/imap.ts`. Set it to a DNS hostname without a port in the protected GitHub Actions `production` environment alongside `IMAP_ACCESS_PAUSED`. `.github/workflows/sst-deploy.yml` passes both variables to SST on every `main` deploy so later commits keep the configured gateway and pause state instead of removing ECS resources or clearing a pause.
+`IMAP_HOST` gates the hosted SST stack in `infra/imap.ts`. Set it to a DNS hostname without a port in the protected GitHub Actions `production` environment alongside `IMAP_ACCESS_PAUSED`. `.github/workflows/sst-deploy.yml` passes both variables to SST on every `prod` deploy so later commits keep the configured gateway and pause state instead of removing ECS resources or clearing a pause.
 
 The hosted gateway runs two fixed ECS Fargate tasks (`min: 2`, `max: 2`, `0.5 vCPU`, and `1 GB` or 1024 MiB of memory each) behind a TCP Network Load Balancer that forwards port 993 to container port 1993 and preserves client IPs. The tasks terminate TLS. Each container sets `GOMEMLIMIT=768MiB`, reserving 256 MiB for Go soft-limit overshoot during 10 MiB MIME or `APPEND` bursts and container runtime overhead. Each replica caps concurrent work at 128 connections (256 across the fleet), 16 connections per source IP, 3 MIME transfers, 3 uploads, and 32 backend HTTP requests, including two slots reserved for session revocation. Keep task count and sizing fixed until live ECS memory, CPU, rejection, and mail service metrics show a measured bottleneck. [NLB listener configuration](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-listeners.html).
 
@@ -62,10 +62,10 @@ Roll out hosted IMAP in this order:
 1. Apply the additive schema tables before installing the UID projection trigger in the protected migration workflow. The trigger retains folder identity once a mailbox has been initialized, even while access is disabled. Install the session retention migration with the maintenance worker that handles `imap-session-retention`. Expirations schedule a wake independently of rate-limit cleanup.
 2. Set `ImapGatewayToken`, `ImapCredentialSecret`, `ImapTlsCertificate`, and `ImapTlsPrivateKey` in the protected SST stage.
 3. Set `IMAP_ACCESS_PAUSED=true` and `IMAP_HOST=<hostname>` in the protected GitHub Actions `production` environment variables.
-4. Run a manual `workflow_dispatch` of `.github/workflows/sst-deploy.yml` on `main` with `execute_personal_action_cutover=false` and `refresh_state=auto`:
+4. Run a manual `workflow_dispatch` of `.github/workflows/sst-deploy.yml` on `prod` with `execute_personal_action_cutover=false` and `refresh_state=auto`:
 
    ```sh
-   gh workflow run sst-deploy.yml --ref main -f execute_personal_action_cutover=false -f refresh_state=auto
+   gh workflow run sst-deploy.yml --ref prod -f execute_personal_action_cutover=false -f refresh_state=auto
    ```
 
    Changing environment variables or SST secrets does not trigger a `push` event. In native web mode (`QUIETER_NATIVE_WEB=true`), only `workflow_dispatch` passes `force-web` to `scripts/native-web-release.ts plan` so the live Cloudflare Worker publishes with the updated `IMAP_HOST`, `IMAP_ACCESS_PAUSED`, and secret bindings. This run deploys the web service with IMAP paused, creates the ECS service, load balancer, and Cloudflare CNAME, waits for steady ECS tasks, promotes the web Worker, and runs `scripts/check-imap-tls.ts` against `IMAP_HOST:993` to verify TLS 1.2 or newer, certificate trust, an `* OK` greeting, and `IMAP4rev1` capability.
@@ -80,7 +80,7 @@ SST embeds linked `ImapTlsCertificate`, `ImapTlsPrivateKey`, and `ImapGatewayTok
 
 Because `sst deploy` updates ECS before the workflow promotes the new web Worker, pause IMAP (`IMAP_ACCESS_PAUSED=true`) during a planned `ImapGatewayToken` rotation or expect brief authentication rejections during the handoff window. Rotating `ImapCredentialSecret` invalidates stored HMAC verifiers for existing app passwords and active IMAP sessions, so users must create new app passwords afterward.
 
-To halt IMAP access during an incident without changing mailbox settings, the UID index, or ECS resources, set `IMAP_ACCESS_PAUSED=true` in the protected `production` environment variables and run the manual `workflow_dispatch` command above. An emergency pause still requires the main deployment to publish the updated web Worker. Because the workflow runs the post-deploy IMAP TLS check after promoting the web Worker, a failing TLS probe cannot block or undo a published pause. Do not remove `IMAP_HOST` just to pause access, because removing `IMAP_HOST` removes the hosted ECS, NLB, and DNS resources from SST state or fails against production resource protection.
+To halt IMAP access during an incident without changing mailbox settings, the UID index, or ECS resources, set `IMAP_ACCESS_PAUSED=true` in the protected `production` environment variables and run the manual `workflow_dispatch` command above. An emergency pause still requires a production deployment to publish the updated web Worker. Because the workflow runs the post-deploy IMAP TLS check after promoting the web Worker, a failing TLS probe cannot block or undo a published pause. Do not remove `IMAP_HOST` just to pause access, because removing `IMAP_HOST` removes the hosted ECS, NLB, and DNS resources from SST state or fails against production resource protection.
 
 Pause IMAP before using **Recover Web Release** to restore a web Worker build that predates IMAP grant-revocation hooks, or ship a forward fix instead. An earlier web release without those hooks can change mailbox grants without revoking active app passwords or sessions. The database tables and `managed_imap_entry_sync` trigger are forward-only and remain compatible with older web releases that write `managedMailMessage` rows.
 

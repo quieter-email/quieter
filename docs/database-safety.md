@@ -41,8 +41,8 @@ The second query must return `false`.
 
 ## Required Platform Controls
 
-- Keep production and development in separate logical databases with cross-database `CONNECT` revoked.
+- Keep production, staging and development in separate logical databases with cross-database `CONNECT` revoked.
 - Keep automatic PlanetScale backups enabled and periodically test restoration.
 - Restrict network access when the deployment topology supports stable source addresses.
-- Keep GitHub `main` protected and production deployments manually approved.
+- Protect both GitHub branches. Restrict staging deployments to `main` and production deployments to `prod`. Obtain explicit approval before deploying production migrations.
 - Never bypass the repository migration guards. A remote URL in `.env.local` must target only `quieter_dev` on the exact host pinned by `QUIETER_LOCAL_PLANETSCALE_HOST`.
