@@ -9,8 +9,9 @@ runs:
       with:
         version-file: pnpm-workspace.yaml
         node-version-file: .node-version
-        cache: true
-        cache-toolchain: true
+        # GitHub falls back to caches from the default branch (staging).
+        cache: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
+        cache-toolchain: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
         run-install: false
 
     - name: Install dependencies
