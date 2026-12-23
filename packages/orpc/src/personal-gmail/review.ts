@@ -1,5 +1,6 @@
 import { actionSpecificationSchema } from "@quieter/ai/action-specification";
 import { db } from "@quieter/database/client";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import {
   mailboxAgentRevision,
   mailboxPersonalAgentSetting,
@@ -16,18 +17,21 @@ import { labelsMailOperations } from "../mail/labels";
 import { getEffectiveMailboxAutomationPreference } from "../mailbox/preference-values";
 import { unsupportedPersonalTool } from "./admission";
 
+type ReviewRequest = {
+  buildId: string | null;
+  expectedEpoch: number;
+  requestId: string;
+};
+type ReviewScope = {
+  mailboxId: string;
+  request: ReviewRequest;
+  userId: string;
+};
+
 const readLabelRules = async (
   context: MailRequestContext,
   mailboxId: string
 ) => {
-  if (
-    !(await getEffectiveMailboxAutomationPreference(
-      mailboxId,
-      "autoLabelEnabled"
-    ))
-  ) {
-    return [];
-  }
   const labels = await labelsMailOperations.listLabels({
     context,
     input: { mailboxId },
@@ -51,10 +55,10 @@ const readLabelRules = async (
     .toSorted((a, b) => a.id.localeCompare(b.id));
 };
 
-const readAccounts = async (userId: string) => {
+const readAccounts = async (userId: string, database: DatabaseExecutor) => {
   const [accounts, { connectors }] = await Promise.all([
-    getAgentAccounts(userId),
-    listConnectors(userId),
+    getAgentAccounts(userId, database),
+    listConnectors(userId, database),
   ]);
   const connected = new Set(
     connectors.flatMap((connector) =>
@@ -79,12 +83,12 @@ const readAccounts = async (userId: string) => {
   );
 };
 
-export const reviewPersonalGmail = async (
-  context: MailRequestContext,
-  mailboxId: string,
-  request: { buildId: string | null; expectedEpoch: number; requestId: string }
+// Reads only the database, so a switch can repeat it inside its transaction.
+const buildReview = async (
+  { mailboxId, request, userId }: ReviewScope,
+  labelRules: Awaited<ReturnType<typeof readLabelRules>>,
+  database: DatabaseExecutor
 ) => {
-  const { userId } = context;
   const revision = {
     id: mailboxAgentRevision.id,
     specification: mailboxAgentRevision.specification,
@@ -106,20 +110,25 @@ export const reviewPersonalGmail = async (
       eq(mailboxAgentRevision.createdByUserId, userId),
       eq(mailboxAgentRevision.id, setting.activeRevisionId)
     );
-  const [labels, quick, reviewed] = await Promise.all([
-    readLabelRules(context, mailboxId),
-    db
+  const [labelsEnabled, quick, reviewed] = await Promise.all([
+    getEffectiveMailboxAutomationPreference(
+      mailboxId,
+      "autoLabelEnabled",
+      database
+    ),
+    database
       .select({ ...revision, title: mailboxQuickAction.title })
       .from(mailboxQuickAction)
       .leftJoin(mailboxAgentRevision, active(mailboxQuickAction))
       .where(enabled(mailboxQuickAction))
       .orderBy(mailboxQuickAction.id),
-    db
+    database
       .select(revision)
       .from(mailboxPersonalAgentSetting)
       .leftJoin(mailboxAgentRevision, active(mailboxPersonalAgentSetting))
       .where(enabled(mailboxPersonalAgentSetting)),
   ]);
+  const labels = labelsEnabled ? labelRules : [];
   const rules = [...quick, ...reviewed.map((row) => ({ ...row, title: null }))];
   const problems: string[] = [];
   for (const label of labels) {
@@ -152,7 +161,7 @@ export const reviewPersonalGmail = async (
     return { connections: [...connections], name };
   });
   const accounts = summaries.some(({ connections }) => connections.length > 0)
-    ? await readAccounts(userId)
+    ? await readAccounts(userId, database)
     : null;
   const actions = summaries.map(({ connections, name }) => {
     const names = connections.flatMap((id) => {
@@ -178,4 +187,40 @@ export const reviewPersonalGmail = async (
     labels: labels.map(({ name }) => name),
     problems,
   };
+};
+
+export const reviewPersonalGmail = async (
+  context: MailRequestContext,
+  mailboxId: string,
+  request: ReviewRequest
+) => {
+  const labelRules = (await getEffectiveMailboxAutomationPreference(
+    mailboxId,
+    "autoLabelEnabled"
+  ))
+    ? await readLabelRules(context, mailboxId)
+    : [];
+  return await buildReview(
+    { mailboxId, request, userId: context.userId },
+    labelRules,
+    db
+  );
+};
+
+export const verifyPersonalGmailReview = async (
+  context: MailRequestContext,
+  mailboxId: string,
+  request: ReviewRequest,
+  digest: string | undefined
+) => {
+  const labelRules = await readLabelRules(context, mailboxId);
+  const matches = async (database: DatabaseExecutor) => {
+    const review = await buildReview(
+      { mailboxId, request, userId: context.userId },
+      labelRules,
+      database
+    );
+    return review.problems.length === 0 && review.digest === digest;
+  };
+  return (await matches(db)) ? matches : null;
 };

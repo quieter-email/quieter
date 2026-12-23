@@ -11,11 +11,19 @@ import { requireServerEnv, serverEnv } from "@quieter/env/server";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { unreviewedReceipt } from "./blockers";
+import { abandonedSubmission, unreviewedReceipt } from "./blockers";
 import {
   getPersonalGmailRecoveryStatus,
   recoverPersonalGmailToProduction,
 } from "./ownership";
+
+const reviewableReceipt = (kind: "action" | "compose") =>
+  kind === "action"
+    ? eq(mailboxAgentEffect.status, "uncertain")
+    : sql`${gmailComposeOperation.operationKey} not like 'lock:%' and (
+        ${gmailComposeOperation.status} = 'unknown'
+        or (${abandonedSubmission})
+      )`;
 
 const [operation, version, interrupted, confirmed, outcome] =
   process.argv.slice(2);
@@ -61,18 +69,22 @@ if (operation === "inspect") {
     const table =
       kind === "action" ? mailboxAgentEffect : gmailComposeOperation;
     const rows = await db
-      .select({ id: table.id, updatedAt: table.updatedAt })
+      .select({
+        id: table.id,
+        status: table.status,
+        updatedAt: table.updatedAt,
+      })
       .from(table)
       .where(
         and(
           eq(table.mailboxId, owner.mailboxId),
-          sql`${table.status} = ${kind === "action" ? "uncertain" : "unknown"}`,
+          reviewableReceipt(kind),
           unreviewedReceipt(kind)
         )
       );
     for (const row of rows) {
       process.stdout.write(
-        `Review ${kind}/${row.id}/${row.updatedAt.getTime()}\n`
+        `Review ${kind}/${row.id}/${row.updatedAt.getTime()} (${row.status})\n`
       );
     }
   }
@@ -117,19 +129,33 @@ if (operation === "inspect") {
       throw new Error("The mailbox version changed.");
     }
     const [record] = await tx
-      .select({ id: table.id, updatedAt: table.updatedAt })
+      .select({
+        id: table.id,
+        status: table.status,
+        updatedAt: table.updatedAt,
+      })
       .from(table)
       .where(
         and(
           eq(table.id, id),
           eq(table.mailboxId, owner.mailboxId),
           eq(table.updatedAt, new Date(revision)),
-          sql`${table.status} = ${kind === "action" ? "uncertain" : "unknown"}`
+          reviewableReceipt(kind),
+          unreviewedReceipt(kind)
         )
       )
       .for("update");
     if (!record?.id) {
       throw new Error("Receipt changed or no longer needs review.");
+    }
+    if (
+      record.status === "submitting" &&
+      state.target === null &&
+      state.owner !== "production"
+    ) {
+      throw new Error(
+        "Pause the mailbox before reconciling an interrupted submission."
+      );
     }
     await tx.insert(personalGmailReconciliation).values({
       kind,

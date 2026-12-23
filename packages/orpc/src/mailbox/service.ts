@@ -1579,6 +1579,17 @@ export const disconnectGmailMailbox = async (input: {
   userId: string;
 }) => {
   await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
+    );
+    await pausePersonalAgentConnections(
+      {
+        connectionIds: [input.mailboxId],
+        disconnectMailboxId: input.mailboxId,
+        userId: input.userId,
+      },
+      tx
+    );
     if (
       serverEnv.QUIETER_DEPLOYMENT_ENV === "production" &&
       (await blocksPersonalGmailRemoval(tx, input))
@@ -1588,13 +1599,6 @@ export const disconnectGmailMailbox = async (input: {
           "Return this mailbox to production and wait for pending work to finish before disconnecting.",
       });
     }
-    await tx.execute(
-      sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
-    );
-    await pausePersonalAgentConnections(
-      { connectionIds: [input.mailboxId], userId: input.userId },
-      tx
-    );
     const [deletedMailbox] = await tx
       .delete(mailbox)
       .where(

@@ -181,8 +181,8 @@ export class ReminderNotificationService {
     const authorize = async () =>
       await (activeSession ??= this.options.getSession());
     for (const event of events) {
-      const result = await this.show(event, authorize);
-      if (result !== "shown" && result !== "duplicate") {
+      const result = await this.showEvent(event, authorize);
+      if (result !== "shown" && result !== "duplicate" && result !== "stale") {
         return false;
       }
     }
@@ -193,6 +193,14 @@ export class ReminderNotificationService {
     event: ReminderNotificationEvent,
     authorize = this.options.getSession
   ): Promise<ShowResult> {
+    const result = await this.showEvent(event, authorize);
+    return result === "stale" ? "inactive" : result;
+  }
+
+  private async showEvent(
+    event: ReminderNotificationEvent,
+    authorize: () => Promise<NotificationSession | null>
+  ): Promise<ShowResult | "stale"> {
     const status = this.getStatus();
     if (status !== "enabled") {
       return status;
@@ -232,15 +240,16 @@ export class ReminderNotificationService {
       mailboxId: event.mailboxId,
       reminderId: event.reminderId,
     });
+    if (generation !== this.generation || !reminder) {
+      return "inactive";
+    }
     if (
-      generation !== this.generation ||
-      !reminder ||
       reminder.status !== "active" ||
       reminder.firedAt === null ||
       reminder.scheduleVersion !== event.scheduleVersion ||
       Date.parse(reminder.dueAt) > Date.now()
     ) {
-      return "inactive";
+      return "stale";
     }
     if (this.delivered.has(key)) {
       return "duplicate";

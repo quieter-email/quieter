@@ -115,6 +115,7 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
         try {
           let cursor: string | undefined;
           let checkpoint: string | undefined;
+          let delivered = true;
           // Keep a short overlap for reminders that commit out of order.
           const firedSince = new Date(
             Math.max(0, (reminderWatermarks.get(mailboxId) ?? 0) - 60_000)
@@ -146,13 +147,20 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
               });
             }
             if (events.length > 0 && !(await native.showBatch(events))) {
-              return;
+              delivered = false;
+              break;
             }
             if (disposed) {
               return;
             }
             cursor = page.nextCursor ?? undefined;
           } while (cursor !== undefined);
+          if (!delivered) {
+            if (disposed || (await native.getStatus()) !== "enabled") {
+              return;
+            }
+            continue;
+          }
           if (checkpoint !== undefined) {
             reminderWatermarks.set(mailboxId, Date.parse(checkpoint));
           }

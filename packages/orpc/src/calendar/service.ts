@@ -16,6 +16,7 @@ import type {
   calendarUpdateColorInputSchema,
 } from "@quieter/calendar";
 import { db } from "@quieter/database/client";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import {
   connectorCredential,
   gmailCredential,
@@ -146,7 +147,8 @@ const readCalendarFailure = (error: unknown): never => {
 };
 
 export const listCalendarAccountsForUser = async (
-  input: UserRequest
+  input: UserRequest,
+  database: DatabaseExecutor = db
 ): Promise<{
   accounts: CalendarAccount[];
   googleConfigured: boolean;
@@ -155,7 +157,7 @@ export const listCalendarAccountsForUser = async (
 }> => {
   input.signal?.throwIfAborted();
   const [mailboxes, legacyAccounts, microsoftAccounts] = await Promise.all([
-    db
+    database
       .select({
         displayName: mailbox.displayName,
         emailAddress: mailbox.emailAddress,
@@ -172,7 +174,7 @@ export const listCalendarAccountsForUser = async (
           eq(mailbox.provider, "gmail")
         )
       ),
-    db
+    database
       .select({
         accountEmail: connectorCredential.accountEmail,
         displayName: connectorCredential.displayName,
@@ -186,7 +188,7 @@ export const listCalendarAccountsForUser = async (
           eq(connectorCredential.provider, "google_calendar")
         )
       ),
-    db
+    database
       .select({
         accountEmail: connectorCredential.accountEmail,
         displayName: connectorCredential.displayName,

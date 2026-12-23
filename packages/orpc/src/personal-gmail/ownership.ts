@@ -44,6 +44,11 @@ type Switch = OwnerRequest & {
   requestId: string;
   buildId: string | null;
 };
+// Resolves to a check the activating transaction repeats, or null when the
+// current configuration differs from the one the owner reviewed.
+type VerifyReview = () => Promise<
+  ((tx: DatabaseExecutor) => Promise<boolean>) | null
+>;
 
 const admitted = new AsyncLocalStorage<
   | {
@@ -70,7 +75,8 @@ const denied = () =>
 const readConfiguredAccount = async (
   tx: DatabaseExecutor,
   mailboxId: string,
-  userId?: string
+  userId?: string,
+  { requireConnected = true } = {}
 ) => {
   const configured = subject();
   if (!configured) {
@@ -80,6 +86,7 @@ const readConfiguredAccount = async (
     .select({
       googleSubject: gmailCredential.googleSubject,
       ownerUserId: mailbox.ownerUserId,
+      status: mailbox.status,
     })
     .from(gmailCredential)
     .innerJoin(mailbox, eq(mailbox.id, gmailCredential.mailboxId))
@@ -88,7 +95,7 @@ const readConfiguredAccount = async (
         eq(gmailCredential.mailboxId, mailboxId),
         eq(gmailCredential.googleSubject, configured),
         eq(mailbox.provider, "gmail"),
-        eq(mailbox.status, "connected"),
+        requireConnected ? eq(mailbox.status, "connected") : undefined,
         userId === undefined ? undefined : eq(mailbox.ownerUserId, userId)
       )
     );
@@ -117,7 +124,7 @@ const lockAccount = async (
   tx: DatabaseTransaction,
   mailboxId: string,
   userId: string,
-  { requirePlatformAdmin = true } = {}
+  { requireConnected = true, requirePlatformAdmin = true } = {}
 ) => {
   const [credential] = await tx
     .select({ id: gmailCredential.mailboxId })
@@ -130,7 +137,7 @@ const lockAccount = async (
   }
   const account = requirePlatformAdmin
     ? await eligible(tx, mailboxId, userId, { lock: true })
-    : await readConfiguredAccount(tx, mailboxId, userId);
+    : await readConfiguredAccount(tx, mailboxId, userId, { requireConnected });
   if (!account) {
     throw new ORPCError("FORBIDDEN");
   }
@@ -250,17 +257,16 @@ const blockingWork = async (tx: DatabaseExecutor, mailboxId: string) => {
 
 const readPersonalGmailStatus = async (
   { mailboxId, userId }: OwnerRequest,
-  {
-    includeBlockers = true,
-    requirePlatformAdmin = true,
-  }: { includeBlockers?: boolean; requirePlatformAdmin?: boolean } = {}
+  { includeBlockers = true, recovery = false } = {}
 ) => {
-  const account = await readConfiguredAccount(db, mailboxId, userId);
+  const account = await readConfiguredAccount(db, mailboxId, userId, {
+    requireConnected: !recovery,
+  });
   if (!account?.ownerUserId) {
     return null;
   }
   const hasAccess = await hasPlatformOperationsAccess(account.ownerUserId);
-  if (requirePlatformAdmin && !hasAccess) {
+  if (!recovery && !hasAccess) {
     return null;
   }
   const row = await readPersonalGmailOwnership(db, mailboxId);
@@ -268,6 +274,9 @@ const readPersonalGmailStatus = async (
   let phase: "active" | "switching" | "attention" = "active";
   if (row?.target) {
     phase = blockers.length > 0 ? "attention" : "switching";
+  } else if (row?.owner === "staging" && account.status !== "connected") {
+    phase = "attention";
+    blockers.push("Gmail needs to be reconnected. Return to production.");
   } else if (row !== null && routeFor(row, hasAccess).kind === "paused") {
     phase = "attention";
     blockers.push(
@@ -290,17 +299,10 @@ const readPersonalGmailStatus = async (
 export const getPersonalGmailStatus = async (
   owner: OwnerRequest,
   { includeBlockers = true } = {}
-) =>
-  await readPersonalGmailStatus(owner, {
-    includeBlockers,
-    requirePlatformAdmin: true,
-  });
+) => await readPersonalGmailStatus(owner, { includeBlockers });
 
 export const getPersonalGmailRecoveryStatus = async (owner: OwnerRequest) =>
-  await readPersonalGmailStatus(owner, {
-    includeBlockers: true,
-    requirePlatformAdmin: false,
-  });
+  await readPersonalGmailStatus(owner, { recovery: true });
 
 const verifyCandidate = async (input: Switch) => {
   if (!(await eligible(db, input.mailboxId, input.userId))) {
@@ -339,26 +341,59 @@ const verifyCandidate = async (input: Switch) => {
   }
 };
 
+// Abandon a pause for staging and invalidate the review that requested it.
+const cancelStagingSwitch = async (
+  tx: DatabaseTransaction,
+  { mailboxId, expectedEpoch, requestId }: Switch
+) => {
+  await tx
+    .update(personalGmailOwnership)
+    .set({
+      epoch: expectedEpoch + 1,
+      target: null,
+      targetBuildId: null,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        ownershipKey(mailboxId),
+        eq(personalGmailOwnership.epoch, expectedEpoch),
+        eq(personalGmailOwnership.requestId, requestId),
+        eq(personalGmailOwnership.owner, "production"),
+        eq(personalGmailOwnership.target, "staging")
+      )
+    );
+};
+const reviewChanged = () =>
+  new ORPCError("CONFLICT", {
+    message:
+      "Mailbox settings could not be verified. Review them again before switching.",
+  });
+
 const runPersonalGmailSwitch = async (
   input: Switch,
-  verifyReview: (() => Promise<boolean>) | undefined,
-  { requirePlatformAdmin }: { requirePlatformAdmin: boolean }
+  verifyReview: VerifyReview | undefined,
+  { recovery }: { recovery: boolean }
 ) => {
+  // Recovery only returns to production, so it needs neither a working Gmail
+  // grant nor the owner's operations access. The subject must still match.
+  const access = {
+    requireConnected: !recovery,
+    requirePlatformAdmin: !recovery,
+  };
   const { mailboxId, userId, target, expectedEpoch, requestId, buildId } =
     input;
-  if (requirePlatformAdmin && !(await hasPlatformOperationsAccess(userId))) {
+  if (!recovery && !(await hasPlatformOperationsAccess(userId))) {
     throw new ORPCError("FORBIDDEN");
   }
   if (target === "staging") {
-    if (!requirePlatformAdmin) {
+    if (recovery) {
       throw new ORPCError("FORBIDDEN");
     }
     await verifyCandidate(input);
   }
   const paused = await db.transaction(async (tx) => {
-    const account = await lockAccount(tx, mailboxId, userId, {
-      requirePlatformAdmin,
-    });
+    const account = await lockAccount(tx, mailboxId, userId, access);
     const row = await lockOwner(tx, mailboxId, account.googleSubject);
     if (
       row.requestId === requestId &&
@@ -409,7 +444,11 @@ const runPersonalGmailSwitch = async (
       throw denied();
     }
     if (row.target === null) {
-      const blockers = await readPersonalGmailBlockers(mailboxId, tx);
+      // An abandoned submission can enter a protected pause so an operator can
+      // reconcile it. Activation below still requires the exact reviewed receipt.
+      const blockers = await readPersonalGmailBlockers(mailboxId, tx, {
+        enteringRecovery: recovery,
+      });
       if (blockers.length > 0) {
         throw denied();
       }
@@ -421,14 +460,13 @@ const runPersonalGmailSwitch = async (
     return true;
   });
   if (!paused) {
-    const status = await readPersonalGmailStatus(input, {
-      requirePlatformAdmin,
-    });
-    if (requirePlatformAdmin && !status) {
+    const status = await readPersonalGmailStatus(input, { recovery });
+    if (!recovery && !status) {
       throw new ORPCError("FORBIDDEN");
     }
     return status;
   }
+  let matchesReview: Awaited<ReturnType<VerifyReview>> = null;
   if (target === "staging") {
     // No configuration edits can start while paused. Wait for older edits
     // to finish before comparing the rules and grants the owner reviewed.
@@ -443,40 +481,20 @@ const runPersonalGmailSwitch = async (
     if (!(await hasPlatformOperationsAccess(userId))) {
       throw new ORPCError("FORBIDDEN");
     }
-    if ((await verifyReview?.().catch(() => false)) !== true) {
+    matchesReview = (await verifyReview?.().catch(() => null)) ?? null;
+    if (matchesReview === null) {
       await db.transaction(async (tx) => {
         if (!(await hasPlatformOperationsAccess(userId, tx, { lock: true }))) {
           throw new ORPCError("FORBIDDEN");
         }
-        await tx
-          .update(personalGmailOwnership)
-          .set({
-            epoch: expectedEpoch + 1,
-            target: null,
-            targetBuildId: null,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              ownershipKey(mailboxId),
-              eq(personalGmailOwnership.epoch, expectedEpoch),
-              eq(personalGmailOwnership.requestId, requestId),
-              eq(personalGmailOwnership.owner, "production"),
-              eq(personalGmailOwnership.target, "staging")
-            )
-          );
+        await cancelStagingSwitch(tx, input);
       });
-      throw new ORPCError("CONFLICT", {
-        message:
-          "Mailbox settings could not be verified. Review them again before switching.",
-      });
+      throw reviewChanged();
     }
   }
   // Commit the pause before checking for operations that ran outside a DB transaction.
-  await db.transaction(async (tx) => {
-    const account = await lockAccount(tx, mailboxId, userId, {
-      requirePlatformAdmin,
-    });
+  const activation = await db.transaction(async (tx) => {
+    const account = await lockAccount(tx, mailboxId, userId, access);
     const row = await lockOwner(tx, mailboxId, account.googleSubject);
     if (row.requestId !== requestId) {
       if (
@@ -486,10 +504,10 @@ const runPersonalGmailSwitch = async (
       ) {
         throw denied();
       }
-      return;
+      return "settled";
     }
     if (row.target === null) {
-      return;
+      return "settled";
     }
     if (
       row.target !== target ||
@@ -501,7 +519,14 @@ const runPersonalGmailSwitch = async (
     }
     const blockers = await blockingWork(tx, mailboxId);
     if (blockers.length > 0) {
-      return;
+      return "settled";
+    }
+    // Disconnecting an account skips the pause so access is always revoked
+    // immediately. It and every Action edit take the mailbox lock held here, so
+    // each lands before this check or after activation.
+    if (target === "staging" && (await matchesReview?.(tx)) !== true) {
+      await cancelStagingSwitch(tx, input);
+      return "review-changed";
     }
     await tx
       .update(personalGmailOwnership)
@@ -514,7 +539,7 @@ const runPersonalGmailSwitch = async (
         updatedAt: new Date(),
       })
       .where(ownershipKey(mailboxId));
-    await enqueueMailDispatch(tx, {
+    const queued = await enqueueMailDispatch(tx, {
       kind: "gmail",
       mailboxId,
       tasks: [
@@ -527,9 +552,19 @@ const runPersonalGmailSwitch = async (
         "reminders",
       ],
     });
+    if (!queued) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Mail processing is paused. Restore dispatch before finishing the switch.",
+      });
+    }
+    return "settled";
   });
-  const status = await readPersonalGmailStatus(input, { requirePlatformAdmin });
-  if (requirePlatformAdmin && !status) {
+  if (activation === "review-changed") {
+    throw reviewChanged();
+  }
+  const status = await readPersonalGmailStatus(input, { recovery });
+  if (!recovery && !status) {
     throw new ORPCError("FORBIDDEN");
   }
   return status;
@@ -537,11 +572,8 @@ const runPersonalGmailSwitch = async (
 
 export const switchPersonalGmail = async (
   input: Switch,
-  verifyReview?: () => Promise<boolean>
-) =>
-  await runPersonalGmailSwitch(input, verifyReview, {
-    requirePlatformAdmin: true,
-  });
+  verifyReview?: VerifyReview
+) => await runPersonalGmailSwitch(input, verifyReview, { recovery: false });
 
 export const recoverPersonalGmailToProduction = async (
   input: Omit<Switch, "buildId" | "target">
@@ -549,7 +581,7 @@ export const recoverPersonalGmailToProduction = async (
   await runPersonalGmailSwitch(
     { ...input, buildId: null, target: "production" },
     undefined,
-    { requirePlatformAdmin: false }
+    { recovery: true }
   );
 
 export const withPersonalGmailOperation = async <T>(

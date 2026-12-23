@@ -40,6 +40,10 @@ import {
   BOOTSTRAP_LEASE_MS,
 } from "../mailbox/automation-timing";
 
+export const abandonedSubmission = sql`${gmailComposeOperation.status} = 'submitting'
+  and ${gmailComposeOperation.operationKey} not like 'lock:%'
+  and ${gmailComposeOperation.updatedAt} < timezone('UTC', now()) - interval '1 hour'`;
+
 export const unreviewedReceipt = (kind: "action" | "compose") => {
   const receipt =
     kind === "action" ? mailboxAgentEffect : gmailComposeOperation;
@@ -59,7 +63,8 @@ const reason = (message: string, ...conditions: SQL[]) => {
 
 export const readPersonalGmailBlockers = async (
   mailboxId: string,
-  executor: Pick<typeof db, "select"> = db
+  executor: Pick<typeof db, "select"> = db,
+  { enteringRecovery = false } = {}
 ): Promise<string[]> => {
   const has = (table: PgTable & { mailboxId: AnyPgColumn }, condition: SQL) =>
     sql`exists (
@@ -143,11 +148,13 @@ export const readPersonalGmailBlockers = async (
         has(
           gmailComposeOperation,
           sql`
-          (${gmailComposeOperation.status} = 'unknown' and ${unreviewedReceipt("compose")})
-          or (${gmailComposeOperation.status} = 'submitting' and (
-            ${gmailComposeOperation.operationKey} not like 'lock:%'
-            or ${gmailComposeOperation.updatedAt} >= now() - interval '2 minutes'
-          ))
+          (${gmailComposeOperation.status} in ('unknown', 'submitting')
+            and ${gmailComposeOperation.operationKey} not like 'lock:%'
+            and ${unreviewedReceipt("compose")}
+            and not (${enteringRecovery} and ${abandonedSubmission}))
+          or (${gmailComposeOperation.status} = 'submitting'
+            and ${gmailComposeOperation.operationKey} like 'lock:%'
+            and ${gmailComposeOperation.updatedAt} >= timezone('UTC', now()) - interval '2 minutes')
         `
         )
       ),

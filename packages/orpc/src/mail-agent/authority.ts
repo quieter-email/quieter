@@ -13,7 +13,11 @@ import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { assertAgentMailboxAccess } from "./access";
 
 export const pausePersonalAgentConnections = async (
-  input: { connectionIds: string[]; userId: string },
+  input: {
+    connectionIds: string[];
+    userId: string;
+    disconnectMailboxId?: string;
+  },
   database: Pick<typeof db, "select" | "update">
 ) => {
   if (!input.connectionIds.length) {
@@ -27,20 +31,26 @@ export const pausePersonalAgentConnections = async (
     .select({ mailboxId: mailboxPersonalAgentSetting.mailboxId })
     .from(mailboxPersonalAgentSetting)
     .where(eq(mailboxPersonalAgentSetting.userId, input.userId));
-  if (!settings.length && !quickSettings.length) {
+  // Disconnect and connector revocation must acquire the same mailbox locks
+  // in the same order, including a mailbox that has no Actions of its own.
+  const lockIds = [...settings, ...quickSettings].map(
+    (setting) => setting.mailboxId
+  );
+  if (input.disconnectMailboxId) {
+    lockIds.push(input.disconnectMailboxId);
+  }
+  if (!lockIds.length) {
     return;
   }
   await database
     .select({ id: mailbox.id })
     .from(mailbox)
-    .where(
-      inArray(
-        mailbox.id,
-        [...settings, ...quickSettings].map((setting) => setting.mailboxId)
-      )
-    )
+    .where(inArray(mailbox.id, lockIds))
     .orderBy(asc(mailbox.id))
     .for("update");
+  if (!settings.length && !quickSettings.length) {
+    return;
+  }
   const quick = await database
     .select({
       id: mailboxQuickAction.id,

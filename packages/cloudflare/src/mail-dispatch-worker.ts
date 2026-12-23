@@ -37,7 +37,9 @@ const dispatchEvent = async (
   switch (event.kind) {
     case "gmail": {
       if (env.GmailProcessingWorker === undefined) {
-        break;
+        throw new Error(
+          "Cannot deliver a Gmail wake without the processing Worker."
+        );
       }
       const outcome = await sendGmailProcessingJob(env, {
         dueAt: event.dueAt,

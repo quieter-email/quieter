@@ -14,6 +14,24 @@ export type MailboxAutomationScope = {
   provider?: PersistedMailboxProvider;
 };
 
+export const productionOwnedMailboxFilter = (mailboxId: AnyPgColumn) =>
+  serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
+    ? notExists(
+        db
+          .select({ id: personalGmailOwnership.mailboxId })
+          .from(personalGmailOwnership)
+          .where(
+            and(
+              eq(personalGmailOwnership.mailboxId, mailboxId),
+              or(
+                ne(personalGmailOwnership.owner, "production"),
+                isNotNull(personalGmailOwnership.target)
+              )
+            )
+          )
+      )
+    : undefined;
+
 const outsidePersonalGmail = (mailboxId: AnyPgColumn) => {
   const subject = serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT?.trim();
   return and(
@@ -31,20 +49,7 @@ const outsidePersonalGmail = (mailboxId: AnyPgColumn) => {
             )
         )
       : undefined,
-    notExists(
-      db
-        .select({ id: personalGmailOwnership.mailboxId })
-        .from(personalGmailOwnership)
-        .where(
-          and(
-            eq(personalGmailOwnership.mailboxId, mailboxId),
-            or(
-              ne(personalGmailOwnership.owner, "production"),
-              isNotNull(personalGmailOwnership.target)
-            )
-          )
-        )
-    )
+    productionOwnedMailboxFilter(mailboxId)
   );
 };
 

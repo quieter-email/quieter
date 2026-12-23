@@ -1,4 +1,5 @@
 import { db } from "@quieter/database/client";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import {
   mailbox,
   mailboxAutomationSettings,
@@ -82,9 +83,10 @@ export const effectiveMailboxPreference = (key: MailboxPreferenceKey) =>
 
 export const getEffectiveMailboxAutomationPreference = async (
   mailboxId: string,
-  key: MailboxAutomationPreferenceKey
+  key: MailboxAutomationPreferenceKey,
+  database: DatabaseExecutor = db
 ) => {
-  const [settings] = await db
+  const [settings] = await database
     .select({ enabled: effectiveMailboxPreference(key) })
     .from(mailbox)
     .leftJoin(

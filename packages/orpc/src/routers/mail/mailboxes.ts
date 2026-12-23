@@ -54,7 +54,10 @@ import {
   getPersonalGmailStatus,
   switchPersonalGmail,
 } from "../../personal-gmail/ownership";
-import { reviewPersonalGmail } from "../../personal-gmail/review";
+import {
+  reviewPersonalGmail,
+  verifyPersonalGmailReview,
+} from "../../personal-gmail/review";
 import { attachMailboxPictures } from "../../sender-pictures";
 import {
   browserSessionProcedure,
@@ -497,14 +500,17 @@ export const mailboxProcedures = {
       }
       return await switchPersonalGmail(
         { ...request, userId: context.userId },
-        async () => {
-          const review = await reviewPersonalGmail(context, request.mailboxId, {
-            buildId: request.buildId,
-            expectedEpoch: request.expectedEpoch,
-            requestId: request.requestId,
-          });
-          return review.problems.length === 0 && review.digest === reviewDigest;
-        }
+        async () =>
+          await verifyPersonalGmailReview(
+            context,
+            request.mailboxId,
+            {
+              buildId: request.buildId,
+              expectedEpoch: request.expectedEpoch,
+              requestId: request.requestId,
+            },
+            reviewDigest
+          )
       );
     }),
   updateGmailMailboxDisplayName: protectedProcedure
