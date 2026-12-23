@@ -47,7 +47,7 @@ Set runtime credentials in the staging SST secret store using the [secret catalo
 | SST secret | Value |
 | --- | --- |
 | `QuieterStagingDatabaseHost` | Staging database hostname |
-| `QuieterStagingGmailSubjects` | Comma-separated verified subjects of dedicated test accounts |
+| `QuieterStagingGmailSubjects` | Set an explicit empty value to block every Gmail connection during bootstrap. To enable test mailboxes, list their verified numeric Google subjects separated by commas. |
 | `QuieterPersonalGmailSubject` | Excluded personal Gmail subject. Keep it out of the test list. |
 | `QuieterStagingRecipients` | Comma-separated approved test addresses |
 | `QuieterStagingConnectorAccounts` | Optional approved `provider:providerAccountId` entries |
