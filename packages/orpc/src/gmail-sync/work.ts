@@ -7,6 +7,7 @@ import {
   mailboxAutomationSettings,
   mcpEventSubscription,
   organizationMailboxPreferences,
+  personalGmailOwnership,
 } from "@quieter/database/schema";
 import {
   GmailBackgroundQuotaDeferredError,
@@ -14,12 +15,13 @@ import {
   listLabels,
   isGmailRateLimitedError,
 } from "@quieter/gmail";
-import { and, eq, exists, gt } from "drizzle-orm";
+import { and, eq, exists, gt, sql } from "drizzle-orm";
 
 import { loadAiAgentMemoryCandidates, loadAiConfiguration } from "../ai-memory";
 import { getMailboxMemoryActor } from "../ai-memory-capture";
-import { syncGmailLabels } from "../gmail-labels";
+import { gmailAutoLabelRules, syncGmailLabels } from "../gmail-labels";
 import { runAuthorizedGmailMailbox } from "../gmail-mailbox-access";
+import { agentDigest } from "../mail-agent/catalog";
 import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
 import {
   effectiveMailboxPreference,
@@ -97,6 +99,7 @@ export const createGmailAutomationRuntime = (input: {
   accessToken: string;
   mailboxId: string;
   organizationId: string | null;
+  reviewedLabelDigests: string[] | null;
   userId: string;
 }): MailAutomationRuntime => {
   let context: Promise<AutoLabelContext> | undefined;
@@ -109,18 +112,13 @@ export const createGmailAutomationRuntime = (input: {
           input.mailboxId,
           async (signal) => await listLabels(input.accessToken, signal)
         );
-        const candidates = labels
-          .filter(
-            (label) =>
-              label.type === "user" && label.autoLabel?.enabled !== false
-          )
-          .map((label) => ({
-            autoLabel: label.autoLabel,
-            description: label.description,
-            id: label.id,
-            inclusionCriteria: label.inclusionCriteria,
-            name: label.name,
-          }));
+        const approved =
+          input.reviewedLabelDigests === null
+            ? null
+            : new Set(input.reviewedLabelDigests);
+        const candidates = gmailAutoLabelRules(labels).filter(
+          (rule) => approved === null || approved.has(agentDigest(rule))
+        );
         return {
           availableLabelIds: new Set(candidates.map((label) => label.id)),
           getMemoryCandidates: async () => {
@@ -137,9 +135,10 @@ export const createGmailAutomationRuntime = (input: {
             })();
             return await memory;
           },
-          historyLabels: labels
-            .filter((label) => label.type === "user")
-            .map(({ id, name }) => ({ id, name })),
+          historyLabels: (approved === null
+            ? labels.filter((label) => label.type === "user")
+            : candidates
+          ).map(({ id, name }) => ({ id, name })),
           labels: candidates,
           model: loadAiConfiguration().autoLabelModel,
         };
@@ -291,6 +290,12 @@ export const processNextGmailMessageWork = async (input: {
           ),
           settings: {
             autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
+            reviewedLabelDigests: sql<string[] | null>`(
+              select coalesce(${personalGmailOwnership.reviewedAutomation}->'labelRuleDigests', '[]'::jsonb)
+              from ${personalGmailOwnership}
+              where ${personalGmailOwnership.mailboxId} = ${mailbox.id}
+                and ${personalGmailOwnership.owner} = 'staging'
+            )`,
           },
         })
         .from(mailbox)
@@ -363,6 +368,7 @@ export const processNextGmailMessageWork = async (input: {
                   accessToken,
                   mailboxId: work.mailboxId,
                   organizationId,
+                  reviewedLabelDigests: account.settings.reviewedLabelDigests,
                   userId,
                 }),
                 extractCodes: !criticalComplete,

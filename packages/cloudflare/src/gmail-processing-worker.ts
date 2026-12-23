@@ -1,4 +1,5 @@
 import { withRequestDatabaseClient } from "@quieter/database/client";
+import { personalGmailReadinessResponse } from "@quieter/orpc/personal-gmail/candidate";
 
 import { readBoundedJson } from "./bounded-json";
 import { executeGmailMailboxDispatch } from "./gmail-mailbox-executor";
@@ -67,6 +68,12 @@ const acceptGmailJob = async (job: GmailJob, env: Env) => {
 export default withSentryReporting({
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url);
+    if (request.method === "HEAD" && request.url === GMAIL_PROCESSING_URL) {
+      return await personalGmailReadinessResponse(
+        env,
+        request.headers.get("x-quieter-build")
+      );
+    }
     if (
       request.method !== "POST" ||
       url.pathname !== new URL(GMAIL_PROCESSING_URL).pathname ||

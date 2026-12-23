@@ -76,6 +76,7 @@ import {
   listOrganizationApiMailDeliveryStatuses,
   listOrganizationApiMailMessages,
 } from "../organization-api-mail";
+import { withMailboxReadEffects } from "../personal-gmail/admission";
 import { loadDraftMetadata } from "../reminders/draft-state";
 import { attachScheduledSendMetadata } from "../scheduled-send/sent-metadata";
 import {
@@ -161,7 +162,12 @@ const listLaterMessages = async (input: {
             input.context,
             input.mailboxId,
             async (accessToken, signal) =>
-              await getGmailConversationListRows(accessToken, threadIds, signal)
+              await getGmailConversationListRows(
+                accessToken,
+                threadIds,
+                signal
+              ),
+            { kind: "read" }
           );
     const messages = await attachMailSnoozeStates({
       mailboxId: input.mailboxId,
@@ -371,7 +377,8 @@ const replayGmailMailbox = async ({
           ),
         signal,
         startHistoryId,
-      })
+      }),
+    { kind: "read" }
   );
   return {
     ...delta,
@@ -439,7 +446,8 @@ export const queriesMailOperations = {
       context,
       input.mailboxId,
       async (accessToken, signal) =>
-        await getGmailAttachmentFile(accessToken, input, signal)
+        await getGmailAttachmentFile(accessToken, input, signal),
+      { kind: "read" }
     );
   },
   getDraft: async ({
@@ -510,16 +518,20 @@ export const queriesMailOperations = {
             return recipients;
           },
         });
-        await captureMailboxDraftMemory({
-          draft: {
-            ...parsed,
-            bodyHtml: bodyHtml ?? parsed.bodyHtml,
-            bodyText: bodyText ?? parsed.bodyText,
-          },
-          draftId: draft.id,
-          mailboxId: input.mailboxId,
-          userId: context.userId,
-        });
+        await withMailboxReadEffects(
+          input.mailboxId,
+          async () =>
+            await captureMailboxDraftMemory({
+              draft: {
+                ...parsed,
+                bodyHtml: bodyHtml ?? parsed.bodyHtml,
+                bodyText: bodyText ?? parsed.bodyText,
+              },
+              draftId: draft.id,
+              mailboxId: input.mailboxId,
+              userId: context.userId,
+            })
+        );
         return {
           ...parsed,
           attachments: parsed.attachments.map((asset) => ({
@@ -554,7 +566,8 @@ export const queriesMailOperations = {
               ? parsed.replyContext
               : null,
         };
-      }
+      },
+      { kind: "read" }
     );
   },
   getInlineAttachments: async ({
@@ -617,7 +630,8 @@ export const queriesMailOperations = {
           files.push(...batch.flat());
         }
         return files;
-      }
+      },
+      { kind: "read" }
     );
   },
   getMessageDelivery: async ({
@@ -664,10 +678,12 @@ export const queriesMailOperations = {
       mailboxId: input.mailboxId,
       userId: context.userId,
     });
-    await queueMailboxMessageMemory({
-      mailboxId: input.mailboxId,
-      messageIds: [input.messageId],
-      userId: context.userId,
+    await withMailboxReadEffects(input.mailboxId, async () => {
+      await queueMailboxMessageMemory({
+        mailboxId: input.mailboxId,
+        messageIds: [input.messageId],
+        userId: context.userId,
+      });
     });
     if (selectedMailbox.provider === "managed") {
       return await getManagedMessageInspector({
@@ -680,7 +696,8 @@ export const queriesMailOperations = {
       context,
       input.mailboxId,
       async (accessToken, signal) =>
-        await getMessageInspector(accessToken, input.messageId, signal)
+        await getMessageInspector(accessToken, input.messageId, signal),
+      { kind: "read" }
     );
   },
   getThread: async ({
@@ -722,7 +739,8 @@ export const queriesMailOperations = {
                   : (snapshot) => {
                       snapshots.push(snapshot);
                     }
-              )
+              ),
+            { kind: "read" }
           ).catch((error: unknown) => {
             if (
               (isGmailServiceError(error) && error.status === 404) ||
@@ -754,58 +772,65 @@ export const queriesMailOperations = {
       try {
         await withRequestDatabaseClient(
           async () => {
-            const failures: unknown[] = [];
-            for (const snapshot of snapshots) {
-              try {
-                await writeGmailCapturedMessage({
-                  mailboxId: input.mailboxId,
-                  snapshot,
-                  source: "on_demand",
-                });
-              } catch (error) {
-                failures.push(error);
-              }
-            }
-            const messagesToLearn =
-              reader?.kind === "assistant"
-                ? thread.messages.slice(-reader.messageLimit)
-                : thread.messages;
-            const memoryMessages =
-              reader?.kind === "management" ? [] : messagesToLearn;
-            for (let offset = 0; offset < memoryMessages.length; offset += 4) {
-              const outcomes = await Promise.allSettled(
-                memoryMessages.slice(offset, offset + 4).map(
-                  async (message) =>
-                    await captureMailboxMessageMemory({
-                      actorUserId: context.userId,
-                      mailboxId: input.mailboxId,
-                      message,
-                      source: reader?.kind === "assistant" ? "ai_read" : "open",
-                    })
-                )
-              );
-              for (const outcome of outcomes) {
-                if (outcome.status === "rejected") {
-                  failures.push(outcome.reason);
+            await withMailboxReadEffects(input.mailboxId, async () => {
+              const failures: unknown[] = [];
+              for (const snapshot of snapshots) {
+                try {
+                  await writeGmailCapturedMessage({
+                    mailboxId: input.mailboxId,
+                    snapshot,
+                    source: "on_demand",
+                  });
+                } catch (error) {
+                  failures.push(error);
                 }
               }
-            }
-            if (
-              reader === undefined &&
-              selectedMailbox.provider !== "managed"
-            ) {
-              try {
-                await processPendingMailImportance({
-                  limit: 4,
-                  mailboxId: input.mailboxId,
-                });
-              } catch (error) {
-                failures.push(error);
+              const messagesToLearn =
+                reader?.kind === "assistant"
+                  ? thread.messages.slice(-reader.messageLimit)
+                  : thread.messages;
+              const memoryMessages =
+                reader?.kind === "management" ? [] : messagesToLearn;
+              for (
+                let offset = 0;
+                offset < memoryMessages.length;
+                offset += 4
+              ) {
+                const outcomes = await Promise.allSettled(
+                  memoryMessages.slice(offset, offset + 4).map(
+                    async (message) =>
+                      await captureMailboxMessageMemory({
+                        actorUserId: context.userId,
+                        mailboxId: input.mailboxId,
+                        message,
+                        source:
+                          reader?.kind === "assistant" ? "ai_read" : "open",
+                      })
+                  )
+                );
+                for (const outcome of outcomes) {
+                  if (outcome.status === "rejected") {
+                    failures.push(outcome.reason);
+                  }
+                }
               }
-            }
-            if (failures.length > 0) {
-              throw new AggregateError(failures, "Thread capture failed.");
-            }
+              if (
+                reader === undefined &&
+                selectedMailbox.provider !== "managed"
+              ) {
+                try {
+                  await processPendingMailImportance({
+                    limit: 4,
+                    mailboxId: input.mailboxId,
+                  });
+                } catch (error) {
+                  failures.push(error);
+                }
+              }
+              if (failures.length > 0) {
+                throw new AggregateError(failures, "Thread capture failed.");
+              }
+            });
           },
           { independent: context.scheduleBackgroundTask !== undefined }
         );
@@ -881,7 +906,8 @@ export const queriesMailOperations = {
                 await getGmailThreadListRows(accessToken, threadIds, {
                   preferredAnchorIds,
                   signal,
-                })
+                }),
+              { kind: "read" }
             ),
             context.resHeaders
           );
@@ -920,7 +946,8 @@ export const queriesMailOperations = {
               ...input,
               mailbox: category,
               signal,
-            })
+            }),
+          { kind: "read" }
         );
         if (category !== "done") {
           return page;
@@ -1111,7 +1138,8 @@ export const queriesMailOperations = {
         const labels = await callGmail(
           context,
           input.mailboxId,
-          async (accessToken, signal) => await listLabels(accessToken, signal)
+          async (accessToken, signal) => await listLabels(accessToken, signal),
+          { kind: "read" }
         );
         const labelIdsByName = new Map(
           labels.map((label) => [label.name.toLocaleLowerCase(), label.id])
@@ -1176,7 +1204,8 @@ export const queriesMailOperations = {
                 pageToken: currentPageToken,
                 query: input.query?.trim() || undefined,
                 signal,
-              })
+              }),
+        { kind: "read" }
       );
       const messages = await projectSnoozableGmailRows({
         category,
@@ -1298,7 +1327,8 @@ export const queriesMailOperations = {
           mailbox: input.category,
           signal,
           startHistoryId: token?.groups?.provider ?? input.startHistoryId,
-        })
+        }),
+      { kind: "read" }
     );
     return {
       ...delta,

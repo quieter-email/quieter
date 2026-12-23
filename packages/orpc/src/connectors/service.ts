@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { actionSpecificationSchema } from "@quieter/ai/action-specification";
 import { db } from "@quieter/database/client";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import {
   connectorCredential,
   connectorOAuthState,
@@ -110,9 +111,10 @@ const assertConnectorConfigured = (provider: ConnectorProvider) => {
 };
 
 export const listConnectors = async (
-  userId: string
+  userId: string,
+  database: DatabaseExecutor = db
 ): Promise<{ connectors: ConnectorListItem[] }> => {
-  const credentials = await db
+  const credentials = await database
     .select({
       accountEmail: connectorCredential.accountEmail,
       createdAt: connectorCredential.createdAt,

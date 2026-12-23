@@ -55,6 +55,10 @@ import {
   removeExpiredMcpEvents,
 } from "@quieter/orpc/mcp-events/delivery";
 import {
+  tryMailboxMaintenance,
+  withPersonalGmailCandidate,
+} from "@quieter/orpc/personal-gmail/candidate";
+import {
   processReminderJobs,
   reportPendingReminderUsage,
   reportPendingReminderSuggestionUsage,
@@ -161,6 +165,30 @@ export const runMailMaintenance = async (
   const mailboxLanes = serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
   const scope = mailboxLanes ? managed : {};
   const local = serverEnv.QUIETER_DEPLOYMENT_ENV === "local";
+  const runMailbox = async (
+    mailboxId: string,
+    run: () => Promise<{ nextWakeAt: number | null; cursor?: string | null }>
+  ) => {
+    const result = await withPersonalGmailCandidate(
+      env,
+      async () => await tryMailboxMaintenance(mailboxId, run)
+    );
+    if (result !== null) {
+      return result;
+    }
+    const nextWakeAt = Date.now() + 60_000;
+    if (task === "bootstrap-memory" || task === "bootstrap-importance") {
+      // A paused account must not hold up the remaining bootstrap page.
+      await wakeMaintenance(env, {
+        dueAt: nextWakeAt,
+        scopeKey: mailboxId,
+        task:
+          task === "bootstrap-memory" ? "memory-enroll" : "importance-backfill",
+      });
+      return { cursor: mailboxId, nextWakeAt: Date.now() };
+    }
+    return { nextWakeAt };
+  };
   let commandReceiptWake: number | null = null;
   switch (task) {
     case "bulk-mail-jobs": {
@@ -241,8 +269,10 @@ export const runMailMaintenance = async (
         : { nextWakeAt: null };
     }
     case "memory-enroll": {
-      await seedMissingMailMemoryBootstrap({ mailboxId: scopeKey });
-      return { nextWakeAt: null };
+      return await runMailbox(scopeKey, async () => {
+        await seedMissingMailMemoryBootstrap({ mailboxId: scopeKey });
+        return { nextWakeAt: null };
+      });
     }
     case "bootstrap-managed-search": {
       const nextCursor = await backfillManagedSearchProjection(cursor);
@@ -261,18 +291,20 @@ export const runMailMaintenance = async (
       if (box === undefined) {
         return { nextWakeAt: null };
       }
-      if (task === "bootstrap-memory") {
-        await seedMissingMailMemoryBootstrap({ mailboxId: box.id });
-      } else {
-        const created = await backfillMissingMailImportanceWork({
-          limit: 12,
-          mailboxId: box.id,
-        });
-        if (created > 0) {
-          return { nextWakeAt: Date.now() };
+      return await runMailbox(box.id, async () => {
+        if (task === "bootstrap-memory") {
+          await seedMissingMailMemoryBootstrap({ mailboxId: box.id });
+        } else {
+          const created = await backfillMissingMailImportanceWork({
+            limit: 12,
+            mailboxId: box.id,
+          });
+          if (created > 0) {
+            return { nextWakeAt: Date.now() };
+          }
         }
-      }
-      return { cursor: box.id, nextWakeAt: Date.now() };
+        return { cursor: box.id, nextWakeAt: Date.now() };
+      });
     }
     case "billing-recovery": {
       if (local) {
@@ -416,10 +448,14 @@ export const runMailMaintenance = async (
       };
     }
     case "importance-backfill": {
-      return await resumeMailboxImportance({
-        mailboxId: scopeKey,
-        mailboxLanes,
-      });
+      return await runMailbox(
+        scopeKey,
+        async () =>
+          await resumeMailboxImportance({
+            mailboxId: scopeKey,
+            mailboxLanes,
+          })
+      );
     }
     case "importance-usage": {
       await reportPendingMailImportanceUsage();
@@ -467,8 +503,10 @@ export const runMailMaintenance = async (
         return { nextWakeAt: null };
       }
       if (scopeKey !== "global") {
-        await enrollMailboxSearch({ mailboxId: scopeKey });
-        return { nextWakeAt: null };
+        return await runMailbox(scopeKey, async () => {
+          await enrollMailboxSearch({ mailboxId: scopeKey });
+          return { nextWakeAt: null };
+        });
       }
       const nextCursor = await enrollMailboxSearchPage(cursor);
       return {
@@ -482,7 +520,7 @@ export const runMailMaintenance = async (
       if (serverEnv.GMAIL_BODY_STORAGE_ENABLED !== true) {
         return { nextWakeAt: null };
       }
-      await backfillGmailCapturedBodies();
+      await withPersonalGmailCandidate(env, backfillGmailCapturedBodies);
       break;
     }
     default: {

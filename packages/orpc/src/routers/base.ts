@@ -8,6 +8,7 @@ import { z } from "zod";
 import { getRequestHeaders } from "../context";
 import type { OrpcContext } from "../context";
 import { orpcErrorMap } from "../errors";
+import { withProductionMailboxOperation } from "../personal-gmail/admission";
 
 export { mailCategorySchema as mailboxCategorySchema } from "@quieter/mail/data-plane";
 
@@ -55,12 +56,79 @@ export const setupProcedure = base.use(async ({ context, errors, next }) => {
   });
 });
 
+const independentMailboxProcedures = new Set([
+  // The response producer holds its own admission until stream cleanup settles.
+  "chat.reply",
+  "chat.list",
+  "chat.get",
+  "mail.personalGmailStatus",
+  "mail.switchPersonalGmail",
+  "mail.personalInboxCompose",
+  "mail.personalInboxList",
+  "mail.personalInboxThread",
+  "mail.personalInboxModify",
+  // Disconnect locks ownership in the transaction deleting the credential.
+  "mail.disconnectMailbox",
+  "mail.getAttachment",
+  "mail.getComposeDelivery",
+  "mail.getComposeSendStatus",
+  "mail.getDraft",
+  "mail.getGmailMailboxPreferences",
+  "mail.getHeldSend",
+  "mail.getInlineAttachments",
+  "mail.getLabelOrganization",
+  "mail.getMailCaptureStatus",
+  "mail.getMailboxVerificationCodeExtraction",
+  "mail.getMessageDelivery",
+  "mail.getMessageInspector",
+  "mail.getThread",
+  "mail.listConversationRows",
+  "mail.listGmailThreadUsefulDetails",
+  "mail.listGmailUsefulDetails",
+  "mail.listLabelSuggestions",
+  "mail.listLabels",
+  "mail.listMailboxRowIds",
+  "mail.listMessageDeliveryStatuses",
+  "mail.listRecipientSuggestions",
+  "mail.listThreads",
+  "mail.listVerificationCodes",
+  "mail.pullMailboxChanges",
+  "mail.syncMailbox",
+  "mailAgent.get",
+  "mailAgent.history",
+  "mailAgent.list",
+  "mailAgent.threadResults",
+  "reminders.preferences",
+  "reminders.dueSummary",
+  "reminders.list",
+  "scheduledSends.count",
+  "scheduledSends.getByOperation",
+  "scheduledSends.list",
+  "scheduledSends.preview",
+  "search.status",
+]);
+
 export const protectedProcedure = setupProcedure.use(
-  async ({ context, errors, next }) => {
+  async ({ context, errors, next, path }, input) => {
     if (!context.onboardingComplete) {
       throw errors.FORBIDDEN({
         message: "Finish setting up your account first.",
       });
+    }
+    const name = path.join(".");
+    if (
+      input !== null &&
+      typeof input === "object" &&
+      "mailboxId" in input &&
+      typeof input.mailboxId === "string" &&
+      !independentMailboxProcedures.has(name)
+    ) {
+      return await withProductionMailboxOperation(
+        input.mailboxId.trim(),
+        async () => await next(),
+        context.userId,
+        name
+      );
     }
     return await next();
   }

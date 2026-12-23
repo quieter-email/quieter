@@ -1344,6 +1344,13 @@ export const personalGmailOwnership = pgTable(
       .notNull()
       .default("production"),
     requestId: text("requestId"),
+    reviewedAutomation: jsonb("reviewedAutomation").$type<{
+      autoLabelEnabled: boolean;
+      epoch: number;
+      importantMailEnabled: boolean;
+      labelRuleDigests: string[];
+      verificationCodeExtraction: boolean;
+    }>(),
     target: text("target").$type<"production" | "staging">(),
     targetBuildId: text("targetBuildId"),
     updatedAt: timestamp("updatedAt").notNull().defaultNow(),
@@ -1371,11 +1378,51 @@ export const personalGmailAdmission = pgTable(
         onDelete: "restrict",
       }),
     source: text("source")
-      .$type<"production" | "background" | "candidate">()
+      .$type<
+        | "production"
+        | "background"
+        | "candidate"
+        | `production:${string}`
+        | `candidate:${string}`
+      >()
       .notNull(),
     startedAt: timestamp("startedAt").notNull().defaultNow(),
   },
   (table) => [index("personal_gmail_admission_mailbox_idx").on(table.mailboxId)]
+);
+
+// A reviewed outcome never changes the original receipt or authorizes a retry.
+export const personalGmailReconciliation = pgTable(
+  "personalGmailReconciliation",
+  {
+    kind: text("kind")
+      .$type<"action" | "compose" | "command" | "placement">()
+      .notNull(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => gmailCredential.mailboxId, { onDelete: "cascade" }),
+    operationId: text("operationId").notNull(),
+    outcome: text("outcome").$type<"applied" | "not-applied">().notNull(),
+    receiptUpdatedAt: timestamp("receiptUpdatedAt").notNull(),
+    reviewedAt: timestamp("reviewedAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    workflowRunId: text("workflowRunId").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.mailboxId,
+        table.kind,
+        table.operationId,
+        table.receiptUpdatedAt,
+      ],
+    }),
+    check(
+      "personal_gmail_reconciliation_outcome",
+      sql`${table.outcome} in ('applied', 'not-applied')`
+    ),
+  ]
 );
 
 export const connectorCredential = pgTable(
@@ -5781,6 +5828,7 @@ export const tables = {
   passkey,
   personalGmailAdmission,
   personalGmailOwnership,
+  personalGmailReconciliation,
   platformAdmin,
   rateLimitBucket,
   scheduledMailSend,

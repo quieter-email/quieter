@@ -134,7 +134,8 @@ export const labelsMailOperations = {
           provider: "gmail" as const,
           visible: true,
         }));
-      }
+      },
+      { kind: "read" }
     );
   },
   updateLabel: async ({

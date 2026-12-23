@@ -9,6 +9,7 @@ import {
   hydrateGmailCapturedSnapshot,
   stageGmailCapturedBody,
 } from "./gmail-captured-body";
+import { tryMailboxMaintenance } from "./personal-gmail/candidate";
 
 export const backfillGmailCapturedBodies = async () => {
   if (serverEnv.GMAIL_BODY_STORAGE_ENABLED !== true) {
@@ -39,57 +40,65 @@ export const backfillGmailCapturedBodies = async () => {
 
   let migrated = 0;
   for (const row of rows) {
+    let retryAfter = 60_000;
     try {
-      const snapshot = await hydrateGmailCapturedSnapshot(row);
-      if (snapshot === null) {
+      const accepted = await tryMailboxMaintenance(row.mailboxId, async () => {
+        const snapshot = await hydrateGmailCapturedSnapshot(row);
+        if (snapshot === null) {
+          return 0;
+        }
+        const staged = await stageGmailCapturedBody(row, {
+          ...snapshot,
+          providerRevision: row.providerRevision,
+        });
+        // Preserve the exact legacy metadata, including its snapshot revision.
+        const { bodyObject, bodySearchDocument, bodySearchText } =
+          staged.columns;
+        return await db.transaction(async (tx) => {
+          const updated = await tx
+            .update(gmailCapturedMessage)
+            .set({
+              bodyBackfillAfter: null,
+              bodyObject,
+              bodySearchDocument,
+              bodySearchText,
+              snapshot: sql`${gmailCapturedMessage.snapshot} - array['bodyText','bodyHtml']`,
+            })
+            .where(
+              and(
+                pending,
+                eq(gmailCapturedMessage.mailboxId, row.mailboxId),
+                eq(gmailCapturedMessage.messageId, row.messageId),
+                eq(gmailCapturedMessage.providerRevision, row.providerRevision),
+                sql`${gmailCapturedMessage.snapshot} = ${JSON.stringify(row.snapshot)}::text::jsonb`
+              )
+            )
+            .returning({ messageId: gmailCapturedMessage.messageId });
+          if (updated.length > 0) {
+            await finishGmailCapturedBody(tx, staged);
+          }
+          return updated.length;
+        });
+      });
+      if (accepted !== null) {
+        migrated += accepted;
         continue;
       }
-      const staged = await stageGmailCapturedBody(row, {
-        ...snapshot,
-        providerRevision: row.providerRevision,
-      });
-      // Preserve the exact legacy metadata, including its snapshot revision.
-      const { bodyObject, bodySearchDocument, bodySearchText } = staged.columns;
-      const accepted = await db.transaction(async (tx) => {
-        const updated = await tx
-          .update(gmailCapturedMessage)
-          .set({
-            bodyBackfillAfter: null,
-            bodyObject,
-            bodySearchDocument,
-            bodySearchText,
-            snapshot: sql`${gmailCapturedMessage.snapshot} - array['bodyText','bodyHtml']`,
-          })
-          .where(
-            and(
-              pending,
-              eq(gmailCapturedMessage.mailboxId, row.mailboxId),
-              eq(gmailCapturedMessage.messageId, row.messageId),
-              eq(gmailCapturedMessage.providerRevision, row.providerRevision),
-              sql`${gmailCapturedMessage.snapshot} = ${JSON.stringify(row.snapshot)}::text::jsonb`
-            )
-          )
-          .returning({ messageId: gmailCapturedMessage.messageId });
-        if (updated.length > 0) {
-          await finishGmailCapturedBody(tx, staged);
-        }
-        return updated.length;
-      });
-      migrated += accepted;
     } catch (error) {
       reportError(error, { operation: "gmail:body-backfill" });
-      await db
-        .update(gmailCapturedMessage)
-        .set({ bodyBackfillAfter: new Date(Date.now() + 10 * 60 * 1000) })
-        .where(
-          and(
-            pending,
-            eq(gmailCapturedMessage.mailboxId, row.mailboxId),
-            eq(gmailCapturedMessage.messageId, row.messageId),
-            eq(gmailCapturedMessage.providerRevision, row.providerRevision)
-          )
-        );
+      retryAfter = 10 * 60_000;
     }
+    await db
+      .update(gmailCapturedMessage)
+      .set({ bodyBackfillAfter: new Date(Date.now() + retryAfter) })
+      .where(
+        and(
+          pending,
+          eq(gmailCapturedMessage.mailboxId, row.mailboxId),
+          eq(gmailCapturedMessage.messageId, row.messageId),
+          eq(gmailCapturedMessage.providerRevision, row.providerRevision)
+        )
+      );
   }
   return { migrated, scanned: rows.length };
 };

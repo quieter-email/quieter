@@ -8,7 +8,11 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { assertDatabaseConfigured } from "./client.ts";
+import {
+  assertDatabaseConfigured,
+  withDatabaseRequestLifetime,
+  withRequestDatabaseClient,
+} from "./client.ts";
 
 const resources = vi.hoisted<{ AppDatabaseV2: unknown }>(() => ({
   AppDatabaseV2: undefined,
@@ -39,6 +43,51 @@ describe("local database consumption boundary", () => {
       QUIETER_DEPLOYMENT_ENV: "production",
       QUIETER_LOCAL_PLANETSCALE_HOST: undefined,
     });
+  });
+
+  test("keeps a cancelled request alive until its cleanup finishes", async () => {
+    configureServerEnv({
+      DATABASE_URL: "postgresql://postgres@127.0.0.1/quieter",
+    });
+    const cleanup = Promise.withResolvers<boolean>();
+    const started = Promise.withResolvers<boolean>();
+    const events: string[] = [];
+    const tasks: Promise<void>[] = [];
+    const request = withRequestDatabaseClient(
+      async () =>
+        await withDatabaseRequestLifetime(async () => {
+          events.push("started");
+          started.resolve(true);
+          try {
+            throw new Error("cancelled");
+          } finally {
+            await cleanup.promise;
+            events.push("cleaned");
+          }
+        }),
+      {
+        defer: (task) => {
+          events.push("registered");
+          tasks.push(
+            (async () => {
+              await task;
+              events.push("released");
+            })()
+          );
+        },
+      }
+    );
+    await started.promise;
+    expect(events).toStrictEqual(["registered", "started"]);
+    cleanup.resolve(true);
+    await expect(request).rejects.toThrow("cancelled");
+    await Promise.all(tasks);
+    expect(events).toStrictEqual([
+      "registered",
+      "started",
+      "cleaned",
+      "released",
+    ]);
   });
 
   test("guards local Node callers outside the development runtime", () => {

@@ -29,6 +29,7 @@ import { queriesMailOperations } from "../mail/queries";
 import { mailboxAutomationFilter } from "../mailbox/automation-scope";
 import type { MailboxAutomationScope } from "../mailbox/automation-scope";
 import { assertAccessibleMailbox } from "../mailbox/service";
+import { canScheduleReminders } from "./persistence";
 import { createReminder, getReminder } from "./service";
 import {
   claimReminderSuggestion,
@@ -248,7 +249,12 @@ const processSuggestion = async (
   try {
     const access = await assertAccessibleMailbox(row);
     const preferences = await getReminderPreferences(row);
-    if (row.automatic ? !preferences.automatic : !preferences.suggestions) {
+    if (
+      row.automatic
+        ? !preferences.automatic ||
+          !(await canScheduleReminders(db, row.mailboxId))
+        : !preferences.suggestions
+    ) {
       await db
         .update(mailReminderSuggestion)
         .set({ status: "none" })

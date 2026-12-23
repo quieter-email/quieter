@@ -7,6 +7,7 @@ import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 
 import { publishMailUpdate } from "../mail-updates";
 import { assertAccessibleMailbox } from "../mailbox/service";
+import { productionMailboxWake } from "../personal-gmail/admission";
 import {
   claimReminderJob,
   enqueueReminderJob,
@@ -96,7 +97,7 @@ export const processReminderNotifications = async (
   return count;
 };
 
-export const advanceReminderScope = async (scope: {
+const advanceReminderScopeTask = async (scope: {
   userId: string;
   mailboxId: string;
 }): Promise<{ nextWakeAt: number | null }> => {
@@ -235,6 +236,10 @@ export const advanceReminderScope = async (scope: {
       : null,
   };
 };
+
+export const advanceReminderScope = productionMailboxWake(
+  advanceReminderScopeTask
+);
 
 export const reconcileReminderSchedules = async (
   input: { limit?: number } = {}

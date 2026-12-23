@@ -31,6 +31,21 @@ export type GmailLabelWithDetails = MailLabelListItem & {
   inclusionCriteria: string | null;
 };
 
+export const gmailAutoLabelRules = (
+  labels: Omit<GmailLabelWithDetails, "color">[]
+) =>
+  labels
+    .filter(
+      (label) => label.type === "user" && label.autoLabel?.enabled !== false
+    )
+    .map(({ autoLabel, description, id, inclusionCriteria, name }) => ({
+      autoLabel,
+      description,
+      id,
+      inclusionCriteria,
+      name,
+    }));
+
 type GmailLabelSettings = {
   autoLabel?: AutoLabelSettings | null;
   color?: MailboxLabelColor;

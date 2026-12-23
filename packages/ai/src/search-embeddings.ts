@@ -16,6 +16,9 @@ export const SEARCH_EMBEDDING_MODEL = "baai/bge-m3";
 export const SEARCH_EMBEDDING_DIMENSIONS = 1024;
 export const SEARCH_EMBEDDING_MODEL_KEY = `${SEARCH_EMBEDDING_MODEL}:${SEARCH_EMBEDDING_DIMENSIONS}:v1`;
 
+// Personal Gmail testing reserves a ceiling instead of its whole allowance.
+const personalMaxPrice = { completion: 0, prompt: 0.05, request: 0 };
+
 const searchTextsSchema = z
   .array(
     z
@@ -65,9 +68,19 @@ export const embedSearchTexts = async (input: {
   const signal = input.signal
     ? AbortSignal.any([input.signal, AbortSignal.timeout(15_000)])
     : AbortSignal.timeout(15_000);
+  const personal =
+    input.billing.kind === "team" &&
+    input.billing.personalMailboxId !== undefined;
+  // A token covers at least one byte. The padding covers special tokens.
+  const maximumTokens =
+    new TextEncoder().encode(values.data.join("")).length +
+    values.data.length * 16;
   const payload = await runBilledAiRequest({
     abortSignal: signal,
     billing: input.billing,
+    maximumCostUsd: personal
+      ? (maximumTokens * personalMaxPrice.prompt) / 1_000_000
+      : undefined,
     onDiagnostics: input.onDiagnostics,
     run: async () => {
       const response = await fetch("https://openrouter.ai/api/v1/embeddings", {
@@ -76,7 +89,11 @@ export const embedSearchTexts = async (input: {
           encoding_format: "float",
           input: values.data,
           model: SEARCH_EMBEDDING_MODEL,
-          provider: { ...privateProviderRouting, require_parameters: true },
+          provider: {
+            ...privateProviderRouting,
+            ...(personal ? { max_price: personalMaxPrice } : {}),
+            require_parameters: true,
+          },
         }),
         headers: {
           Authorization: `Bearer ${apiKey}`,

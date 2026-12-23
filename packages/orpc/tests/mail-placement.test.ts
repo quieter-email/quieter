@@ -262,6 +262,12 @@ describe.skipIf(!fixture.enabled)("durable mail placement commands", () => {
         "bodyText" text not null,
         "isRead" boolean not null
       );
+      create table if not exists "personalGmailReconciliation" (
+        "mailboxId" text not null references mailbox(id),
+        kind text not null,
+        "operationId" text not null,
+        "receiptUpdatedAt" timestamp not null
+      );
       create table if not exists "mailPlacementOperation" (
         id text primary key,
         sequence bigserial not null unique,

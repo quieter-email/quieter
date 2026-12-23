@@ -45,6 +45,7 @@ import {
 import { resolvePlacementMessageIds } from "../mail/placement-model";
 import type { PlacementMessage } from "../mail/placement-model";
 import { publishMailboxChange } from "../mailbox-changes";
+import { productionMailboxWake } from "../personal-gmail/admission";
 import { appendSnoozeContentChange, serializeMailSnoozeState } from "./state";
 import { requestMailSnoozeWake } from "./wake";
 
@@ -1048,7 +1049,7 @@ const confirmObservedPlacement = async (input: {
   }
 };
 
-export const dispatchMailSnooze = async (
+const dispatchMailSnoozeTask = async (
   scope: MailSnoozeScope
 ): Promise<{ nextWakeAt: number | null }> => {
   const [selectedSnooze] = await db
@@ -1855,6 +1856,8 @@ export const dispatchMailSnooze = async (
     return { nextWakeAt: current?.nextWakeAt?.getTime() ?? null };
   }
 };
+
+export const dispatchMailSnooze = productionMailboxWake(dispatchMailSnoozeTask);
 
 export const handleSnoozeInbound = async (input: {
   mailboxId: string;

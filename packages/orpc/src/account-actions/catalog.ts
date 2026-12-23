@@ -319,6 +319,11 @@ export const orpcActions = {
       "bulk_delete",
       "Move every message in a conversation to Trash. Use applyChanges with exact message IDs for a small explicit request.",
     ],
+    personalGmailStatus: "internal",
+    personalInboxCompose: "internal",
+    personalInboxList: "internal",
+    personalInboxModify: "internal",
+    personalInboxThread: "internal",
     previewManagedRule: [
       "read",
       "Preview which messages match a managed rule.",
@@ -381,6 +386,7 @@ export const orpcActions = {
       "mail_change",
       "Apply an enabled mailbox rule to existing mail. Preview first with mail.previewManagedRuleBackfill. To resume a failed job include its retryBackfillId.",
     ],
+    switchPersonalGmail: "internal",
     syncMailbox: ["read", "Read mailbox changes since a specific revision."],
     testMailWebhook: "internal",
     undoChanges: "internal",
@@ -638,6 +644,7 @@ export const resolveOrpcAction = async (name: string) => {
     run: async (input: unknown, context: OrpcContext): Promise<unknown> =>
       await call(procedure, schema === undefined ? undefined : input, {
         context,
+        path: name.split("."),
         signal: context.signal,
       }),
     schema: schema ?? z.strictObject({}),

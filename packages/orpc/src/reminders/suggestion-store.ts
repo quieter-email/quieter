@@ -5,7 +5,10 @@ import {
 } from "@quieter/database/schema";
 import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
 
-import { mailboxAutomationFilter } from "../mailbox/automation-scope";
+import {
+  mailboxAutomationFilter,
+  productionOwnedMailboxFilter,
+} from "../mailbox/automation-scope";
 import type { MailboxAutomationScope } from "../mailbox/automation-scope";
 
 export type SuggestionRow = typeof mailReminderSuggestion.$inferSelect;
@@ -75,6 +78,7 @@ export const enqueueAutomaticReminderSuggestions = async (input: {
     .where(
       and(
         eq(mailReminderPreference.mailboxId, input.mailboxId),
+        productionOwnedMailboxFilter(mailReminderPreference.mailboxId),
         eq(mailReminderPreference.automatic, true),
         sql`coalesce(${mailReminderPreference.automaticEnabledAt}, ${mailReminderPreference.updatedAt}) <= ${input.receivedAt}`
       )

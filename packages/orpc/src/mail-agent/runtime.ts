@@ -63,6 +63,7 @@ import {
   getMailboxSenderDomain,
   resolveOptionalDraftSender,
 } from "../mailbox/sender";
+import { candidateAllowsAction } from "../personal-gmail/candidate";
 import { assertAgentMailboxAccess } from "./access";
 import { assertMailAgentRunAuthority } from "./authority";
 import { createAutonomousRun } from "./autonomous-run";
@@ -289,8 +290,17 @@ const executeRun = async (
     | Awaited<ReturnType<typeof createMailboxAiBillingContext>>
     | undefined;
   let providerStarted = false;
+  let effectStarted = false;
   let mutationUncertain = false;
   const usage: MailboxAgentUsage[] = run.usage ?? [];
+  // Later requests in a started run wait for a busy personal allowance. Leave
+  // time to finish the request before the run deadline.
+  const markProviderStarted = () => {
+    providerStarted = true;
+    if (billing?.personalMailboxId !== undefined) {
+      billing.personalAdmissionWaitUntil = new Date(deadline - 20_000);
+    }
+  };
   try {
     const authorized = await assertMailAgentRunAuthority(run);
     const { messageId } = run;
@@ -451,40 +461,50 @@ const executeRun = async (
           "Only part of this message is available. The action could not check the approved body conditions.",
       });
     }
-    const eligible = await checkMailActionEligibility({
-      eligibility,
-      matchesSemantic: async () => {
-        const { semanticRestriction } = await assertMailAgentRunAuthority(run);
-        if (!semanticRestriction) {
-          return true;
-        }
-        billing ??= await createMailboxAiBillingContext(billingScope);
-        const matches = await matchesSemanticMailAction({
-          billing,
-          description: semanticRestriction,
-          message: {
-            ...sourceTarget,
-            bodyText: targetBody ?? sourceTarget.snippet,
-          },
-          onUsage: (report) => {
-            usage.push({ ...report, model: MAIL_ACTION_DECISION_MODEL });
-          },
-        });
-        providerStarted = true;
-        await db
-          .update(mailboxAgentRun)
-          .set({ updatedAt: new Date(), usage, usageReportedAt: null })
-          .where(
-            and(
-              eq(mailboxAgentRun.id, run.id),
-              eq(mailboxAgentRun.leaseToken, run.leaseToken)
-            )
-          );
-        return matches;
-      },
-      message: { ...sourceTarget, bodyText: targetBody },
-      semantic: authorized.semanticRestriction ?? "",
-    });
+    const eligible =
+      (await candidateAllowsAction(run.mailboxId, {
+        eligibility,
+        message: {
+          bodyText: targetBody,
+          from: sourceTarget.from,
+          subject: sourceTarget.subject,
+        },
+      })) &&
+      (await checkMailActionEligibility({
+        eligibility,
+        matchesSemantic: async () => {
+          const { semanticRestriction } =
+            await assertMailAgentRunAuthority(run);
+          if (!semanticRestriction) {
+            return true;
+          }
+          billing ??= await createMailboxAiBillingContext(billingScope);
+          const matches = await matchesSemanticMailAction({
+            billing,
+            description: semanticRestriction,
+            message: {
+              ...sourceTarget,
+              bodyText: targetBody ?? sourceTarget.snippet,
+            },
+            onUsage: (report) => {
+              usage.push({ ...report, model: MAIL_ACTION_DECISION_MODEL });
+            },
+          });
+          markProviderStarted();
+          await db
+            .update(mailboxAgentRun)
+            .set({ updatedAt: new Date(), usage, usageReportedAt: null })
+            .where(
+              and(
+                eq(mailboxAgentRun.id, run.id),
+                eq(mailboxAgentRun.leaseToken, run.leaseToken)
+              )
+            );
+          return matches;
+        },
+        message: { ...sourceTarget, bodyText: targetBody },
+        semantic: authorized.semanticRestriction ?? "",
+      }));
     if (!eligible) {
       const [skipped] = await db
         .update(mailboxAgentRun)
@@ -636,6 +656,7 @@ const executeRun = async (
     const readConnectorPage = createConnectorPageReader();
     const runEffect = async (input: AgentEffect) => {
       const { inputDigest, toolCallId } = input;
+      effectStarted = true;
       await db.transaction(async (tx) => {
         await tx.execute(
           sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
@@ -688,43 +709,100 @@ const executeRun = async (
       try {
         const result = await input.execute();
         const boundedResult = boundAgentToolOutput(result);
-        await db
-          .update(mailboxAgentEffect)
-          .set({
-            result: boundedResult,
-            status: "completed",
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(mailboxAgentEffect.runId, run.id),
-              eq(mailboxAgentEffect.toolCallId, toolCallId)
+        const owned = await db.transaction(async (tx) => {
+          const [currentRun] = await tx
+            .select({ id: mailboxAgentRun.id })
+            .from(mailboxAgentRun)
+            .where(
+              and(
+                eq(mailboxAgentRun.id, run.id),
+                eq(mailboxAgentRun.leaseToken, run.leaseToken),
+                eq(mailboxAgentRun.status, "running")
+              )
             )
-          );
-        await db
-          .update(mailboxAgentRun)
-          .set({
-            summary: `Completed ${input.label}. Review the result before taking further action.`,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(mailboxAgentRun.id, run.id),
-              eq(mailboxAgentRun.leaseToken, run.leaseToken)
-            )
-          );
+            .limit(1)
+            .for("update");
+          if (currentRun === undefined) {
+            await tx
+              .update(mailboxAgentEffect)
+              .set({
+                result: boundedResult,
+                status: "uncertain",
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(mailboxAgentEffect.runId, run.id),
+                  eq(mailboxAgentEffect.toolCallId, toolCallId),
+                  inArray(mailboxAgentEffect.status, ["pending", "uncertain"])
+                )
+              );
+            return false;
+          }
+          await tx
+            .update(mailboxAgentEffect)
+            .set({
+              result: boundedResult,
+              status: "completed",
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(mailboxAgentEffect.runId, run.id),
+                eq(mailboxAgentEffect.toolCallId, toolCallId),
+                eq(mailboxAgentEffect.status, "pending")
+              )
+            );
+          await tx
+            .update(mailboxAgentRun)
+            .set({
+              summary: `Completed ${input.label}. Review the result before taking further action.`,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(mailboxAgentRun.id, run.id),
+                eq(mailboxAgentRun.leaseToken, run.leaseToken)
+              )
+            );
+          return true;
+        });
+        if (!owned) {
+          mutationUncertain = true;
+          throw new ORPCError("CONFLICT", {
+            message: "This action no longer owns its run.",
+          });
+        }
         return boundedResult;
       } catch (error) {
         mutationUncertain = true;
-        await db
-          .update(mailboxAgentEffect)
-          .set({ status: "uncertain", updatedAt: new Date() })
-          .where(
-            and(
-              eq(mailboxAgentEffect.runId, run.id),
-              eq(mailboxAgentEffect.toolCallId, toolCallId)
+        await db.transaction(async (tx) => {
+          const [currentRun] = await tx
+            .select({ id: mailboxAgentRun.id })
+            .from(mailboxAgentRun)
+            .where(
+              and(
+                eq(mailboxAgentRun.id, run.id),
+                eq(mailboxAgentRun.leaseToken, run.leaseToken),
+                eq(mailboxAgentRun.status, "running")
+              )
             )
-          );
+            .limit(1)
+            .for("update");
+          if (currentRun === undefined) {
+            return;
+          }
+          await tx
+            .update(mailboxAgentEffect)
+            .set({ status: "uncertain", updatedAt: new Date() })
+            .where(
+              and(
+                eq(mailboxAgentEffect.runId, run.id),
+                eq(mailboxAgentEffect.toolCallId, toolCallId),
+                eq(mailboxAgentEffect.status, "pending")
+              )
+            );
+        });
         throw error;
       }
     };
@@ -1097,8 +1175,8 @@ const executeRun = async (
         ),
       });
     }
-    const billingContext =
-      billing ?? (await createMailboxAiBillingContext(billingScope));
+    billing ??= await createMailboxAiBillingContext(billingScope);
+    const billingContext = billing;
     let execution: ReturnType<typeof createAutonomousRun> | undefined;
     if (automation) {
       const assertActive = async () => {
@@ -1167,9 +1245,7 @@ const executeRun = async (
       maxRetries: 0,
       model: createChatModel(model, {
         billing: billingContext,
-        onProviderStart: () => {
-          providerStarted = true;
-        },
+        onProviderStart: markProviderStarted,
       }),
       onStepEnd: async (step) => {
         usage.push({ ...summarizeAiUsage({ steps: [step] }), model });
@@ -1256,10 +1332,13 @@ const executeRun = async (
     return { status: result.output.matched ? "complete" : "skipped" };
   } catch (error) {
     const cutoverError = getPersonalActionCutoverError(error);
+    // A busy allowance can defer an untouched run. Never repeat a model
+    // decision or a tool call just because a later reservation was busy.
     if (
       isAiCreditAdmissionBusy(error) &&
-      !providerStarted &&
       !mutationUncertain &&
+      !effectStarted &&
+      !providerStarted &&
       usage.length === 0
     ) {
       const [queued] = await db

@@ -8,11 +8,13 @@ import type {
   MailCommandFollowUp,
   MailCommandResult,
 } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { isGmailServiceError } from "@quieter/gmail";
 import type { MailMutationResult } from "@quieter/mail/data-plane";
 import { reportError } from "@quieter/observability";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 
+import { reconciledCommandExists } from "../personal-gmail/blockers";
 import type { MailInputs } from "./inputs";
 
 const COMMAND_PENDING_MS = 60_000;
@@ -64,6 +66,10 @@ export const executeMailCommandWithReceipt = async ({
   const preparing = { owner, phase: "preparing" } as const;
   const phase = sql`${mailCommandReceipt.executionState}->>'phase'`;
   const currentOwner = sql`${mailCommandReceipt.executionState}->>'owner'`;
+  const notReconciled =
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
+      ? sql`not ${reconciledCommandExists}`
+      : undefined;
   const [claim] = await db
     .insert(mailCommandReceipt)
     .values({
@@ -85,6 +91,7 @@ export const executeMailCommandWithReceipt = async ({
       setWhere: and(
         eq(mailCommandReceipt.requestHash, requestHash),
         isNull(mailCommandReceipt.result),
+        notReconciled,
         or(
           and(
             isNull(mailCommandReceipt.executionState),
@@ -159,7 +166,8 @@ export const executeMailCommandWithReceipt = async ({
   const owned = and(
     identity,
     isNull(mailCommandReceipt.result),
-    eq(currentOwner, owner)
+    eq(currentOwner, owner),
+    notReconciled
   );
   let state: MailCommandExecutionState = claim.executionState ?? preparing;
   const resumed = state.phase === "follow-up";

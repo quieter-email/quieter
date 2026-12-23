@@ -15,12 +15,14 @@ import type {
 } from "@quieter/database/client";
 import {
   gmailCapturedMessage,
+  gmailCredential,
   mailbox,
   mailMessageImportance,
   mailImportanceAttempt,
   managedMailMessage,
   organization,
 } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { getGmailUnsubscribeFields } from "@quieter/gmail";
 import { hasAuthenticatedFrom } from "@quieter/mail/authentication-results";
 import { readCapturedLabelIds } from "@quieter/mail/capture";
@@ -84,13 +86,17 @@ import {
   mailImportanceWorkEligible,
   mailImportanceWorkReadyAt,
 } from "./mailbox/automation-readiness";
-import { mailboxAutomationFilter } from "./mailbox/automation-scope";
+import {
+  mailboxAutomationFilter,
+  productionOwnedMailboxFilter,
+} from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
 import {
   isMailboxImportanceEnabled,
   mailboxAllowsImportance,
 } from "./mailbox/importance-preference";
 import { assertAccessibleMailbox } from "./mailbox/service";
+import { withMailboxReadEffects } from "./personal-gmail/admission";
 
 const CLASSIFIER_VERSION = "1";
 
@@ -775,10 +781,7 @@ export const backfillMissingMailImportanceWork = async (
     .from(mailbox)
     .where(
       and(
-        input.mailboxId ? eq(mailbox.id, input.mailboxId) : undefined,
-        input.provider === undefined
-          ? undefined
-          : eq(mailbox.provider, input.provider),
+        mailboxAutomationFilter(mailbox.id, input),
         mailboxAllowsImportance(mailbox.id),
         sql`(
     exists (select 1 from ${gmailCapturedMessage} c where c."mailboxId" = ${mailbox.id} and c."deletedAt" is null and c.source <> 'search' and not (${gmailCapturedLabelIds(sql`c.snapshot`)} ?| array['SENT','DRAFT']) and not exists (select 1 from ${mailMessageImportance} i where i."mailboxId" = c."mailboxId" and i."messageId" = c."messageId"))
@@ -1418,4 +1421,35 @@ export const listCapturedImportantMessages = async (input: {
           ).toString("base64url")
         : undefined,
   };
+};
+
+// Global repair deliberately skips the enrolled mailbox. Admit its repair
+// separately so a switch drains it before the candidate can start.
+export const repairPersonalMailImportance = async (mailboxLanes: boolean) => {
+  const subject = serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT?.trim();
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" || !subject) {
+    return;
+  }
+  const [box] = await db
+    .select({ id: gmailCredential.mailboxId })
+    .from(gmailCredential)
+    .where(
+      and(
+        eq(gmailCredential.googleSubject, subject),
+        productionOwnedMailboxFilter(gmailCredential.mailboxId)
+      )
+    )
+    .limit(1);
+  if (box === undefined) {
+    return;
+  }
+  await withMailboxReadEffects(box.id, async () => {
+    const scope = { mailboxId: box.id, provider: "gmail" } as const;
+    if (mailboxLanes) {
+      await backfillMissingMailImportanceWork(scope);
+      await reportPendingMailImportanceUsage(box.id, "gmail");
+    } else {
+      await processPendingMailImportance(scope);
+    }
+  });
 };

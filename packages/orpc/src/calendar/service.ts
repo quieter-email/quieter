@@ -16,6 +16,7 @@ import type {
   calendarUpdateColorInputSchema,
 } from "@quieter/calendar";
 import { db } from "@quieter/database/client";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import {
   connectorCredential,
   gmailCredential,
@@ -38,6 +39,7 @@ import {
   CALENDAR_SCOPES,
   runAuthorizedGmailMailbox,
 } from "../gmail-mailbox-access";
+import { withProductionMailboxOperation } from "../personal-gmail/admission";
 import {
   createGoogleEvent,
   deleteGoogleEvent,
@@ -145,7 +147,8 @@ const readCalendarFailure = (error: unknown): never => {
 };
 
 export const listCalendarAccountsForUser = async (
-  input: UserRequest
+  input: UserRequest,
+  database: DatabaseExecutor = db
 ): Promise<{
   accounts: CalendarAccount[];
   googleConfigured: boolean;
@@ -154,7 +157,7 @@ export const listCalendarAccountsForUser = async (
 }> => {
   input.signal?.throwIfAborted();
   const [mailboxes, legacyAccounts, microsoftAccounts] = await Promise.all([
-    db
+    database
       .select({
         displayName: mailbox.displayName,
         emailAddress: mailbox.emailAddress,
@@ -171,7 +174,7 @@ export const listCalendarAccountsForUser = async (
           eq(mailbox.provider, "gmail")
         )
       ),
-    db
+    database
       .select({
         accountEmail: connectorCredential.accountEmail,
         displayName: connectorCredential.displayName,
@@ -185,7 +188,7 @@ export const listCalendarAccountsForUser = async (
           eq(connectorCredential.provider, "google_calendar")
         )
       ),
-    db
+    database
       .select({
         accountEmail: connectorCredential.accountEmail,
         displayName: connectorCredential.displayName,
@@ -360,61 +363,69 @@ const withCalendar = async <T>(
     });
   }
   try {
-    return await runAuthorizedGmailMailbox(
-      {
-        isUnauthorized: (error) =>
-          error instanceof ConnectorHttpError && error.status === 401,
-        mailboxId: account.mailboxId,
-        retryUnauthorized: input.retryUnauthorized,
-        userId: input.userId,
-      },
-      async (accessToken) => {
-        const { signal } = input;
-        signal?.throwIfAborted();
-        const calendar = await getGoogleCalendar({
-          accessToken,
-          calendarId: input.calendarId,
-          signal,
-        });
-        if (
-          access === "event-write" &&
-          calendar.accessRole !== "owner" &&
-          calendar.accessRole !== "writer" &&
-          calendar.accessRole !== "writerWithoutPrivateAccess"
-        ) {
-          throw new ORPCError("FORBIDDEN", {
-            message:
-              "This calendar is read only. Choose a calendar you can edit.",
+    const execute = async () =>
+      await runAuthorizedGmailMailbox(
+        {
+          isUnauthorized: (error) =>
+            error instanceof ConnectorHttpError && error.status === 401,
+          mailboxId: account.mailboxId,
+          retryUnauthorized: input.retryUnauthorized,
+          userId: input.userId,
+        },
+        async (accessToken) => {
+          const { signal } = input;
+          signal?.throwIfAborted();
+          const calendar = await getGoogleCalendar({
+            accessToken,
+            calendarId: input.calendarId,
+            signal,
+          });
+          if (
+            access === "event-write" &&
+            calendar.accessRole !== "owner" &&
+            calendar.accessRole !== "writer" &&
+            calendar.accessRole !== "writerWithoutPrivateAccess"
+          ) {
+            throw new ORPCError("FORBIDDEN", {
+              message:
+                "This calendar is read only. Choose a calendar you can edit.",
+            });
+          }
+          if (
+            serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
+            access !== "read" &&
+            calendar.primary !== true
+          ) {
+            throw new ORPCError("FORBIDDEN", {
+              message: "Staging can only change the primary test calendar.",
+            });
+          }
+          if (
+            localWrite &&
+            calendar.primary !== true &&
+            !allowed.has(calendar.id.toLowerCase())
+          ) {
+            throw new ORPCError("FORBIDDEN", {
+              message:
+                "This calendar is not allowed for development write tests.",
+            });
+          }
+          return await run({
+            accessToken,
+            calendar,
+            calendarId: calendar.id,
+            connectionId: input.connectionId,
+            signal,
           });
         }
-        if (
-          serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
-          access !== "read" &&
-          calendar.primary !== true
-        ) {
-          throw new ORPCError("FORBIDDEN", {
-            message: "Staging can only change the primary test calendar.",
-          });
-        }
-        if (
-          localWrite &&
-          calendar.primary !== true &&
-          !allowed.has(calendar.id.toLowerCase())
-        ) {
-          throw new ORPCError("FORBIDDEN", {
-            message:
-              "This calendar is not allowed for development write tests.",
-          });
-        }
-        return await run({
-          accessToken,
-          calendar,
-          calendarId: calendar.id,
-          connectionId: input.connectionId,
-          signal,
-        });
-      }
-    );
+      );
+    return access === "read"
+      ? await execute()
+      : await withProductionMailboxOperation(
+          account.mailboxId,
+          execute,
+          input.userId
+        );
   } catch (error) {
     return readCalendarFailure(error);
   }

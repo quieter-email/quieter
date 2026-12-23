@@ -18,6 +18,7 @@ import { cleanupMailCommandReceipts } from "@quieter/orpc/mail-command-retention
 import {
   backfillMissingMailImportanceWork,
   processPendingMailImportance,
+  repairPersonalMailImportance,
   reportPendingMailImportanceUsage,
 } from "@quieter/orpc/mail-importance";
 import { recoverMailSends } from "@quieter/orpc/mail-send";
@@ -28,6 +29,10 @@ import {
 } from "@quieter/orpc/managed-mail/ingestion";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
+import {
+  personalGmailReadinessResponse,
+  withPersonalGmailCandidate,
+} from "@quieter/orpc/personal-gmail/candidate";
 import { reconcileReminderSchedules } from "@quieter/orpc/reminders/clock";
 import {
   processReminderJobs,
@@ -174,6 +179,16 @@ export class MailMaintenanceScheduler extends DurableObject<Env> {
 export default withSentryReporting({
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+    if (
+      request.method === "HEAD" &&
+      request.url ===
+        "https://maintenance.internal/internal/maintenance/personal-gmail"
+    ) {
+      return await personalGmailReadinessResponse(
+        env,
+        request.headers.get("x-quieter-build")
+      );
+    }
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
@@ -254,7 +269,7 @@ export default withSentryReporting({
           purgeExpiredAiGeneratedMailBodies(),
           cleanupGmailComposeOperations(),
           cleanupMailCommandReceipts(),
-          backfillGmailCapturedBodies(),
+          withPersonalGmailCandidate(env, backfillGmailCapturedBodies),
           cleanupMailObjects(),
           cleanupRateLimitBuckets(),
           cleanupExpiredImapSessions(),
@@ -269,6 +284,7 @@ export default withSentryReporting({
             ? reportPendingMailAgentUsage({ provider: "gmail" })
             : undefined,
           processPendingMailImportance({ limit: 20, ...globalScope }),
+          repairPersonalMailImportance(mailboxLanes),
           mailboxLanes
             ? backfillMissingMailImportanceWork({ provider: "gmail" })
             : undefined,

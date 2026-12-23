@@ -1,0 +1,69 @@
+name: Recover personal Gmail
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Inspect, return to production, fence an expired Action run, clear a stale admission, or record a verified receipt outcome
+        required: true
+        type: choice
+        options:
+          - inspect
+          - return
+          - fence-action
+          - reconcile
+          - record-outcome
+      outcome:
+        description: Verified provider outcome for record-outcome (leave unknown for other operations)
+        type: choice
+        options:
+          - unknown
+          - applied
+          - not-applied
+      epoch:
+        description: Current ownership version from inspect, required for changes
+        type: string
+      admission:
+        description: Up to 25 comma-separated operation UUIDs, one action-run reference, or one receipt from inspect
+        type: string
+      reconciled:
+        description: I verified the workers stopped and confirmed provider state for every listed operation
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quieter-deploy-production
+  queue: max
+
+jobs:
+  recover:
+    if: github.repository == 'quieter-email/quieter' && github.ref == 'refs/heads/main' && github.ref_protected
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build runtime dependencies
+        run: vp run @quieter/observability#build
+      - name: Require current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Recover only the enrolled Gmail account
+        env:
+          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+          QUIETER_PERSONAL_GMAIL_SUBJECT: ${{ secrets.QUIETER_PERSONAL_GMAIL_SUBJECT }}
+          QUIETER_ALLOW_REMOTE_MIGRATIONS: production
+          QUIETER_DEPLOYMENT_ENV: production
+          OPERATION: ${{ inputs.operation }}
+          EXPECTED_EPOCH: ${{ inputs.epoch }}
+          OUTCOME: ${{ inputs.outcome }}
+          ADMISSION: ${{ inputs.admission }}
+          RECONCILED: ${{ inputs.reconciled }}
+        run: node scripts/recover-personal-gmail.ts "$OPERATION" "$EXPECTED_EPOCH" "$ADMISSION" "$RECONCILED" "$OUTCOME" "$GITHUB_RUN_ID"

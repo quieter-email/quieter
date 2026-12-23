@@ -34,7 +34,9 @@ import {
 
 import { publishMailUpdate } from "../mail-updates";
 import { queriesMailOperations } from "../mail/queries";
+import { productionOwnedMailboxFilter } from "../mailbox/automation-scope";
 import { assertAccessibleMailbox } from "../mailbox/service";
+import { productionMailboxTask } from "../personal-gmail/admission";
 import { createReminderRecord, enqueueReminderJob } from "./persistence";
 import { enqueueAutomaticReminderSuggestions } from "./suggestion-store";
 import { requestReminderWake } from "./wake";
@@ -87,7 +89,7 @@ const validateTarget = async (input: {
   }
 };
 
-export const createReminder = async (
+const createReminderTask = async (
   input: CreateReminder & {
     userId: string;
     source?: ReminderSource;
@@ -160,7 +162,9 @@ export const createReminder = async (
   return reminderDto(row);
 };
 
-export const changeReminder = async (
+export const createReminder = productionMailboxTask(createReminderTask);
+
+const changeReminderTask = async (
   input: ChangeReminder & { userId: string }
 ): Promise<Reminder> => {
   const value = changeReminderSchema.parse({
@@ -181,6 +185,7 @@ export const changeReminder = async (
         and(
           eq(mailReminder.id, value.reminderId),
           eq(mailReminder.mailboxId, value.mailboxId),
+          productionOwnedMailboxFilter(mailReminder.mailboxId),
           eq(mailReminder.userId, input.userId)
         )
       )
@@ -321,6 +326,8 @@ export const changeReminder = async (
   );
   return reminderDto(row);
 };
+
+export const changeReminder = productionMailboxTask(changeReminderTask);
 
 export const getDueReminderSummary = async (input: {
   userId: string;
@@ -490,6 +497,7 @@ export const observeReminderMail = async (input: {
     .where(
       and(
         eq(mailReminder.mailboxId, input.mailboxId),
+        productionOwnedMailboxFilter(mailReminder.mailboxId),
         eq(mailReminder.threadId, input.threadId),
         eq(mailReminder.status, "active")
       )

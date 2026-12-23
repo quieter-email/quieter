@@ -7,6 +7,7 @@ import type {
   ReminderNotifications,
   ReminderNotificationStatus,
 } from "@quieter/app/runtime";
+import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 import { app, Notification } from "electron";
 import { z } from "zod";
 
@@ -35,6 +36,9 @@ export class ReminderNotificationService {
   constructor(options: {
     origin: string;
     getSession: () => Promise<NotificationSession | null>;
+    getReminder: (
+      input: RouterInputs["reminders"]["get"]
+    ) => Promise<RouterOutputs["reminders"]["get"] | null>;
     onOpen: () => void;
     onStatusChange: (status: ReminderNotificationStatus) => void;
     onError: (error: unknown) => void;
@@ -177,8 +181,8 @@ export class ReminderNotificationService {
     const authorize = async () =>
       await (activeSession ??= this.options.getSession());
     for (const event of events) {
-      const result = await this.show(event, authorize);
-      if (result !== "shown" && result !== "duplicate") {
+      const result = await this.showEvent(event, authorize);
+      if (result !== "shown" && result !== "duplicate" && result !== "stale") {
         return false;
       }
     }
@@ -189,6 +193,14 @@ export class ReminderNotificationService {
     event: ReminderNotificationEvent,
     authorize = this.options.getSession
   ): Promise<ShowResult> {
+    const result = await this.showEvent(event, authorize);
+    return result === "stale" ? "inactive" : result;
+  }
+
+  private async showEvent(
+    event: ReminderNotificationEvent,
+    authorize: () => Promise<NotificationSession | null>
+  ): Promise<ShowResult | "stale"> {
     const status = this.getStatus();
     if (status !== "enabled") {
       return status;
@@ -221,6 +233,23 @@ export class ReminderNotificationService {
       current.sessionId !== session.sessionId
     ) {
       return "inactive";
+    }
+    // Live hints and recovery pages can both predate a switch. Check the
+    // ownership-gated reminder at display time, after deduplicating locally.
+    const reminder = await this.options.getReminder({
+      mailboxId: event.mailboxId,
+      reminderId: event.reminderId,
+    });
+    if (generation !== this.generation || !reminder) {
+      return "inactive";
+    }
+    if (
+      reminder.status !== "active" ||
+      reminder.firedAt === null ||
+      reminder.scheduleVersion !== event.scheduleVersion ||
+      Date.parse(reminder.dueAt) > Date.now()
+    ) {
+      return "stale";
     }
     if (this.delivered.has(key)) {
       return "duplicate";
@@ -291,7 +320,13 @@ export class ReminderNotificationService {
             active?.userId === session.userId &&
             active.sessionId === session.sessionId
           ) {
-            this.pendingOpen = event;
+            this.pendingOpen = {
+              ...event,
+              threadId:
+                reminder.target.kind === "thread"
+                  ? reminder.target.threadId
+                  : undefined,
+            };
             this.options.onOpen();
           }
         } catch (error) {

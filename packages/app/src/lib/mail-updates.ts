@@ -61,6 +61,7 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   >();
   const seen = new Set<string>();
   const reminderWatermarks = new Map<string, number>();
+  const deferredReminders = new Set<string>();
   let recoveringReminders = false;
   const notifyReminder = async (
     mailboxId: string,
@@ -76,25 +77,17 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
       if ((await native.getStatus()) !== "enabled") {
         return;
       }
-      const reminder = await rpc.reminders.get({ mailboxId, reminderId });
-      if (
-        disposed ||
-        reminder.status !== "active" ||
-        reminder.firedAt === null ||
-        reminder.scheduleVersion !== scheduleVersion ||
-        Date.parse(reminder.dueAt) > Date.now()
-      ) {
-        return;
+      if (!disposed) {
+        const result = await native.show({
+          id: eventId,
+          mailboxId,
+          reminderId,
+          scheduleVersion,
+        });
+        if (result === "inactive") {
+          deferredReminders.add(mailboxId);
+        }
       }
-      await native.show({
-        id: eventId,
-        mailboxId,
-        reminderId,
-        scheduleVersion,
-        ...(reminder.target.kind === "thread"
-          ? { threadId: reminder.target.threadId }
-          : {}),
-      });
     } catch (error) {
       if (!disposed && !isExpectedClientError(error)) {
         Sentry.captureException(error, {
@@ -103,7 +96,7 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
       }
     }
   };
-  const recoverReminderNotifications = async () => {
+  const recoverReminderNotifications = async (retryOnly = false) => {
     const native = appRuntime.reminderNotifications;
     if (!native || disposed || recoveringReminders) {
       return;
@@ -113,19 +106,25 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
       if ((await native.getStatus()) !== "enabled" || disposed) {
         return;
       }
-      const mailboxIds = new Set(
-        queryClient
-          .getQueryCache()
-          .findAll({
-            predicate: ({ queryKey }) =>
-              queryKey[0] === "reminders" && queryKey[2] === "remote",
-          })
-          .map((query) => String(query.queryKey[1]))
-      );
+      const mailboxIds = new Set(deferredReminders);
+      if (!retryOnly) {
+        for (const query of queryClient.getQueryCache().findAll({
+          predicate: ({ queryKey }) =>
+            queryKey[0] === "reminders" && queryKey[2] === "remote",
+        })) {
+          mailboxIds.add(String(query.queryKey[1]));
+        }
+      }
       for (const mailboxId of mailboxIds) {
+        if (disposed || suspended) {
+          return;
+        }
+        // Consume before fetching so a live hint during recovery queues another pass.
+        const retrying = deferredReminders.delete(mailboxId);
         try {
           let cursor: string | undefined;
           let checkpoint: string | undefined;
+          let delivered = true;
           // Keep a short overlap for reminders that commit out of order.
           const firedSince = new Date(
             Math.max(0, (reminderWatermarks.get(mailboxId) ?? 0) - 60_000)
@@ -157,17 +156,39 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
               });
             }
             if (events.length > 0 && !(await native.showBatch(events))) {
-              return;
+              delivered = false;
+              break;
             }
             if (disposed) {
               return;
             }
             cursor = page.nextCursor ?? undefined;
           } while (cursor !== undefined);
-          if (checkpoint !== undefined) {
+          if (!delivered) {
+            deferredReminders.add(mailboxId);
+            if (disposed || (await native.getStatus()) !== "enabled") {
+              return;
+            }
+            continue;
+          }
+          if (checkpoint !== undefined && !deferredReminders.has(mailboxId)) {
             reminderWatermarks.set(mailboxId, Date.parse(checkpoint));
           }
         } catch (error) {
+          const code =
+            error instanceof Error && "code" in error ? error.code : undefined;
+          if (code === "CONFLICT") {
+            deferredReminders.add(mailboxId);
+            continue;
+          }
+          if (
+            retrying &&
+            code !== "UNAUTHORIZED" &&
+            code !== "FORBIDDEN" &&
+            code !== "NOT_FOUND"
+          ) {
+            deferredReminders.add(mailboxId);
+          }
           if (!disposed && !isExpectedClientError(error)) {
             Sentry.captureException(error, {
               tags: { boundary: "reminder-reconnect" },
@@ -397,6 +418,37 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
           predicate: ({ queryKey }) => {
             if (partialMatchKey(queryKey, managedMailboxSettingsQueryKeyRoot)) {
               return changes.has("*");
+            }
+            if (
+              Array.isArray(queryKey[0]) &&
+              (partialMatchKey(queryKey, orpc.mail.personalInboxList.key()) ||
+                partialMatchKey(queryKey, orpc.mail.personalInboxThread.key()))
+            ) {
+              for (const [mailboxId, change] of changes) {
+                if (mailboxId === "*") {
+                  return true;
+                }
+                if (
+                  !change.types.has("mailbox.changed") &&
+                  !change.types.has("labels.changed")
+                ) {
+                  continue;
+                }
+                const filter = { input: { mailboxId } };
+                if (
+                  partialMatchKey(
+                    queryKey,
+                    orpc.mail.personalInboxList.key(filter)
+                  ) ||
+                  partialMatchKey(
+                    queryKey,
+                    orpc.mail.personalInboxThread.key(filter)
+                  )
+                ) {
+                  return true;
+                }
+              }
+              return false;
             }
             if (partialMatchKey(queryKey, orpc.scheduledSends.list.key())) {
               for (const [mailboxId, change] of changes) {
@@ -895,6 +947,9 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   document.addEventListener("visibilitychange", visibilityChanged);
   const unsubscribeReminderStatus =
     appRuntime.reminderNotifications?.onStatusChange((status) => {
+      if (status === "disabled") {
+        deferredReminders.clear();
+      }
       if (status === "enabled" && !suspended) {
         void recoverReminderNotifications();
       }
@@ -907,6 +962,10 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   );
   resume();
   const recoveryTimer = setInterval(() => {
+    // Ownership can return without a socket reconnect, even with the desktop hidden.
+    if (!suspended && navigator.onLine && deferredReminders.size > 0) {
+      void recoverReminderNotifications(true);
+    }
     if (
       document.visibilityState === "visible" &&
       document.hasFocus() &&

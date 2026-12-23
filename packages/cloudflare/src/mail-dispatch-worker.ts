@@ -7,6 +7,7 @@ import {
   mailDispatchPath,
   mailDispatchRepairJobSchema,
   mailDispatchRequestSchema,
+  personalGmailProbeSchema,
 } from "@quieter/mail/dispatch";
 import type { MailDispatchEvent } from "@quieter/mail/dispatch";
 import { verifyMailPayload } from "@quieter/mail/updates";
@@ -19,6 +20,7 @@ import { listMailUpdateRecipients } from "@quieter/orpc/mail-updates";
 
 import { readBoundedJson } from "./bounded-json";
 import { sendGmailProcessingJob } from "./gmail-processing";
+import { GMAIL_PROCESSING_URL } from "./gmail-processing-job";
 import { broadcastMailUpdate } from "./mail-updates";
 import { requestErrorResponse } from "./request-error";
 import {
@@ -35,7 +37,9 @@ const dispatchEvent = async (
   switch (event.kind) {
     case "gmail": {
       if (env.GmailProcessingWorker === undefined) {
-        break;
+        throw new Error(
+          "Cannot deliver a Gmail wake without the processing Worker."
+        );
       }
       const outcome = await sendGmailProcessingJob(env, {
         dueAt: event.dueAt,
@@ -224,8 +228,40 @@ export const handleMailDispatch = async (
     ) {
       return new Response(null, { status: 401 });
     }
-    const payload = mailDispatchRequestSchema.safeParse(body);
     const now = Date.now();
+    const probe = personalGmailProbeSchema.safeParse(body);
+    if (probe.success) {
+      if (
+        probe.data.expiresAt <= now ||
+        probe.data.expiresAt > now + 30_000 ||
+        env.GmailProcessingWorker === undefined
+      ) {
+        return new Response(null, { status: 400 });
+      }
+      const init = {
+        headers: { "x-quieter-build": probe.data.buildId },
+        method: "HEAD",
+        redirect: "manual",
+      } as const;
+      const results = await Promise.all([
+        env.GmailProcessingWorker.fetch(GMAIL_PROCESSING_URL, init),
+        env.MAIL_MAINTENANCE.fetch(
+          "https://maintenance.internal/internal/maintenance/personal-gmail",
+          init
+        ),
+      ]);
+      if (
+        results.some(
+          (result) =>
+            result.status !== 204 ||
+            result.headers.get("x-quieter-build") !== probe.data.buildId
+        )
+      ) {
+        return new Response(null, { status: 503 });
+      }
+      return new Response(null, { headers: init.headers, status: 204 });
+    }
+    const payload = mailDispatchRequestSchema.safeParse(body);
     if (
       !payload.success ||
       payload.data.expiresAt <= now ||

@@ -14,7 +14,7 @@ import {
 } from "@quieter/database/schema";
 import { requireServerEnv, serverEnv } from "@quieter/env/server";
 import { parsePublicHttpsEndpoint } from "@quieter/mail/public-endpoint";
-import { and, eq, gt, isNull, lte } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -23,6 +23,7 @@ import {
 } from "../gmail-credential-crypto";
 import { hasPublicWebhookTransport } from "../mail-webhooks/staging";
 import { assertAccessibleMailbox } from "../mailbox/service";
+import { withProductionMailboxOperation } from "../personal-gmail/admission";
 import { McpEventError } from "./error";
 import { checkedMcpEndpoint, verifyMcpEndpoint } from "./transport";
 import type { McpEndpoint } from "./transport";
@@ -195,9 +196,6 @@ const saveSubscription = async (
   endpoint: McpEndpoint,
   ttlMs: number | null
 ) => {
-  if (!mcpEventsEnabled(account) || !(await canRead(account, mailboxId))) {
-    throw new McpEventError(-32_602, "Mailbox unavailable.");
-  }
   const owner = ownerFor(account, mailboxId, endpoint.url);
   const [existing] = await db
     .select()
@@ -250,6 +248,7 @@ const saveSubscription = async (
       .where(
         and(
           eq(subscription.consentId, owner.consentId),
+          eq(subscription.mailboxId, mailboxId),
           lte(subscription.expiresAt, now)
         )
       );
@@ -262,7 +261,10 @@ const saveSubscription = async (
       current === undefined &&
       (await tx.$count(
         subscription,
-        eq(subscription.consentId, owner.consentId)
+        and(
+          eq(subscription.consentId, owner.consentId),
+          or(isNull(subscription.expiresAt), gt(subscription.expiresAt, now))
+        )
       )) >= maxPerGrant
     ) {
       throw new McpEventError(-32_013, "Too many subscriptions.", {
@@ -310,6 +312,24 @@ const saveSubscription = async (
   };
 };
 
+const withSubscriptionChange = async <T>(
+  account: McpAccount,
+  mailboxId: string,
+  run: () => Promise<T>
+) => {
+  try {
+    return await withProductionMailboxOperation(mailboxId, run, account.id);
+  } catch (error) {
+    if (
+      error instanceof ORPCError &&
+      (error.code === "CONFLICT" || error.code === "NOT_FOUND")
+    ) {
+      throw new McpEventError(-32_602, "Mailbox unavailable.");
+    }
+    throw error;
+  }
+};
+
 export const subscribeMcpEvent = async (
   account: McpAccount,
   params: unknown
@@ -323,11 +343,14 @@ export const subscribeMcpEvent = async (
     delivery,
     ttlMs,
   } = parsed.data;
-  return await saveSubscription(
+  const endpoint = checkedMcpEndpoint(delivery.url, delivery.secret);
+  if (!mcpEventsEnabled(account) || !(await canRead(account, mailboxId))) {
+    throw new McpEventError(-32_602, "Mailbox unavailable.");
+  }
+  return await withSubscriptionChange(
     account,
     mailboxId,
-    checkedMcpEndpoint(delivery.url, delivery.secret),
-    ttlMs
+    async () => await saveSubscription(account, mailboxId, endpoint, ttlMs)
   );
 };
 
@@ -343,6 +366,15 @@ export const unsubscribeMcpEvent = async (
     throw new McpEventError(-32_602, "Invalid event subscription.");
   }
   const owner = ownerFor(account, parsed.data.arguments.mailboxId, url);
-  await db.delete(subscription).where(eq(subscription.id, owner.id));
-  return {};
+  return await withSubscriptionChange(account, owner.mailboxId, async () => {
+    await db
+      .delete(subscription)
+      .where(
+        and(
+          eq(subscription.id, owner.id),
+          eq(subscription.mailboxId, owner.mailboxId)
+        )
+      );
+    return {};
+  });
 };

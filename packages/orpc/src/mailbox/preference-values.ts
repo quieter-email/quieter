@@ -1,9 +1,11 @@
 import { db } from "@quieter/database/client";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import {
   mailbox,
   mailboxAutomationSettings,
   member,
   organizationMailboxPreferences,
+  personalGmailOwnership as ownership,
 } from "@quieter/database/schema";
 import { and, eq, exists, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
@@ -77,25 +79,77 @@ export const organizationMailboxPreferenceDefaults = {
   verificationCodeExtraction: sql<boolean>`coalesce(${organizationMailboxPreferences.verificationCodeExtraction}, false)`,
 };
 
-export const effectiveMailboxPreference = (key: MailboxPreferenceKey) =>
-  sql<boolean>`coalesce(${mailboxPreferenceOverrides[key]}, ${organizationMailboxPreferenceDefaults[key]})`;
+export const effectiveMailboxPreference = (key: MailboxPreferenceKey) => {
+  const live = sql<boolean>`coalesce(${mailboxPreferenceOverrides[key]}, ${organizationMailboxPreferenceDefaults[key]})`;
+  if (key === "includeApiSentMessages") {
+    return live;
+  }
+  // Team defaults and membership can change independently of the mailbox lock.
+  // During personal staging they can narrow the reviewed scope, never expand it.
+  return sql<boolean>`(${live} and not exists (
+    select 1 from ${ownership}
+    where ${ownership.mailboxId} = ${mailbox.id}
+      and ${ownership.owner} = 'staging'
+      and (${ownership.reviewedAutomation} @> jsonb_build_object(
+        'epoch', ${ownership.epoch}, ${key}::text, true
+      )) is not true
+  ))`;
+};
+
+const preferenceRows = new QueryBuilder()
+  .select({
+    autoLabelEnabled:
+      effectiveMailboxPreference("autoLabelEnabled").as("autoLabelEnabled"),
+    id: mailbox.id,
+    importantMailEnabled: effectiveMailboxPreference("importantMailEnabled").as(
+      "importantMailEnabled"
+    ),
+    verificationCodeExtraction: effectiveMailboxPreference(
+      "verificationCodeExtraction"
+    ).as("verificationCodeExtraction"),
+  })
+  .from(mailbox)
+  .leftJoin(
+    mailboxAutomationSettings,
+    eq(mailboxAutomationSettings.mailboxId, mailbox.id)
+  )
+  .leftJoin(
+    organizationMailboxPreferences,
+    mailboxAutomationPreferenceDefaultsJoin
+  )
+  .as("mailbox_preferences");
+
+export const getMailboxAutomationPreferences = async (
+  mailboxId: string,
+  database: DatabaseExecutor
+) => {
+  const [settings] = await database
+    .select({
+      autoLabelEnabled: preferenceRows.autoLabelEnabled,
+      importantMailEnabled: preferenceRows.importantMailEnabled,
+      verificationCodeExtraction: preferenceRows.verificationCodeExtraction,
+    })
+    .from(preferenceRows)
+    .where(eq(preferenceRows.id, mailboxId))
+    .limit(1);
+  return (
+    settings ?? {
+      autoLabelEnabled: false,
+      importantMailEnabled: false,
+      verificationCodeExtraction: false,
+    }
+  );
+};
 
 export const getEffectiveMailboxAutomationPreference = async (
   mailboxId: string,
-  key: MailboxAutomationPreferenceKey
+  key: MailboxAutomationPreferenceKey,
+  database: DatabaseExecutor = db
 ) => {
-  const [settings] = await db
-    .select({ enabled: effectiveMailboxPreference(key) })
-    .from(mailbox)
-    .leftJoin(
-      mailboxAutomationSettings,
-      eq(mailboxAutomationSettings.mailboxId, mailbox.id)
-    )
-    .leftJoin(
-      organizationMailboxPreferences,
-      mailboxAutomationPreferenceDefaultsJoin
-    )
-    .where(eq(mailbox.id, mailboxId))
+  const [settings] = await database
+    .select({ enabled: preferenceRows[key] })
+    .from(preferenceRows)
+    .where(eq(preferenceRows.id, mailboxId))
     .limit(1);
   return settings?.enabled ?? false;
 };

@@ -9,6 +9,7 @@ import {
   calendarEventsInputSchema,
 } from "@quieter/calendar";
 import { db } from "@quieter/database/client";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import { connectorCredential } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
 import { and, eq, inArray } from "drizzle-orm";
@@ -106,8 +107,11 @@ export const resolveMentionedConnectionIds = (sourceText: string) =>
     ),
   ].toSorted();
 
-export const getAgentAccounts = async (userId: string) => {
-  const accounts = await db
+export const getAgentAccounts = async (
+  userId: string,
+  database: DatabaseExecutor = db
+) => {
+  const accounts = await database
     .select({
       accountEmail: connectorCredential.accountEmail,
       displayName: connectorCredential.displayName,
@@ -119,9 +123,10 @@ export const getAgentAccounts = async (userId: string) => {
     })
     .from(connectorCredential)
     .where(eq(connectorCredential.userId, userId));
-  const { accounts: calendarAccounts } = await listCalendarAccountsForUser({
-    userId,
-  });
+  const { accounts: calendarAccounts } = await listCalendarAccountsForUser(
+    { userId },
+    database
+  );
   return [
     ...accounts.flatMap((account) =>
       account.provider === "microsoft_calendar" ||

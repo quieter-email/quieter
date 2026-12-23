@@ -85,16 +85,7 @@ const postNotification = async (
   return Number.isFinite(seconds) ? Math.min(seconds, 3600) : 0;
 };
 
-export const deliverMailWebhook = async (
-  webhookId: string,
-  fixture?: Receiver
-) => {
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
-    if (!fixture || serverEnv.QUIETER_LOCAL_MAIL_TRANSPORT !== "fixture") {
-      return { nextWakeAt: null };
-    }
-    assertLocalMailApiFixtureDatabase();
-  }
+const deliverPending = async (webhookId: string, fixture?: Receiver) => {
   const pending = and(
     eq(delivery.webhookId, webhookId),
     isNotNull(delivery.dueAt)
@@ -171,6 +162,34 @@ export const deliverMailWebhook = async (
       ? Math.max(Date.now() + 1000, next.dueAt.getTime())
       : null,
   };
+};
+
+export const deliverMailWebhook = async (
+  webhookId: string,
+  fixture?: Receiver
+) => {
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
+    if (!fixture || serverEnv.QUIETER_LOCAL_MAIL_TRANSPORT !== "fixture") {
+      return { nextWakeAt: null };
+    }
+    assertLocalMailApiFixtureDatabase();
+  }
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
+    return await deliverPending(webhookId, fixture);
+  }
+  const [hook] = await db
+    .select({ mailboxId: mailWebhook.mailboxId })
+    .from(mailWebhook)
+    .where(eq(mailWebhook.id, webhookId));
+  if (hook === undefined) {
+    return { nextWakeAt: null };
+  }
+  const { tryMailboxMaintenance } = await import("../personal-gmail/candidate");
+  const result = await tryMailboxMaintenance(
+    hook.mailboxId,
+    async () => await deliverPending(webhookId, fixture)
+  );
+  return result ?? { nextWakeAt: Date.now() + 60_000 };
 };
 
 export const expireMailWebhookDeliveries = async () => {
