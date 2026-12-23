@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   recover:
-    if: github.ref == 'refs/heads/main' && inputs.compatible_web_only
+    if: github.ref == 'refs/heads/prod' && inputs.compatible_web_only
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -63,7 +63,7 @@ jobs:
         run: |
           [[ "$DEPLOYMENT_RUN" =~ ^[0-9]+$ ]]
           gh api "repos/$GH_REPO/actions/runs/$DEPLOYMENT_RUN" > run.json
-          jq -e '.path == ".github/workflows/sst-deploy.yml" and .head_branch == "main" and .status == "completed" and (.event == "push" or .event == "workflow_dispatch")' run.json
+          jq -e '.path == ".github/workflows/sst-deploy.yml" and .head_branch == "prod" and .status == "completed" and (.event == "push" or .event == "workflow_dispatch")' run.json
           gh run download "$DEPLOYMENT_RUN" --name previous-web --dir recovery
           test "$(jq -r .release recovery/previous-web.json)" = "$(jq -r .head_sha run.json)-$DEPLOYMENT_RUN"
       - name: Restore and verify previous web version

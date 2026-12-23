@@ -28,7 +28,7 @@ jobs:
         with:
           script: |
             core.setOutput("reuse", "false");
-            if (context.eventName !== "push" || context.ref !== "refs/heads/main") {
+            if (context.eventName !== "push" || context.ref !== "refs/heads/prod") {
               core.info("Running fresh release verification.");
               return;
             }
@@ -59,7 +59,7 @@ jobs:
                 !Number.isInteger(run.run_attempt) || run.run_attempt < 1 ||
                 run.path !== ".github/workflows/ci-main.yml" ||
                 run.head_repository?.full_name !== `${owner}/${repo}` ||
-                !run.head_branch?.startsWith("gh-readonly-queue/main/") ||
+                !run.head_branch?.startsWith("gh-readonly-queue/prod/") ||
                 run.status !== "completed" || run.conclusion !== "success") {
                 core.info("Latest verification is not successful evidence for this commit; running all checks.");
                 return;

@@ -2,7 +2,7 @@ name: Publish catalog and docs
 
 on:
   push:
-    branches: [main]
+    branches: [prod]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
   publish:
     name: Publish ${{ matrix.app }}
     needs: verify
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.verify.outputs.verified == 'true' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/prod' && needs.verify.outputs.verified == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -32,15 +32,15 @@ jobs:
       name: production
       deployment: false
     steps:
-      - name: Check main before building
+      - name: Check prod before building
         id: start
         env: &read-head
           GH_TOKEN: ${{ github.token }}
         run: &check-head |
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq .object.sha)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           if [[ "$sha" != "$GITHUB_SHA" ]]; then
-            echo "A newer commit is on main. Skipping publication." >> "$GITHUB_STEP_SUMMARY"
+            echo "A newer commit is on prod. Skipping publication." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -57,7 +57,7 @@ jobs:
           vp run quieter#build
           vp run @quieter/${{ matrix.app }}#build
 
-      - name: Check main before publishing
+      - name: Check prod before publishing
         if: steps.start.outputs.sha == github.sha
         id: head
         env: *read-head

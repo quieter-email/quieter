@@ -6,10 +6,10 @@ on:
   merge_group:
     types: [checks_requested]
     branches:
-      - main
+      - prod
   pull_request:
     branches:
-      - main
+      - prod
 
 permissions:
   contents: read

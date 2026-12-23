@@ -2,7 +2,7 @@ name: Deploy staging
 
 on:
   push:
-    branches: ["staging/*"]
+    branches: [main]
   workflow_dispatch:
     inputs:
       bootstrap:
@@ -16,9 +16,9 @@ permissions:
 
 jobs:
   authorize:
-    name: Verify the active batch
+    name: Verify the staging branch
     if: >-
-      github.repository == 'quieter-email/quieter' && github.ref_type == 'branch' && github.ref_protected && github.ref_name == vars.QUIETER_STAGING_BRANCH && startsWith(github.ref, 'refs/heads/staging/') && !github.event.deleted
+      github.repository == 'quieter-email/quieter' && github.ref_type == 'branch' && github.ref_protected && github.ref == 'refs/heads/main' && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -30,20 +30,19 @@ jobs:
 
       - name: Require trusted deployment helpers
         run: |
-          git diff --exit-code --no-patch origin/main HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts
+          git diff --exit-code --no-patch origin/prod HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts
 
       - uses: ./.github/actions/setup
 
-      - &verify-batch
-        name: Require current batch head and restricted environments
+      - &verify-staging
+        name: Require current main head and restricted environments
         env:
           GH_TOKEN: ${{ github.token }}
-          ACTIVE_BATCH: ${{ vars.QUIETER_STAGING_BRANCH }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_NAME" = "$ACTIVE_BATCH"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$ACTIVE_BATCH" --jq .object.sha)" = "$GITHUB_SHA"
-          node scripts/verify-staging-environments.ts "$ACTIVE_BATCH"
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          node scripts/verify-staging-environments.ts
 
   deploy:
     name: Deploy staging
@@ -107,7 +106,7 @@ jobs:
     steps:
       - *checkout
       - uses: ./.github/actions/setup
-      - *verify-batch
+      - *verify-staging
 
       - name: Check staging targets before requesting cloud access
         id: targets
@@ -172,7 +171,7 @@ jobs:
           vp exec node scripts/staging-web-release.ts prepare "$BOOTSTRAP"
           vp run sst diff --config sst.config.ts --stage staging
 
-      - *verify-batch
+      - *verify-staging
 
       - name: Verify the staging web predecessor
         env: &cloudflare

@@ -40,7 +40,7 @@ concurrency:
 
 jobs:
   recover:
-    if: github.repository == 'quieter-email/quieter' && github.ref == 'refs/heads/main' && github.ref_protected
+    if: github.repository == 'quieter-email/quieter' && github.ref == 'refs/heads/prod' && github.ref_protected
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -51,10 +51,10 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Build runtime dependencies
         run: vp run @quieter/observability#build
-      - name: Require current main
+      - name: Require current prod
         env:
           GH_TOKEN: ${{ github.token }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Recover only the enrolled Gmail account
         env:
           DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}

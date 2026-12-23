@@ -98,7 +98,7 @@ The September 5, 2026 production investigation recorded the following historical
 
 The code fix prevents new invalid amounts after release; it does not rewrite existing ledger records. Before repairing production, use the protected workflow to preserve a snapshot of affected rows and recompute overage from actual costs and the applicable subscription periods and allowances. Do not subtract the displayed inflated total from a customer's balance or change actual cost, event identity, or event timestamps. Recheck rows after stopping the faulty writer, since counts can continue increasing before release.
 
-The `Repair billing credit overage` workflow runs only from protected main after that exact revision has deployed successfully. It locks the ledger while saving the affected amounts to an encrypted object in the production SST state bucket, then clears invalid overage only for affected organizations whose entire lifetime usage is below the smallest paid allowance. It refuses larger balances and rolls back if the snapshot fails. This is a bounded repair for the observed corruption, not a general historical invoice recalculation. Its database integration tests cover rollback, valid overage preservation, idempotence, and the allowance guard.
+The `Repair billing credit overage` workflow runs only from protected `prod` after that exact revision has deployed successfully. It locks the ledger while saving the affected amounts to an encrypted object in the production SST state bucket, then clears invalid overage only for affected organizations whose entire lifetime usage is below the smallest paid allowance. It refuses larger balances and rolls back if the snapshot fails. This is a bounded repair for the observed corruption, not a general historical invoice recalculation. Its database integration tests cover rollback, valid overage preservation, idempotence, and the allowance guard.
 
 After that repair, reconcile the local ledger against Polar events by external ID. Polar events are immutable, and duplicate external IDs do not overwrite incorrect metadata. The retry path preserves original event timestamps, removes duplicate subscription joins, and excludes ended subscription periods. Polar bills late events in the cycle when they are received, regardless of the supplied timestamp. Automatic reporting stops in the final minute of the confirmed billing period. Treat the remaining events as an invoice-reconciliation queue. Do not automatically replay usage from closed cycles. See [event ingestion](https://polar.sh/docs/features/usage-based-billing/event-ingestion).
 
@@ -128,14 +128,14 @@ Use the single-reservation procedure below for interrupted AI work. Use the defe
 
 ## Recover one interrupted AI reservation
 
-Use `Recover AI credit reservation` in `.github/workflows/ai-credit-recovery.yml` after this revision has merged into protected `main` and that exact revision has deployed successfully. Run it with `--ref main`. Only a repository administrator can run inspection or recovery. The workflow checks the initiating and triggering actors' current repository permissions through GitHub before obtaining AWS credentials. A maintainer or writer is refused. The existing `production` environment restricts execution to protected branches; the job and deployed-revision checks further require `main`. Ref checks inside editable workflow YAML do not establish trust on their own. Administrator dispatch, incident evidence and exact reservation confirmation authorize one resolution. Independently reviewing the evidence before dispatch is recommended but is not an enforced environment approval gate. This procedure does not change environment or IAM settings.
+Use `Recover AI credit reservation` in `.github/workflows/ai-credit-recovery.yml` after this revision has merged into protected `prod` and that exact revision has deployed successfully. Run it with `--ref prod`. Only a repository administrator can run inspection or recovery. The workflow checks the initiating and triggering actors' current repository permissions through GitHub before obtaining AWS credentials. A maintainer or writer is refused. The `production` environment allows only the `prod` branch. The job also verifies the deployed revision. Ref checks inside editable workflow YAML do not establish trust on their own. Administrator dispatch, incident evidence and exact reservation confirmation authorize one resolution. Independently reviewing the evidence before dispatch is recommended but is not an enforced environment approval gate. This procedure does not change environment or IAM settings.
 
-The workflow checks administrator permission, current main and the latest successful production deployment before obtaining AWS credentials. It uses the existing production concurrency group and [SST shell resource links](https://sst.dev/docs/reference/cli/#shell). `DatabaseUrl` reaches `@quieter/env` through `configureServerEnv`. No database credential is placed in workflow inputs or ordinary environment configuration. The script makes no provider lookup, billing-provider call, or migration.
+The workflow checks administrator permission, the current `prod` commit and the latest successful production deployment before obtaining AWS credentials. It uses the existing production concurrency group and [SST shell resource links](https://sst.dev/docs/reference/cli/#shell). `DatabaseUrl` reaches `@quieter/env` through `configureServerEnv`. No database credential is placed in workflow inputs or ordinary environment configuration. The script makes no provider lookup, billing-provider call, or migration.
 
 1. Obtain the reservation UUID and original organization ID from the restricted incident record. Inspect exactly that reservation. Replace the synthetic IDs below. The JSON is passed as one quoted argument.
 
    ```bash
-   gh workflow run ai-credit-recovery.yml --ref main -f request='{"mode":"inspect","reservationId":"11111111-1111-4111-8111-111111111111","organizationId":"synthetic-team"}'
+   gh workflow run ai-credit-recovery.yml --ref prod -f request='{"mode":"inspect","reservationId":"11111111-1111-4111-8111-111111111111","organizationId":"synthetic-team"}'
    ```
 
    Read the completed run log. It returns the admission time, original period, held and known actual cost in microcents, status, whether provider identity exists, and a SHA-256 `snapshot`. It omits account/customer identities, group identifiers, prompts, addresses and credentials. Inspection does not release funds. An unknown outcome remains held.
@@ -163,7 +163,7 @@ The workflow checks administrator permission, current main and the latest succes
    For an authorized merchant write-off, the following dry-run uses synthetic IDs and incident references. Replace them and the snapshot with the reviewed values. `authorization` must identify the recorded named approval to accept all provider liability for this operation. It uses the same restricted reference format as `evidence`.
 
    ```bash
-   gh workflow run ai-credit-recovery.yml --ref main -f request='{"mode":"dry-run","reservationId":"11111111-1111-4111-8111-111111111111","organizationId":"synthetic-team","expectedSnapshot":"COPY_INSPECTION_SNAPSHOT","evidence":"incident:123-unknown-provider-outcome","reason":"merchant-accepts-all-provider-liability","resolution":{"kind":"merchant-write-off","authorization":"incident:123-merchant-approval"}}'
+   gh workflow run ai-credit-recovery.yml --ref prod -f request='{"mode":"dry-run","reservationId":"11111111-1111-4111-8111-111111111111","organizationId":"synthetic-team","expectedSnapshot":"COPY_INSPECTION_SNAPSHOT","evidence":"incident:123-unknown-provider-outcome","reason":"merchant-accepts-all-provider-liability","resolution":{"kind":"merchant-write-off","authorization":"incident:123-merchant-approval"}}'
    ```
 
    The write-off output reports `providerOutcome` as `unknown` and `customerChargeMicroCents` as zero. `releasedReservedCostMicroCents` reports the released hold separately. That amount does not cap the provider liability accepted by the merchant.
@@ -176,23 +176,23 @@ Identical command retries with the same snapshot, resolution, evidence, reason a
 
 For local debugging, use only a disposable loopback database or an existing approved local database. Run `vp run @quieter/env#build` and `vp run @quieter/observability#build` before invoking the CLI. Node loads the observability package through its built default export, so a clean checkout requires both builds. The production recovery workflow and migration integration job perform these prerequisites. Provide the ignored local configuration and run `vp run env:doctor` after configuration changes. Run `vp exec node --env-file=.env.local scripts/ai-credit-recovery.ts 'JSON_COMMAND' --local`. Local dry-run and resolution requests must include an incident-safe `operator` reference. Local execution requires `QUIETER_DEPLOYMENT_ENV=local` and a loopback database; the command never silently selects production. The focused PostgreSQL suite uses only `quieter_migration_test` on loopback and synthetic data.
 
-## Administer account access through protected main
+## Administer account access through protected `prod`
 
 Use `Administer account billing access` in `.github/workflows/billing-operations.yml` for an exact internal user ID. Inspection is the default and uses a read-only transaction. Account inspection without `event_id` returns booleans and counts, without email addresses, user IDs, organization IDs, reasons, or credentials. It reports the effective latest active override and whether the account is closing. An override applies to the payer account and therefore covers every organization explicitly funded by that account.
 
-Only repository administrators can dispatch this operation. Both the original and triggering actors must still have administrator permission. The workflow requires current protected `main`, the `production` environment, and the same concurrency group as production deployments. The CLI reuses the migration target guard and refuses remote production execution outside the approved GitHub Actions context. It uses the existing production `DATABASE_MIGRATION_URL` secret only in its execution step. Do not copy that credential to local configuration or broaden database roles to bypass a refusal.
+Only repository administrators can dispatch this operation. Both the original and triggering actors must still have administrator permission. The workflow requires the current commit on protected `prod`, the `production` environment, and the same concurrency group as production deployments. The CLI reuses the migration target guard and refuses remote production execution outside the approved GitHub Actions context. It uses the existing production `DATABASE_MIGRATION_URL` secret only in its execution step. Do not copy that credential to local configuration or broaden database roles to bypass a refusal.
 
 Inspect the exact target before granting access. Replace the synthetic ID below with the approved internal ID from restricted records.
 
 ```bash
-gh workflow run billing-operations.yml --ref main -f action=inspect -f user_id=synthetic-user
+gh workflow run billing-operations.yml --ref prod -f action=inspect -f user_id=synthetic-user
 ```
 
 An explicit grant requires a restricted authorization reference and exactly one duration choice. Use `permanent=true` only when permanent access was authorized. Otherwise provide a future ISO timestamp in `expires_at`. Neither an omitted duration nor both duration choices are accepted.
 
 ```bash
-gh workflow run billing-operations.yml --ref main -f action=grant-unlimited -f user_id=synthetic-user -f reason=incident:approved-permanent-access -f permanent=true
-gh workflow run billing-operations.yml --ref main -f action=grant-unlimited -f user_id=synthetic-user -f reason=incident:approved-temporary-access -f expires_at=2099-01-01T00:00:00Z
+gh workflow run billing-operations.yml --ref prod -f action=grant-unlimited -f user_id=synthetic-user -f reason=incident:approved-permanent-access -f permanent=true
+gh workflow run billing-operations.yml --ref prod -f action=grant-unlimited -f user_id=synthetic-user -f reason=incident:approved-temporary-access -f expires_at=2099-01-01T00:00:00Z
 ```
 
 The grant takes the user lock before sorted affected organization locks. It refuses a closing account and atomically ensures one active Pro override. It revokes other active overrides and preserves their original reasons with the new audit entry. Expired or previously revoked history remains unchanged. A matching sole Pro override is retained on retry. A new duration replaces the prior active grant, with the old grant retained as revoked history. Audit entries retain the reason, GitHub actor, run URL and any explicitly accepted funding organization IDs. No provider subscription, renewal date, ledger amount, or provider capability changes.
@@ -222,7 +222,7 @@ printf '%s' "$report_user_id" |
     '{requestId: $requestId, userId: ., recipient: $recipient}' |
   gh secret set BILLING_AI_MEMORY_REPORT_REQUEST --env production
 unset report_user_id
-gh workflow run billing-operations.yml --ref main \
+gh workflow run billing-operations.yml --ref prod \
   -f action=inspect-ai-memory-usage -f report_request_id="$report_request_id"
 ```
 
@@ -254,11 +254,11 @@ Inspect one exact ledger event through the protected account operation before co
 
 A merchant-authorized `action=write-off-deferred` requires the exact frozen payer `user_id`, exact `event_id`, and a restricted incident `reason`. The workflow records the triggering administrator and run URL. This action accepts the deferred customer liability as merchant expense. It preserves measured provider cost and the original event, payer, destination, period, source, and charge amounts in the audit record. It removes only the original billable amount from chargeable usage, which can restore allowance headroom. It never records a provider acknowledgment.
 
-Only positive deferred liability that has never been attempted at the provider is eligible. The payer and event are locked, and reporting atomically marks its first attempt before sending. If reporting wins that race, write-off refuses. If write-off wins, reporting sends nothing. Repeating a completed write-off returns the existing terminal resolution. Events without a frozen payer, missing original chargeable amounts, and historical events with ambiguous reporting history are refused. The migration conservatively marks every existing positive unreported event as attempted because earlier writers did not persist attempt evidence. The write-off workflow requires a successful full production deployment of current protected main and refuses if a successful web recovery followed that deployment. If deployment evidence is missing or ambiguous, run a full production redeploy before retrying. Inspection, grants, and bootstrap do not use this gate.
+Only positive deferred liability that has never been attempted at the provider is eligible. The payer and event are locked, and reporting atomically marks its first attempt before sending. If reporting wins that race, write-off refuses. If write-off wins, reporting sends nothing. Repeating a completed write-off returns the existing terminal resolution. Events without a frozen payer, missing original chargeable amounts, and historical events with ambiguous reporting history are refused. The migration conservatively marks every existing positive unreported event as attempted because earlier writers did not persist attempt evidence. The write-off workflow requires a successful full production deployment of the current `prod` commit and refuses if a successful web recovery followed that deployment. If deployment evidence is missing or ambiguous, run a full production redeploy before retrying. Inspection, grants, and bootstrap do not use this gate.
 
 An attempted event may already have been accepted even if local acknowledgment failed. A closed or unconfirmed period cannot safely be retried into a different billing period. Such events require restricted incident evidence and manual provider reconciliation; this command does not resolve them or assert that they were never billed. Do not edit reporting timestamps to bypass that refusal. Credit-backed mail uses the canonical credit ledger for financial completion; legacy mail rows without a matching `mail:` dedupe event retain their own reporting requirement.
 
 ```bash
-gh workflow run billing-operations.yml --ref main -f action=inspect -f user_id=synthetic-user -f event_id=synthetic-event
-gh workflow run billing-operations.yml --ref main -f action=write-off-deferred -f user_id=synthetic-user -f event_id=synthetic-event -f reason=incident:authorized-customer-liability
+gh workflow run billing-operations.yml --ref prod -f action=inspect -f user_id=synthetic-user -f event_id=synthetic-event
+gh workflow run billing-operations.yml --ref prod -f action=write-off-deferred -f user_id=synthetic-user -f event_id=synthetic-event -f reason=incident:authorized-customer-liability
 ```

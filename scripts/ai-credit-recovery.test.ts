@@ -30,13 +30,14 @@ const workflow = z
     ).toJSON()
   );
 const guard = workflow.jobs.recover.steps.find(
-  (step) => step.name === "Require trusted deployed main revision"
+  (step) => step.name === "Require trusted deployed prod revision"
 );
 const guardScript = z.string().parse(guard?.run);
 
 describe("protected AI credit recovery execution", () => {
   test.each([
-    ["refs/heads/main", "trusted", "trusted success", "admin", "admin", true],
+    ["refs/heads/prod", "trusted", "trusted success", "admin", "admin", true],
+    ["refs/heads/main", "trusted", "trusted success", "admin", "admin", false],
     [
       "refs/heads/feature",
       "trusted",
@@ -45,29 +46,29 @@ describe("protected AI credit recovery execution", () => {
       "admin",
       false,
     ],
-    ["refs/heads/main", "new-main", "trusted success", "admin", "admin", false],
-    ["refs/heads/main", "trusted", "older success", "admin", "admin", false],
-    ["refs/heads/main", "trusted", "trusted failure", "admin", "admin", false],
-    ["refs/heads/main", "trusted", "trusted success", "write", "write", false],
-    ["refs/heads/main", "trusted", "trusted success", "admin", "write", false],
+    ["refs/heads/prod", "new-prod", "trusted success", "admin", "admin", false],
+    ["refs/heads/prod", "trusted", "older success", "admin", "admin", false],
+    ["refs/heads/prod", "trusted", "trusted failure", "admin", "admin", false],
+    ["refs/heads/prod", "trusted", "trusted success", "write", "write", false],
+    ["refs/heads/prod", "trusted", "trusted success", "admin", "write", false],
   ])(
-    "checks deployed main using real shell guards for %s %s %s",
-    (ref, main, deployment, permission, triggeringPermission, allowed) => {
+    "checks deployed prod using real shell guards for %s %s %s",
+    (ref, prod, deployment, permission, triggeringPermission, allowed) => {
       const result = spawnSync(
         "bash",
         [
           "-euo",
           "pipefail",
           "-c",
-          `gh() { case "$2" in */collaborators/synthetic-rerunner/permission) echo "$FIXTURE_TRIGGERING_PERMISSION";; */collaborators/*/permission) echo "$FIXTURE_PERMISSION";; */git/ref/heads/main) echo "$FIXTURE_MAIN";; *) echo "$FIXTURE_DEPLOYMENT";; esac; }\n${guardScript}`,
+          `gh() { case "$2" in */collaborators/synthetic-rerunner/permission) echo "$FIXTURE_TRIGGERING_PERMISSION";; */collaborators/*/permission) echo "$FIXTURE_PERMISSION";; */git/ref/heads/prod) echo "$FIXTURE_PROD";; *) echo "$FIXTURE_DEPLOYMENT";; esac; }\n${guardScript}`,
         ],
         {
           encoding: "utf8",
           env: {
             ...process.env,
             FIXTURE_DEPLOYMENT: deployment,
-            FIXTURE_MAIN: main,
             FIXTURE_PERMISSION: permission,
+            FIXTURE_PROD: prod,
             FIXTURE_TRIGGERING_PERMISSION: triggeringPermission,
             GITHUB_ACTOR: "synthetic-admin",
             GITHUB_REF: ref,

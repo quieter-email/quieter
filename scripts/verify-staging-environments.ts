@@ -28,19 +28,12 @@ const read = (path: string): unknown =>
   );
 
 const errors: string[] = [];
-const [batch] = process.argv.slice(2);
-if (
-  batch === undefined ||
-  !/^staging\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(batch)
-) {
-  throw new Error("Supply a staging/<batch> branch name.");
-}
 const { environments } = environmentList.parse(
   read("environments?per_page=100")
 );
 for (const [name, branch] of [
-  ["production", "main"],
-  ["staging", batch],
+  ["production", "prod"],
+  ["staging", "main"],
 ] as const) {
   const environment = environments.find(
     (entry) => entry.name.toLowerCase() === name

@@ -1,16 +1,18 @@
 # Deployment
 
+Feature PRs target `main` and deploy to [staging](staging-deploy.md) after merge. [Promote the tested build](staging-deploy.md#deploy-and-promote) by opening a PR from `main` to `prod`.
+
 ## Production
 
 ### Merge queue
 
-Auto-merge is enabled for the repository. The `main` ruleset requires the merge queue and the GitHub Actions checks `Lint and typecheck`, `Tests`, `Deployment safety checks`, `Web worker build`, and `Migration integration tests`. The queue uses squash merges, verifies every entry, builds one entry at a time, merges one PR at a time, and allows 30 minutes for checks to report. Existing signature, conversation-resolution, linear-history, force-push, and deletion protections still apply.
+The `prod` ruleset requires the merge queue and six GitHub Actions checks. They are `Lint and typecheck`, `Tests`, `Deployment safety checks`, `Web worker build`, `Migration integration tests` and `Staging release provenance`. The queue verifies one PR at a time. Use merge commits to preserve the shared history with `main`.
 
-The shared `Checks` workflow runs on both pull requests and `merge_group.checks_requested` for `main`, validating the queued changes against the current base branch. Migration integration tests include the Drizzle migration conflict check and validate the combined schema and migrations in the queue. Labeling and external review checks are not required on temporary queue commits.
+The shared `Checks` workflow runs on both pull requests and `merge_group.checks_requested` for `prod`, validating the queued changes against the current base branch. Migration integration tests include the Drizzle migration conflict check and validate the combined schema and migrations in the queue. Labeling and external review checks are not required on temporary queue commits.
 
-Use GitHub's merge queue button, or `gh pr merge <number> --auto --squash`, to request a merge after the requirements pass. Enabling auto-merge in repository settings does not enroll existing or future PRs automatically. Once a queued PR merges into `main`, the production deployment below runs through the protected workflow.
+Use GitHub's merge queue button to request a merge. Enabling auto-merge in repository settings does not enroll existing or future PRs automatically. Once a queued PR merges into `prod`, the protected production deployment starts.
 
-Production deploys run through `.github/workflows/sst-deploy.yml` on pushes to `main` or a manual workflow dispatch. Both the production and reference workflows use `.github/workflows/verify-release.yml`. On a push, it looks for successful merge queue verification of that exact commit in `.github/workflows/ci-main.yml`. Reuse requires a completed successful canonical run, successful jobs from its current attempt, and unchanged evidence on a second read. Incomplete API results, failed or active attempts, missing evidence, and lookup failures run the full reusable verification instead. Manual dispatch always runs fresh verification. The reused run is linked in the job summary. PR and merge queue checks always execute their full suite.
+Production deploys run through `.github/workflows/sst-deploy.yml` on pushes to `prod` or a manual workflow dispatch. Both the production and reference workflows use `.github/workflows/verify-release.yml`. On a push, it looks for successful merge queue verification of that exact commit in `.github/workflows/ci-main.yml`. Reuse requires a completed successful canonical run, successful jobs from its current attempt, and unchanged evidence on a second read. Incomplete API results, failed or active attempts, missing evidence, and lookup failures run the full reusable verification instead. Manual dispatch always runs fresh verification. The reused run is linked in the job summary. PRs targeting `prod` and their merge queue entries always run the full suite.
 
 The shared setup action reads Vite+ and Node.js versions from the repository and caches dependencies and the toolchain. SST platform types are installed explicitly for typechecking and deployment. Node and Worker tests run concurrently in one GitHub-hosted Ubuntu job, and both suites must pass. The `ubuntu-24.04` jobs use GitHub's standard public-repository runner with 4 CPU cores, 16 GB of RAM, and free runner minutes. Production builds remain separate from CI's placeholder build and retain their existing preview-to-deploy integrity checks. SST is the source of truth for application runtime secrets; the protected GitHub `production` environment supplies deployment and operational credentials plus non-secret deployment configuration.
 
@@ -18,15 +20,15 @@ The shared setup action reads Vite+ and Node.js versions from the repository and
 
 After verification, the native web build starts alongside the deploy job. The deploy job takes the production lock, checks the current commit, builds the public site, and runs the SST preview. Native preview excludes both legacy release slots and can run before the web candidate is available. Production operations and recovery use the same queue so a manual request cannot replace a waiting release.
 
-On the first attempt, the deploy job waits for the web job to succeed before cutover or migrations. It checks the run, attempt, and commit, then downloads the candidate from that run if the locked plan needs it. The job checks the candidate's build ID and checks `main` again. A superseded release fails so operations cannot mistake it for a deployment. Use the newer commit's run to deploy it. Use **Recover Web Release** for rollback.
+On the first attempt, the deploy job waits for the web job to succeed before cutover or migrations. It checks the run, attempt, and commit, then downloads the candidate from that run if the locked plan needs it. The job checks the candidate's build ID and checks `prod` again. A superseded release fails so operations cannot mistake it for a deployment. Use the newer commit's run to deploy it. Use **Recover Web Release** for rollback.
 
-If the live release changed while the job waited, the locked plan can omit the candidate or build one that the first plan skipped. On retries, the deploy job builds any required candidate itself. Use **Re-run failed jobs** on current `main` even if the original artifact has expired. Runtime secrets and routing plans stay out of artifacts.
+If the live release changed while the job waited, the locked plan can omit the candidate or build one that the first plan skipped. On retries, the deploy job builds any required candidate itself. Use **Re-run failed jobs** on current `prod` even if the original artifact has expired. Runtime secrets and routing plans stay out of artifacts.
 
 With `refresh_state=auto`, the job checks earlier attempts for infrastructure changes. It refreshes after a partial apply, a possible public site rollback, or a web recovery since the last verified apply. It also refreshes if it cannot establish that baseline. A failed build or a later unrelated smoke check alone does not require a refresh. Native app version promotion uses the live traffic split, which SST does not manage. Use `refresh_state=always` to force a refresh.
 
 ### Selective Worker updates
 
-On a push to `main`, the workflow compares the candidate commit with the commit of the live app release. App code, transitive workspace dependencies, the shared lockfile, and configuration that can affect app bindings trigger an app release. Public site edits, standalone Worker code, and documentation can reuse the live app build. The comparison includes changes since the live release, so a failed or superseded workflow cannot drop an app change. A missing commit baseline or manual dispatch prepares a fresh app release. When the live commit is known, an automatic release must include it in its history.
+On a push to `prod`, the workflow compares the candidate commit with the commit of the live app release. App code, transitive workspace dependencies, the shared lockfile, and configuration that can affect app bindings trigger an app release. Public site edits, standalone Worker code, and documentation can reuse the live app build. The comparison includes changes since the live release, so a failed or superseded workflow cannot drop an app change. A missing commit baseline or manual dispatch prepares a fresh app release. When the live commit is known, an automatic release must include it in its history.
 
 SST compares each managed Worker's bundle and configuration with its deployed state on every release. Rebuilding a Worker for that comparison can leave its active version in place. Comparing to deployed state also picks up a revert of a site-only or background Worker change even when the app build stays the same. The protected Personal Action cutover still deploys every consumer that must attest to the cutover build.
 
@@ -34,7 +36,7 @@ SST compares each managed Worker's bundle and configuration with its deployed st
 
 `apps/site` serves `/home`, About, Contact, the legal pages, and its `/_site/` assets through the existing `quieter.email` router. The service binding connects the router to the site Worker. The app owns `/`, sign-in, browser APIs, and waitlist submissions. The site Worker receives no linked app secrets or database bindings.
 
-`apps/ui` serves the public design system at `ui.quieter.email`, and `apps/shaders` serves the shader studio at `shaders.quieter.email`. The **Publish catalog and docs** workflow publishes and verifies the catalog, studio, and documentation in independent jobs on each push to `main`. Each job has its own lock and checks the current commit before publication. A failure leaves the production deployment result unchanged. To retry a job, rerun it in that workflow. Cloudflare manages DNS and TLS for the custom domain declared in each app's `cloudflare.config.ts`. Both static asset Workers have no handlers or runtime bindings.
+`apps/ui` serves the public design system at `ui.quieter.email`, and `apps/shaders` serves the shader studio at `shaders.quieter.email`. The **Publish catalog and docs** workflow publishes and verifies the catalog, studio, and documentation in independent jobs on each push to `prod`. Each job has its own lock and checks the current commit before publication. A failure leaves the production deployment result unchanged. To retry a job, rerun it in that workflow. Cloudflare manages DNS and TLS for the custom domain declared in each app's `cloudflare.config.ts`. Both static asset Workers have no handlers or runtime bindings.
 
 The **Deploy SST Stack** workflow builds the public site before SST planning. SST tracks a hash of its built code and assets, so an asset edit can publish independently and rebuilding identical output keeps the deployed version. After SST deploys, the workflow checks that hash and verifies public HTML and assets through the router before promoting a native app candidate. If a new site version fails those checks, the workflow restores the recorded predecessor while that candidate is still active and verifies the restored pages. The first release has no site predecessor.
 
@@ -76,7 +78,7 @@ On focus, reconnect and tab restoration, the browser checks compatibility before
 
 #### Adopt native publishing
 
-After the Personal Action cutover is ready, set `QUIETER_NATIVE_WEB=true` in the protected production environment and dispatch the deployment on `main` through the normal approval. The first run creates and seeds the private app Worker while legacy slots serve requests. It attaches the router, checks the native candidate, then promotes it with the active legacy build as its predecessor. The next native release retains a native predecessor. Retain the old slots during adoption so the first native release can roll back. Retire those resources through a reviewed infrastructure change after verifying native rollback.
+After the Personal Action cutover is ready, set `QUIETER_NATIVE_WEB=true` in the protected production environment and dispatch the deployment on `prod` through the normal approval. The first run creates and seeds the private app Worker while legacy slots serve requests. It attaches the router, checks the native candidate, then promotes it with the active legacy build as its predecessor. The next native release retains a native predecessor. Retain the old slots during adoption so the first native release can roll back. Retire those resources through a reviewed infrastructure change after verifying native rollback.
 
 Run **Recover Web Release** with the active app Worker version UUID and the compatibility confirmation to restore the retained build. Use the App Worker deployment in the Cloudflare dashboard if the status endpoint is unavailable. The workflow verifies the active Cloudflare deployment and the retained target before switching traffic. A schema, binding, or background change that breaks the previous web build requires a forward fix. Keep native publishing enabled during recovery.
 
@@ -122,13 +124,13 @@ The personal Action release adds a protocol boundary to every web release manife
 
 Before changing production, the workflow records the currently healthy web Worker version in the private `previous-web` GitHub artifact, retained for 90 days. The first deployment introducing build markers and health checks has no verified predecessor and therefore no recovery record. Later deployments fail before mutation if the existing marked release is unhealthy; repair the release or recover it before continuing.
 
-For a compatible web-only failure, run **Recover Web Release** on `main`:
+For a compatible web-only failure, run **Recover Web Release** on `prod`:
 
 1. Select the deployment run ID that recorded the previous healthy version.
 2. Inspect the web Worker's current active version UUID in Cloudflare and enter it.
 3. Confirm that restoring the previous web code is compatible with the current database, bindings and background jobs.
 
-The workflow uses the protected production environment and the same concurrency group as deployments. It verifies the artifact came from a completed production workflow on `main`, checks the domain's Worker and expected active version, verifies the recorded target build and slot are still retained, probes that build's pinned health endpoint, restores the recorded public router version through Cloudflare, and reruns health checks. No Git history changes or database rollback occur. It is intentionally manual; smoke-test failure does not authorize an infrastructure rollback.
+The workflow uses the protected production environment and the same concurrency group as deployments. It verifies the artifact came from a completed production workflow on `prod`, checks the domain's Worker and expected active version, verifies the recorded target build and slot are still retained, probes that build's pinned health endpoint, restores the recorded public router version through Cloudflare, and reruns health checks. No Git history changes or database rollback occur. It is intentionally manual; smoke-test failure does not authorize an infrastructure rollback.
 
 The artifact's 90-day storage period is an audit window, not a promise that its app code remains deployable. Recovery refuses expired or reused slots before changing the public router. Once the router is installed, records created before release retention are also refused because their original app bindings and permissions may have been retired. Use a reviewed forward fix when the target is unavailable. A successful recovery makes the restored build current; the next normal deployment reads that live manifest before choosing which slot to update.
 
@@ -215,13 +217,13 @@ The historical migration chain includes vector columns, so a fresh database stil
 
 ### Deploy the personal Action cutover
 
-The first personal Action deployment requires a protected manual run on `main`:
+The first personal Action deployment requires a protected manual run on `prod`:
 
 ```sh
-gh workflow run sst-deploy.yml --ref main -f execute_personal_action_cutover=true
+gh workflow run sst-deploy.yml --ref prod -f execute_personal_action_cutover=true
 ```
 
-Review the exact `main` commit and approve the production environment. This command authorizes the workflow's production changes. Do not run the database cutover CLI locally against production.
+Review the exact `prod` commit and approve the production environment. This command authorizes the workflow's production changes. Do not run the database cutover CLI locally against production.
 
 The workflow captures the web predecessor, then installs the database fence before migrations. The durable record uses the source commit SHA so rerunning that commit can resume after a partial deployment. The fence blocks old setting, authority, enqueue, claim, and effect writes. Preparation invalidates running leases and preserves potentially completed effects for reconciliation. A provider request whose effect committed before the fence can still complete afterward.
 
@@ -234,7 +236,7 @@ The workflow verifies all consumer identities again after the drain and writes `
 If any step fails or the run is canceled after preparation, the database stays fenced. If deployment and initial consumer verification completed, recover that deployment after its original drain deadline:
 
 ```sh
-gh workflow run action-cutover-recovery.yml --ref main -f deployment_run=RUN_ID -f deployment_attempt=1
+gh workflow run action-cutover-recovery.yml --ref prod -f deployment_run=RUN_ID -f deployment_attempt=1
 ```
 
 The protected recovery verifies the original run, attempt, successful steps, and retained artifact digest. It uses the original verification timestamp and fails immediately if the drain has not elapsed. It does not deploy, migrate, or sleep. Fresh public health, signed updates, and provider checks must match the original consumer identities. A newer Cloudflare deployment, changed Lambda revision, missing evidence, or a different fence owner prevents release. The final transaction checks the original source and workflow owner while holding the migration lock. The recovery retains its evidence in `action-cutover-recovery`.
