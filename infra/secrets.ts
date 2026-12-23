@@ -2,6 +2,7 @@ import {
   activeSstSecretNames,
   deploymentGuardSecretNames,
   mailDatabaseSecretNames,
+  mailProcessingSecretNames,
   sstSecretNames,
 } from "@quieter/env/sst-secrets";
 import type { SstSecretName } from "@quieter/env/sst-secrets";
@@ -87,14 +88,10 @@ export const getMailDatabaseResources = (secretResources: SecretResources) =>
     requireSecretResource(secretResources, name)
   );
 
-export const getDeploymentGuardResources = (secretResources: SecretResources) =>
-  activeGuardSecretNames.map((name) => {
-    const secret = secretResources[name];
-    if (secret === undefined) {
-      throw new Error(`SST secret ${sstSecretNames[name]} is not declared`);
-    }
-    return secret;
-  });
+export const getMailProcessingResources = (secretResources: SecretResources) =>
+  mailProcessingSecretNames(deploymentEnvironment).map((name) =>
+    requireSecretResource(secretResources, name)
+  );
 
 const requireSeparateGoogleAccounts = (
   resources: SecretResources,
@@ -156,6 +153,7 @@ export const createSecretInfrastructure = (env: DeploymentContext["env"]) => {
       secretName,
       optionalSecretNames.has(environmentName) ||
         isOptionalGuardSecret(environmentName) ||
+        (staging && environmentName === "QUIETER_MAIL_API_KEY") ||
         (environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY" &&
           agentInboxRollout === "off") ||
         (environmentName === "GMAIL_BODY_ENCRYPTION_KEY" &&

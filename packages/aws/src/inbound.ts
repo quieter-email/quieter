@@ -20,7 +20,6 @@ import {
   getCanonicalRawMailProvider,
   putRawMailObject,
 } from "./raw-mail-object";
-import { reportAwsError } from "./sentry";
 
 const inboundPayloadSchema = z
   .object({
@@ -57,9 +56,10 @@ const getMailObjectKey = (receivedAt: Date) =>
 export const handler = async (
   event: LambdaFunctionUrlEvent
 ): Promise<LambdaFunctionUrlResponse> => {
+  configureMailProcessingSecrets();
+  const { reportAwsError } = await import("./sentry");
   try {
     const receivedAt = new Date();
-    configureMailProcessingSecrets();
     const method = event.requestContext?.http?.method?.toUpperCase();
 
     if (method !== "POST") {

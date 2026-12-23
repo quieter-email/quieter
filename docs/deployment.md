@@ -66,7 +66,7 @@ SST manages one private app Worker, Hyperdrive, linked secrets, and a scoped AWS
 
 #### Open tabs and browser API compatibility
 
-A tab sends its build ID and `x-quieter-api-version` on same-origin app API requests. The router sends compatible requests to the current app Worker. The Worker checks both the selected build and API version before running handlers. The session and Operations route loaders use stable oRPC procedures. OAuth callbacks, consent and desktop setup still use build-specific server functions. Old clients without an API version keep their existing build pin until they reload.
+A tab sends its build ID and `x-quieter-api-version` on same-origin app API requests. The router sends compatible requests to the current app Worker. The Worker checks both the selected build and API version before running handlers. The session and Operations route loaders use stable oRPC procedures. OAuth callbacks, consent and desktop setup still use build-specific server functions. API requests without a version also run on the current Worker. A stale build ID on a build-specific server function asks the client to reload. Retained versions serve static assets only during normal routing, so an old tab cannot select an earlier mailbox policy.
 
 Keep `WEB_API_VERSION` in `packages/env/src/deployment.ts` unchanged for compatible releases. Add optional fields and keep accepting earlier inputs and returning the fields older tabs use. Before removing a procedure or changing an input, response or stream incompatibly, change this version in the same release. Use a fresh value for a new contract. Keep database and rollback compatibility separate. A version bump cannot make a destructive migration safe.
 

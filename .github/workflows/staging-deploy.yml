@@ -128,6 +128,32 @@ jobs:
           vp run @quieter/site#build
           vp run db:check
 
+      - name: Validate the migration target and compare it with the runtime during preview
+        env: &staging-db
+          DATABASE_MIGRATION_URL: ${{ secrets.STAGING_DATABASE_MIGRATION_URL }}
+          QUIETER_ALLOW_REMOTE_MIGRATIONS: staging
+          QUIETER_STAGING_DATABASE_HOST: ${{ secrets.QUIETER_STAGING_DATABASE_HOST }}
+        run: |
+          set -euo pipefail
+          for flag in "$QUIETER_GMAIL_EVENTS_ENABLED" "$QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED"; do
+            [[ -z "$flag" || "$flag" == false || "$flag" == true ]]
+            if [[ -n "$BOOTSTRAP" && "$flag" == true ]]; then
+              echo 'Keep event flags off until the staging dispatch queue has enrolled.' >&2
+              exit 1
+            fi
+          done
+          node --input-type=module >> "$GITHUB_ENV" <<'JS'
+          import { createHash } from "node:crypto";
+          import { assertMigrationTargetAllowed } from "./packages/database/scripts/database-target-guard.ts";
+          const raw = process.env.DATABASE_MIGRATION_URL;
+          if (!raw || assertMigrationTargetAllowed(raw) !== "staging") throw new Error("Invalid staging target.");
+          const target = new URL(raw);
+          if (!target.username) throw new Error("Expected a staging migrator role.");
+          const hash = value => createHash("sha256").update(value).digest("hex");
+          console.log("QUIETER_STAGING_HOST_HASH=" + hash(target.hostname.toLowerCase()));
+          console.log("QUIETER_STAGING_MIGRATOR_HASH=" + hash(decodeURIComponent(target.username)));
+          JS
+
       - name: Assume the staging role
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
         with:
@@ -154,13 +180,13 @@ jobs:
         run: vp exec node scripts/staging-web-release.ts verify "$BOOTSTRAP"
 
       - name: Apply staging migrations
-        env:
-          DATABASE_MIGRATION_URL: ${{ secrets.STAGING_DATABASE_MIGRATION_URL }}
-          QUIETER_ALLOW_REMOTE_MIGRATIONS: staging
-          QUIETER_STAGING_DATABASE_HOST: ${{ secrets.QUIETER_STAGING_DATABASE_HOST }}
+        env: *staging-db
         run: |
-          : "${DATABASE_MIGRATION_URL:?Set the direct staging migration endpoint}"
+          set -euo pipefail
           vp run db:deploy
+          if [[ "$QUIETER_GMAIL_EVENTS_ENABLED" == true || "$QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED" == true ]]; then
+            vp exec node packages/database/scripts/mail-event-cutover.ts verify gmail,maintenance
+          fi
 
       - name: Apply the preview
         env: *staging-tokens
@@ -192,4 +218,18 @@ jobs:
           if [[ -n "$IMAP_HOST" ]]; then
             verify_endpoint vp exec node scripts/check-imap-tls.ts "$IMAP_HOST"
           fi
+
+      - name: Enable and verify staging mail delivery
+        env: *staging-db
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          vp exec node packages/database/scripts/mail-event-cutover.ts initialize-staging gmail
+          for attempt in {1..26}; do
+            if vp exec node packages/database/scripts/mail-event-cutover.ts verify gmail,maintenance; then
+              break
+            fi
+            if [[ "$attempt" == 26 ]]; then exit 1; fi
+            sleep 15
+          done
           echo "Verified staging build $QUIETER_BUILD_ID at tree $(git rev-parse HEAD^{tree})." >> "$GITHUB_STEP_SUMMARY"

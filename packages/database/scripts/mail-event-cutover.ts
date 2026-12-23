@@ -8,18 +8,25 @@ import {
 const [operation, scopesArgument] = process.argv.slice(2);
 if (
   operation !== "enable" &&
+  operation !== "initialize-staging" &&
   operation !== "disable" &&
   operation !== "verify" &&
   operation !== "verify-disabled"
 ) {
   throw new Error(
-    "Usage: mail-event-cutover <enable|disable|verify|verify-disabled> [gmail,maintenance]"
+    "Usage: mail-event-cutover <enable|initialize-staging|disable|verify|verify-disabled> [gmail,maintenance]"
   );
 }
 
 const scopes = new Set(scopesArgument ? scopesArgument.split(",") : []);
 const url = getMigrationDatabaseUrl();
-assertMigrationExecutionAllowed(url);
+const target = assertMigrationExecutionAllowed(url);
+const initializeStaging = operation === "initialize-staging";
+if (initializeStaging && (target !== "staging" || !scopes.has("gmail"))) {
+  throw new Error(
+    "Dispatch initialization requires the protected staging workflow and Gmail lanes."
+  );
+}
 const db = postgres(url, {
   connect_timeout: 10,
   max: 1,
@@ -57,7 +64,7 @@ try {
       update "mailDispatchSettings" set enabled = false
       where key = 'mail-dispatch-v1' and enabled
     `;
-  } else if (operation === "enable") {
+  } else if (operation === "enable" || initializeStaging) {
     await db.begin(async (tx) => {
       await tx`
         insert into "mailDispatchSettings" (key, enabled)
@@ -71,7 +78,7 @@ try {
         where not "mailDispatchSettings".enabled
         returning key
       `;
-      if (activated.length === 0) {
+      if (!initializeStaging && activated.length === 0) {
         await tx`select enqueue_mail_dispatch_event('{"kind":"maintenance-enrollment"}'::jsonb)`;
       }
     });
@@ -86,7 +93,8 @@ try {
     >`
       select
         exists (select 1 from "mailDispatchSettings" where key = 'mail-dispatch-v1' and enabled) as enabled,
-        exists (select 1 from "gmailSchedulerEnrollment" where key = 'gmail-mail-dispatch-v1' and "completedAt" is not null)
+        exists (select 1 from "mailDispatchSettings" where key = 'gmail-mailbox-lanes-v1' and enabled)
+          and exists (select 1 from "gmailSchedulerEnrollment" where key = 'gmail-mail-dispatch-v1' and "completedAt" is not null)
           and not exists (select 1 from "mailDispatchEvent" where payload->>'kind' = 'gmail-enrollment') as "gmailReady",
         not exists (select 1 from "mailDispatchEvent" where payload->>'kind' = 'maintenance-enrollment') as "maintenanceReady",
         exists (select 1 from "mailDispatchEvent" where "createdAt" < timezone('UTC', now()) - interval '5 minutes') as "staleEvents"

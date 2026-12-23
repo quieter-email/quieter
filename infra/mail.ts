@@ -3,8 +3,8 @@ import { stagingDomain } from "@quieter/env/sst";
 import { createAgentInboxDomain } from "./agent-inbox-domain";
 import type { DeploymentContext } from "./runtime";
 import {
-  getDeploymentGuardResources,
   getMailDatabaseResources,
+  getMailProcessingResources,
   requireSecretResource,
 } from "./secrets";
 import { deploymentEnvironment, staging } from "./stage";
@@ -30,10 +30,16 @@ export const createMailResources = async (
 ) => {
   const callerIdentity = await aws.getCallerIdentity({});
   const region = await aws.getRegion({});
-  // An AWS region has one active receipt rule set. Activating the staging set in
-  // the production region would stop production mail.
-  if (staging && region.region !== "eu-west-1") {
-    throw new Error("Staging mail must be deployed to eu-west-1.");
+  if (staging) {
+    if (region.region !== "eu-west-1") {
+      throw new Error("Staging mail must be deployed to eu-west-1.");
+    }
+    const active = await aws.ses.getActiveReceiptRuleSet();
+    if (active.ruleSetName !== mailReceiptRuleSetName) {
+      throw new Error(
+        `Staging requires the active SES receipt rule set ${mailReceiptRuleSetName} in eu-west-1.`
+      );
+    }
   }
   const identityArns = mailIdentityArns(
     region.region,
@@ -363,34 +369,25 @@ export const createMailResources = async (
     threshold: 30 * 60,
     treatMissingData: "notBreaching",
   });
+  const mailProcessingEnvironment = {
+    ...context.billingEnvironment,
+    ...context.releaseEnvironment,
+    ...context.sentryEnvironment,
+    MAIL_UPDATES_URL: liveSyncUrl,
+    QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
+    R2_ACCOUNT_ID: context.env.R2_ACCOUNT_ID ?? "",
+    R2_BUCKET: context.env.R2_BUCKET ?? "",
+    R2_ENDPOINT: context.env.R2_ENDPOINT ?? "",
+  };
+  const mailProcessingLinks = [
+    mailBucket,
+    ...getMailProcessingResources(secretResources),
+  ];
   const mailReceiptProcessor = mailReceiptQueue.subscribe(
     {
-      environment: {
-        DATABASE_URL: context.databaseUrl,
-        MAIL_UPDATES_URL: liveSyncUrl,
-        ...context.billingEnvironment,
-        ...context.releaseEnvironment,
-        QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
-        QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
-        ...context.r2Environment,
-        ...context.sentryEnvironment,
-      },
+      environment: mailProcessingEnvironment,
       handler: "packages/aws/src/receipt.handler",
-      link: [
-        mailBucket,
-        requireSecretResource(secretResources, "GMAIL_LIVE_SYNC_TOKEN_SECRET"),
-        ...(
-          [
-            "GMAIL_TOKEN_ENCRYPTION_KEY",
-            "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
-            "OPENROUTER_API_KEY",
-            "OPENROUTER_STRICT_API_KEY",
-            "POLAR_ACCESS_TOKEN",
-            "QUIETER_BACKGROUND_MODEL",
-          ] as const
-        ).map((name) => requireSecretResource(secretResources, name)),
-        ...getDeploymentGuardResources(secretResources),
-      ],
+      link: mailProcessingLinks,
       timeout: "60 seconds",
     },
     { batch: { partialResponses: true, size: 1 } }
@@ -401,33 +398,9 @@ export const createMailResources = async (
     "MAIL_INGEST_TOKEN"
   );
   const mailIngress = new sst.aws.Function("MailIngress", {
-    environment: {
-      DATABASE_URL: context.databaseUrl,
-      MAIL_UPDATES_URL: liveSyncUrl,
-      ...context.billingEnvironment,
-      ...context.releaseEnvironment,
-      QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
-      QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
-      ...context.r2Environment,
-      ...context.sentryEnvironment,
-    },
+    environment: mailProcessingEnvironment,
     handler: "packages/aws/src/inbound.handler",
-    link: [
-      mailBucket,
-      mailIngressToken,
-      requireSecretResource(secretResources, "GMAIL_LIVE_SYNC_TOKEN_SECRET"),
-      ...(
-        [
-          "GMAIL_TOKEN_ENCRYPTION_KEY",
-          "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
-          "OPENROUTER_API_KEY",
-          "OPENROUTER_STRICT_API_KEY",
-          "POLAR_ACCESS_TOKEN",
-          "QUIETER_BACKGROUND_MODEL",
-        ] as const
-      ).map((name) => requireSecretResource(secretResources, name)),
-      ...getDeploymentGuardResources(secretResources),
-    ],
+    link: [...mailProcessingLinks, mailIngressToken],
     timeout: "60 seconds",
     url: true,
   });
@@ -457,10 +430,11 @@ export const createMailResources = async (
       {
         actions: [
           "ses:CreateReceiptRule",
-          "ses:CreateReceiptRuleSet",
           "ses:DeleteReceiptRule",
-          "ses:SetActiveReceiptRuleSet",
           "ses:UpdateReceiptRule",
+          ...(staging
+            ? ["ses:DescribeActiveReceiptRuleSet"]
+            : ["ses:CreateReceiptRuleSet", "ses:SetActiveReceiptRuleSet"]),
         ],
         conditions: [
           {

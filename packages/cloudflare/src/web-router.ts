@@ -334,43 +334,38 @@ const router = {
       );
     }
 
-    let requestedBuild: string | null = null;
-    if (url.pathname.startsWith(DEPLOYMENT_ASSET_PREFIX)) {
-      const suffix = url.pathname.slice(DEPLOYMENT_ASSET_PREFIX.length);
-      const slash = suffix.indexOf("/");
-      requestedBuild =
-        slash !== -1 && suffix.slice(slash).startsWith("/assets/")
-          ? suffix.slice(0, slash)
-          : "";
-    } else if (
-      url.pathname.startsWith("/api/") ||
-      url.pathname.startsWith("/_serverFn/")
-    ) {
-      const apiVersion = request.headers.get(WEB_API_VERSION_HEADER);
-      if (apiVersion !== null) {
-        if (apiVersion !== manifest.current.apiVersion) {
+    // Retain static assets, never a previous build's mailbox policy or credentials.
+    if (!url.pathname.startsWith(DEPLOYMENT_ASSET_PREFIX)) {
+      if (
+        url.pathname.startsWith("/api/") ||
+        url.pathname.startsWith("/_serverFn/")
+      ) {
+        const apiVersion = request.headers.get(WEB_API_VERSION_HEADER);
+        if (apiVersion !== null && apiVersion !== manifest.current.apiVersion) {
           return reloadRequired();
         }
-        if (url.pathname.startsWith("/api/")) {
-          return await forwardRelease(request, env, manifest.current);
+        const requestedBuild = request.headers.get(DEPLOYMENT_BUILD_HEADER);
+        if (
+          url.pathname.startsWith("/_serverFn/") &&
+          requestedBuild !== null &&
+          requestedBuild !== manifest.current.buildId
+        ) {
+          return reloadRequired();
         }
       }
-      requestedBuild = request.headers.get(DEPLOYMENT_BUILD_HEADER);
+      return await forwardRelease(request, env, manifest.current);
     }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return reloadRequired();
+    }
+    const suffix = url.pathname.slice(DEPLOYMENT_ASSET_PREFIX.length);
+    const slash = suffix.indexOf("/");
+    const requestedBuild =
+      slash !== -1 && /^\/assets\/[\w.-]+$/u.test(suffix.slice(slash))
+        ? suffix.slice(0, slash)
+        : "";
     let release = null;
-    let usesCurrentPolicy = false;
-    try {
-      usesCurrentPolicy = /^\/+api\/+waitlist\/*$/iu.test(
-        decodeURI(url.pathname)
-      );
-    } catch {
-      usesCurrentPolicy = false;
-    }
-    if (
-      usesCurrentPolicy ||
-      requestedBuild === null ||
-      requestedBuild === manifest.current.buildId
-    ) {
+    if (requestedBuild === manifest.current.buildId) {
       release = manifest.current;
     } else if (
       manifest.previous?.buildId === requestedBuild &&
@@ -381,12 +376,7 @@ const router = {
     if (release === manifest.current) {
       return await forwardRelease(request, env, release);
     }
-    if (
-      env.WebReleaseAssets &&
-      url.pathname.startsWith(DEPLOYMENT_ASSET_PREFIX) &&
-      requestedBuild &&
-      (request.method === "GET" || request.method === "HEAD")
-    ) {
+    if (env.WebReleaseAssets && requestedBuild) {
       try {
         const asset = await fetchWebReleaseAsset(
           env.WebReleaseAssets,
