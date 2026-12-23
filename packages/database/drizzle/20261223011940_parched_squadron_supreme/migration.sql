@@ -1,0 +1,1 @@
+ALTER TABLE "personalGmailOwnership" ADD COLUMN "reviewedAutomation" jsonb;

@@ -6,6 +6,7 @@ import {
   mailPlacementOperation,
   mailSnooze,
 } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import {
   batchModifyMessages,
   getGmailBulkMessageState,
@@ -48,6 +49,7 @@ import {
   writeGmailCapturedMessage,
 } from "../mail-capture";
 import { markBulkMailMessagesImportant } from "../mail-importance";
+import { unreviewedReceipt } from "../personal-gmail/blockers";
 import { MAIL_SNOOZE_LIVE_STATUSES } from "../snooze/state";
 import {
   BulkMailWriteUnavailableError,
@@ -387,7 +389,15 @@ const getGmailBulkBlockedThreads = async (
             inArray(mailPlacementOperation.threadId, ids),
             ne(mailPlacementOperation.status, "superseded"),
             or(
-              inArray(mailPlacementOperation.status, ["pending", "submitting"]),
+              and(
+                inArray(mailPlacementOperation.status, [
+                  "pending",
+                  "submitting",
+                ]),
+                serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
+                  ? unreviewedReceipt("placement")
+                  : undefined
+              ),
               gte(mailPlacementOperation.updatedAt, cutoffAt)
             )
           )

@@ -709,43 +709,100 @@ const executeRun = async (
       try {
         const result = await input.execute();
         const boundedResult = boundAgentToolOutput(result);
-        await db
-          .update(mailboxAgentEffect)
-          .set({
-            result: boundedResult,
-            status: "completed",
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(mailboxAgentEffect.runId, run.id),
-              eq(mailboxAgentEffect.toolCallId, toolCallId)
+        const owned = await db.transaction(async (tx) => {
+          const [currentRun] = await tx
+            .select({ id: mailboxAgentRun.id })
+            .from(mailboxAgentRun)
+            .where(
+              and(
+                eq(mailboxAgentRun.id, run.id),
+                eq(mailboxAgentRun.leaseToken, run.leaseToken),
+                eq(mailboxAgentRun.status, "running")
+              )
             )
-          );
-        await db
-          .update(mailboxAgentRun)
-          .set({
-            summary: `Completed ${input.label}. Review the result before taking further action.`,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(mailboxAgentRun.id, run.id),
-              eq(mailboxAgentRun.leaseToken, run.leaseToken)
-            )
-          );
+            .limit(1)
+            .for("update");
+          if (currentRun === undefined) {
+            await tx
+              .update(mailboxAgentEffect)
+              .set({
+                result: boundedResult,
+                status: "uncertain",
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(mailboxAgentEffect.runId, run.id),
+                  eq(mailboxAgentEffect.toolCallId, toolCallId),
+                  inArray(mailboxAgentEffect.status, ["pending", "uncertain"])
+                )
+              );
+            return false;
+          }
+          await tx
+            .update(mailboxAgentEffect)
+            .set({
+              result: boundedResult,
+              status: "completed",
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(mailboxAgentEffect.runId, run.id),
+                eq(mailboxAgentEffect.toolCallId, toolCallId),
+                eq(mailboxAgentEffect.status, "pending")
+              )
+            );
+          await tx
+            .update(mailboxAgentRun)
+            .set({
+              summary: `Completed ${input.label}. Review the result before taking further action.`,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(mailboxAgentRun.id, run.id),
+                eq(mailboxAgentRun.leaseToken, run.leaseToken)
+              )
+            );
+          return true;
+        });
+        if (!owned) {
+          mutationUncertain = true;
+          throw new ORPCError("CONFLICT", {
+            message: "This action no longer owns its run.",
+          });
+        }
         return boundedResult;
       } catch (error) {
         mutationUncertain = true;
-        await db
-          .update(mailboxAgentEffect)
-          .set({ status: "uncertain", updatedAt: new Date() })
-          .where(
-            and(
-              eq(mailboxAgentEffect.runId, run.id),
-              eq(mailboxAgentEffect.toolCallId, toolCallId)
+        await db.transaction(async (tx) => {
+          const [currentRun] = await tx
+            .select({ id: mailboxAgentRun.id })
+            .from(mailboxAgentRun)
+            .where(
+              and(
+                eq(mailboxAgentRun.id, run.id),
+                eq(mailboxAgentRun.leaseToken, run.leaseToken),
+                eq(mailboxAgentRun.status, "running")
+              )
             )
-          );
+            .limit(1)
+            .for("update");
+          if (currentRun === undefined) {
+            return;
+          }
+          await tx
+            .update(mailboxAgentEffect)
+            .set({ status: "uncertain", updatedAt: new Date() })
+            .where(
+              and(
+                eq(mailboxAgentEffect.runId, run.id),
+                eq(mailboxAgentEffect.toolCallId, toolCallId),
+                eq(mailboxAgentEffect.status, "pending")
+              )
+            );
+        });
         throw error;
       }
     };

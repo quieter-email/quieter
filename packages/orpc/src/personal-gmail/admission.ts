@@ -85,6 +85,8 @@ export const unsupportedPersonalTool = ({
     "snooze",
     "prepare_bulk_mail",
     "stop_bulk_mail",
+    "quieter_reminders_accept_suggestion",
     "quieter_reminders_create",
     "quieter_reminders_change",
+    "quieter_scheduled_sends_reschedule",
   ].includes(id);

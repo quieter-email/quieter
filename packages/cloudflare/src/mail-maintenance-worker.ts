@@ -18,6 +18,7 @@ import { cleanupMailCommandReceipts } from "@quieter/orpc/mail-command-retention
 import {
   backfillMissingMailImportanceWork,
   processPendingMailImportance,
+  repairPersonalMailImportance,
   reportPendingMailImportanceUsage,
 } from "@quieter/orpc/mail-importance";
 import { recoverMailSends } from "@quieter/orpc/mail-send";
@@ -270,6 +271,7 @@ export default withSentryReporting({
             ? reportPendingMailAgentUsage({ provider: "gmail" })
             : undefined,
           processPendingMailImportance({ limit: 20, ...globalScope }),
+          repairPersonalMailImportance(mailboxLanes),
           mailboxLanes
             ? backfillMissingMailImportanceWork({ provider: "gmail" })
             : undefined,

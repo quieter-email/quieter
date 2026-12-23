@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1a2b9fd4-10ef-423f-a6fa-b029acc5e274",
+  "prevIds": ["d71a020b-94ea-4fe5-8bad-4fef68b0f558"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "personalGmailOwnership",
+        "reviewedAutomation"
+      ],
+      "writes": [
+        "s|col|public.personalGmailOwnership.reviewedAutomation",
+        "n|col|public.personalGmailOwnership.reviewedAutomation",
+        "e|col|public.personalGmailOwnership.reviewedAutomation"
+      ],
+      "reads": ["n|tbl|public.personalGmailOwnership", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "personalGmailOwnership",
+        "name": "reviewedAutomation",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

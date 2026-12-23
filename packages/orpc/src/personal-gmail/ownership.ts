@@ -47,7 +47,7 @@ type Switch = OwnerRequest & {
 // Resolves to a check the activating transaction repeats, or null when the
 // current configuration differs from the one the owner reviewed.
 type VerifyReview = () => Promise<
-  ((tx: DatabaseExecutor) => Promise<boolean>) | null
+  ((tx: DatabaseExecutor) => Promise<Ownership["reviewedAutomation"]>) | null
 >;
 
 const admitted = new AsyncLocalStorage<
@@ -240,13 +240,19 @@ export const getPersonalGmailRoute = async (
   return await readLiveRoute(db, mailboxId);
 };
 
-const blockingWork = async (tx: DatabaseExecutor, mailboxId: string) => {
+const blockingWork = async (
+  tx: DatabaseExecutor,
+  mailboxId: string,
+  restoreReminders = false
+) => {
   const [pending] = await tx
     .select({ id: personalGmailAdmission.id })
     .from(personalGmailAdmission)
     .where(eq(personalGmailAdmission.mailboxId, mailboxId))
     .limit(1);
-  const blockers = await readPersonalGmailBlockers(mailboxId, tx);
+  const blockers = await readPersonalGmailBlockers(mailboxId, tx, {
+    restoreReminders,
+  });
   if (pending !== undefined) {
     blockers.push(
       "A mailbox operation is still in progress. Wait for it to finish or review the operation."
@@ -270,7 +276,9 @@ const readPersonalGmailStatus = async (
     return null;
   }
   const row = await readPersonalGmailOwnership(db, mailboxId);
-  const blockers = includeBlockers ? await blockingWork(db, mailboxId) : [];
+  const blockers = includeBlockers
+    ? await blockingWork(db, mailboxId, recovery && row?.owner === "staging")
+    : [];
   let phase: "active" | "switching" | "attention" = "active";
   if (row?.target) {
     phase = blockers.length > 0 ? "attention" : "switching";
@@ -444,10 +452,11 @@ const runPersonalGmailSwitch = async (
       throw denied();
     }
     if (row.target === null) {
-      // An abandoned submission can enter a protected pause so an operator can
-      // reconcile it. Activation below still requires the exact reviewed receipt.
+      // A protected pause lets an operator fence expired runs and review receipts.
+      // Activation still requires every uncertain outcome to be reconciled.
       const blockers = await readPersonalGmailBlockers(mailboxId, tx, {
         enteringRecovery: recovery,
+        restoreReminders: recovery && row.owner === "staging",
       });
       if (blockers.length > 0) {
         throw denied();
@@ -517,14 +526,21 @@ const runPersonalGmailSwitch = async (
     ) {
       throw denied();
     }
-    const blockers = await blockingWork(tx, mailboxId);
+    // Recovery preserves dormant timers for the production clock. Active leases still drain.
+    const blockers = await blockingWork(
+      tx,
+      mailboxId,
+      recovery && row.owner === "staging"
+    );
     if (blockers.length > 0) {
       return "settled";
     }
     // Disconnecting an account skips the pause so access is always revoked
     // immediately. It and every Action edit take the mailbox lock held here, so
     // each lands before this check or after activation.
-    if (target === "staging" && (await matchesReview?.(tx)) !== true) {
+    const reviewedAutomation =
+      target === "staging" ? await matchesReview?.(tx) : null;
+    if (target === "staging" && !reviewedAutomation) {
       await cancelStagingSwitch(tx, input);
       return "review-changed";
     }
@@ -534,6 +550,7 @@ const runPersonalGmailSwitch = async (
         buildId,
         epoch: row.epoch + 1,
         owner: target,
+        reviewedAutomation,
         target: null,
         targetBuildId: null,
         updatedAt: new Date(),

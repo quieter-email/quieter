@@ -13,6 +13,7 @@ import type {
   MailCommandSnoozeVersion,
   MailPlacementUndoEffect,
 } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import {
   batchModifyMessages,
   GMAIL_BATCH_MODIFY_LIMIT,
@@ -30,6 +31,7 @@ import type { MailRequestContext } from "../gmail-request";
 import { refreshGmailCapturedMessageMetadata } from "../mail-capture";
 import { publishMailboxChange } from "../mailbox-changes";
 import { appendManagedMailboxContentChange } from "../managed-mail/changes";
+import { reconciledPlacementExists } from "../personal-gmail/blockers";
 import {
   appendSnoozeContentChange,
   MAIL_SNOOZE_LIVE_STATUSES,
@@ -578,6 +580,10 @@ export const applyMailPlacement = async ({
     input.command.placement === "done" ? "inbox" : "done";
   const includeSentInbox =
     expectedPlacement === "inbox" && snooze === undefined;
+  const notReconciled =
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
+      ? sql`not ${reconciledPlacementExists}`
+      : undefined;
   for (const target of input.targets) {
     const operation = operations.find(
       (item) => item.threadId === target.threadId
@@ -717,7 +723,8 @@ export const applyMailPlacement = async ({
           .where(
             and(
               eq(mailPlacementOperation.id, operation.id),
-              eq(mailPlacementOperation.status, "pending")
+              eq(mailPlacementOperation.status, "pending"),
+              notReconciled
             )
           )
           .returning();
@@ -790,6 +797,21 @@ export const applyMailPlacement = async ({
           context.signal?.throwIfAborted();
           if (locked === undefined) {
             throw new ORPCError("NOT_FOUND");
+          }
+          if (notReconciled !== undefined) {
+            const [unreconciled] = await tx
+              .select({ id: mailPlacementOperation.id })
+              .from(mailPlacementOperation)
+              .where(
+                and(eq(mailPlacementOperation.id, operation.id), notReconciled)
+              )
+              .limit(1);
+            if (unreconciled === undefined) {
+              throw new ORPCError("CONFLICT", {
+                message:
+                  "This action was already reviewed. Refresh to see its current state.",
+              });
+            }
           }
           if (
             locked.status !== "submitting" ||
@@ -1094,7 +1116,8 @@ export const applyMailPlacement = async ({
         .where(
           and(
             eq(mailPlacementOperation.id, operation.id),
-            inArray(mailPlacementOperation.status, ["pending", "submitting"])
+            inArray(mailPlacementOperation.status, ["pending", "submitting"]),
+            notReconciled
           )
         )
         .returning();

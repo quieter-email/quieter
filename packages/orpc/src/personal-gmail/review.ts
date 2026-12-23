@@ -10,11 +10,15 @@ import { autoLabelSettingsSchema } from "@quieter/mail/auto-label";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { listConnectors } from "../connectors/service";
+import { gmailAutoLabelRules } from "../gmail-labels";
 import type { MailRequestContext } from "../gmail-request";
 import { agentDigest, getAgentAccounts } from "../mail-agent/catalog";
 import { connectorMentionPattern } from "../mail-agent/contracts";
 import { labelsMailOperations } from "../mail/labels";
-import { getEffectiveMailboxAutomationPreference } from "../mailbox/preference-values";
+import {
+  getEffectiveMailboxAutomationPreference,
+  getMailboxAutomationPreferences,
+} from "../mailbox/preference-values";
 import { unsupportedPersonalTool } from "./admission";
 
 type ReviewRequest = {
@@ -32,27 +36,21 @@ const readLabelRules = async (
   context: MailRequestContext,
   mailboxId: string
 ) => {
+  if (
+    !(await getEffectiveMailboxAutomationPreference(
+      mailboxId,
+      "autoLabelEnabled"
+    ))
+  ) {
+    return [];
+  }
   const labels = await labelsMailOperations.listLabels({
     context,
     input: { mailboxId },
   });
-  return labels
-    .flatMap((label) =>
-      label.provider === "gmail" &&
-      label.type === "user" &&
-      label.autoLabel?.enabled !== false
-        ? [
-            {
-              description: label.description,
-              id: label.id,
-              inclusionCriteria: label.inclusionCriteria,
-              name: label.name,
-              rule: label.autoLabel,
-            },
-          ]
-        : []
-    )
-    .toSorted((a, b) => a.id.localeCompare(b.id));
+  return gmailAutoLabelRules(
+    labels.filter((label) => label.provider === "gmail")
+  ).toSorted((a, b) => a.id.localeCompare(b.id));
 };
 
 const readAccounts = async (userId: string, database: DatabaseExecutor) => {
@@ -110,12 +108,8 @@ const buildReview = async (
       eq(mailboxAgentRevision.createdByUserId, userId),
       eq(mailboxAgentRevision.id, setting.activeRevisionId)
     );
-  const [labelsEnabled, quick, reviewed] = await Promise.all([
-    getEffectiveMailboxAutomationPreference(
-      mailboxId,
-      "autoLabelEnabled",
-      database
-    ),
+  const [preferences, quick, reviewed] = await Promise.all([
+    getMailboxAutomationPreferences(mailboxId, database),
     database
       .select({ ...revision, title: mailboxQuickAction.title })
       .from(mailboxQuickAction)
@@ -128,11 +122,14 @@ const buildReview = async (
       .leftJoin(mailboxAgentRevision, active(mailboxPersonalAgentSetting))
       .where(enabled(mailboxPersonalAgentSetting)),
   ]);
-  const labels = labelsEnabled ? labelRules : [];
+  const labels = preferences.autoLabelEnabled ? labelRules : [];
   const rules = [...quick, ...reviewed.map((row) => ({ ...row, title: null }))];
   const problems: string[] = [];
   for (const label of labels) {
-    if (label.rule && !autoLabelSettingsSchema.safeParse(label.rule).success) {
+    if (
+      label.autoLabel &&
+      !autoLabelSettingsSchema.safeParse(label.autoLabel).success
+    ) {
       problems.push(
         `Review the label rule for “${label.name}” before switching.`
       );
@@ -181,10 +178,12 @@ const buildReview = async (
       actions,
       labels,
       mailboxId,
+      preferences,
       request,
       revisions: rules.map(({ id }) => id),
     }),
     labels: labels.map(({ name }) => name),
+    preferences,
     problems,
   };
 };
@@ -194,12 +193,7 @@ export const reviewPersonalGmail = async (
   mailboxId: string,
   request: ReviewRequest
 ) => {
-  const labelRules = (await getEffectiveMailboxAutomationPreference(
-    mailboxId,
-    "autoLabelEnabled"
-  ))
-    ? await readLabelRules(context, mailboxId)
-    : [];
+  const labelRules = await readLabelRules(context, mailboxId);
   return await buildReview(
     { mailboxId, request, userId: context.userId },
     labelRules,
@@ -220,7 +214,16 @@ export const verifyPersonalGmailReview = async (
       labelRules,
       database
     );
-    return review.problems.length === 0 && review.digest === digest;
+    if (review.problems.length > 0 || review.digest !== digest) {
+      return null;
+    }
+    return {
+      ...review.preferences,
+      epoch: request.expectedEpoch + 1,
+      labelRuleDigests: review.preferences.autoLabelEnabled
+        ? labelRules.map(agentDigest)
+        : [],
+    };
   };
   return (await matches(db)) ? matches : null;
 };

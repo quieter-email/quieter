@@ -4,16 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Inspect, request production, or clear one verified interrupted operation
+        description: Inspect, return to production, fence an expired Action run, clear a stale admission, or record a verified receipt outcome
         required: true
         type: choice
         options:
           - inspect
           - return
+          - fence-action
           - reconcile
           - record-outcome
       outcome:
-        description: Verified provider outcome for the selected receipt
+        description: Verified provider outcome for record-outcome (leave unknown for other operations)
         type: choice
         options:
           - unknown
@@ -23,10 +24,10 @@ on:
         description: Current ownership version from inspect, required for changes
         type: string
       admission:
-        description: Operation UUID or exact receipt reference from inspect
+        description: Operation UUID, action-run reference, or exact receipt reference from inspect
         type: string
       reconciled:
-        description: I verified the worker stopped and reconciled all provider outcomes for this operation
+        description: I verified the worker stopped and confirmed all provider state for this operation
         type: boolean
         default: false
 

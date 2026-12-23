@@ -40,11 +40,143 @@ import {
   BOOTSTRAP_LEASE_MS,
 } from "../mailbox/automation-timing";
 
+export const expiredActionRun = sql`${mailboxAgentRun.status} = 'running'
+  and (
+    ${mailboxAgentRun.leaseExpiresAt} < timezone('UTC', now())
+    or (
+      ${mailboxAgentRun.leaseExpiresAt} is null
+      and ${mailboxAgentRun.updatedAt} < timezone('UTC', now()) - interval '1 hour'
+    )
+  )`;
+
 export const abandonedSubmission = sql`${gmailComposeOperation.status} = 'submitting'
   and ${gmailComposeOperation.operationKey} not like 'lock:%'
   and ${gmailComposeOperation.updatedAt} < timezone('UTC', now()) - interval '1 hour'`;
 
-export const unreviewedReceipt = (kind: "action" | "compose") => {
+export const abandonedPlacement = sql`${mailPlacementOperation.status} in ('pending', 'submitting')
+  and ${mailPlacementOperation.updatedAt} < now() - interval '1 hour'`;
+
+export const uncertainCommandResult = sql`coalesce(${mailCommandReceipt.result}->'receipt'->>'status' in ('pending', 'uncertain'), false)`;
+
+export const abandonedCommand = sql`${mailCommandReceipt.result} is null
+  and (
+    ${mailCommandReceipt.executionState}->>'phase' in ('dispatched', 'follow-up')
+    or (${mailCommandReceipt.executionState} is null and ${mailCommandReceipt.claimedAt} is not null)
+  )
+  and (${mailCommandReceipt.claimedAt} is null or ${mailCommandReceipt.claimedAt} < now() - interval '1 hour')
+  and (${mailCommandReceipt.createdAt} is null or ${mailCommandReceipt.createdAt} < now() - interval '1 hour')`;
+
+export const placementReceiptDigest = sql<string>`encode(
+  sha256(
+    convert_to(
+      jsonb_build_object(
+        'actorUserId', ${mailPlacementOperation.actorUserId},
+        'code', ${mailPlacementOperation.code},
+        'createdAt', to_char(timezone('UTC', ${mailPlacementOperation.createdAt}), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+        'id', ${mailPlacementOperation.id},
+        'message', ${mailPlacementOperation.message},
+        'messageIds', ${mailPlacementOperation.messageIds},
+        'placement', ${mailPlacementOperation.placement},
+        'requestHash', ${mailPlacementOperation.requestHash},
+        'requestId', ${mailPlacementOperation.requestId},
+        'requestedMessageIds', ${mailPlacementOperation.requestedMessageIds},
+        'sequence', ${mailPlacementOperation.sequence},
+        'status', ${mailPlacementOperation.status},
+        'threadId', ${mailPlacementOperation.threadId},
+        'updatedAt', to_char(timezone('UTC', ${mailPlacementOperation.updatedAt}), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+      )::text,
+      'UTF8'
+    )
+  ),
+  'hex'
+)`;
+
+export const placementReceiptOperationId = sql<string>`${mailPlacementOperation.id} || ':' || ${placementReceiptDigest}`;
+
+export const placementReceiptUpdatedAt = sql`timezone('UTC', ${mailPlacementOperation.updatedAt})`;
+
+export const commandReceiptKey = sql<string>`encode(
+  sha256(
+    convert_to(
+      jsonb_build_array(
+        ${mailCommandReceipt.actorUserId},
+        ${mailCommandReceipt.requestId}
+      )::text,
+      'UTF8'
+    )
+  ),
+  'hex'
+)`;
+
+export const commandReceiptDigest = sql<string>`encode(
+  sha256(
+    convert_to(
+      jsonb_build_object(
+        'actorUserId', ${mailCommandReceipt.actorUserId},
+        'claimedAt', to_char(timezone('UTC', ${mailCommandReceipt.claimedAt}), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+        'createdAt', to_char(timezone('UTC', ${mailCommandReceipt.createdAt}), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+        'executionState', ${mailCommandReceipt.executionState},
+        'mailboxId', ${mailCommandReceipt.mailboxId},
+        'requestHash', ${mailCommandReceipt.requestHash},
+        'requestId', ${mailCommandReceipt.requestId},
+        'result', ${mailCommandReceipt.result}
+      )::text,
+      'UTF8'
+    )
+  ),
+  'hex'
+)`;
+
+export const commandReceiptOperationId = sql<string>`${commandReceiptKey} || ':' || ${commandReceiptDigest}`;
+
+export const commandReceiptUpdatedAt = sql`coalesce(
+  timezone('UTC', ${mailCommandReceipt.claimedAt}),
+  timezone('UTC', ${mailCommandReceipt.createdAt}),
+  timestamp '1970-01-01 00:00:00'
+)`;
+
+export const reconciledCommandExists = sql`exists (
+  select 1 from ${reconciliation}
+  where ${reconciliation.mailboxId} = ${mailCommandReceipt.mailboxId}
+    and ${reconciliation.kind} = 'command'
+    and starts_with(${reconciliation.operationId}, ${commandReceiptKey} || ':')
+)`;
+
+export const reconciledPlacementExists = sql`exists (
+  select 1 from ${reconciliation}
+  where ${reconciliation.mailboxId} = ${mailPlacementOperation.mailboxId}
+    and ${reconciliation.kind} = 'placement'
+    and (
+      ${reconciliation.operationId} = ${mailPlacementOperation.id}
+      or starts_with(${reconciliation.operationId}, ${mailPlacementOperation.id} || ':')
+    )
+)`;
+
+export type PersonalGmailReceiptKind =
+  | "action"
+  | "command"
+  | "compose"
+  | "placement";
+
+export const unreviewedReceipt = (kind: PersonalGmailReceiptKind) => {
+  if (kind === "placement") {
+    return sql`not exists (
+      select 1 from ${reconciliation}
+      where ${reconciliation.mailboxId} = ${mailPlacementOperation.mailboxId}
+        and ${reconciliation.kind} = 'placement'
+        and ${reconciliation.operationId} = ${placementReceiptOperationId}
+        and ${reconciliation.receiptUpdatedAt} = ${placementReceiptUpdatedAt}
+    )`;
+  }
+  if (kind === "command") {
+    return sql`not exists (
+      select 1 from ${reconciliation}
+      where ${reconciliation.mailboxId} = ${mailCommandReceipt.mailboxId}
+        and ${reconciliation.kind} = 'command'
+        and ${reconciliation.operationId} = ${commandReceiptOperationId}
+        and ${reconciliation.receiptUpdatedAt} = ${commandReceiptUpdatedAt}
+    )`;
+  }
   const receipt =
     kind === "action" ? mailboxAgentEffect : gmailComposeOperation;
   return sql`not exists (
@@ -64,7 +196,7 @@ const reason = (message: string, ...conditions: SQL[]) => {
 export const readPersonalGmailBlockers = async (
   mailboxId: string,
   executor: Pick<typeof db, "select"> = db,
-  { enteringRecovery = false } = {}
+  { enteringRecovery = false, restoreReminders = false } = {}
 ): Promise<string[]> => {
   const has = (table: PgTable & { mailboxId: AnyPgColumn }, condition: SQL) =>
     sql`exists (
@@ -82,7 +214,11 @@ export const readPersonalGmailBlockers = async (
     .select({
       actions: reason(
         "An Action is running or has an unconfirmed change.",
-        has(mailboxAgentRun, sql`${mailboxAgentRun.status} = 'running'`),
+        has(
+          mailboxAgentRun,
+          sql`${mailboxAgentRun.status} = 'running'
+            and not (${enteringRecovery} and ${expiredActionRun})`
+        ),
         has(
           mailboxQuickAction,
           sql`${mailboxQuickAction.titleLeaseUntil} > now()`
@@ -92,8 +228,13 @@ export const readPersonalGmailBlockers = async (
           inner join ${mailboxAgentEffect} on ${mailboxAgentEffect.runId} = ${mailboxAgentRun.id}
           where ${mailboxAgentRun.mailboxId} = ${mailboxId}
             and ${mailboxAgentEffect.mailboxId} = ${mailboxId}
-            and (${mailboxAgentEffect.status} = 'pending'
-              or (${mailboxAgentEffect.status} = 'uncertain' and ${unreviewedReceipt("action")}))
+            and (
+              (${mailboxAgentEffect.status} = 'pending'
+                and not (${enteringRecovery} and (${mailboxAgentRun.status} <> 'running' or ${expiredActionRun})))
+              or (${mailboxAgentEffect.status} = 'uncertain'
+                and ${unreviewedReceipt("action")}
+                and not ${enteringRecovery})
+            )
         )`
       ),
       billing: reason(
@@ -129,18 +270,28 @@ export const readPersonalGmailBlockers = async (
         "A mail change is pending or needs review.",
         has(
           mailPlacementOperation,
-          sql`${mailPlacementOperation.status} in ('pending', 'submitting', 'uncertain')`
+          sql`${mailPlacementOperation.status} in ('pending', 'submitting', 'uncertain')
+            and ${unreviewedReceipt("placement")}
+            and not (${enteringRecovery} and (
+              ${mailPlacementOperation.status} = 'uncertain'
+              or ${abandonedPlacement}
+            ))`
         ),
         has(
           mailCommandReceipt,
-          sql`
-          ${mailCommandReceipt.result}->'receipt'->>'status' in ('pending', 'uncertain')
-          or (${mailCommandReceipt.result} is null and (
-            ${mailCommandReceipt.executionState}->>'phase' in ('dispatched', 'follow-up')
-            or ${mailCommandReceipt.claimedAt} >= now() - interval '1 minute'
-            or (${mailCommandReceipt.executionState} is null and ${mailCommandReceipt.claimedAt} is not null)
-          ))
-        `
+          sql`(
+            ${uncertainCommandResult}
+            or (${mailCommandReceipt.result} is null and (
+              ${mailCommandReceipt.executionState}->>'phase' in ('dispatched', 'follow-up')
+              or ${mailCommandReceipt.claimedAt} >= now() - interval '1 minute'
+              or (${mailCommandReceipt.executionState} is null and ${mailCommandReceipt.claimedAt} is not null)
+            ))
+          )
+          and ${unreviewedReceipt("command")}
+          and not (${enteringRecovery} and (
+            ${uncertainCommandResult}
+            or ${abandonedCommand}
+          ))`
         )
       ),
       compose: reason(
@@ -151,7 +302,10 @@ export const readPersonalGmailBlockers = async (
           (${gmailComposeOperation.status} in ('unknown', 'submitting')
             and ${gmailComposeOperation.operationKey} not like 'lock:%'
             and ${unreviewedReceipt("compose")}
-            and not (${enteringRecovery} and ${abandonedSubmission}))
+            and not (${enteringRecovery} and (
+              ${gmailComposeOperation.status} = 'unknown'
+              or ${abandonedSubmission}
+            )))
           or (${gmailComposeOperation.status} = 'submitting'
             and ${gmailComposeOperation.operationKey} like 'lock:%'
             and ${gmailComposeOperation.updatedAt} >= timezone('UTC', now()) - interval '2 minutes')
@@ -204,11 +358,11 @@ export const readPersonalGmailBlockers = async (
         "A reminder is scheduled or still processing.",
         has(
           mailReminder,
-          sql`${mailReminder.status} = 'active' and ${mailReminder.firedAt} is null`
+          sql`not ${restoreReminders} and ${mailReminder.status} = 'active' and ${mailReminder.firedAt} is null`
         ),
         reminderJobs(sql`${mailReminderJob.completedAt} is null and (
           ${mailReminderJob.leaseUntil} > now()
-          or (${mailReminder.status} = 'active' and ${mailReminder.scheduleVersion} = ${mailReminderJob.scheduleVersion})
+          or (not ${restoreReminders} and ${mailReminder.status} = 'active' and ${mailReminder.scheduleVersion} = ${mailReminderJob.scheduleVersion})
         )`),
         has(
           gmailComposeOperation,

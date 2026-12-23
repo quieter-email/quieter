@@ -1579,6 +1579,12 @@ export const disconnectGmailMailbox = async (input: {
   userId: string;
 }) => {
   await db.transaction(async (tx) => {
+    // Account deletion takes the user lock before locking the owner's mailboxes.
+    await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, input.userId))
+      .for("update");
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
     );

@@ -34,6 +34,7 @@ import {
 
 import { publishMailUpdate } from "../mail-updates";
 import { queriesMailOperations } from "../mail/queries";
+import { productionOwnedMailboxFilter } from "../mailbox/automation-scope";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { productionMailboxTask } from "../personal-gmail/admission";
 import { createReminderRecord, enqueueReminderJob } from "./persistence";
@@ -184,6 +185,7 @@ const changeReminderTask = async (
         and(
           eq(mailReminder.id, value.reminderId),
           eq(mailReminder.mailboxId, value.mailboxId),
+          productionOwnedMailboxFilter(mailReminder.mailboxId),
           eq(mailReminder.userId, input.userId)
         )
       )
@@ -495,6 +497,7 @@ export const observeReminderMail = async (input: {
     .where(
       and(
         eq(mailReminder.mailboxId, input.mailboxId),
+        productionOwnedMailboxFilter(mailReminder.mailboxId),
         eq(mailReminder.threadId, input.threadId),
         eq(mailReminder.status, "active")
       )

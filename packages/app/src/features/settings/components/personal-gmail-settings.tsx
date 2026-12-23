@@ -289,6 +289,20 @@ const EnrolledMailboxSettings = ({
                 {review && !outdated && (
                   <dl className="grid gap-3 text-body">
                     <div>
+                      <dt className="font-medium">Automatic processing</dt>
+                      <dd className="text-muted-fg">
+                        {[
+                          review.preferences.autoLabelEnabled && "Label mail",
+                          review.preferences.importantMailEnabled &&
+                            "Identify important mail",
+                          review.preferences.verificationCodeExtraction &&
+                            "Find verification codes",
+                        ]
+                          .filter(Boolean)
+                          .join(", ") || "None"}
+                      </dd>
+                    </div>
+                    <div>
                       <dt className="font-medium">Enabled label rules</dt>
                       <dd className="text-muted-fg">
                         {review.labels.join(", ") || "None"}

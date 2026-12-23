@@ -1344,6 +1344,13 @@ export const personalGmailOwnership = pgTable(
       .notNull()
       .default("production"),
     requestId: text("requestId"),
+    reviewedAutomation: jsonb("reviewedAutomation").$type<{
+      autoLabelEnabled: boolean;
+      epoch: number;
+      importantMailEnabled: boolean;
+      labelRuleDigests: string[];
+      verificationCodeExtraction: boolean;
+    }>(),
     target: text("target").$type<"production" | "staging">(),
     targetBuildId: text("targetBuildId"),
     updatedAt: timestamp("updatedAt").notNull().defaultNow(),
@@ -1382,7 +1389,9 @@ export const personalGmailAdmission = pgTable(
 export const personalGmailReconciliation = pgTable(
   "personalGmailReconciliation",
   {
-    kind: text("kind").$type<"action" | "compose">().notNull(),
+    kind: text("kind")
+      .$type<"action" | "compose" | "command" | "placement">()
+      .notNull(),
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => gmailCredential.mailboxId, { onDelete: "cascade" }),
