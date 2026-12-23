@@ -194,6 +194,9 @@ export const createSstConfigEnv = (
     const conflicts = Object.entries({
       "CLOUDFLARE_DEFAULT_ACCOUNT_ID must identify the shared Cloudflare account":
         !/^[\da-f]{32}$/u.test(env.CLOUDFLARE_DEFAULT_ACCOUNT_ID ?? ""),
+      "GMAIL_PUBSUB_PUSH_AUDIENCE must use the staging Gmail audience":
+        env.GMAIL_PUBSUB_PUSH_AUDIENCE !==
+        `https://${stagingDomain}/gmail/pubsub`,
       "GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT must belong to the staging Google project":
         env.GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT?.endsWith(
           `@${googleProject}.iam.gserviceaccount.com`
