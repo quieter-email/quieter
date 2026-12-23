@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, test } from "vite-plus/test";
 
+import { assertStagingRuntimeDatabaseUrl } from "./database-target-guard.ts";
 import {
   assertLocalDatabaseUrl,
   assertLocalDevelopmentDatabaseUrls,
@@ -347,5 +348,28 @@ describe("automated migration safety", () => {
         "late_marker"
       );
     }).toThrow("destructive SQL");
+  });
+});
+
+describe("staging connection targets", () => {
+  test("only linked Hyperdrive can use opaque PostgreSQL targets in staging", () => {
+    const opaque =
+      "postgresql://user:pass@binding.workers.alt:5432/abcdef123456?sslmode=disable";
+    expect(() => {
+      assertStagingRuntimeDatabaseUrl(opaque, { isLinkedHyperdrive: true });
+    }).not.toThrow();
+    expect(() => {
+      assertStagingRuntimeDatabaseUrl(opaque, { isLinkedHyperdrive: false });
+    }).toThrow("quieter_staging");
+    expect(() => {
+      assertStagingRuntimeDatabaseUrl("https://binding.workers.alt", {
+        isLinkedHyperdrive: true,
+      });
+    }).toThrow("postgres");
+    expect(() => {
+      assertStagingRuntimeDatabaseUrl(`${opaque}&dbname=quieter`, {
+        isLinkedHyperdrive: true,
+      });
+    }).toThrow("override");
   });
 });
