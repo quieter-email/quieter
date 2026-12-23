@@ -10,6 +10,7 @@ import {
   mailSnoozeOperation,
   managedMailMessage,
 } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import type {
   MailSnoozeApplyInput,
@@ -46,6 +47,7 @@ import { resolvePlacementMessageIds } from "../mail/placement-model";
 import type { PlacementMessage } from "../mail/placement-model";
 import { publishMailboxChange } from "../mailbox-changes";
 import { productionMailboxWake } from "../personal-gmail/admission";
+import { reconciledPlacementExists } from "../personal-gmail/blockers";
 import { appendSnoozeContentChange, serializeMailSnoozeState } from "./state";
 import { requestMailSnoozeWake } from "./wake";
 
@@ -892,7 +894,7 @@ export const applyMailSnooze = async ({
   return { targets };
 };
 
-const confirmObservedPlacement = async (input: {
+export const confirmObservedPlacement = async (input: {
   row: typeof mailSnooze.$inferSelect;
   operation: typeof mailPlacementOperation.$inferSelect;
   phase: "hide" | "return";
@@ -944,7 +946,22 @@ const confirmObservedPlacement = async (input: {
           latest.requestId !== current.returnRequestId ||
           latest.placement !== "inbox")
     ) {
-      return false;
+      return { status: "skipped" as const };
+    }
+    if (serverEnv.QUIETER_DEPLOYMENT_ENV === "production") {
+      const identity = eq(mailPlacementOperation.id, latest.id);
+      await tx
+        .select({ id: mailPlacementOperation.id })
+        .from(mailPlacementOperation)
+        .where(identity)
+        .for("update");
+      const [unreconciled] = await tx
+        .select({ id: mailPlacementOperation.id })
+        .from(mailPlacementOperation)
+        .where(and(identity, sql`not ${reconciledPlacementExists}`));
+      if (unreconciled === undefined) {
+        return { status: "reconciled" as const };
+      }
     }
     const [journal] = await tx
       .select()
@@ -1042,11 +1059,12 @@ const confirmObservedPlacement = async (input: {
       provider: selected?.provider,
       threadIds: [current.threadId],
     });
-    return committed ?? true;
+    return { change: committed, status: "confirmed" as const };
   });
-  if (typeof result !== "boolean") {
-    await publishMailboxChange(result);
+  if (result.status === "confirmed") {
+    await publishMailboxChange(result.change);
   }
+  return result.status;
 };
 
 const dispatchMailSnoozeTask = async (
@@ -1332,12 +1350,25 @@ const dispatchMailSnoozeTask = async (
         operation !== undefined
       ) {
         if (source.done) {
-          await confirmObservedPlacement({
+          const confirmation = await confirmObservedPlacement({
             leaseToken: claim.token,
             operation,
             phase: "hide",
             row: dispatchRow,
           });
+          if (confirmation === "reconciled") {
+            await finishSnoozeFailure({
+              code: "hide_unconfirmed",
+              id: dispatchRow.id,
+              leaseToken: claim.token,
+              mailboxId: dispatchRow.mailboxId,
+              message:
+                "Could not confirm this snooze automatically. Refresh, return to Inbox, or cancel the return.",
+              nextWakeAt: null,
+              status: "uncertain",
+              version: dispatchRow.version,
+            });
+          }
         } else if (
           operation.status === "pending" ||
           operation.status === "failed"
@@ -1385,12 +1416,25 @@ const dispatchMailSnoozeTask = async (
         operation !== undefined
       ) {
         if (source.inbox) {
-          await confirmObservedPlacement({
+          const confirmation = await confirmObservedPlacement({
             leaseToken: claim.token,
             operation,
             phase: "return",
             row: dispatchRow,
           });
+          if (confirmation === "reconciled") {
+            await finishSnoozeFailure({
+              code: "return_unconfirmed",
+              id: dispatchRow.id,
+              leaseToken: claim.token,
+              mailboxId: dispatchRow.mailboxId,
+              message:
+                "Could not confirm this return automatically. Refresh, return to Inbox, or cancel the return.",
+              nextWakeAt: null,
+              status: "uncertain",
+              version: dispatchRow.version,
+            });
+          }
         } else if (
           operation.status === "pending" ||
           operation.status === "failed"

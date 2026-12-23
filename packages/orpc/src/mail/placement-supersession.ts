@@ -5,8 +5,10 @@ import {
   mailSnooze,
 } from "@quieter/database/schema";
 import type { MailCommandSnoozeVersion } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 
+import { reconciledPlacementExists } from "../personal-gmail/blockers";
 import { MAIL_SNOOZE_LIVE_STATUSES } from "../snooze/state";
 
 export const supersedeLockedMailPlacement = async (
@@ -82,6 +84,22 @@ export const supersedeLockedMailPlacement = async (
           )
           .returning({ threadId: mailSnooze.threadId })
       : [];
+  const matching = and(
+    eq(mailPlacementOperation.mailboxId, input.mailboxId),
+    inArray(mailPlacementOperation.status, ["pending", "submitting"]),
+    targetCondition
+  );
+  const notReconciled =
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
+      ? sql`not ${reconciledPlacementExists}`
+      : undefined;
+  if (input.snoozes === undefined && notReconciled !== undefined) {
+    await tx
+      .select({ id: mailPlacementOperation.id })
+      .from(mailPlacementOperation)
+      .where(matching)
+      .for("update");
+  }
   const superseded =
     input.snoozes === undefined
       ? await tx
@@ -93,13 +111,7 @@ export const supersedeLockedMailPlacement = async (
             status: "superseded",
             updatedAt: new Date(),
           })
-          .where(
-            and(
-              eq(mailPlacementOperation.mailboxId, input.mailboxId),
-              inArray(mailPlacementOperation.status, ["pending", "submitting"]),
-              targetCondition
-            )
-          )
+          .where(and(matching, notReconciled))
           .returning({ id: mailPlacementOperation.id })
       : [];
   const interrupted =

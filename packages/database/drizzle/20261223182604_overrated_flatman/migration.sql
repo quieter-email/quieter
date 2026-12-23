@@ -1,0 +1,2 @@
+-- quieter:contract
+ALTER TABLE "personalGmailReconciliation" DROP CONSTRAINT "personal_gmail_reconciliation_outcome", ADD CONSTRAINT "personal_gmail_reconciliation_outcome" CHECK ("outcome" in ('applied', 'not-applied') or ("outcome" = 'unknown' and "kind" in ('command', 'placement')));

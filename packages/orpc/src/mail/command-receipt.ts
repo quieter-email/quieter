@@ -70,52 +70,94 @@ export const executeMailCommandWithReceipt = async ({
     serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
       ? sql`not ${reconciledCommandExists}`
       : undefined;
-  const [claim] = await db
-    .insert(mailCommandReceipt)
-    .values({
-      actorUserId,
-      claimedAt: sql`now()`,
-      createdAt: sql`now()`,
-      executionState: preparing,
-      mailboxId,
-      requestHash,
-      requestId,
-    })
-    .onConflictDoUpdate({
-      set: {
-        claimedAt: sql`now()`,
-        executionState: sql`case when ${phase} = 'follow-up'
+  const values = {
+    actorUserId,
+    claimedAt: sql`now()`,
+    createdAt: sql`now()`,
+    executionState: preparing,
+    mailboxId,
+    requestHash,
+    requestId,
+  };
+  const set = {
+    claimedAt: sql`now()`,
+    executionState: sql`case when ${phase} = 'follow-up'
           then jsonb_set(${mailCommandReceipt.executionState}, '{owner}', to_jsonb(${owner}::text))
           else ${JSON.stringify(preparing)}::text::jsonb end`,
-      },
-      setWhere: and(
-        eq(mailCommandReceipt.requestHash, requestHash),
-        isNull(mailCommandReceipt.result),
-        notReconciled,
+  };
+  const claimable = and(
+    eq(mailCommandReceipt.requestHash, requestHash),
+    isNull(mailCommandReceipt.result),
+    notReconciled,
+    or(
+      and(
+        isNull(mailCommandReceipt.executionState),
+        isNull(mailCommandReceipt.claimedAt)
+      ),
+      and(
+        sql`${phase} in ('preparing', 'follow-up')`,
         or(
-          and(
-            isNull(mailCommandReceipt.executionState),
-            isNull(mailCommandReceipt.claimedAt)
-          ),
-          and(
-            sql`${phase} in ('preparing', 'follow-up')`,
-            or(
-              isNull(currentOwner),
-              lt(
-                mailCommandReceipt.claimedAt,
-                sql`now() - ${COMMAND_PENDING_MS} * interval '1 millisecond'`
-              )
-            )
+          isNull(currentOwner),
+          lt(
+            mailCommandReceipt.claimedAt,
+            sql`now() - ${COMMAND_PENDING_MS} * interval '1 millisecond'`
           )
         )
-      ),
-      target: [
-        mailCommandReceipt.actorUserId,
-        mailCommandReceipt.mailboxId,
-        mailCommandReceipt.requestId,
-      ],
-    })
-    .returning({ executionState: mailCommandReceipt.executionState });
+      )
+    )
+  );
+  const returning = { executionState: mailCommandReceipt.executionState };
+  const [claim] =
+    notReconciled === undefined
+      ? await db
+          .insert(mailCommandReceipt)
+          .values(values)
+          .onConflictDoUpdate({
+            set,
+            setWhere: claimable,
+            target: [
+              mailCommandReceipt.actorUserId,
+              mailCommandReceipt.mailboxId,
+              mailCommandReceipt.requestId,
+            ],
+          })
+          .returning(returning)
+      : await db.transaction(async (tx) => {
+          const insertClaim = async () =>
+            await tx
+              .insert(mailCommandReceipt)
+              .values(values)
+              .onConflictDoNothing()
+              .returning(returning);
+          const lockExisting = async () => {
+            const [locked] = await tx
+              .select({ requestId: mailCommandReceipt.requestId })
+              .from(mailCommandReceipt)
+              .where(identity)
+              .for("update");
+            return locked;
+          };
+          const inserted = await insertClaim();
+          if (inserted.length > 0) {
+            return inserted;
+          }
+          let locked = await lockExisting();
+          if (locked === undefined) {
+            const retried = await insertClaim();
+            if (retried.length > 0) {
+              return retried;
+            }
+            locked = await lockExisting();
+            if (locked === undefined) {
+              return [];
+            }
+          }
+          return await tx
+            .update(mailCommandReceipt)
+            .set(set)
+            .where(and(identity, claimable))
+            .returning(returning);
+        });
 
   if (claim === undefined) {
     const [existing] = await db
