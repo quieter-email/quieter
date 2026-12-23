@@ -1,9 +1,16 @@
+import { createHash } from "node:crypto";
+
+import { stagingDatabaseIdentity } from "@quieter/env/sst";
+
 import { assertStagingRuntimeDatabaseUrl } from "../packages/database/scripts/database-target-guard";
 import { isPlanetScaleHostname } from "../packages/database/scripts/local-development";
 import { production, staging } from "./stage";
 import type { SecretResource } from "./types";
 
 const productionHyperdriveId = "6521686112444b3ca0eaa88e4d1f8b5f";
+
+const hash = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
 
 const parsePostgresOrigin = (connectionString: string) => {
   const url = new URL(connectionString);
@@ -49,6 +56,19 @@ export const createAppDatabase = (
         });
       }
       const parsed = parsePostgresOrigin(connectionString);
+      if (staging) {
+        const { hostHash, migratorHash } = stagingDatabaseIdentity();
+        if (
+          hash(parsed.host.toLowerCase()) !== hostHash ||
+          !migratorHash ||
+          !/^[0-9a-f]{64}$/u.test(migratorHash) ||
+          hash(parsed.user) === migratorHash
+        ) {
+          throw new Error(
+            "The staging runtime and migrator must use the same host and distinct roles."
+          );
+        }
+      }
       // Hyperdrive provides its own pooling. Only direct Lambda clients use PgBouncer.
       return staging && isPlanetScaleHostname(parsed.host)
         ? { ...parsed, port: 5432 }

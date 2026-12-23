@@ -190,11 +190,29 @@ const assertApprovedStagingMigrationJob = (
   }
 };
 
+export const migrationTimeouts = "-c lock_timeout=5s -c statement_timeout=5min";
+
+const assertStagingRole = (url: URL) => {
+  if (
+    !url.username ||
+    ["user", "username", "role"].some((key) => hasQueryParam(url, key)) ||
+    [...url.searchParams].some(
+      ([key, value]) =>
+        key.toLowerCase() === "options" && value !== migrationTimeouts
+    )
+  ) {
+    throw new Error(
+      "Specify a staging role in the URL without query overrides."
+    );
+  }
+};
+
 const assertStagingMigrationUrl = (
   value: string,
   environment: Record<string, string | undefined>
 ) => {
   const url = parsePostgresUrl(value, "DATABASE_MIGRATION_URL");
+  assertStagingRole(url);
   const configuredHost = parseConfiguredStagingHost(environment);
   const hostname = getHostname(url).toLowerCase();
 
@@ -326,6 +344,7 @@ export const assertStagingRuntimeDatabaseUrl = (
     return;
   }
 
+  assertStagingRole(url);
   const configuredHost = parseConfiguredStagingHost(
     { QUIETER_STAGING_DATABASE_HOST: options.stagingDatabaseHost },
     { allowPooler: true }

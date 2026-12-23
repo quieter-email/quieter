@@ -11,7 +11,6 @@ import {
   getCanonicalRawMailProvider,
   putRawMailObject,
 } from "./raw-mail-object";
-import { reportAwsError, withSentry } from "./sentry";
 
 type SnsRecord = {
   Sns?: {
@@ -162,10 +161,10 @@ const receiptQueueMessage = (record: SqsRecord) => {
   return record.body;
 };
 
-export const handler = withSentry(
-  "MailReceiptProcessor",
-  async (event: ReceiptEvent) => {
-    configureMailProcessingSecrets();
+export const handler = async (event: ReceiptEvent) => {
+  configureMailProcessingSecrets();
+  const { reportAwsError, withSentry } = await import("./sentry");
+  return await withSentry("MailReceiptProcessor", async () => {
     const batchItemFailures: { itemIdentifier: string }[] = [];
     for (const record of event.Records ?? []) {
       try {
@@ -183,5 +182,5 @@ export const handler = withSentry(
       }
     }
     return { batchItemFailures };
-  }
-);
+  })();
+};

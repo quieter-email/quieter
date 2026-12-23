@@ -392,25 +392,37 @@ export const ensureReceiptRule = async (domain: string) => {
 
   const {
     CreateReceiptRuleSetCommand,
+    DescribeActiveReceiptRuleSetCommand,
     SetActiveReceiptRuleSetCommand,
     CreateReceiptRuleCommand,
     UpdateReceiptRuleCommand,
   } = await import("@aws-sdk/client-ses");
   const client = await getSesClient();
 
-  try {
-    await client.send(
-      new CreateReceiptRuleSetCommand({ RuleSetName: config.ruleSetName })
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+    const active = await client.send(
+      new DescribeActiveReceiptRuleSetCommand({})
     );
-  } catch (error) {
-    if (!isAwsAlreadyExistsError(error)) {
-      throw error;
+    if (active.Metadata?.Name !== config.ruleSetName) {
+      throw new ORPCError("INTERNAL_SERVER_ERROR", {
+        message: "The staging mail receipt rule set is not active.",
+      });
     }
-  }
+  } else {
+    try {
+      await client.send(
+        new CreateReceiptRuleSetCommand({ RuleSetName: config.ruleSetName })
+      );
+    } catch (error) {
+      if (!isAwsAlreadyExistsError(error)) {
+        throw error;
+      }
+    }
 
-  await client.send(
-    new SetActiveReceiptRuleSetCommand({ RuleSetName: config.ruleSetName })
-  );
+    await client.send(
+      new SetActiveReceiptRuleSetCommand({ RuleSetName: config.ruleSetName })
+    );
+  }
 
   try {
     await client.send(

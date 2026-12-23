@@ -3,6 +3,7 @@ import { serverEnv } from "@quieter/env/server";
 import {
   assertDirectMigrationEndpoint,
   assertMigrationTargetAllowed,
+  migrationTimeouts,
   parsePostgresUrl,
 } from "./database-target-guard.ts";
 import { getHostname, isPresent, LOOPBACK_HOSTS } from "./local-development.ts";
@@ -12,18 +13,11 @@ export {
   assertLocalDevelopmentDatabaseUrls,
 } from "./local-development.ts";
 
-const LOCK_TIMEOUT = "5s";
-const STATEMENT_TIMEOUT = "5min";
-
 const withMigrationTimeouts = (value: string) => {
   const url = new URL(value);
   url.searchParams.delete("pgbouncer");
 
-  const options = [
-    url.searchParams.get("options"),
-    `-c lock_timeout=${LOCK_TIMEOUT}`,
-    `-c statement_timeout=${STATEMENT_TIMEOUT}`,
-  ]
+  const options = [url.searchParams.get("options"), migrationTimeouts]
     .filter(Boolean)
     .join(" ");
 

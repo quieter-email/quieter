@@ -66,12 +66,29 @@ export const deploymentGuardSecretNames = {
   readonly (keyof typeof activeSstSecretNames)[]
 >;
 
-export const mailDatabaseSecretNames = (
-  environment: "local" | "staging" | "production"
-) =>
+type MailEnvironment = "local" | "staging" | "production";
+
+const mailDatabaseSecrets = ["DATABASE_URL", "SENTRY_DSN"] as const;
+
+export const mailDatabaseSecretNames = (environment: MailEnvironment) =>
   environment === "staging"
-    ? (["DATABASE_URL", "SENTRY_DSN", "QUIETER_STAGING_DATABASE_HOST"] as const)
-    : (["DATABASE_URL", "SENTRY_DSN"] as const);
+    ? ([...mailDatabaseSecrets, "QUIETER_STAGING_DATABASE_HOST"] as const)
+    : mailDatabaseSecrets;
+
+export const mailProcessingSecretNames = (environment: MailEnvironment) =>
+  [
+    ...mailDatabaseSecrets,
+    "GMAIL_LIVE_SYNC_TOKEN_SECRET",
+    "GMAIL_TOKEN_ENCRYPTION_KEY",
+    "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
+    "OPENROUTER_API_KEY",
+    "OPENROUTER_STRICT_API_KEY",
+    "POLAR_ACCESS_TOKEN",
+    "QUIETER_BACKGROUND_MODEL",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    ...(environment === "local" ? [] : deploymentGuardSecretNames[environment]),
+  ] as const;
 
 // Keep the original SST resources for rollback without linking them to runtimes.
 export const sstSecretNames = {

@@ -1,8 +1,8 @@
 import { configureServerEnv, serverEnv } from "@quieter/env/server";
 import {
   activeSstSecretNames,
-  deploymentGuardSecretNames,
   mailDatabaseSecretNames,
+  mailProcessingSecretNames,
 } from "@quieter/env/sst-secrets";
 import { Resource } from "sst";
 import { z } from "zod";
@@ -29,18 +29,9 @@ export const configureMailDatabaseSecrets = () => {
 };
 
 export const configureMailProcessingSecrets = () => {
-  const environment = serverEnv.QUIETER_DEPLOYMENT_ENV;
-  configureServerEnv({
-    ...readLinkedSecrets(
-      environment === "local" ? [] : deploymentGuardSecretNames[environment]
-    ),
-    GMAIL_LIVE_SYNC_TOKEN_SECRET: Resource.GmailLiveSyncTokenSecret.value,
-    GMAIL_TOKEN_ENCRYPTION_KEY: Resource.GmailTokenEncryptionKey.value,
-    GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT:
-      Resource.GmailTokenEncryptionKeyCurrent.value,
-    OPENROUTER_API_KEY: Resource.OpenrouterApiKey.value,
-    OPENROUTER_STRICT_API_KEY: Resource.OpenrouterStrictApiKey.value,
-    POLAR_ACCESS_TOKEN: Resource.PolarAccessToken.value,
-    QUIETER_BACKGROUND_MODEL: Resource.QuieterBackgroundModel.value,
-  });
+  configureServerEnv(
+    readLinkedSecrets(
+      mailProcessingSecretNames(serverEnv.QUIETER_DEPLOYMENT_ENV)
+    )
+  );
 };

@@ -51,26 +51,6 @@ const createGmailPubSubEnvironment = (env: SstEnvironment) => ({
   GMAIL_PUBSUB_TOPIC: env.GMAIL_PUBSUB_TOPIC ?? "",
 });
 
-const createR2Environment = (
-  env: SstEnvironment,
-  secretResources: SecretResources
-) => ({
-  R2_ACCESS_KEY_ID: requireSecretResource(secretResources, "R2_ACCESS_KEY_ID")
-    .value,
-  R2_ACCOUNT_ID: env.R2_ACCOUNT_ID ?? "",
-  R2_BUCKET: env.R2_BUCKET ?? "",
-  R2_ENDPOINT: env.R2_ENDPOINT ?? "",
-  R2_SECRET_ACCESS_KEY: requireSecretResource(
-    secretResources,
-    "R2_SECRET_ACCESS_KEY"
-  ).value,
-});
-
-const createSentryEnvironment = (secretResources: SecretResources) => ({
-  SENTRY_DSN: requireSecretResource(secretResources, "SENTRY_DSN").value,
-  SENTRY_ENVIRONMENT: sentryEnvironment,
-});
-
 /** Binds the pinned private build only while a personal account is enrolled. */
 const createPersonalGmailCandidateBindings = (
   secretResources: SecretResources
@@ -127,7 +107,6 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
       secretResources,
       "CONNECTOR_TOKEN_ENCRYPTION_KEY"
     ).value,
-    databaseUrl: requireSecretResource(secretResources, "DATABASE_URL").value,
     env,
     gmailPubSubEnabled: env.GMAIL_PUBSUB_ENABLED,
     gmailPubSubEnvironment: createGmailPubSubEnvironment(env),
@@ -164,7 +143,6 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
       secretResources,
       "POLAR_ACCESS_TOKEN"
     ).value,
-    r2Environment: createR2Environment(env, secretResources),
     releaseEnvironment: {
       QUIETER_ACTION_PROTOCOL: PERSONAL_ACTION_PROTOCOL,
       QUIETER_AGENT_INBOXES_ENABLED: String(
@@ -183,7 +161,7 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
           ? `https://${mailDispatchDomain}/mail/dispatch/event`
           : "",
     },
-    sentryEnvironment: createSentryEnvironment(secretResources),
+    sentryEnvironment: { SENTRY_ENVIRONMENT: sentryEnvironment },
   };
 };
 

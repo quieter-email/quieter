@@ -238,6 +238,13 @@ export const createSstConfigEnv = (
   };
 };
 
+export const stagingDatabaseIdentity = (
+  runtimeEnv: RuntimeEnvironment = process.env
+) => ({
+  hostHash: runtimeEnv.QUIETER_STAGING_HOST_HASH,
+  migratorHash: runtimeEnv.QUIETER_STAGING_MIGRATOR_HASH,
+});
+
 export const createSstCommandEnv = (
   runtimeEnv: RuntimeEnvironment = process.env
 ) =>
