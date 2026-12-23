@@ -55,6 +55,14 @@ Set runtime credentials in the staging SST secret store using the [secret catalo
 
 Use dedicated test workspaces. Leave external connector and webhook permissions empty until their destinations are verified. Reserve the same dedicated Gmail subjects in production before connecting them to staging.
 
+## Recover stalled mail delivery
+
+If enrollment stalls or a dispatch event is over five minutes old, the deployment can stop after migrations and before updating the Workers. Pause promotion and check which migrations completed.
+
+1. Set both staging variables `QUIETER_GMAIL_EVENTS_ENABLED` and `QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED` to `false`. Run **Deploy staging** on the active batch with the repair and **bootstrap** off. Fallback scans resume only after the deployment applies.
+2. Check staging dispatch logs and queue retries. Inspect the age and kinds of outstanding `mailDispatchEvent` rows in `quieter_staging`. Let the repaired Worker drain them. Keep pending events and enrollment records intact.
+3. Keep both flags off until the signed dispatch probe and **Enable and verify staging mail delivery** pass. Verify receipt and a single expected automation with a dedicated test mailbox. Set both flags to `true` and deploy again to recheck enrollment before disabling scans.
+
 ## Approve test accounts
 
 Staging admits only accounts whose verified email address is in the `stagingAccess` table of `quieter_staging`. The table starts empty, so nobody can sign in after the first deployment. Signing in never adds an address, and staging never checks production. Approval gives ordinary account access. It does not open Operations, which still needs a separate `platformAdmin` row.
