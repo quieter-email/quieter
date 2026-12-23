@@ -13,6 +13,10 @@ import { db } from "@quieter/database/client";
 import { member } from "@quieter/database/schema";
 import type { MailDomainDnsRecord } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import {
+  isMailDomainAllowed,
+  isMailRegionAllowed,
+} from "@quieter/mail/staging-recipients";
 import { reportError } from "@quieter/observability";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -47,6 +51,7 @@ type SstOutputs = {
 
 const MAIL_OBJECT_KEY_PREFIX = "ses/landing/";
 const DEFAULT_RECEIPT_RULE_SET_NAME = "quieter-mail";
+const STAGING_RECEIPT_RULE_SET_NAME = "quieter-staging-mail";
 
 let sesClient: SESClient | null = null;
 let sesv2Client: SESv2Client | null = null;
@@ -61,7 +66,7 @@ export const defaultDnsLookup = {
 export const getAwsRegion = () => {
   const region = serverEnv.AWS_REGION ?? serverEnv.AWS_DEFAULT_REGION;
 
-  if (!region) {
+  if (!region || !isMailRegionAllowed(region)) {
     throw new ORPCError("INTERNAL_SERVER_ERROR", {
       message: "Mail domain setup is temporarily unavailable.",
     });
@@ -80,6 +85,25 @@ const getSesv2Client = async (): Promise<SESv2Client> => {
   const { SESv2Client } = await import("@aws-sdk/client-sesv2");
   sesv2Client ??= new SESv2Client({ region: getAwsRegion() });
   return sesv2Client;
+};
+
+const assertProviderMailDomain = (domain: string) => {
+  assertLocalMailDomain();
+  if (!isMailDomainAllowed(domain)) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Staging can only use staging.quieter.email and its subdomains.",
+    });
+  }
+};
+
+const resolveReceiptRuleSetName = (outputs: SstOutputs | null) => {
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+    return STAGING_RECEIPT_RULE_SET_NAME;
+  }
+  return (
+    serverEnv.MAIL_RECEIPT_RULE_SET_NAME ||
+    (outputs?.mailReceiptRuleSetName?.trim() ?? DEFAULT_RECEIPT_RULE_SET_NAME)
+  );
 };
 
 const toLookupName = (name: string) => name.replace(/\.$/u, "").toLowerCase();
@@ -200,7 +224,7 @@ export const getEmailIdentity = async (domain: string) => {
 };
 
 export const createOrLoadEmailIdentity = async (domain: string) => {
-  assertLocalMailDomain();
+  assertProviderMailDomain(domain);
   try {
     const { CreateEmailIdentityCommand } =
       await import("@aws-sdk/client-sesv2");
@@ -227,7 +251,7 @@ export const ensureMailFromDomain = async (input: {
   const { PutEmailIdentityMailFromAttributesCommand } =
     await import("@aws-sdk/client-sesv2");
   const client = await getSesv2Client();
-  assertLocalMailDomain();
+  assertProviderMailDomain(input.domain);
   await client.send(
     new PutEmailIdentityMailFromAttributesCommand({
       BehaviorOnMxFailure: "REJECT_MESSAGE",
@@ -321,9 +345,7 @@ const getReceiptRuleConfig = async (): Promise<ReceiptRuleConfig> => {
     serverEnv.MAIL_RECEIPT_TOPIC_ARN || outputs?.mailReceiptTopicArn?.trim();
   const roleArn =
     serverEnv.MAIL_RECEIPT_ROLE_ARN || outputs?.mailReceiptRoleArn?.trim();
-  const ruleSetName =
-    serverEnv.MAIL_RECEIPT_RULE_SET_NAME ||
-    (outputs?.mailReceiptRuleSetName?.trim() ?? DEFAULT_RECEIPT_RULE_SET_NAME);
+  const ruleSetName = resolveReceiptRuleSetName(outputs);
 
   if (!bucketName || !topicArn || !roleArn) {
     throw new ORPCError("INTERNAL_SERVER_ERROR", {
@@ -348,7 +370,7 @@ const createReceiptRuleName = (domain: string) => {
 };
 
 export const ensureReceiptRule = async (domain: string) => {
-  assertLocalMailDomain();
+  assertProviderMailDomain(domain);
   const config = await getReceiptRuleConfig();
   const rule = {
     Actions: [
@@ -412,16 +434,13 @@ export const ensureReceiptRule = async (domain: string) => {
 };
 
 export const deleteMailDomainReceiptRule = async (domain: string) => {
-  assertLocalMailDomain();
+  assertProviderMailDomain(domain);
   try {
     const outputs =
       serverEnv.MAIL_RECEIPT_RULE_SET_NAME === undefined
         ? await loadSstOutputs()
         : null;
-    const ruleSetName =
-      serverEnv.MAIL_RECEIPT_RULE_SET_NAME ??
-      outputs?.mailReceiptRuleSetName?.trim() ??
-      DEFAULT_RECEIPT_RULE_SET_NAME;
+    const ruleSetName = resolveReceiptRuleSetName(outputs);
     const { DeleteReceiptRuleCommand } = await import("@aws-sdk/client-ses");
     const client = await getSesClient();
     await client.send(
@@ -437,7 +456,7 @@ export const deleteMailDomainReceiptRule = async (domain: string) => {
 };
 
 export const deleteMailDomainAwsResources = async (domain: string) => {
-  assertLocalMailDomain();
+  assertProviderMailDomain(domain);
   if (!(await deleteMailDomainReceiptRule(domain))) {
     return false;
   }

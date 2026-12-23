@@ -1,6 +1,6 @@
 # Deploy a staging batch
 
-Use one protected branch per batch and one persistent staging site at the root of your staging domain. PRs into the batch run [Staging checks](../.github/workflows/staging-checks.yml). Only a trusted merge or a manual dispatch from the active branch can run [Deploy staging](../.github/workflows/staging-deploy.yml). This workflow deploys the general test environment. It does not activate a build for a personal inbox.
+Use one protected branch per batch and one persistent staging site at `https://staging.quieter.email`. PRs into the batch run [Staging checks](../.github/workflows/staging-checks.yml). Only a trusted merge or a manual dispatch from the active branch can run [Deploy staging](../.github/workflows/staging-deploy.yml). This workflow deploys the general test environment. It does not activate a build for a personal inbox.
 
 ## Restrict access before creating the first batch
 
@@ -10,21 +10,25 @@ Use one protected branch per batch and one persistent staging site at the root o
 4. Require `Staging release provenance` on `main` after the workflow is available. Keep all existing required checks and the single-PR merge queue. Changes to workflows, shared actions and the branch-policy verifier must ship through `main` first.
 5. Check the two environment policies with `vp exec node scripts/verify-staging-environments.ts staging/42` using an authenticated GitHub CLI. A mismatch stops the workflow before the deployment job starts.
 
-## Configure isolated resources
+## Use the existing accounts and cluster
 
-Use a separate AWS account in `eu-central-1` for SST state, mail transport, domain cleanup and storage. Restrict the staging OIDC role to the audience `sts.amazonaws.com` and subject `repo:quieter-email/quieter:environment:staging`. Check the account ID with `aws sts get-caller-identity` before using any SST command. Never share the SES receiving account or domains with production. Set up test domains with manual DNS records. Staging disables one-click Domain Connect setup, templates and callbacks because the provider registration targets production.
+Use the existing Cloudflare account and `quieter.email` zone. Reserve `staging.quieter.email` for the app, `staging-updates.quieter.email` for live updates and `staging-dispatch.quieter.email` for mail dispatch. If using IMAP, set `IMAP_HOST` to `staging-imap.quieter.email`. Check for conflicting DNS records, custom domains and routes before bootstrap. Register OAuth redirects under `https://staging.quieter.email`. Confirm TLS before granting mailbox access.
 
-Use a separate Cloudflare account and an independent DNS zone that you control. Set the Staging environment variable `QUIETER_STAGING_DOMAIN` to its lowercase bare DNS name, such as `example.org`. Omit the scheme, path, port and trailing dot. The workflow rejects `quieter.email`, `quieter.dev` and their subdomains. Scope the staging token to the staging account and zone only, including zone read access. The workflow checks that the zone is active in that account before SST preview and again before migrations.
+Create a dedicated deploy token with the minimum Worker, resource and zone permissions, including zone read. The workflow verifies the active parent zone and staging router before preview and again before migrations. A token with account-wide Worker edit access can also change production. Keep deploy access restricted to trusted reviewers. Give runtime credentials access only to staging resources. Use separate Workers, Hyperdrive, R2 buckets, queues and Durable Objects.
 
-Host the app at the zone root, live updates on `updates.<zone>` and mail dispatch on `dispatch.<zone>`. Register OAuth callbacks for the root HTTPS origin. Choose an IMAP host under the same zone if enabled. Confirm DNS and TLS for these hosts before granting mailbox access.
+Use the existing AWS account. Keep production in `eu-central-1` and use `eu-west-1` for staging SST state, mail transport, storage and cleanup. SES can [activate only one receiving rule set](https://docs.aws.amazon.com/ses/latest/dg/receiving-email-concepts.html) in a region. Confirm that [Ireland](https://docs.aws.amazon.com/general/latest/gr/ses.html) has no conflicting receiving setup before bootstrap. Limit the `quieter-staging-deploy` role to staging resources, including IAM roles, SST state and secrets. Restrict its OIDC trust to audience `sts.amazonaws.com` and subject `repo:quieter-email/quieter:environment:staging`. Check the account and role with `aws sts get-caller-identity` before using SST. Use `--stage staging` and never put production values in fallback secrets. Set up manual DNS for managed mail at `staging.quieter.email` or its subdomains. Domain Connect is disabled because its provider registration targets production.
 
-Use separate R2, Hyperdrive, queue and Durable Object resources. Create a fresh `quieter_staging` database with [separate application and migration roles](database-safety.md). Install the `vector` extension before running historical migrations, which create vector columns. Do not copy production data.
+Before deploying, create the IAM permissions boundary `quieter-staging-runtime` in the shared account. Allow only the runtime permissions required by staging, including SES in `eu-west-1`, staging storage and passing the staging receipt role to SES. SST attaches it to every staging IAM user and role. Require that boundary in the deploy role's create permissions. Prevent that role from editing itself, the boundary or production resources, removing the boundary or passing other roles. Verify the policy against the preview before bootstrap.
+
+Create an empty **logical database** named `quieter_staging` on the existing PlanetScale Postgres cluster alongside `quieter` and [`quieter_dev`](development.md). No new cluster or PlanetScale branch is needed. Use [separate application and migration roles](database-safety.md) restricted to `quieter_staging`. Verify they have no access to production or dev data. Install `vector` before historical migrations. Start with test data. Use the existing cluster hostname for both staging host secrets, port 6432 for the app and 5432 for migrations. Both URLs must end in `/quieter_staging?sslmode=verify-full`.
+
+Compute, connections, storage capacity and availability are shared. Keep staging traffic small and avoid load tests. To move staging later, provision the same logical database and roles on a new cluster, pause the batch and staging jobs, transfer staging data and update both host secrets and connection URLs together. Redeploy to update Hyperdrive and verify the new target before resuming jobs. Production configuration stays unchanged.
 
 Add the following **Staging environment secrets** to GitHub. Never store these values in workflow YAML.
 
 | Secret | Purpose |
 | --- | --- |
-| `STAGING_AWS_ROLE_TO_ASSUME` | Staging OIDC deploy role ARN |
+| `STAGING_AWS_ROLE_TO_ASSUME` | ARN of the shared account’s `quieter-staging-deploy` role |
 | `STAGING_CLOUDFLARE_API_TOKEN` | Staging Workers, storage and zone management |
 | `STAGING_SENTRY_AUTH_TOKEN` | Upload staging source maps |
 | `STAGING_DATABASE_MIGRATION_URL` | Direct TLS Postgres URL on port 5432, database `quieter_staging` |
@@ -32,9 +36,9 @@ Add the following **Staging environment secrets** to GitHub. Never store these v
 
 Set these **Staging environment variables** in GitHub.
 
-- Provide the expected account IDs as `QUIETER_STAGING_AWS_ACCOUNT_ID`, `QUIETER_PRODUCTION_AWS_ACCOUNT_ID`, `QUIETER_STAGING_CLOUDFLARE_ACCOUNT_ID` and `QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID`. The two accounts must differ for each provider.
+- Set `QUIETER_AWS_ACCOUNT_ID` and `CLOUDFLARE_DEFAULT_ACCOUNT_ID` to the existing account IDs. The workflow also uses the Cloudflare ID for R2.
 - Set `QUIETER_STAGING_GOOGLE_PROJECT_ID`, `QUIETER_STAGING_GOOGLE_PROJECT_NUMBER`, `GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_SUBSCRIPTION`, `GMAIL_PUBSUB_PUSH_AUDIENCE` and `GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT` from the staging Google project. Use a staging push subscription. Grant Gmail publish access to the staging topic. Register distinct sign-in and Gmail OAuth clients with the staging callback origins.
-- Set `R2_ACCOUNT_ID` to the staging Cloudflare account. Set `R2_BUCKET` to a name beginning with `quieter-staging-`. Leave `R2_ENDPOINT` empty to use the account default or specify `https://<staging-account-id>.r2.cloudflarestorage.com`. Set `QUIETER_AUTH_MAIL_SENDER` to an address at the verified staging zone root.
+- Set `R2_BUCKET` to a name beginning with `quieter-staging-`. Leave `R2_ENDPOINT` empty to use the account default or specify `https://<account-id>.r2.cloudflarestorage.com`. Set `QUIETER_AUTH_MAIL_SENDER` to an address at the verified `staging.quieter.email` domain.
 - Configure sandbox `POLAR_PRODUCT_MANAGED_ID` and `POLAR_PRODUCT_PRO_ID`, plus `SENTRY_ORG` and `SENTRY_PROJECT` for staging. Use separate analytics and monitoring projects.
 - Review the [deployment variables](../.github/workflows/staging-deploy.yml) for optional IMAP, storage, mail dispatch, telemetry and AI quota settings. Set an AI spend limit in the staging model account. The workflow enables Gmail AI, forces sandbox billing and uses retained web release slots.
 
@@ -66,7 +70,7 @@ SELECT "email", "grantedAt" FROM "stagingAccess" ORDER BY "email";
 
 Use Google sign-in for the first approved account. The verified Google address must match the approved address. Changing to an unapproved address ends access.
 
-To enable email links, register and verify the domain of `QUIETER_AUTH_MAIL_SENDER` in the staging team that will issue the API key. Confirm that team's `mailDomain` record is ready for outbound mail. Create the team key, store it in `QuieterMailApiKey`, add each tester's address to `QuieterStagingRecipients` and deploy. Keep at least one team owner approved so the key can send sign-in mail.
+Check the regional SES sending status and test delivery to approved recipients. To enable email links, register and verify the domain of `QUIETER_AUTH_MAIL_SENDER` in the staging team that will issue the API key. Confirm that team's `mailDomain` record is ready for outbound mail. Create the team key, store it in `QuieterMailApiKey`, add each tester's address to `QuieterStagingRecipients` and deploy. Keep at least one team owner approved so the key can send sign-in mail.
 
 To revoke a tester, disconnect their mailboxes and turn off their automations first. Run the following transaction with their address.
 

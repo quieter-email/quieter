@@ -3,6 +3,7 @@ import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { mailDomain } from "@quieter/database/schema";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
+import { isMailDomainAllowed } from "@quieter/mail/staging-recipients";
 import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 
 export const withMailDomainLock = async <Result>(
@@ -18,6 +19,11 @@ export const withMailDomainLock = async <Result>(
   });
 
 export const assertCustomerMailDomain = (domain: string) => {
+  if (!isMailDomainAllowed(domain)) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Staging can only use staging.quieter.email and its subdomains.",
+    });
+  }
   if (
     domain === AGENT_INBOX_DOMAIN ||
     domain.endsWith(`.${AGENT_INBOX_DOMAIN}`)

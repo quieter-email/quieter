@@ -26,6 +26,7 @@ import type { SendMessageResult } from "@quieter/mail/send";
 import {
   areMailRecipientsAllowed,
   areRawMailRecipientsAllowed,
+  isMailRegionAllowed,
   STAGING_RECIPIENT_ERROR,
 } from "@quieter/mail/staging-recipients";
 import { reportError } from "@quieter/observability";
@@ -467,7 +468,11 @@ export const sendPreparedMail = async (input: {
   if (operation.status === "prepared") {
     if (!localTransport && sesClient === undefined) {
       const region = serverEnv.AWS_REGION ?? serverEnv.AWS_DEFAULT_REGION;
-      if (region === undefined || region === "") {
+      if (
+        region === undefined ||
+        region === "" ||
+        !isMailRegionAllowed(region)
+      ) {
         throw new Error("Mail sending is not configured.");
       }
       sesClient = new SESv2Client({ maxAttempts: 1, region });

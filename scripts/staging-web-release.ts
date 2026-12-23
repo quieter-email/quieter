@@ -6,14 +6,13 @@ import {
   WEB_API_VERSION,
   webReleasePlanSchema,
 } from "@quieter/env/deployment";
-import { getStagingDomain } from "@quieter/env/sst";
+import { hostedZone, stagingDomain as hostname } from "@quieter/env/sst";
 import { z } from "zod";
 
 import { createCloudflareReleases } from "./cloudflare-releases.ts";
 import { prepareWebRelease, verifyWebRelease } from "./web-release.ts";
 
 const env = createDeploymentVerificationEnv();
-const hostname = getStagingDomain();
 const input = {
   buildId: env.QUIETER_BUILD_ID,
   origin: `https://${hostname}`,
@@ -24,7 +23,7 @@ const bootstrap = process.argv[3] === "--bootstrap";
 const api = createCloudflareReleases(env);
 const zoneUrl = new URL("https://api.cloudflare.com/client/v4/zones");
 zoneUrl.searchParams.set("account.id", env.CLOUDFLARE_DEFAULT_ACCOUNT_ID);
-zoneUrl.searchParams.set("name", hostname);
+zoneUrl.searchParams.set("name", hostedZone);
 zoneUrl.searchParams.set("status", "active");
 const zones = await fetch(zoneUrl, {
   headers: { authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}` },
@@ -33,7 +32,7 @@ const zones = await fetch(zoneUrl, {
 });
 const zone = z.object({
   account: z.object({ id: z.literal(env.CLOUDFLARE_DEFAULT_ACCOUNT_ID) }),
-  name: z.literal(hostname),
+  name: z.literal(hostedZone),
   status: z.literal("active"),
 });
 if (
@@ -43,7 +42,7 @@ if (
     .safeParse(await zones.json()).success
 ) {
   throw new Error(
-    "The staging zone must be active in the staging Cloudflare account."
+    "The quieter.email zone must be active in the configured Cloudflare account."
   );
 }
 const domains = z

@@ -20,7 +20,6 @@ import {
   deploymentEnvironment,
   getEnvironmentValue,
   hosted,
-  hostedZone,
   production,
   sentryEnvironment,
   stage,
@@ -44,7 +43,7 @@ const resolveWebDomain = () => {
   if (production) {
     return { name: "quieter.email", redirects: ["www.quieter.email"] };
   }
-  return staging ? hostedZone : undefined;
+  return staging ? new URL(appOrigin).hostname : undefined;
 };
 
 /**
@@ -151,9 +150,12 @@ export const createWeb = (
       staging,
     });
   }
+  const region = staging
+    ? "eu-west-1"
+    : getEnvironmentValue("AWS_REGION", "eu-central-1");
   const environment = {
-    AWS_DEFAULT_REGION: getEnvironmentValue("AWS_REGION", "eu-central-1"),
-    AWS_REGION: getEnvironmentValue("AWS_REGION", "eu-central-1"),
+    AWS_DEFAULT_REGION: region,
+    AWS_REGION: region,
     BETTER_AUTH_APP_NAME: getEnvironmentValue(
       "BETTER_AUTH_APP_NAME",
       "quieter"

@@ -23,32 +23,15 @@ const polarProductVariableNames = [
 const stagingVariableNames = [
   "CLOUDFLARE_DEFAULT_ACCOUNT_ID",
   "QUIETER_AUTH_MAIL_SENDER",
-  "QUIETER_PRODUCTION_AWS_ACCOUNT_ID",
-  "QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID",
-  "QUIETER_STAGING_AWS_ACCOUNT_ID",
+  "QUIETER_AWS_ACCOUNT_ID",
   "QUIETER_STAGING_GOOGLE_PROJECT_ID",
   "QUIETER_STAGING_GOOGLE_PROJECT_NUMBER",
 ] as const;
 
 const r2VariableNames = ["R2_ACCOUNT_ID", "R2_BUCKET"] as const;
 
-const stagingDomain = z
-  .hostname()
-  .max(253 - "dispatch.".length)
-  .regex(/^[a-z0-9.-]+\.[a-z]{2,63}$/u)
-  .refine((host) => !/(?:^|\.)quieter\.(?:email|dev)$/u.test(host));
-
-export const getStagingDomain = (
-  runtimeEnv: RuntimeEnvironment = process.env
-) => {
-  const result = stagingDomain.safeParse(runtimeEnv.QUIETER_STAGING_DOMAIN);
-  if (!result.success) {
-    throw new Error(
-      "QUIETER_STAGING_DOMAIN must be a lowercase DNS zone separate from quieter.email and quieter.dev."
-    );
-  }
-  return result.data;
-};
+export const hostedZone = "quieter.email";
+export const stagingDomain = `staging.${hostedZone}`;
 
 const awsAccountId = z
   .string()
@@ -91,10 +74,6 @@ export const createSstConfigEnv = (
   options: { environment: DeploymentEnvironment },
   runtimeEnv: RuntimeEnvironment = process.env
 ) => {
-  const stagingZone =
-    options.environment === "staging"
-      ? getStagingDomain(runtimeEnv)
-      : undefined;
   const env = createEnv({
     emptyStringAsUndefined: true,
     onValidationError: throwEnvironmentValidationError,
@@ -114,6 +93,7 @@ export const createSstConfigEnv = (
       POLAR_SANDBOX: runtimeEnv.POLAR_SANDBOX,
       QUIETER_AGENT_INBOX_ROLLOUT: runtimeEnv.QUIETER_AGENT_INBOX_ROLLOUT,
       QUIETER_AUTH_MAIL_SENDER: runtimeEnv.QUIETER_AUTH_MAIL_SENDER,
+      QUIETER_AWS_ACCOUNT_ID: runtimeEnv.QUIETER_AWS_ACCOUNT_ID,
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED:
         runtimeEnv.QUIETER_GMAIL_AI_AUTOMATION_ENABLED,
       QUIETER_GMAIL_BACKGROUND_AI_REQUESTS_PER_MINUTE:
@@ -126,11 +106,6 @@ export const createSstConfigEnv = (
         runtimeEnv.QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED:
         runtimeEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED,
-      QUIETER_PRODUCTION_AWS_ACCOUNT_ID:
-        runtimeEnv.QUIETER_PRODUCTION_AWS_ACCOUNT_ID,
-      QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID:
-        runtimeEnv.QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID,
-      QUIETER_STAGING_AWS_ACCOUNT_ID: runtimeEnv.QUIETER_STAGING_AWS_ACCOUNT_ID,
       QUIETER_STAGING_GOOGLE_PROJECT_ID:
         runtimeEnv.QUIETER_STAGING_GOOGLE_PROJECT_ID,
       QUIETER_STAGING_GOOGLE_PROJECT_NUMBER:
@@ -156,6 +131,7 @@ export const createSstConfigEnv = (
         .enum(["off", "prepare", "active"])
         .default("off"),
       QUIETER_AUTH_MAIL_SENDER: z.email().optional(),
+      QUIETER_AWS_ACCOUNT_ID: awsAccountId,
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED: optionalBooleanString,
       QUIETER_GMAIL_BACKGROUND_AI_REQUESTS_PER_MINUTE: z.coerce
         .number()
@@ -173,12 +149,6 @@ export const createSstConfigEnv = (
       QUIETER_MAIL_DISPATCH_ENABLED: optionalBooleanString,
       QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13: optionalBooleanString,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: optionalBooleanString,
-      QUIETER_PRODUCTION_AWS_ACCOUNT_ID: awsAccountId,
-      QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID: z
-        .string()
-        .regex(/^[\da-f]{32}$/u)
-        .optional(),
-      QUIETER_STAGING_AWS_ACCOUNT_ID: awsAccountId,
       QUIETER_STAGING_GOOGLE_PROJECT_ID: optionalString,
       QUIETER_STAGING_GOOGLE_PROJECT_NUMBER: z
         .string()
@@ -222,10 +192,8 @@ export const createSstConfigEnv = (
     );
     const googleProject = env.QUIETER_STAGING_GOOGLE_PROJECT_ID;
     const conflicts = Object.entries({
-      "CLOUDFLARE_DEFAULT_ACCOUNT_ID must be a Cloudflare account separate from production":
-        !/^[\da-f]{32}$/u.test(env.CLOUDFLARE_DEFAULT_ACCOUNT_ID ?? "") ||
-        env.CLOUDFLARE_DEFAULT_ACCOUNT_ID ===
-          env.QUIETER_PRODUCTION_CLOUDFLARE_ACCOUNT_ID,
+      "CLOUDFLARE_DEFAULT_ACCOUNT_ID must identify the shared Cloudflare account":
+        !/^[\da-f]{32}$/u.test(env.CLOUDFLARE_DEFAULT_ACCOUNT_ID ?? ""),
       "GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT must belong to the staging Google project":
         env.GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT?.endsWith(
           `@${googleProject}.iam.gserviceaccount.com`
@@ -238,25 +206,21 @@ export const createSstConfigEnv = (
         env.GMAIL_PUBSUB_TOPIC?.startsWith(
           `projects/${googleProject}/topics/`
         ) !== true,
-      "IMAP_HOST must be a DNS hostname under QUIETER_STAGING_DOMAIN":
+      "IMAP_HOST must be staging-imap.quieter.email":
         env.IMAP_HOST !== undefined &&
-        (!z.hostname().safeParse(env.IMAP_HOST).success ||
-          !env.IMAP_HOST.endsWith(`.${stagingZone}`)),
+        env.IMAP_HOST !== `staging-imap.${hostedZone}`,
       "POLAR_SANDBOX cannot be disabled": env.POLAR_SANDBOX === false,
       "QUIETER_AGENT_INBOX_ROLLOUT must be off":
         env.QUIETER_AGENT_INBOX_ROLLOUT !== "off",
-      "QUIETER_AUTH_MAIL_SENDER must use QUIETER_STAGING_DOMAIN":
+      "QUIETER_AUTH_MAIL_SENDER must use staging.quieter.email":
         env.QUIETER_AUTH_MAIL_SENDER?.toLowerCase().endsWith(
-          `@${stagingZone}`
+          `@${stagingDomain}`
         ) !== true,
-      "QUIETER_STAGING_AWS_ACCOUNT_ID must differ from production":
-        env.QUIETER_STAGING_AWS_ACCOUNT_ID ===
-        env.QUIETER_PRODUCTION_AWS_ACCOUNT_ID,
       "R2_ACCOUNT_ID must match CLOUDFLARE_DEFAULT_ACCOUNT_ID":
         env.R2_ACCOUNT_ID !== env.CLOUDFLARE_DEFAULT_ACCOUNT_ID,
       "R2_BUCKET must start with quieter-staging-":
         env.R2_BUCKET?.startsWith("quieter-staging-") !== true,
-      "R2_ENDPOINT must use the staging account's HTTPS R2 endpoint":
+      "R2_ENDPOINT must use the shared account's HTTPS R2 endpoint":
         env.R2_ENDPOINT !== undefined &&
         env.R2_ENDPOINT !==
           `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` &&
@@ -271,7 +235,6 @@ export const createSstConfigEnv = (
   return {
     ...env,
     GMAIL_PUBSUB_ENABLED: missingGmailPubSubVariables.length === 0,
-    QUIETER_STAGING_DOMAIN: stagingZone,
   };
 };
 
