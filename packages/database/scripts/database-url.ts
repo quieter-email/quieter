@@ -17,11 +17,16 @@ const withMigrationTimeouts = (value: string) => {
   const url = new URL(value);
   url.searchParams.delete("pgbouncer");
 
-  const options = [url.searchParams.get("options"), migrationTimeouts]
-    .filter(Boolean)
-    .join(" ");
-
-  url.searchParams.set("options", options);
+  const options = url.searchParams.getAll("options");
+  if (options.length > 1) {
+    throw new Error("Specify migration options only once.");
+  }
+  if (options[0] !== migrationTimeouts) {
+    url.searchParams.set(
+      "options",
+      [options[0], migrationTimeouts].filter(Boolean).join(" ")
+    );
+  }
   return url.toString();
 };
 
