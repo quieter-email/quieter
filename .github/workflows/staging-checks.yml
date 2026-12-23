@@ -40,6 +40,10 @@ jobs:
           if ! git diff --quiet "$BASE" HEAD -- apps/web packages/app packages/ui packages/orpc packages/auth packages/env packages/gmail packages/mail packages/database packages/billing pnpm-lock.yaml; then
             echo "web=true" >> "$GITHUB_OUTPUT"
           fi
+          if ! git diff --quiet "$BASE" HEAD -- packages/orpc packages/auth packages/database packages/billing packages/gmail packages/mail packages/ai; then
+            echo "cloudflare=true" >> "$GITHUB_OUTPUT"
+            echo "aws=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: ./.github/actions/setup
 
