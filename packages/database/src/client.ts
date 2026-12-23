@@ -18,6 +18,7 @@ import { Resource } from "sst/resource";
 import {
   assertProductionRuntimeDatabaseUrl,
   assertStagingRuntimeDatabaseUrl,
+  STAGING_DATABASE,
 } from "../scripts/database-target-guard.ts";
 import {
   assertLocalDatabaseUrl,
@@ -82,7 +83,6 @@ const getDatabaseUrl = () => {
 
   if (deploymentEnvironment === "staging") {
     assertStagingRuntimeDatabaseUrl(databaseUrl, {
-      hyperdriveDatabase: linkedHyperdrive?.database,
       isLinkedHyperdrive: linkedHyperdrive !== undefined,
       stagingDatabaseHost: serverEnv.QUIETER_STAGING_DATABASE_HOST,
     });
@@ -200,6 +200,22 @@ export const withRequestDatabaseClient = async <Result>(
     return await run(requestClient);
   }
 
+  const runScoped = async (client: DatabaseClient) => {
+    if (
+      serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
+      getLinkedHyperdrive()
+    ) {
+      const [target] = await client.$client`select current_database() as name`;
+      if (target?.name !== STAGING_DATABASE) {
+        throw new Error("Staging Hyperdrive connected to the wrong database.");
+      }
+    }
+    return await requestDatabaseClient.run(
+      client,
+      async () => await run(client)
+    );
+  };
+
   const dispatchUrl = serverEnv.MAIL_DISPATCH_URL;
   const signingKey = serverEnv.GMAIL_LIVE_SYNC_TOKEN_SECRET;
   if (dispatchUrl && signingKey) {
@@ -214,10 +230,7 @@ export const withRequestDatabaseClient = async <Result>(
       }
     });
     try {
-      return await requestDatabaseClient.run(
-        client,
-        async () => await run(client)
-      );
+      return await runScoped(client);
     } finally {
       if (!isWorker) {
         await client.$client.end({ timeout: 1 });
@@ -254,7 +267,7 @@ export const withRequestDatabaseClient = async <Result>(
     isWorker || getLinkedHyperdrive()
       ? createDatabaseClient()
       : getDatabaseClient();
-  return await requestDatabaseClient.run(client, async () => await run(client));
+  return await runScoped(client);
 };
 
 const databaseProxyHandler: ProxyHandler<DatabaseClient> = {

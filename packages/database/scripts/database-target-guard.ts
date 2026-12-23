@@ -319,29 +319,21 @@ export const assertMigrationTargetAllowed = (
 export const assertStagingRuntimeDatabaseUrl = (
   value: string,
   options: {
-    hyperdriveDatabase?: string;
     isLinkedHyperdrive: boolean;
     stagingDatabaseHost?: string;
   }
 ) => {
   const url = parsePostgresUrl(value, "DATABASE_URL");
+  // Hyperdrive can replace both the path and binding.database with opaque
+  // identifiers. Check the connected database before any staging work runs.
+  if (options.isLinkedHyperdrive) {
+    return;
+  }
   const { decoded, raw } = getDatabaseNames(url, "DATABASE_URL");
   if (raw !== STAGING_DATABASE || decoded !== STAGING_DATABASE) {
     throw new Error(
       `Staging runtime DATABASE_URL must target the ${STAGING_DATABASE} database, received ${decoded || "an empty database name"}.`
     );
-  }
-
-  if (options.isLinkedHyperdrive) {
-    if (
-      options.hyperdriveDatabase !== undefined &&
-      options.hyperdriveDatabase !== STAGING_DATABASE
-    ) {
-      throw new Error(
-        `Staging Hyperdrive binding must target the ${STAGING_DATABASE} database, received ${options.hyperdriveDatabase || "an empty database name"}.`
-      );
-    }
-    return;
   }
 
   assertStagingRole(url);
