@@ -29,7 +29,10 @@ import {
 } from "@quieter/orpc/managed-mail/ingestion";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
-import { withPersonalGmailCandidate } from "@quieter/orpc/personal-gmail/candidate";
+import {
+  personalGmailReadinessResponse,
+  withPersonalGmailCandidate,
+} from "@quieter/orpc/personal-gmail/candidate";
 import { reconcileReminderSchedules } from "@quieter/orpc/reminders/clock";
 import {
   processReminderJobs,
@@ -176,6 +179,16 @@ export class MailMaintenanceScheduler extends DurableObject<Env> {
 export default withSentryReporting({
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+    if (
+      request.method === "HEAD" &&
+      request.url ===
+        "https://maintenance.internal/internal/maintenance/personal-gmail"
+    ) {
+      return await personalGmailReadinessResponse(
+        env,
+        request.headers.get("x-quieter-build")
+      );
+    }
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }

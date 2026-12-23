@@ -1,6 +1,5 @@
 import { withRequestDatabaseClient } from "@quieter/database/client";
-import { serverEnv } from "@quieter/env/server";
-import { probePersonalGmailCandidate } from "@quieter/orpc/personal-gmail/candidate";
+import { personalGmailReadinessResponse } from "@quieter/orpc/personal-gmail/candidate";
 
 import { readBoundedJson } from "./bounded-json";
 import { executeGmailMailboxDispatch } from "./gmail-mailbox-executor";
@@ -70,20 +69,10 @@ export default withSentryReporting({
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url);
     if (request.method === "HEAD" && request.url === GMAIL_PROCESSING_URL) {
-      const build = request.headers.get("x-quieter-build");
-      if (
-        !build ||
-        serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" ||
-        build !== serverEnv.QUIETER_PERSONAL_BUILD_ID ||
-        !serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT ||
-        !(await probePersonalGmailCandidate(env, build))
-      ) {
-        return new Response(null, { status: 503 });
-      }
-      return new Response(null, {
-        headers: { "x-quieter-build": build },
-        status: 204,
-      });
+      return await personalGmailReadinessResponse(
+        env,
+        request.headers.get("x-quieter-build")
+      );
     }
     if (
       request.method !== "POST" ||

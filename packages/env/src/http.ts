@@ -89,7 +89,7 @@ export class LimitedJsonRequestError extends Error {
 }
 
 export const readLimitedJsonRequest = async (
-  request: Request,
+  request: Pick<Request, "headers" | "body">,
   maxBytes: number
 ): Promise<unknown> => {
   const declaredLength = request.headers.get("content-length");

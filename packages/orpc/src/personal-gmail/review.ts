@@ -12,6 +12,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { listConnectors } from "../connectors/service";
 import { gmailAutoLabelRules } from "../gmail-labels";
 import type { MailRequestContext } from "../gmail-request";
+import { actionConnectionIds } from "../mail-agent/authority";
 import { agentDigest, getAgentAccounts } from "../mail-agent/catalog";
 import { connectorMentionPattern } from "../mail-agent/contracts";
 import { labelsMailOperations } from "../mail/labels";
@@ -42,7 +43,7 @@ const readLabelRules = async (
       "autoLabelEnabled"
     ))
   ) {
-    return [];
+    return null;
   }
   const labels = await labelsMailOperations.listLabels({
     context,
@@ -122,9 +123,12 @@ const buildReview = async (
       .leftJoin(mailboxAgentRevision, active(mailboxPersonalAgentSetting))
       .where(enabled(mailboxPersonalAgentSetting)),
   ]);
-  const labels = preferences.autoLabelEnabled ? labelRules : [];
+  const labels = preferences.autoLabelEnabled ? (labelRules ?? []) : [];
   const rules = [...quick, ...reviewed.map((row) => ({ ...row, title: null }))];
   const problems: string[] = [];
+  if (preferences.autoLabelEnabled && labelRules === null) {
+    problems.push("Automatic labeling changed. Review the label rules again.");
+  }
   for (const label of labels) {
     if (
       label.autoLabel &&
@@ -151,11 +155,7 @@ const buildReview = async (
         `Disable “${name}” before switching. Personal staging cannot send automated mail, schedule work or make bulk changes.`
       );
     }
-    const connections = new Set([
-      ...parsed.data.connectors.map((connector) => connector.connectionId),
-      ...(parsed.data.automation?.connectionIds ?? []),
-    ]);
-    return { connections: [...connections], name };
+    return { connections: actionConnectionIds(parsed.data), name };
   });
   const accounts = summaries.some(({ connections }) => connections.length > 0)
     ? await readAccounts(userId, database)
@@ -220,9 +220,10 @@ export const verifyPersonalGmailReview = async (
     return {
       ...review.preferences,
       epoch: request.expectedEpoch + 1,
-      labelRuleDigests: review.preferences.autoLabelEnabled
-        ? labelRules.map(agentDigest)
-        : [],
+      labelRuleDigests:
+        review.preferences.autoLabelEnabled && labelRules
+          ? labelRules.map(agentDigest)
+          : [],
     };
   };
   return (await matches(db)) ? matches : null;

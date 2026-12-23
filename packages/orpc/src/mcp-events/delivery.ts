@@ -198,12 +198,12 @@ export const deliverMcpEvents = async (
   if (target === undefined) {
     return { nextWakeAt: null };
   }
-  const { withPersonalGmailOperation } =
-    await import("../personal-gmail/ownership");
-  return await withPersonalGmailOperation(
-    { mailboxId: target.mailboxId, source: "background" },
+  const { tryMailboxMaintenance } = await import("../personal-gmail/candidate");
+  const result = await tryMailboxMaintenance(
+    target.mailboxId,
     async () => await deliverPending(subscriptionId, receive)
   );
+  return result ?? { nextWakeAt: Date.now() + 60_000 };
 };
 
 export const removeExpiredMcpEvents = async () => {

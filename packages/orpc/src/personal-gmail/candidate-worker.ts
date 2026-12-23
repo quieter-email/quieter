@@ -1,3 +1,4 @@
+import { readLimitedJsonRequest } from "@quieter/env/http";
 import { partitionAutoLabelCandidates } from "@quieter/mail/auto-label-matching";
 
 import { matchesAgentEligibility } from "../mail-agent/policy";
@@ -23,18 +24,14 @@ export default {
     if (request.method === "HEAD") {
       return new Response(null, { headers });
     }
-    const length = Number(request.headers.get("content-length"));
     if (
       request.method !== "POST" ||
-      request.headers.get("content-type") !== "application/json" ||
-      !Number.isSafeInteger(length) ||
-      length < 1 ||
-      length > maxDecisionBytes
+      request.headers.get("content-type") !== "application/json"
     ) {
       return new Response(null, { status: 400 });
     }
     const parsed = decisionRequest.safeParse(
-      await request.json().catch(() => null)
+      await readLimitedJsonRequest(request, maxDecisionBytes).catch(() => null)
     );
     if (!parsed.success) {
       return new Response(null, { status: 400 });

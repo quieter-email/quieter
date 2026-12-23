@@ -184,12 +184,12 @@ export const deliverMailWebhook = async (
   if (hook === undefined) {
     return { nextWakeAt: null };
   }
-  const { withPersonalGmailOperation } =
-    await import("../personal-gmail/ownership");
-  return await withPersonalGmailOperation(
-    { mailboxId: hook.mailboxId, source: "background" },
+  const { tryMailboxMaintenance } = await import("../personal-gmail/candidate");
+  const result = await tryMailboxMaintenance(
+    hook.mailboxId,
     async () => await deliverPending(webhookId, fixture)
   );
+  return result ?? { nextWakeAt: Date.now() + 60_000 };
 };
 
 export const expireMailWebhookDeliveries = async () => {

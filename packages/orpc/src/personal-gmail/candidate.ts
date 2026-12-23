@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { ORPCError } from "@orpc/server";
 import type { MailAutoLabelCandidate } from "@quieter/ai/classify-gmail-message";
+import { readLimitedJsonRequest } from "@quieter/env/http";
 import { serverEnv } from "@quieter/env/server";
 import { partitionAutoLabelCandidates } from "@quieter/mail/auto-label-matching";
 import type { z } from "zod";
@@ -36,22 +37,6 @@ export const withPersonalGmailCandidate = <T>(env: object, run: () => T) => {
   return service.run(isService(binding) ? binding : undefined, run);
 };
 
-export const probePersonalGmailCandidate = async (
-  env: object,
-  buildId: string
-) => {
-  const binding: unknown = Reflect.get(env, "PersonalGmailCandidate");
-  if (!isService(binding) || !/^[a-f0-9]{40}$/u.test(buildId)) {
-    return false;
-  }
-  const response = await binding.fetch(`${candidateOrigin}/${buildId}`, {
-    method: "HEAD",
-    redirect: "error",
-    signal: AbortSignal.timeout(5000),
-  });
-  return response.ok && response.headers.get("x-quieter-build") === buildId;
-};
-
 export const tryMailboxMaintenance = async <T>(
   mailboxId: string,
   run: () => Promise<T>
@@ -76,48 +61,133 @@ export const tryMailboxMaintenance = async <T>(
   }
 };
 
-const decide = async (
-  mailboxId: string,
-  route: CandidateRoute,
-  input: Decision
+const connectCandidate = async (
+  worker: unknown,
+  buildId: string,
+  signal: AbortSignal
 ) => {
-  const worker = service.getStore();
-  if (!worker || !/^[a-f0-9]{40}$/u.test(route.buildId)) {
+  if (!isService(worker) || !/^[a-f0-9]{40}$/u.test(buildId)) {
     throw new Error("Personal Gmail candidate is unavailable.");
   }
-  const url = `${candidateOrigin}/${route.buildId}`;
-  const body = JSON.stringify(input);
-  if (new TextEncoder().encode(body).length > maxDecisionBytes) {
-    throw new Error("Personal Gmail decision input is too large.");
-  }
-  const signal = AbortSignal.timeout(10_000);
+  const url = `${candidateOrigin}/${buildId}`;
   const probe = await worker.fetch(url, {
     method: "HEAD",
     redirect: "manual",
     signal,
   });
-  if (!probe.ok || probe.headers.get("x-quieter-build") !== route.buildId) {
+  if (!probe.ok || probe.headers.get("x-quieter-build") !== buildId) {
     throw new Error("Personal Gmail candidate version mismatch.");
   }
-  const response = await worker.fetch(url, {
-    body,
-    headers: { "content-type": "application/json" },
-    method: "POST",
-    redirect: "manual",
-    signal,
-  });
-  if (
-    !response.ok ||
-    response.headers.get("x-quieter-build") !== route.buildId
-  ) {
-    throw new Error("Personal Gmail candidate decision failed.");
-  }
-  const result = decisionResponse.safeParse(
-    await response.json().catch(() => null)
+  return async (input: Decision) => {
+    const body = JSON.stringify(input);
+    if (new TextEncoder().encode(body).length > maxDecisionBytes) {
+      throw new Error("Personal Gmail decision input is too large.");
+    }
+    const response = await worker.fetch(url, {
+      body,
+      headers: { "content-type": "application/json" },
+      method: "POST",
+      redirect: "manual",
+      signal,
+    });
+    if (!response.ok || response.headers.get("x-quieter-build") !== buildId) {
+      throw new Error("Personal Gmail candidate decision failed.");
+    }
+    const result = decisionResponse.safeParse(
+      await readLimitedJsonRequest(response, maxDecisionBytes).catch(() => null)
+    );
+    if (
+      !result.success ||
+      result.data.epoch !== input.epoch ||
+      result.data.kind !== input.kind
+    ) {
+      throw new Error("Personal Gmail candidate response is invalid.");
+    }
+    return result.data;
+  };
+};
+
+export const probePersonalGmailCandidate = async (
+  env: object,
+  buildId: string
+) => {
+  const request = await connectCandidate(
+    Reflect.get(env, "PersonalGmailCandidate"),
+    buildId,
+    AbortSignal.timeout(5000)
   );
-  if (!result.success || result.data.epoch !== route.epoch) {
-    throw new Error("Personal Gmail candidate response is invalid.");
+  // A HEAD verifies the pin. Exercise both decision paths before handing off real mail.
+  const message = { from: "probe@example.invalid", subject: "Readiness check" };
+  const [labels, action] = await Promise.all([
+    request({
+      epoch: 0,
+      kind: "labels",
+      labels: [
+        {
+          domains: [],
+          enabled: true,
+          keywordScope: "subject",
+          keywords: ["readiness"],
+          matchMode: "all",
+          prompt: "",
+          senders: [],
+        },
+        null,
+      ],
+      message,
+    }),
+    request({
+      eligibility: {
+        bodyIncludes: [],
+        sender: { addresses: [message.from], kind: "addresses" },
+        subjectIncludes: ["readiness"],
+      },
+      epoch: 0,
+      kind: "action",
+      message,
+    }),
+  ]);
+  return (
+    labels.kind === "labels" &&
+    labels.deterministic.length === 1 &&
+    labels.deterministic[0] === "0" &&
+    labels.ai.length === 1 &&
+    labels.ai[0] === "1" &&
+    action.kind === "action" &&
+    action.eligible
+  );
+};
+
+export const personalGmailReadinessResponse = async (
+  env: object,
+  build: string | null
+): Promise<Response> => {
+  if (
+    !build ||
+    serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" ||
+    build !== serverEnv.QUIETER_PERSONAL_BUILD_ID ||
+    !serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT ||
+    !(await probePersonalGmailCandidate(env, build).catch(() => false))
+  ) {
+    return new Response(null, { status: 503 });
   }
+  return new Response(null, {
+    headers: { "x-quieter-build": build },
+    status: 204,
+  });
+};
+
+const decide = async (
+  mailboxId: string,
+  route: CandidateRoute,
+  input: Decision
+) => {
+  const request = await connectCandidate(
+    service.getStore(),
+    route.buildId,
+    AbortSignal.timeout(10_000)
+  );
+  const result = await request(input);
   const current = await getPersonalGmailRoute(mailboxId);
   if (
     current.kind !== "candidate" ||
@@ -126,7 +196,7 @@ const decide = async (
   ) {
     throw new Error("Personal Gmail ownership changed.");
   }
-  return result.data;
+  return result;
 };
 
 export const candidateAllowsAction = async (

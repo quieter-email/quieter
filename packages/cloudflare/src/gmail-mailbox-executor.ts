@@ -229,19 +229,21 @@ const runAdmittedTask = async (dispatch: GmailDispatch, env: Env) => {
   ) {
     return await runGmailMailboxTask(dispatch, env);
   }
-  const [{ withPersonalGmailOperation }, { withPersonalGmailCandidate }] =
-    await Promise.all([
-      import("@quieter/orpc/personal-gmail"),
-      import("@quieter/orpc/personal-gmail/candidate"),
-    ]);
-  return await withPersonalGmailCandidate(
+  const { tryMailboxMaintenance, withPersonalGmailCandidate } =
+    await import("@quieter/orpc/personal-gmail/candidate");
+  const result = await withPersonalGmailCandidate(
     env,
     async () =>
-      await withPersonalGmailOperation(
-        { mailboxId: dispatch.mailboxId, source: "background" },
+      await tryMailboxMaintenance(
+        dispatch.mailboxId,
         async () => await runGmailMailboxTask(dispatch, env)
       )
   );
+  if (result === null) {
+    const retryAt = Date.now() + 60_000;
+    return { nextAt: retryAt, retryAt };
+  }
+  return result;
 };
 
 export const executeGmailMailboxDispatch = async (

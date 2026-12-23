@@ -238,10 +238,28 @@ export const handleMailDispatch = async (
       ) {
         return new Response(null, { status: 400 });
       }
-      return await env.GmailProcessingWorker.fetch(GMAIL_PROCESSING_URL, {
+      const init = {
         headers: { "x-quieter-build": probe.data.buildId },
         method: "HEAD",
-      });
+        redirect: "manual",
+      } as const;
+      const results = await Promise.all([
+        env.GmailProcessingWorker.fetch(GMAIL_PROCESSING_URL, init),
+        env.MAIL_MAINTENANCE.fetch(
+          "https://maintenance.internal/internal/maintenance/personal-gmail",
+          init
+        ),
+      ]);
+      if (
+        results.some(
+          (result) =>
+            result.status !== 204 ||
+            result.headers.get("x-quieter-build") !== probe.data.buildId
+        )
+      ) {
+        return new Response(null, { status: 503 });
+      }
+      return new Response(null, { headers: init.headers, status: 204 });
     }
     const payload = mailDispatchRequestSchema.safeParse(body);
     if (

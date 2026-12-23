@@ -135,10 +135,14 @@ const lockAccount = async (
   if (credential === undefined) {
     throw new ORPCError("NOT_FOUND");
   }
-  const account = requirePlatformAdmin
-    ? await eligible(tx, mailboxId, userId, { lock: true })
-    : await readConfiguredAccount(tx, mailboxId, userId, { requireConnected });
-  if (!account) {
+  const account = await readConfiguredAccount(tx, mailboxId, userId, {
+    requireConnected,
+  });
+  if (
+    !account ||
+    (requirePlatformAdmin &&
+      !(await hasPlatformOperationsAccess(userId, tx, { lock: true })))
+  ) {
     throw new ORPCError("FORBIDDEN");
   }
   const [settings] = await tx
@@ -266,7 +270,7 @@ const readPersonalGmailStatus = async (
   { includeBlockers = true, recovery = false } = {}
 ) => {
   const account = await readConfiguredAccount(db, mailboxId, userId, {
-    requireConnected: !recovery,
+    requireConnected: false,
   });
   if (!account?.ownerUserId) {
     return null;
@@ -276,6 +280,10 @@ const readPersonalGmailStatus = async (
     return null;
   }
   const row = await readPersonalGmailOwnership(db, mailboxId);
+  // A revoked grant must not hide an active handoff. New switches still require a connected grant.
+  if (!recovery && account.status !== "connected" && row === null) {
+    return null;
+  }
   const blockers = includeBlockers
     ? await blockingWork(db, mailboxId, recovery && row?.owner === "staging")
     : [];
@@ -285,6 +293,8 @@ const readPersonalGmailStatus = async (
   } else if (row?.owner === "staging" && account.status !== "connected") {
     phase = "attention";
     blockers.push("Gmail needs to be reconnected. Return to production.");
+  } else if (account.status !== "connected") {
+    blockers.push("Reconnect Gmail before switching to staging.");
   } else if (row !== null && routeFor(row, hasAccess).kind === "paused") {
     phase = "attention";
     blockers.push(
@@ -294,7 +304,7 @@ const readPersonalGmailStatus = async (
     );
   }
   return {
-    availableBuildId: availableBuild(),
+    availableBuildId: account.status === "connected" ? availableBuild() : null,
     blockers,
     buildId: row?.buildId ?? null,
     epoch: row?.epoch ?? 0,
@@ -335,7 +345,7 @@ const verifyCandidate = async (input: Switch) => {
       "x-mail-signature": await signMailPayload(body, secret),
     },
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(10_000),
   }).catch(() => null);
   if (
@@ -386,7 +396,7 @@ const runPersonalGmailSwitch = async (
   // Recovery only returns to production, so it needs neither a working Gmail
   // grant nor the owner's operations access. The subject must still match.
   const access = {
-    requireConnected: !recovery,
+    requireConnected: input.target === "staging",
     requirePlatformAdmin: !recovery,
   };
   const { mailboxId, userId, target, expectedEpoch, requestId, buildId } =
@@ -451,13 +461,10 @@ const runPersonalGmailSwitch = async (
     if (target === "staging" && row.owner !== "production") {
       throw denied();
     }
-    if (row.target === null) {
-      // A protected pause lets an operator fence expired runs and review receipts.
-      // Activation still requires every uncertain outcome to be reconciled.
-      const blockers = await readPersonalGmailBlockers(mailboxId, tx, {
-        enteringRecovery: recovery,
-        restoreReminders: recovery && row.owner === "staging",
-      });
+    // On return, close admission first so new staging work cannot starve the drain.
+    // The activation transaction still checks every lease and receipt.
+    if (row.target === null && target === "staging") {
+      const blockers = await readPersonalGmailBlockers(mailboxId, tx);
       if (blockers.length > 0) {
         throw denied();
       }
@@ -631,7 +638,9 @@ export const withPersonalGmailOperation = async <T>(
     }
     return await run();
   }
-  const account = await readConfiguredAccount(db, mailboxId);
+  const account = await readConfiguredAccount(db, mailboxId, undefined, {
+    requireConnected: false,
+  });
   if (!account) {
     if (source === "candidate") {
       throw new ORPCError("FORBIDDEN");
@@ -654,14 +663,39 @@ export const withPersonalGmailOperation = async <T>(
   }
   const id = crypto.randomUUID();
   const route = await db.transaction(async (tx) => {
-    await lockAccount(tx, mailboxId, ownerId, {
+    const locked = await lockAccount(tx, mailboxId, ownerId, {
+      requireConnected: source === "candidate",
       requirePlatformAdmin: source === "candidate",
     });
     const hasAccess =
       source === "candidate" ||
       (await hasPlatformOperationsAccess(ownerId, tx, { lock: true }));
-    const state = await lockOwner(tx, mailboxId, account.googleSubject);
-    const selected = routeFor(state, hasAccess);
+    let state = await lockOwner(tx, mailboxId, account.googleSubject);
+    // If approval was revoked during an outbound pause, the next production
+    // admission can cancel it. Ownership never left production. Advance the
+    // epoch so even an in-flight confirmation cannot finish that switch.
+    if (
+      state.owner === "production" &&
+      state.target === "staging" &&
+      (!hasAccess ||
+        locked.status !== "connected" ||
+        state.targetBuildId !== availableBuild())
+    ) {
+      [state] = await tx
+        .update(personalGmailOwnership)
+        .set({
+          epoch: state.epoch + 1,
+          target: null,
+          targetBuildId: null,
+          updatedAt: new Date(),
+        })
+        .where(ownershipKey(mailboxId))
+        .returning();
+    }
+    const selected = routeFor(
+      state,
+      hasAccess && locked.status === "connected"
+    );
     if (
       selected.kind === "paused" ||
       (source === "production" && selected.kind !== "production") ||

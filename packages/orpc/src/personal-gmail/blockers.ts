@@ -196,7 +196,7 @@ const reason = (message: string, ...conditions: SQL[]) => {
 export const readPersonalGmailBlockers = async (
   mailboxId: string,
   executor: Pick<typeof db, "select"> = db,
-  { enteringRecovery = false, restoreReminders = false } = {}
+  { restoreReminders = false } = {}
 ): Promise<string[]> => {
   const has = (table: PgTable & { mailboxId: AnyPgColumn }, condition: SQL) =>
     sql`exists (
@@ -214,11 +214,7 @@ export const readPersonalGmailBlockers = async (
     .select({
       actions: reason(
         "An Action is running or has an unconfirmed change.",
-        has(
-          mailboxAgentRun,
-          sql`${mailboxAgentRun.status} = 'running'
-            and not (${enteringRecovery} and ${expiredActionRun})`
-        ),
+        has(mailboxAgentRun, sql`${mailboxAgentRun.status} = 'running'`),
         has(
           mailboxQuickAction,
           sql`${mailboxQuickAction.titleLeaseUntil} > now()`
@@ -229,11 +225,8 @@ export const readPersonalGmailBlockers = async (
           where ${mailboxAgentRun.mailboxId} = ${mailboxId}
             and ${mailboxAgentEffect.mailboxId} = ${mailboxId}
             and (
-              (${mailboxAgentEffect.status} = 'pending'
-                and not (${enteringRecovery} and (${mailboxAgentRun.status} <> 'running' or ${expiredActionRun})))
-              or (${mailboxAgentEffect.status} = 'uncertain'
-                and ${unreviewedReceipt("action")}
-                and not ${enteringRecovery})
+              ${mailboxAgentEffect.status} = 'pending'
+              or (${mailboxAgentEffect.status} = 'uncertain' and ${unreviewedReceipt("action")})
             )
         )`
       ),
@@ -271,11 +264,7 @@ export const readPersonalGmailBlockers = async (
         has(
           mailPlacementOperation,
           sql`${mailPlacementOperation.status} in ('pending', 'submitting', 'uncertain')
-            and ${unreviewedReceipt("placement")}
-            and not (${enteringRecovery} and (
-              ${mailPlacementOperation.status} = 'uncertain'
-              or ${abandonedPlacement}
-            ))`
+            and ${unreviewedReceipt("placement")}`
         ),
         has(
           mailCommandReceipt,
@@ -287,11 +276,7 @@ export const readPersonalGmailBlockers = async (
               or (${mailCommandReceipt.executionState} is null and ${mailCommandReceipt.claimedAt} is not null)
             ))
           )
-          and ${unreviewedReceipt("command")}
-          and not (${enteringRecovery} and (
-            ${uncertainCommandResult}
-            or ${abandonedCommand}
-          ))`
+          and ${unreviewedReceipt("command")}`
         )
       ),
       compose: reason(
@@ -301,11 +286,7 @@ export const readPersonalGmailBlockers = async (
           sql`
           (${gmailComposeOperation.status} in ('unknown', 'submitting')
             and ${gmailComposeOperation.operationKey} not like 'lock:%'
-            and ${unreviewedReceipt("compose")}
-            and not (${enteringRecovery} and (
-              ${gmailComposeOperation.status} = 'unknown'
-              or ${abandonedSubmission}
-            )))
+            and ${unreviewedReceipt("compose")})
           or (${gmailComposeOperation.status} = 'submitting'
             and ${gmailComposeOperation.operationKey} like 'lock:%'
             and ${gmailComposeOperation.updatedAt} >= timezone('UTC', now()) - interval '2 minutes')

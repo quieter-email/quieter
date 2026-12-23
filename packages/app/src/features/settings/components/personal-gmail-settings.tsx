@@ -273,7 +273,8 @@ const EnrolledMailboxSettings = ({
               <>
                 <p className="text-body text-muted-fg">
                   Staging will process real mail. Your automations can change
-                  Gmail and connected apps.
+                  Gmail and connected apps. Existing webhooks and connected apps
+                  will keep receiving updates.
                 </p>
                 {approval.isPending && (
                   <SettingsInlineLoading label="Checking automations" />

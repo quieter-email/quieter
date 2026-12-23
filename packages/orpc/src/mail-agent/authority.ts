@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { actionSpecificationSchema } from "@quieter/ai/action-specification";
+import type { ActionSpecification } from "@quieter/ai/action-specification";
 import { db } from "@quieter/database/client";
 import {
   mailbox,
@@ -11,6 +12,13 @@ import {
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 
 import { assertAgentMailboxAccess } from "./access";
+
+export const actionConnectionIds = (specification: ActionSpecification) => [
+  ...new Set([
+    ...specification.connectors.map((connector) => connector.connectionId),
+    ...(specification.automation?.connectionIds ?? []),
+  ]),
+];
 
 export const pausePersonalAgentConnections = async (
   input: {
@@ -72,15 +80,15 @@ export const pausePersonalAgentConnections = async (
       )
     )
     .for("update");
-  const pauseIds = quick.flatMap(({ id, specification }) => {
+  const revoked = new Set(input.connectionIds);
+  const shouldPause = ({ specification }: { specification: unknown }) => {
     const parsed = actionSpecificationSchema.safeParse(specification);
-    return !parsed.success ||
-      parsed.data.automation?.connectionIds.some((key) =>
-        input.connectionIds.includes(key)
-      ) === true
-      ? [id]
-      : [];
-  });
+    return (
+      !parsed.success ||
+      actionConnectionIds(parsed.data).some((id) => revoked.has(id))
+    );
+  };
+  const pauseIds = quick.filter(shouldPause).map(({ id }) => id);
   if (pauseIds.length) {
     await database
       .update(mailboxQuickAction)
@@ -128,15 +136,7 @@ export const pausePersonalAgentConnections = async (
     )
     .for("update");
   const mailboxIds = active
-    .filter((row) => {
-      const parsed = actionSpecificationSchema.safeParse(row.specification);
-      return (
-        !parsed.success ||
-        parsed.data.connectors.some((connector) =>
-          input.connectionIds.includes(connector.connectionId)
-        )
-      );
-    })
+    .filter(shouldPause)
     .map((row) => row.setting.mailboxId);
   if (mailboxIds.length > 0) {
     await database
