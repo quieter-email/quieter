@@ -1,0 +1,86 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "0bf452e8-a0d0-4172-8abc-96b3a48e71af",
+  "prevIds": ["de21268b-4740-422f-98a4-ab9fe348d398"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "stagingAccess"],
+      "writes": [
+        "s|tbl|public.stagingAccess",
+        "n|tbl|public.stagingAccess",
+        "e|tbl|public.stagingAccess",
+        "n|rel|public.stagingAccess",
+        "n|type|public.stagingAccess",
+        "n|rel|public.stagingAccess_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "stagingAccess",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stagingAccess",
+        "name": "email",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stagingAccess",
+        "name": "grantedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stagingAccess",
+        "name": "stagingAccess_pkey",
+        "columns": ["email"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "stagingAccess",
+        "name": "staging_access_email_check",
+        "value": "\"email\" = lower(btrim(\"email\")) and \"email\" like '%_@_%'",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

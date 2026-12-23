@@ -8,7 +8,7 @@ export const getHostname = (url: URL) =>
 export const isPresent = (value: string | undefined): value is string =>
   value !== undefined && value !== "";
 
-const isPlanetScaleHostname = (hostname: string) =>
+export const isPlanetScaleHostname = (hostname: string) =>
   hostname.endsWith(".pg.psdb.cloud") ||
   hostname.endsWith(".horizon.psdb.cloud");
 

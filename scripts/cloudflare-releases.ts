@@ -79,6 +79,20 @@ export const createCloudflareReleases = (env: {
   const getVersion = async (script: string, id: string) =>
     versionSchema.parse(await cloudflare(`scripts/${script}/versions/${id}`));
 
+  const readRouterManifest = async (service: string) => {
+    const active = await getDeployment(service);
+    if (!active) {
+      throw new Error("The public web router has no active version.");
+    }
+    const { resources } = await getVersion(service, active.current);
+    const manifest = resources.bindings.find(
+      ({ name }) => name === "QUIETER_WEB_DEPLOYMENT"
+    )?.text;
+    return deploymentManifestSchema.parse(
+      JSON.parse(z.string().parse(manifest))
+    );
+  };
+
   const readLegacyManifest = async () => {
     const [domain] = z
       .array(
@@ -92,18 +106,14 @@ export const createCloudflareReleases = (env: {
     if (domain === undefined) {
       throw new Error("The public web router domain is missing.");
     }
-    const active = await getDeployment(domain.service);
-    if (!active) {
-      throw new Error("The public web router has no active version.");
-    }
-    const { resources } = await getVersion(domain.service, active.current);
-    const manifest = resources.bindings.find(
-      ({ name }) => name === "QUIETER_WEB_DEPLOYMENT"
-    )?.text;
-    return deploymentManifestSchema.parse(
-      JSON.parse(z.string().parse(manifest))
-    );
+    return await readRouterManifest(domain.service);
   };
 
-  return { cloudflare, getDeployment, getVersion, readLegacyManifest };
+  return {
+    cloudflare,
+    getDeployment,
+    getVersion,
+    readLegacyManifest,
+    readRouterManifest,
+  };
 };

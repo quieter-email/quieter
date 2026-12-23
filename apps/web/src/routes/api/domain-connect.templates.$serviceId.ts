@@ -1,3 +1,4 @@
+import { serverEnv } from "@quieter/env/server";
 import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute(
@@ -6,6 +7,9 @@ export const Route = createFileRoute(
   server: {
     handlers: {
       GET: async ({ params }) => {
+        if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+          return new Response(null, { status: 404 });
+        }
         const {
           createDomainConnectTemplate,
           domainConnectModes,

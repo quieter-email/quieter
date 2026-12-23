@@ -110,7 +110,7 @@
     {
       "binding": "AppDatabaseV2",
       "id": "00000000000000000000000000000000",
-      "localConnectionString": "postgres://test:test@localhost:5432/quieter_dev",
+      "localConnectionString": "postgres://test:test@localhost:5432/quieter_worker_fixture",
     },
   ],
   "durable_objects": {

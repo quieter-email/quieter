@@ -1,57 +1,64 @@
 import { serverEnv } from "@quieter/env/server";
 
 import {
-  getHostname,
-  isExplicitLocalPlanetScaleUrl,
-  isPresent,
-  LOOPBACK_HOSTS,
-} from "./local-development.ts";
+  assertDirectMigrationEndpoint,
+  assertMigrationTargetAllowed,
+  migrationTimeouts,
+  parsePostgresUrl,
+} from "./database-target-guard.ts";
+import { getHostname, isPresent, LOOPBACK_HOSTS } from "./local-development.ts";
 
 export {
   assertLocalDatabaseUrl,
   assertLocalDevelopmentDatabaseUrls,
 } from "./local-development.ts";
 
-const LOCK_TIMEOUT = "5s";
-const STATEMENT_TIMEOUT = "5min";
-const PRODUCTION_REPOSITORY = "quieter-email/quieter";
-const PRODUCTION_DATABASE = "quieter";
-const productionMigrationTarget = {
-  protectedRef: true,
-  ref: "refs/heads/main",
-} as const;
-
-const assertDirectMigrationDatabaseUrl = (value: string) => {
-  const url = new URL(value);
-  const hostname = getHostname(url);
-  if (hostname.includes("-pooler") || url.port === "6432") {
-    throw new Error(
-      "DATABASE_MIGRATION_URL must use a direct Postgres endpoint on port 5432, not a pooled endpoint."
-    );
-  }
-};
-
 const withMigrationTimeouts = (value: string) => {
   const url = new URL(value);
   url.searchParams.delete("pgbouncer");
 
-  const options = [
-    url.searchParams.get("options"),
-    `-c lock_timeout=${LOCK_TIMEOUT}`,
-    `-c statement_timeout=${STATEMENT_TIMEOUT}`,
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  url.searchParams.set("options", options);
+  const options = url.searchParams.getAll("options");
+  if (options.length > 1) {
+    throw new Error("Specify migration options only once.");
+  }
+  if (options[0] !== migrationTimeouts) {
+    url.searchParams.set(
+      "options",
+      [options[0], migrationTimeouts].filter(Boolean).join(" ")
+    );
+  }
   return url.toString();
 };
 
-export const getMigrationDatabaseUrl = () => {
+export const getMigrationDatabaseUrl = (
+  environment: Record<string, string | undefined> = process.env
+) => {
+  const explicitRemoteTarget =
+    environment.QUIETER_ALLOW_REMOTE_MIGRATIONS?.trim();
+  const isStagingMigration =
+    explicitRemoteTarget === "staging" ||
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging";
   const migrationUrl = serverEnv.DATABASE_MIGRATION_URL?.trim();
   if (isPresent(migrationUrl)) {
-    assertDirectMigrationDatabaseUrl(migrationUrl);
+    assertDirectMigrationEndpoint(
+      parsePostgresUrl(migrationUrl, "DATABASE_MIGRATION_URL"),
+      "DATABASE_MIGRATION_URL",
+      {
+        rejectPgBouncerParam: isStagingMigration,
+        requireExplicitPort5432: isStagingMigration,
+      }
+    );
     return withMigrationTimeouts(migrationUrl);
+  }
+
+  if (
+    explicitRemoteTarget === "staging" ||
+    explicitRemoteTarget === "production" ||
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging"
+  ) {
+    throw new Error(
+      "DATABASE_MIGRATION_URL is required for remote migrations and must use a direct Postgres endpoint on port 5432."
+    );
   }
 
   const databaseUrl = serverEnv.DATABASE_URL?.trim();
@@ -74,43 +81,4 @@ export const getMigrationDatabaseUrl = () => {
 export const assertMigrationExecutionAllowed = (
   value: string,
   environment: Record<string, string | undefined> = process.env
-) => {
-  const url = new URL(value);
-
-  if (LOOPBACK_HOSTS.has(getHostname(url))) {
-    return "local" as const;
-  }
-
-  if (isExplicitLocalPlanetScaleUrl(url, environment) && url.port === "5432") {
-    return "local" as const;
-  }
-
-  const isGitHubActionsJob =
-    environment.CI === "true" &&
-    environment.GITHUB_ACTIONS === "true" &&
-    environment.GITHUB_REPOSITORY === PRODUCTION_REPOSITORY;
-
-  const isApprovedProductionMigrationJob =
-    isGitHubActionsJob &&
-    environment.QUIETER_ALLOW_REMOTE_MIGRATIONS === "production" &&
-    environment.GITHUB_REF === productionMigrationTarget.ref &&
-    (!productionMigrationTarget.protectedRef ||
-      environment.GITHUB_REF_PROTECTED === "true");
-
-  if (isApprovedProductionMigrationJob) {
-    const database = decodeURIComponent(url.pathname.replace(/^\//u, ""));
-    if (database !== PRODUCTION_DATABASE) {
-      throw new Error(
-        `Production migrations must target the ${PRODUCTION_DATABASE} database, received ${database || "an empty database name"}`
-      );
-    }
-  }
-
-  if (!isApprovedProductionMigrationJob) {
-    throw new Error(
-      "Remote database migrations are restricted to approved GitHub Actions deployment jobs"
-    );
-  }
-
-  return "production" as const;
-};
+) => assertMigrationTargetAllowed(value, environment);

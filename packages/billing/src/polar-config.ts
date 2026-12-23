@@ -4,19 +4,23 @@ export const getBillingExternalIdentity = (
   kind: "organization" | "user",
   id: string
 ) => {
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
-    return `local:${kind}:${id}`;
+  const environment = serverEnv.QUIETER_DEPLOYMENT_ENV;
+  if (environment !== "production") {
+    return `${environment}:${kind}:${id}`;
   }
   return kind === "organization" ? `organization:${id}` : id;
 };
 
 export const resolvePolarServer = (input: {
-  deploymentEnvironment?: "local" | "production";
+  deploymentEnvironment?: typeof serverEnv.QUIETER_DEPLOYMENT_ENV;
   nodeEnvironment: "development" | "production" | "test";
   polarSandbox?: boolean;
 }) => {
   if (input.deploymentEnvironment === "production") {
     return "production";
+  }
+  if (input.deploymentEnvironment === "staging") {
+    return "sandbox";
   }
   if (input.polarSandbox !== undefined) {
     return input.polarSandbox ? "sandbox" : "production";

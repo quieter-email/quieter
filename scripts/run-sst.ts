@@ -7,6 +7,7 @@ import { parseArgs, parseEnv } from "node:util";
 
 import {
   assertSstWebReleasePlan,
+  deriveStagingWebReleaseScope,
   deriveWebReleaseScope,
 } from "../infra/web-release-scope.ts";
 
@@ -44,7 +45,8 @@ export const prepareSstArguments = async (input: {
   ) {
     return args;
   }
-  const { createSstCommandEnv } = await import("@quieter/env/sst");
+  const { createSstCommandEnv, stagingDomain } =
+    await import("@quieter/env/sst");
 
   // SST loads the root dotenv before stage selection, then overrides stage dotenv.
   const envFile = path.join(projectRoot, ".env");
@@ -69,7 +71,7 @@ export const prepareSstArguments = async (input: {
       "Specify --stage or SST_STAGE, or save a personal stage in .sst/stage, before diff or deploy."
     );
   }
-  if (stage !== "production") {
+  if (stage !== "production" && stage !== "staging") {
     return args;
   }
   if (
@@ -84,13 +86,14 @@ export const prepareSstArguments = async (input: {
     );
   }
 
-  const stageEnvFile = path.join(configDirectory, ".env.production");
-  const deploymentEnv = createSstCommandEnv({
+  const stageEnvFile = path.join(configDirectory, `.env.${stage}`);
+  const deployInput = {
     ...environment,
     ...(existsSync(stageEnvFile)
       ? parseEnv(await readFile(stageEnvFile, "utf-8"))
       : {}),
-  });
+  };
+  const deploymentEnv = createSstCommandEnv(deployInput);
   const planBytes = await readFile(
     path.join(projectRoot, ".sst", "web-deployment.json")
   );
@@ -110,12 +113,15 @@ export const prepareSstArguments = async (input: {
     cutoverBuildId: deploymentEnv.QUIETER_ACTION_CUTOVER_BUILD_ID,
     nativeMode,
     plan,
+    staging: stage === "staging",
   });
   const fingerprint = JSON.stringify({
     bootstrap,
     buildId: plan.manifest.current.buildId,
     nativeMode,
     plan: createHash("sha256").update(planBytes).digest("hex"),
+    stage,
+    stagingDomain: stage === "staging" ? stagingDomain : undefined,
   });
   const fingerprintPath = path.join(
     projectRoot,
@@ -132,7 +138,10 @@ export const prepareSstArguments = async (input: {
       "The web release plan changed or has no preview. Run vp run sst diff again."
     );
   }
-  const scope = deriveWebReleaseScope(plan);
+  const scope =
+    stage === "staging"
+      ? deriveStagingWebReleaseScope(plan)
+      : deriveWebReleaseScope(plan);
   if (scope.excludedSlots.length === 0) {
     return args;
   }

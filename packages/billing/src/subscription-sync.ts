@@ -149,10 +149,7 @@ export const syncBillingSubscription = async (
   subscription: BillingPolarSubscription
 ) => {
   const environment = subscription.metadata.quieterEnvironment;
-  if (
-    (serverEnv.QUIETER_DEPLOYMENT_ENV === "local" && environment !== "local") ||
-    (serverEnv.QUIETER_DEPLOYMENT_ENV !== "local" && environment === "local")
-  ) {
+  if ((environment ?? "production") !== serverEnv.QUIETER_DEPLOYMENT_ENV) {
     return { ignored: true, synced: true };
   }
   if (subscription.metadata[BILLING_METADATA_SCOPE] === "personal") {

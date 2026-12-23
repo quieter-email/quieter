@@ -4,6 +4,10 @@ import {
   API_VERSION_HEADER,
   SEND_API_PATH,
 } from "@quieter/mail/public-api";
+import {
+  areMailRecipientsAllowed,
+  StagingRecipientError,
+} from "@quieter/mail/staging-recipients";
 import { render } from "@react-email/render";
 import type { ReactElement } from "react";
 
@@ -69,7 +73,10 @@ const getAuthMailBaseUrl = () => {
 };
 
 export const sendAuthMail = async (input: AuthMailInput) => {
-  if (shouldLogAuthMail()) {
+  if (!areMailRecipientsAllowed([input.to])) {
+    throw new StagingRecipientError();
+  }
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" && shouldLogAuthMail()) {
     process.stdout.write(
       `${[
         `Auth email for ${input.to}: ${input.subject}`,

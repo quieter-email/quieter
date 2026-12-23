@@ -7,7 +7,7 @@ import {
   cloudflareWorkerObservability,
 } from "./runtime";
 import type { DeploymentContext } from "./runtime";
-import { requireSecretBinding } from "./secrets";
+import { getDeploymentGuardBindings, requireSecretBinding } from "./secrets";
 import { appOrigin, production } from "./stage";
 import type { SecretBindings } from "./types";
 
@@ -60,6 +60,7 @@ export const createMailMaintenanceResources = (
       R2_ACCOUNT_ID: context.env.R2_ACCOUNT_ID ?? "",
       R2_BUCKET: context.env.R2_BUCKET ?? "",
       R2_ENDPOINT: context.env.R2_ENDPOINT ?? "",
+      SENTRY_ENVIRONMENT: context.sentryEnvironment.SENTRY_ENVIRONMENT,
     },
     handler: "packages/cloudflare/src/mail-maintenance-worker.ts",
     link: [
@@ -97,6 +98,7 @@ export const createMailMaintenanceResources = (
           "R2_SECRET_ACCESS_KEY",
         ] as const
       ).map((name) => requireSecretBinding(secretBindings, name)),
+      ...getDeploymentGuardBindings(secretBindings),
     ],
     migrations: [
       { newSqliteClasses: [scheduler.className], tag: "maintenance-v1" },
@@ -107,17 +109,20 @@ export const createMailMaintenanceResources = (
     ],
     transform: {
       worker(args) {
-        if (gmailProcessingScript !== undefined) {
-          args.bindings = $util
-            .all([args.bindings, gmailProcessingScript])
-            .apply(([bindings, scriptName]) =>
-              (bindings ?? []).map((binding) =>
-                binding.name === "GmailProjectQuota"
-                  ? { ...binding, scriptName }
-                  : binding
-              )
-            );
-        }
+        args.bindings = $util
+          .all([
+            args.bindings,
+            gmailProcessingScript,
+            context.personalGmailCandidateBindings,
+          ])
+          .apply(([bindings, scriptName, candidateBindings]) => [
+            ...(bindings ?? []).map((binding) =>
+              binding.name === "GmailProjectQuota" && scriptName !== undefined
+                ? { ...binding, scriptName }
+                : binding
+            ),
+            ...candidateBindings,
+          ]);
         args.observability = cloudflareWorkerObservability;
       },
     },

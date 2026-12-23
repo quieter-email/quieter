@@ -18,7 +18,8 @@ export const createInfrastructure = async (input: {
 }) => {
   const { secretBindings, secretResources } = input;
   const appDatabase = createAppDatabase(
-    requireSecretResource(secretResources, "DATABASE_URL")
+    requireSecretResource(secretResources, "DATABASE_URL"),
+    secretResources.QUIETER_STAGING_DATABASE_HOST
   );
 
   const context = createDeploymentContext(secretResources);
@@ -115,6 +116,7 @@ export const createInfrastructure = async (input: {
     },
     [mail.mailBucket, mail.webAwsPermissions],
     {
+      mailSendResources: mail.mailSendResources,
       secretBindings,
       sentrySecret: requireSecretResource(secretResources, "SENTRY_DSN"),
       signingSecret: requireSecretResource(

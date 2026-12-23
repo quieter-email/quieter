@@ -12,7 +12,11 @@ import {
   cloudflareWorkerObservability,
 } from "./runtime";
 import type { DeploymentContext } from "./runtime";
-import { requireSecretBinding, requireSecretResource } from "./secrets";
+import {
+  getDeploymentGuardBindings,
+  requireSecretBinding,
+  requireSecretResource,
+} from "./secrets";
 import type { SecretBindings, SecretResources } from "./types";
 
 const processingSecretNames = [
@@ -107,6 +111,7 @@ export const createGmailResources = (
       }
     );
     const mailLiveUser = updates.user;
+    const guardBindings = getDeploymentGuardBindings(secretBindings);
     const processingSecretBindings = processingSecretNames.map((name) =>
       requireSecretBinding(secretBindings, name)
     );
@@ -157,6 +162,7 @@ export const createGmailResources = (
           sentryDsnBinding,
           requireSecretBinding(secretBindings, "GMAIL_LIVE_SYNC_TOKEN_SECRET"),
           ...processingSecretBindings,
+          ...guardBindings,
         ],
         migrations: [
           { newSqliteClasses: [gmailFreshExecutor.className], tag: "fresh-v1" },
@@ -173,14 +179,19 @@ export const createGmailResources = (
         transform: {
           worker(args) {
             args.bindings = $util
-              .all([args.bindings, updates.worker.nodes.worker.scriptName])
-              .apply(([bindings, scriptName]) =>
-                (bindings ?? []).map((binding) =>
+              .all([
+                args.bindings,
+                updates.worker.nodes.worker.scriptName,
+                context.personalGmailCandidateBindings,
+              ])
+              .apply(([bindings, scriptName, candidateBindings]) => [
+                ...(bindings ?? []).map((binding) =>
                   binding.name === "MailLiveUser"
                     ? { ...binding, scriptName }
                     : binding
-                )
-              );
+                ),
+                ...candidateBindings,
+              ]);
             args.limits = { cpuMs: 300_000 };
             args.observability = cloudflareWorkerObservability;
           },
@@ -245,6 +256,7 @@ export const createGmailResources = (
           gmailLiveSyncTokenSecret,
           appDatabase,
           sentryDsnBinding,
+          ...guardBindings,
         ],
         migrations: [
           { newSqliteClasses: ["GmailLiveSyncMailbox"], tag: "v1" },
@@ -353,7 +365,12 @@ export const createGmailResources = (
             SENTRY_ENVIRONMENT: context.sentryEnvironment.SENTRY_ENVIRONMENT,
           },
           handler: "packages/cloudflare/src/gmail-maintenance-worker.ts",
-          link: [appDatabase, gmailProcessingWorker, sentryDsnBinding],
+          link: [
+            appDatabase,
+            gmailProcessingWorker,
+            sentryDsnBinding,
+            ...guardBindings,
+          ],
           transform: {
             worker(args) {
               args.limits = { cpuMs: 300_000 };

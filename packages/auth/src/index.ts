@@ -9,13 +9,11 @@ import {
   account,
   invitation,
   organization as organizationTable,
-  tables,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { notifyMailboxAccess } from "@quieter/mail/publish-update";
 import { reportError } from "@quieter/observability";
 import { betterAuth } from "better-auth";
-import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import {
   APIError,
   createAuthMiddleware,
@@ -36,7 +34,13 @@ import {
 import { and, eq, lte, ne } from "drizzle-orm";
 import { z } from "zod";
 
+import { createAuthDatabase } from "./auth-database";
 import { getWebAuthPluginRevision, getWebAuthPlugins } from "./cookie-plugin";
+import {
+  DEPLOYMENT_ACCESS_ERROR,
+  hasDeploymentAccess,
+  isDeploymentEmailApproved,
+} from "./deployment-access";
 import {
   DESKTOP_AUTH_CLIENT_ID,
   DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
@@ -194,10 +198,7 @@ export const auth = lazyAuth(
       },
       appName,
       baseURL,
-      database: drizzleAdapter(db, {
-        provider: "pg",
-        schema: tables,
-      }),
+      database: createAuthDatabase(),
       databaseHooks: {
         account: {
           create: {
@@ -225,19 +226,32 @@ export const auth = lazyAuth(
             },
           },
         },
+        session: {
+          create: {
+            before: async (created) => {
+              if (!(await hasDeploymentAccess(created.userId))) {
+                throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
+              }
+            },
+          },
+        },
         user: {
           create: {
             after: async (createdUser) => {
               await ensureUserOrganizationState(createdUser);
             },
-            // oxlint-disable-next-line require-await -- Better Auth requires an asynchronous hook.
-            before: async (createdUser) => ({
-              data: {
-                ...createdUser,
-                timeFormat: "24h",
-                weekStartsOn: 1,
-              },
-            }),
+            before: async (createdUser) => {
+              if (!(await isDeploymentEmailApproved(createdUser.email))) {
+                throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
+              }
+              return {
+                data: {
+                  ...createdUser,
+                  timeFormat: "24h",
+                  weekStartsOn: 1,
+                },
+              };
+            },
           },
           delete: {
             before: async (deletedUser) => {
@@ -354,6 +368,15 @@ export const auth = lazyAuth(
             throw new APIError("UNAUTHORIZED", {
               message: "Sign in again before opening quieter desktop.",
             });
+          }
+          if (ctx.path === "/sign-in/magic-link") {
+            const link = z.object({ email: z.email() }).safeParse(ctx.body);
+            if (
+              link.success &&
+              !(await isDeploymentEmailApproved(link.data.email))
+            ) {
+              throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
+            }
           }
           if (ctx.path === "/sign-in/social" || ctx.path === "/link-social") {
             const googleRequest = googleIdentityOAuthRequest.safeParse(

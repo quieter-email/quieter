@@ -7,10 +7,10 @@ import { createSstCommandEnv, createSstConfigEnv } from "@quieter/env/sst";
 import { requireSecretResource } from "./secrets";
 import {
   deploymentEnvironment,
-  getEnvironmentValue,
   mailDispatchDomain,
   production,
-  stage,
+  sentryEnvironment,
+  staging,
 } from "./stage";
 import type { SecretResources } from "./types";
 
@@ -51,28 +51,36 @@ const createGmailPubSubEnvironment = (env: SstEnvironment) => ({
   GMAIL_PUBSUB_TOPIC: env.GMAIL_PUBSUB_TOPIC ?? "",
 });
 
-const createR2Environment = (
-  env: SstEnvironment,
+/** Binds the pinned private build only while a personal account is enrolled. */
+const createPersonalGmailCandidateBindings = (
   secretResources: SecretResources
-) => ({
-  R2_ACCESS_KEY_ID: requireSecretResource(secretResources, "R2_ACCESS_KEY_ID")
-    .value,
-  R2_ACCOUNT_ID: env.R2_ACCOUNT_ID ?? "",
-  R2_BUCKET: env.R2_BUCKET ?? "",
-  R2_ENDPOINT: env.R2_ENDPOINT ?? "",
-  R2_SECRET_ACCESS_KEY: requireSecretResource(
-    secretResources,
-    "R2_SECRET_ACCESS_KEY"
-  ).value,
-});
-
-const createSentryEnvironment = (secretResources: SecretResources) => ({
-  SENTRY_DSN: requireSecretResource(secretResources, "SENTRY_DSN").value,
-  SENTRY_ENVIRONMENT: getEnvironmentValue("SENTRY_ENVIRONMENT", stage),
-});
+) => {
+  const buildId = secretResources.QUIETER_PERSONAL_BUILD_ID?.value;
+  const subject = secretResources.QUIETER_PERSONAL_GMAIL_SUBJECT?.value;
+  if (!production || buildId === undefined || subject === undefined) {
+    return $util.output([]);
+  }
+  // The build is a commit SHA and only the presence of the subject is exposed.
+  return $util.unsecret(
+    $util.all([buildId, subject]).apply(([build, account]) => {
+      if (build !== "" && !/^[\da-f]{40}$/u.test(build)) {
+        throw new Error("QuieterPersonalBuildId must be a full commit SHA.");
+      }
+      return build === "" || account === ""
+        ? []
+        : [
+            {
+              name: "PersonalGmailCandidate",
+              service: `quieter-personal-gmail-${build}`,
+              type: "service",
+            },
+          ];
+    })
+  );
+};
 
 export const createDeploymentContext = (secretResources: SecretResources) => {
-  const env = createSstConfigEnv({ production });
+  const env = createSstConfigEnv({ environment: deploymentEnvironment });
   const { QUIETER_ACTION_CUTOVER_BUILD_ID, QUIETER_BUILD_ID } =
     createSstCommandEnv();
   if (
@@ -90,14 +98,15 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
       POLAR_ORGANIZATION_ID: env.POLAR_ORGANIZATION_ID ?? "",
       POLAR_PRODUCT_MANAGED_ID: env.POLAR_PRODUCT_MANAGED_ID ?? "",
       POLAR_PRODUCT_PRO_ID: env.POLAR_PRODUCT_PRO_ID ?? "",
-      POLAR_SANDBOX: production ? "false" : String(env.POLAR_SANDBOX ?? ""),
+      POLAR_SANDBOX: production
+        ? "false"
+        : String(staging || (env.POLAR_SANDBOX ?? "")),
       QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
     },
     connectorTokenEncryptionKey: requireSecretResource(
       secretResources,
       "CONNECTOR_TOKEN_ENCRYPTION_KEY"
     ).value,
-    databaseUrl: requireSecretResource(secretResources, "DATABASE_URL").value,
     env,
     gmailPubSubEnabled: env.GMAIL_PUBSUB_ENABLED,
     gmailPubSubEnvironment: createGmailPubSubEnvironment(env),
@@ -128,11 +137,12 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
       secretResources,
       "OPENROUTER_API_KEY"
     ).value,
+    personalGmailCandidateBindings:
+      createPersonalGmailCandidateBindings(secretResources),
     polarAccessToken: requireSecretResource(
       secretResources,
       "POLAR_ACCESS_TOKEN"
     ).value,
-    r2Environment: createR2Environment(env, secretResources),
     releaseEnvironment: {
       QUIETER_ACTION_PROTOCOL: PERSONAL_ACTION_PROTOCOL,
       QUIETER_AGENT_INBOXES_ENABLED: String(
@@ -151,7 +161,7 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
           ? `https://${mailDispatchDomain}/mail/dispatch/event`
           : "",
     },
-    sentryEnvironment: createSentryEnvironment(secretResources),
+    sentryEnvironment: { SENTRY_ENVIRONMENT: sentryEnvironment },
   };
 };
 

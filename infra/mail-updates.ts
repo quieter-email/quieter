@@ -5,12 +5,16 @@ import {
   cloudflareWorkerBuild,
   cloudflareWorkerObservability,
 } from "./runtime";
-import { requireSecretBinding, requireSecretResource } from "./secrets";
+import {
+  getDeploymentGuardBindings,
+  requireSecretBinding,
+  requireSecretResource,
+} from "./secrets";
 import {
   appOrigin,
   deploymentEnvironment,
   getEnvironmentValue,
-  production,
+  mailUpdatesDomain,
   stage,
 } from "./stage";
 import type { SecretBindings, SecretResources } from "./types";
@@ -21,9 +25,6 @@ export const createMailUpdateResources = (
   appDatabase: ReturnType<typeof createAppDatabase>,
   mailDispatchUrl: string
 ) => {
-  const domain = production
-    ? "updates.quieter.email"
-    : `${stage}-updates.quieter.email`;
   const user = new sst.cloudflare.DurableObject("MailLiveUser", {
     className: "MailLiveUser",
   });
@@ -39,11 +40,11 @@ export const createMailUpdateResources = (
   const worker = new sst.cloudflare.Worker("MailUpdatesWorker", {
     build: cloudflareWorkerBuild,
     compatibility: { date: COMPATIBILITY_DATE, flags: ["nodejs_compat"] },
-    domain,
+    domain: mailUpdatesDomain,
     environment: {
       BETTER_AUTH_URL: appOrigin,
       MAIL_DISPATCH_URL: mailDispatchUrl,
-      MAIL_UPDATES_URL: `wss://${domain}/mail/live`,
+      MAIL_UPDATES_URL: `wss://${mailUpdatesDomain}/mail/live`,
       QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: getEnvironmentValue(
         "QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED",
@@ -62,6 +63,7 @@ export const createMailUpdateResources = (
       requireSecretBinding(secretBindings, "GMAIL_LIVE_SYNC_TOKEN_SECRET"),
       requireSecretResource(secretResources, "SENTRY_DSN"),
       requireSecretBinding(secretBindings, "SENTRY_DSN"),
+      ...getDeploymentGuardBindings(secretBindings),
     ],
     migrations: [
       { newSqliteClasses: [user.className], tag: "v1" },
@@ -89,7 +91,7 @@ export const createMailUpdateResources = (
     reminders,
     scheduledSends,
     snoozes,
-    url: worker.url.apply(() => `wss://${domain}/mail/live`),
+    url: worker.url.apply(() => `wss://${mailUpdatesDomain}/mail/live`),
     user,
     worker,
   };

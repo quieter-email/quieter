@@ -1,12 +1,26 @@
+import { stagingDomain } from "@quieter/env/sst";
+
 import { createAgentInboxDomain } from "./agent-inbox-domain";
 import type { DeploymentContext } from "./runtime";
-import { requireSecretResource } from "./secrets";
-import { deploymentEnvironment } from "./stage";
+import {
+  getMailDatabaseResources,
+  getMailProcessingResources,
+  requireSecretResource,
+} from "./secrets";
+import { deploymentEnvironment, staging } from "./stage";
 import type { SecretResources } from "./types";
 
 const mailObjectKeyPrefix = "ses/landing/";
 const legacyMailObjectKeyPrefix = "mail/inbound/";
-export const mailReceiptRuleSetName = "quieter-mail";
+export const mailReceiptRuleSetName = staging
+  ? "quieter-staging-mail"
+  : "quieter-mail";
+
+// Staging shares the production AWS account, so its access is limited to its own domains.
+export const mailIdentityArns = (region: string, accountId: string) =>
+  (staging ? [stagingDomain, `*.${stagingDomain}`] : ["*"]).map(
+    (identity) => `arn:aws:ses:${region}:${accountId}:identity/${identity}`
+  );
 
 export const createMailResources = async (
   context: DeploymentContext,
@@ -16,6 +30,22 @@ export const createMailResources = async (
 ) => {
   const callerIdentity = await aws.getCallerIdentity({});
   const region = await aws.getRegion({});
+  if (staging) {
+    if (region.region !== "eu-west-1") {
+      throw new Error("Staging mail must be deployed to eu-west-1.");
+    }
+    const active = await aws.ses.getActiveReceiptRuleSet();
+    if (active.ruleSetName !== mailReceiptRuleSetName) {
+      throw new Error(
+        `Staging requires the active SES receipt rule set ${mailReceiptRuleSetName} in eu-west-1.`
+      );
+    }
+  }
+  const identityArns = mailIdentityArns(
+    region.region,
+    callerIdentity.accountId
+  );
+  const outboundConfigurationSetName = `quieter-${$app.stage}-outbound`;
   const mailReceiptRuleSourceArn = `arn:aws:ses:${region.region}:${callerIdentity.accountId}:receipt-rule-set/${mailReceiptRuleSetName}:receipt-rule/*`;
   const mailBucket = new sst.aws.Bucket("MailBucket", {
     policy: [
@@ -66,6 +96,8 @@ export const createMailResources = async (
 
   const mailReceiptTopic = new sst.aws.SnsTopic("MailReceiptTopic");
   const mailReceiptRole = new aws.iam.Role("MailReceiptRole", {
+    // IAM names are shared across regions. The prefix lets the deploy role be limited to staging.
+    ...(staging ? { name: "quieter-staging-MailReceiptRole" } : {}),
     assumeRolePolicy: $jsonStringify({
       Statement: [
         {
@@ -119,7 +151,7 @@ export const createMailResources = async (
   const mailOutboundConfigurationSet = new aws.sesv2.ConfigurationSet(
     "MailOutboundConfigurationSet",
     {
-      configurationSetName: `quieter-${$app.stage}-outbound`,
+      configurationSetName: outboundConfigurationSetName,
       reputationOptions: {
         reputationMetricsEnabled: true,
       },
@@ -145,7 +177,7 @@ export const createMailResources = async (
     });
   }
   const mailOutboundFeedbackTopic = new sst.aws.SnsTopic(
-    "MailOutboundFeedbackTopic"
+    staging ? "Feedback" : "MailOutboundFeedbackTopic"
   );
   const mailOutboundFeedbackTopicPolicy = new aws.sns.TopicPolicy(
     "MailOutboundFeedbackTopicPolicy",
@@ -185,6 +217,9 @@ export const createMailResources = async (
   const mailOutboundFeedbackDeadLetterAlarm = new aws.cloudwatch.MetricAlarm(
     "MailOutboundFeedbackDeadLetterAlarm",
     {
+      ...(staging
+        ? { name: "quieter-staging-MailOutboundFeedbackDeadLetterAlarm" }
+        : {}),
       alarmDescription:
         "Outbound mail feedback could not be processed after retries.",
       comparisonOperator: "GreaterThanThreshold",
@@ -223,27 +258,32 @@ export const createMailResources = async (
       },
       { dependsOn: [mailOutboundFeedbackTopicPolicy] }
     );
-  mailOutboundFeedbackTopic.subscribe("MailOutboundFeedbackProcessor", {
-    environment: {
-      DATABASE_URL: context.databaseUrl,
-      QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
-      SES_FEEDBACK_TOPIC_ARN: mailOutboundFeedbackTopic.arn,
-      ...context.sentryEnvironment,
-    },
-    handler: "packages/aws/src/outbound-feedback.handler",
-    link: [mailOutboundFeedbackDeadLetterQueue],
-    retries: 2,
-    timeout: "60 seconds",
-    transform: {
-      eventInvokeConfig(args) {
-        args.destinationConfig = {
-          onFailure: {
-            destination: mailOutboundFeedbackDeadLetterQueue.arn,
-          },
-        };
+  mailOutboundFeedbackTopic.subscribe(
+    staging ? "Handler" : "MailOutboundFeedbackProcessor",
+    {
+      environment: {
+        QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
+        SENTRY_ENVIRONMENT: context.sentryEnvironment.SENTRY_ENVIRONMENT,
+        SES_FEEDBACK_TOPIC_ARN: mailOutboundFeedbackTopic.arn,
       },
-    },
-  });
+      handler: "packages/aws/src/outbound-feedback.handler",
+      link: [
+        mailOutboundFeedbackDeadLetterQueue,
+        ...getMailDatabaseResources(secretResources),
+      ],
+      retries: 2,
+      timeout: "60 seconds",
+      transform: {
+        eventInvokeConfig(args) {
+          args.destinationConfig = {
+            onFailure: {
+              destination: mailOutboundFeedbackDeadLetterQueue.arn,
+            },
+          };
+        },
+      },
+    }
+  );
 
   void mailOutboundFeedbackEventDestination;
   void mailOutboundFeedbackDeadLetterAlarm;
@@ -302,6 +342,7 @@ export const createMailResources = async (
     { dependsOn: receiptQueuePolicies }
   );
   void new aws.cloudwatch.MetricAlarm("MailReceiptDeadLetterAlarm", {
+    ...(staging ? { name: "quieter-staging-MailReceiptDeadLetterAlarm" } : {}),
     alarmDescription:
       "Accepted mail could not be delivered or processed after retries.",
     comparisonOperator: "GreaterThanThreshold",
@@ -315,6 +356,7 @@ export const createMailResources = async (
     treatMissingData: "notBreaching",
   });
   void new aws.cloudwatch.MetricAlarm("MailReceiptBacklogAlarm", {
+    ...(staging ? { name: "quieter-staging-MailReceiptBacklogAlarm" } : {}),
     alarmDescription:
       "Accepted mail has been waiting more than 30 minutes for processing.",
     comparisonOperator: "GreaterThanThreshold",
@@ -327,33 +369,25 @@ export const createMailResources = async (
     threshold: 30 * 60,
     treatMissingData: "notBreaching",
   });
+  const mailProcessingEnvironment = {
+    ...context.billingEnvironment,
+    ...context.releaseEnvironment,
+    ...context.sentryEnvironment,
+    MAIL_UPDATES_URL: liveSyncUrl,
+    QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
+    R2_ACCOUNT_ID: context.env.R2_ACCOUNT_ID ?? "",
+    R2_BUCKET: context.env.R2_BUCKET ?? "",
+    R2_ENDPOINT: context.env.R2_ENDPOINT ?? "",
+  };
+  const mailProcessingLinks = [
+    mailBucket,
+    ...getMailProcessingResources(secretResources),
+  ];
   const mailReceiptProcessor = mailReceiptQueue.subscribe(
     {
-      environment: {
-        DATABASE_URL: context.databaseUrl,
-        MAIL_UPDATES_URL: liveSyncUrl,
-        ...context.billingEnvironment,
-        ...context.releaseEnvironment,
-        QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
-        QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
-        ...context.r2Environment,
-        ...context.sentryEnvironment,
-      },
+      environment: mailProcessingEnvironment,
       handler: "packages/aws/src/receipt.handler",
-      link: [
-        mailBucket,
-        requireSecretResource(secretResources, "GMAIL_LIVE_SYNC_TOKEN_SECRET"),
-        ...(
-          [
-            "GMAIL_TOKEN_ENCRYPTION_KEY",
-            "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
-            "OPENROUTER_API_KEY",
-            "OPENROUTER_STRICT_API_KEY",
-            "POLAR_ACCESS_TOKEN",
-            "QUIETER_BACKGROUND_MODEL",
-          ] as const
-        ).map((name) => requireSecretResource(secretResources, name)),
-      ],
+      link: mailProcessingLinks,
       timeout: "60 seconds",
     },
     { batch: { partialResponses: true, size: 1 } }
@@ -364,40 +398,23 @@ export const createMailResources = async (
     "MAIL_INGEST_TOKEN"
   );
   const mailIngress = new sst.aws.Function("MailIngress", {
-    environment: {
-      DATABASE_URL: context.databaseUrl,
-      MAIL_UPDATES_URL: liveSyncUrl,
-      ...context.billingEnvironment,
-      ...context.releaseEnvironment,
-      QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
-      QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
-      ...context.r2Environment,
-      ...context.sentryEnvironment,
-    },
+    environment: mailProcessingEnvironment,
     handler: "packages/aws/src/inbound.handler",
-    link: [
-      mailBucket,
-      mailIngressToken,
-      requireSecretResource(secretResources, "GMAIL_LIVE_SYNC_TOKEN_SECRET"),
-      ...(
-        [
-          "GMAIL_TOKEN_ENCRYPTION_KEY",
-          "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
-          "OPENROUTER_API_KEY",
-          "OPENROUTER_STRICT_API_KEY",
-          "POLAR_ACCESS_TOKEN",
-          "QUIETER_BACKGROUND_MODEL",
-        ] as const
-      ).map((name) => requireSecretResource(secretResources, name)),
-    ],
+    link: [...mailProcessingLinks, mailIngressToken],
     timeout: "60 seconds",
     url: true,
   });
+  const mailSendResources = staging
+    ? [
+        ...identityArns,
+        `arn:aws:ses:${region.region}:${callerIdentity.accountId}:configuration-set/${outboundConfigurationSetName}`,
+      ]
+    : ["*"];
   const webAwsPermissions = new sst.Linkable("WebAwsPermissions", {
     include: [
       {
         actions: ["ses:SendEmail", "ses:SendRawEmail"],
-        resources: ["*"],
+        resources: mailSendResources,
         type: "aws.permission",
       },
       {
@@ -407,18 +424,17 @@ export const createMailResources = async (
           "ses:GetEmailIdentity",
           "ses:PutEmailIdentityMailFromAttributes",
         ],
-        resources: [
-          `arn:aws:ses:${region.region}:${callerIdentity.accountId}:identity/*`,
-        ],
+        resources: identityArns,
         type: "aws.permission",
       },
       {
         actions: [
           "ses:CreateReceiptRule",
-          "ses:CreateReceiptRuleSet",
           "ses:DeleteReceiptRule",
-          "ses:SetActiveReceiptRuleSet",
           "ses:UpdateReceiptRule",
+          ...(staging
+            ? ["ses:DescribeActiveReceiptRuleSet"]
+            : ["ses:CreateReceiptRuleSet", "ses:SetActiveReceiptRuleSet"]),
         ],
         conditions: [
           {
@@ -456,6 +472,7 @@ export const createMailResources = async (
     mailReceiptProcessor,
     mailReceiptRole,
     mailReceiptTopic,
+    mailSendResources,
     webAwsPermissions,
   };
 };

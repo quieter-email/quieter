@@ -21,6 +21,7 @@ import {
   decryptGmailCredentialSecret,
   encryptGmailCredentialSecret,
 } from "../gmail-credential-crypto";
+import { hasPublicWebhookTransport } from "../mail-webhooks/staging";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { McpEventError } from "./error";
 import { checkedMcpEndpoint, verifyMcpEndpoint } from "./transport";
@@ -86,11 +87,7 @@ export const mcpEventsEnabled = (account: McpAccount) => {
   if (!account.offlineAccess || !serverEnv.AGENT_WEBHOOK_ENCRYPTION_KEY) {
     return false;
   }
-  return (
-    (serverEnv.QUIETER_DEPLOYMENT_ENV === "production" &&
-      globalThis.navigator?.userAgent === "Cloudflare-Workers") ||
-    Boolean(mcpEventReceiver())
-  );
+  return hasPublicWebhookTransport() || Boolean(mcpEventReceiver());
 };
 
 export const listMcpEvents = () => {

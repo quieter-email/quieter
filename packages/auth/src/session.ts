@@ -1,10 +1,10 @@
 import { db, withRequestDatabaseClient } from "@quieter/database/client";
-import { mailbox, member, tables } from "@quieter/database/schema";
+import { mailbox, member } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { betterAuth } from "better-auth";
-import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { and, eq, isNotNull, notExists } from "drizzle-orm";
 
+import { createAuthDatabase } from "./auth-database";
 import { lazyAuth } from "./lazy-auth";
 import { ensureUserOrganizationState } from "./organization";
 
@@ -21,10 +21,7 @@ const sessionAuth = lazyAuth(() =>
       },
     },
     baseURL: serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000",
-    database: drizzleAdapter(db, {
-      provider: "pg",
-      schema: tables,
-    }),
+    database: createAuthDatabase(),
     secret: serverEnv.BETTER_AUTH_SECRET,
     user: {
       additionalFields: {

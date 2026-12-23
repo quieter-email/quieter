@@ -50,6 +50,7 @@ const posthogScript =
           capture_pageleave: false,
           capture_pageview: false,
           cookieless_mode: "never",
+          cross_subdomain_cookie: false,
           defaults: "2026-01-30",
           disable_session_recording: true,
           person_profiles: "never",

@@ -1,27 +1,80 @@
 import type { webReleasePlanSchema } from "@quieter/env/deployment";
 import type { z } from "zod";
 
+export const getWebReleaseServiceName = (
+  stage: "production" | "staging",
+  slot: "a" | "b" | "c"
+) => `quieter-${stage}-web-release-${slot}`;
+
 export const WEB_RELEASE_SLOTS = [
   {
     componentName: "WebReleaseA",
-    serviceName: "quieter-production-web-release-a",
+    serviceName: getWebReleaseServiceName("production", "a"),
     slot: "a",
   },
   {
     componentName: "WebReleaseB",
-    serviceName: "quieter-production-web-release-b",
+    serviceName: getWebReleaseServiceName("production", "b"),
     slot: "b",
   },
 ] as const;
+
+// Upload staging builds away from both releases the router still serves.
+export const STAGING_WEB_RELEASE_SLOTS = [
+  ...WEB_RELEASE_SLOTS.map(({ componentName, slot }) => ({
+    componentName,
+    serviceName: getWebReleaseServiceName("staging", slot),
+    slot,
+  })),
+  {
+    componentName: "WebReleaseC",
+    serviceName: getWebReleaseServiceName("staging", "c"),
+    slot: "c",
+  },
+] as const;
+
+export const deriveStagingWebReleaseScope = (
+  plan: z.infer<typeof webReleasePlanSchema>
+) => {
+  const { sourceDeployment, updateSlot } = plan;
+  if (updateSlot === null || sourceDeployment?.slot === updateSlot) {
+    throw new Error("Staging requires a fresh web release slot.");
+  }
+  if (!sourceDeployment) {
+    if (plan.sourceBuildId !== null || plan.manifest.previous !== null) {
+      throw new Error("Staging bootstrap requires an empty router.");
+    }
+    return { excludedSlots: [], promotionSlots: STAGING_WEB_RELEASE_SLOTS };
+  }
+  return {
+    excludedSlots: STAGING_WEB_RELEASE_SLOTS.filter(
+      ({ slot }) => slot !== updateSlot
+    ),
+    promotionSlots: STAGING_WEB_RELEASE_SLOTS.filter(
+      ({ slot }) => slot === updateSlot
+    ),
+  };
+};
 
 type WebReleaseSlot = (typeof WEB_RELEASE_SLOTS)[number];
 
 export const assertSstWebReleasePlan = (input: {
   plan: z.infer<typeof webReleasePlanSchema>;
   nativeMode: boolean;
+  staging?: boolean;
   cutoverBuildId?: string;
 }) => {
   const { plan, nativeMode, cutoverBuildId } = input;
+  if (
+    input.staging !== true &&
+    [
+      plan.manifest.current.slot,
+      plan.manifest.previous?.slot,
+      plan.sourceDeployment?.slot,
+    ].includes("c")
+  ) {
+    throw new Error("The third release slot is reserved for staging.");
+  }
   if (
     plan.manifest.current.versionId !== undefined ||
     plan.manifest.previous?.versionId !== undefined ||

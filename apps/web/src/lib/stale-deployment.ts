@@ -12,6 +12,7 @@ import { useSyncExternalStore } from "react";
 type DeploymentReachability = "current" | "compatible" | "retired" | "unknown";
 
 let reloadRequired = false;
+let serverFunctionRejected = false;
 let check: Promise<DeploymentReachability> | undefined;
 let wakeCheck: Promise<DeploymentReachability> | undefined;
 let pollTimer: number | undefined;
@@ -76,8 +77,11 @@ export const checkForDeploymentUpdate =
       return "unknown";
     }
     check = undefined;
+    if (result === "current") {
+      serverFunctionRejected = false;
+    }
     if (result !== "unknown") {
-      setReloadRequired(result === "retired");
+      setReloadRequired(serverFunctionRejected || result === "retired");
     }
     return result;
   };
@@ -123,6 +127,8 @@ export const deploymentFetch: typeof fetch = async (input, init) => {
     response.headers.get(DEPLOYMENT_RELOAD_HEADER) === "1"
   ) {
     check = undefined;
+    // Server functions are pinned to a build even when the API stays compatible.
+    serverFunctionRejected ||= url.pathname.startsWith("/_serverFn/");
     setReloadRequired(true);
     await response.body?.cancel();
     throw retiredError();

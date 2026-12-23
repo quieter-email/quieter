@@ -16,6 +16,11 @@ import type { Notice } from "postgres";
 import { Resource } from "sst/resource";
 
 import {
+  assertProductionRuntimeDatabaseUrl,
+  assertStagingRuntimeDatabaseUrl,
+  STAGING_DATABASE,
+} from "../scripts/database-target-guard.ts";
+import {
   assertLocalDatabaseUrl,
   assertLocalDevelopmentDatabaseUrl,
 } from "../scripts/local-development.ts";
@@ -29,7 +34,9 @@ export type DatabaseTransaction = Parameters<
 >[0];
 export type DatabaseExecutor = DatabaseClient | DatabaseTransaction;
 
-const getLinkedHyperdriveConnectionString = (): string | undefined => {
+const getLinkedHyperdrive = ():
+  | { connectionString: string; database?: string }
+  | undefined => {
   try {
     const appDatabase: unknown = Reflect.get(Resource, "AppDatabaseV2");
     if (typeof appDatabase !== "object" || appDatabase === null) {
@@ -43,31 +50,55 @@ const getLinkedHyperdriveConnectionString = (): string | undefined => {
     if (typeof connectionString !== "string" || connectionString === "") {
       return undefined;
     }
-    return connectionString;
+    const database: unknown = Reflect.get(appDatabase, "database");
+    return {
+      connectionString,
+      ...(typeof database === "string" ? { database } : {}),
+    };
   } catch {
     return undefined;
   }
 };
 
 const getDatabaseUrl = () => {
-  const linkedConnectionString = getLinkedHyperdriveConnectionString();
-
-  const databaseUrl = linkedConnectionString ?? serverEnv.DATABASE_URL;
+  const linkedHyperdrive = getLinkedHyperdrive();
+  const databaseUrl =
+    linkedHyperdrive?.connectionString ?? serverEnv.DATABASE_URL;
   if (!databaseUrl) {
     throw new Error("DATABASE_URL environment variable is missing");
   }
-  if (
+  const isLocalDevelopmentBuild =
     // oxlint-disable-next-line unicorn/no-typeof-undefined -- Node callers do not receive Vite's compile-time marker.
-    (typeof __QUIETER_LOCAL_DEVELOPMENT__ !== "undefined" &&
-      __QUIETER_LOCAL_DEVELOPMENT__) ||
-    serverEnv.QUIETER_DEPLOYMENT_ENV === "local"
-  ) {
+    typeof __QUIETER_LOCAL_DEVELOPMENT__ !== "undefined" &&
+    __QUIETER_LOCAL_DEVELOPMENT__;
+  const deploymentEnvironment = serverEnv.QUIETER_DEPLOYMENT_ENV;
+
+  if (isLocalDevelopmentBuild || deploymentEnvironment === "local") {
     assertLocalDevelopmentDatabaseUrl("DATABASE_URL", databaseUrl, {
       QUIETER_DEPLOYMENT_ENV: "local",
       QUIETER_LOCAL_PLANETSCALE_HOST: serverEnv.QUIETER_LOCAL_PLANETSCALE_HOST,
     });
+    return databaseUrl;
   }
-  return databaseUrl;
+
+  if (deploymentEnvironment === "staging") {
+    assertStagingRuntimeDatabaseUrl(databaseUrl, {
+      isLinkedHyperdrive: linkedHyperdrive !== undefined,
+      stagingDatabaseHost: serverEnv.QUIETER_STAGING_DATABASE_HOST,
+    });
+    return databaseUrl;
+  }
+
+  if (deploymentEnvironment === "production") {
+    assertProductionRuntimeDatabaseUrl(databaseUrl, {
+      hyperdriveDatabase: linkedHyperdrive?.database,
+    });
+    return databaseUrl;
+  }
+
+  throw new Error(
+    `Unsupported QUIETER_DEPLOYMENT_ENV: ${String(deploymentEnvironment)}`
+  );
 };
 
 export const assertDatabaseConfigured = () => {
@@ -85,7 +116,7 @@ const createDatabaseClient = (
   databaseUrl = getDatabaseUrl(),
   onnotice?: (notice: Notice) => void
 ) => {
-  const hyperdrive = databaseUrl === getLinkedHyperdriveConnectionString();
+  const hyperdrive = databaseUrl === getLinkedHyperdrive()?.connectionString;
   const sql = postgres(databaseUrl, {
     connect_timeout: 10,
     fetch_types: false,
@@ -114,7 +145,7 @@ const getDatabaseClient = () => {
     return scopedClient;
   }
 
-  if (isWorker || getLinkedHyperdriveConnectionString()) {
+  if (isWorker || getLinkedHyperdrive()) {
     throw new Error(
       "Worker database access requires withRequestDatabaseClient."
     );
@@ -169,6 +200,22 @@ export const withRequestDatabaseClient = async <Result>(
     return await run(requestClient);
   }
 
+  const runScoped = async (client: DatabaseClient) => {
+    if (
+      serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
+      getLinkedHyperdrive()
+    ) {
+      const [target] = await client.$client`select current_database() as name`;
+      if (target?.name !== STAGING_DATABASE) {
+        throw new Error("Staging Hyperdrive connected to the wrong database.");
+      }
+    }
+    return await requestDatabaseClient.run(
+      client,
+      async () => await run(client)
+    );
+  };
+
   const dispatchUrl = serverEnv.MAIL_DISPATCH_URL;
   const signingKey = serverEnv.GMAIL_LIVE_SYNC_TOKEN_SECRET;
   if (dispatchUrl && signingKey) {
@@ -183,10 +230,7 @@ export const withRequestDatabaseClient = async <Result>(
       }
     });
     try {
-      return await requestDatabaseClient.run(
-        client,
-        async () => await run(client)
-      );
+      return await runScoped(client);
     } finally {
       if (!isWorker) {
         await client.$client.end({ timeout: 1 });
@@ -220,10 +264,10 @@ export const withRequestDatabaseClient = async <Result>(
   }
   // Workers own request-local sockets; Node reuses one bounded process pool.
   const client =
-    isWorker || getLinkedHyperdriveConnectionString()
+    isWorker || getLinkedHyperdrive()
       ? createDatabaseClient()
       : getDatabaseClient();
-  return await requestDatabaseClient.run(client, async () => await run(client));
+  return await runScoped(client);
 };
 
 const databaseProxyHandler: ProxyHandler<DatabaseClient> = {

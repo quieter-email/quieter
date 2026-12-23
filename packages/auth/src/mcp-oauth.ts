@@ -11,13 +11,11 @@ import {
   oauthClient,
   oauthConsent,
   oauthRefreshToken,
-  tables,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { betterAuth } from "better-auth";
 import type { BetterAuthPlugin } from "better-auth";
-import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import {
   APIError,
   createAuthEndpoint,
@@ -26,6 +24,7 @@ import {
 import { and, desc, eq, inArray, isNull, lt, notExists, or } from "drizzle-orm";
 import { z } from "zod";
 
+import { createAuthDatabase } from "./auth-database";
 import {
   disconnectMcpClient,
   fullMcpAccess,
@@ -187,7 +186,7 @@ const createMcpAuth = (
   betterAuth({
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
     baseURL: mcpAuthBaseUrl(),
-    database: drizzleAdapter(database, { provider: "pg", schema: tables }),
+    database: createAuthDatabase(database),
     plugins: [
       oauthProvider({
         accessTokenExpiresIn: 60 * 60,

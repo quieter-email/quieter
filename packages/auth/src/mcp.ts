@@ -23,6 +23,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
+import { hasDeploymentAccess } from "./deployment-access";
 import { fullMcpAccess, mcpAccessSchema } from "./mcp-access";
 import type { McpAccess } from "./mcp-access";
 
@@ -174,7 +175,8 @@ export const getMcpAccount = async (
 
   if (
     grant?.resources?.length !== 1 ||
-    grant.resources[0] !== mcpResourceUrl()
+    grant.resources[0] !== mcpResourceUrl() ||
+    !(await hasDeploymentAccess(grant.id))
   ) {
     return null;
   }
@@ -258,7 +260,8 @@ export const getMcpEventGrant = async (consentId: string) => {
     );
   if (
     !grant?.scopes.includes(MCP_OFFLINE_SCOPE) ||
-    !resolveMcpScope(grant.scopes)
+    !resolveMcpScope(grant.scopes) ||
+    !(await hasDeploymentAccess(grant.id))
   ) {
     return null;
   }

@@ -1,0 +1,95 @@
+name: Staging checks
+
+on:
+  pull_request:
+    branches: ["staging/*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Staging checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Identify changes to the batch
+        id: changes
+        run: |
+          set -euo pipefail
+          git rev-parse --verify HEAD^2 >/dev/null
+          BASE="$(git rev-parse HEAD^1)"
+          if ! git diff --quiet origin/main HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts; then
+            echo "::error::Ship deployment helpers through main first, then sync the batch with main."
+            exit 1
+          fi
+          for scope in database cloudflare aws billing; do
+            if ! git diff --quiet "$BASE" HEAD -- "packages/$scope" "apps/$scope" packages/env infra sst.config.ts pnpm-lock.yaml; then
+              echo "$scope=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
+          if ! git diff --quiet "$BASE" HEAD -- apps/web packages/app packages/ui packages/orpc packages/auth packages/env packages/gmail packages/mail packages/database packages/billing pnpm-lock.yaml; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          fi
+          if ! git diff --quiet "$BASE" HEAD -- packages/orpc packages/auth packages/database packages/billing packages/gmail packages/mail packages/ai; then
+            echo "cloudflare=true" >> "$GITHUB_OUTPUT"
+            echo "aws=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: ./.github/actions/setup
+
+      - name: Check types and package boundaries
+        run: |
+          vp exec sst install --stage ci
+          mapfile -d '' -t changed < <(git diff --name-only -z --diff-filter=ACMRT HEAD^1 HEAD -- '*.ts' '*.tsx' '*.js' '*.mjs')
+          if (( ${#changed[@]} )); then
+            vp check --no-fmt --no-error-on-unmatched-pattern -- "${changed[@]}"
+          fi
+          vp run check:boundaries
+
+      - name: Check isolation and provider retries
+        run: |
+          vp test --maxWorkers=2 packages/gmail/tests/local-isolation.test.ts packages/billing/tests/local-isolation.test.ts \
+            packages/orpc/tests/connector-account-isolation.test.ts packages/orpc/tests/gmail-sync-retry.test.ts \
+            packages/orpc/tests/gmail-oauth-state.test.ts packages/orpc/tests/mail-agent-authority.test.ts
+
+      - name: Verify migrations
+        if: steps.changes.outputs.database == 'true'
+        run: vp run db:check
+
+      - name: Check affected worker bundles
+        if: steps.changes.outputs.cloudflare == 'true'
+        run: |
+          vp run check:cloudflare
+          vp run @quieter/cloudflare#check:bundles
+
+      - name: Check AWS bundles
+        if: steps.changes.outputs.aws == 'true'
+        run: vp run @quieter/aws#check:bundles
+
+      - name: Verify credit accounting
+        if: steps.changes.outputs.billing == 'true'
+        run: vp test --maxWorkers=2 packages/billing/tests/ai-reservation.test.ts packages/billing/tests/credit-accounting.test.ts
+
+      - name: Build affected web app
+        if: steps.changes.outputs.web == 'true'
+        env:
+          SST_WRANGLER_PATH: ${{ runner.temp }}/staging-check.wrangler.jsonc
+        run: |
+          vp run @quieter/observability#build
+          vp run quieter#build
+          touch .env.local
+          node packages/cloudflare/scripts/write-build-wrangler.ts \
+            --name quieter-staging-check \
+            --main "$GITHUB_WORKSPACE/apps/web/src/server.ts" \
+            --out "$SST_WRANGLER_PATH"
+          vp run @quieter/web#build

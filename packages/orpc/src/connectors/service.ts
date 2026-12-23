@@ -31,6 +31,7 @@ import {
   requestConnectorToken,
 } from "./oauth-provider";
 import {
+  assertStagingConnectorAccount,
   encryptConnectorSecret,
   getConnectorConnectionForUser,
   getLinearIdentityFromAccessToken,
@@ -419,6 +420,7 @@ export const completeConnectorOAuth = async (input: {
     provider === "linear"
       ? `${identity.providerWorkspaceId}:${identity.providerAccountId}`
       : identity.providerAccountId;
+  assertStagingConnectorAccount(provider, providerAccountId);
   const now = new Date();
   const values = {
     accessTokenExpiresAt:

@@ -93,21 +93,36 @@ export const AuthCredentials = ({
 
   const googleMutation = useMutation({
     mutationFn: async () => {
-      const response = await authClient.$fetch<{ url: string }>(
-        "/sign-in/google-mailbox",
-        {
-          body: { callbackURL: callbackUrl },
-          method: "POST",
-          timeout: 15_000,
-        }
-      );
+      const response = await authClient.$fetch<
+        { identityOnly: true } | { url: string }
+      >("/sign-in/google-mailbox", {
+        body: { callbackURL: callbackUrl },
+        method: "POST",
+        timeout: 15_000,
+      });
       if (response.error) {
         throw new Error(
           response.error.message ?? "Could not start Google sign-in.",
           { cause: response.error }
         );
       }
-      return response.data?.url;
+      if ("url" in response.data) {
+        return response.data.url;
+      }
+      const identity = await authClient.signIn.social({
+        callbackURL: callbackUrl,
+        disableRedirect: true,
+        errorCallbackURL: getErrorCallbackHref(),
+        provider: "google",
+        requestSignUp: true,
+      });
+      if (identity.error) {
+        throw new Error(
+          identity.error.message ?? "Could not start Google sign-in.",
+          { cause: identity.error }
+        );
+      }
+      return identity.data.url;
     },
     mutationKey: ["auth", "sign-in", "google"],
     onError: (error) => {
@@ -444,6 +459,9 @@ export const AuthScreen = () => {
   if (error === "INVALID_TOKEN") {
     authError =
       "This sign-in link has expired or was already used. Request a new link.";
+  }
+  if (error === "STAGING_ACCESS_REQUIRED") {
+    authError = "This account does not have access to the test site.";
   }
   if (error === "google_account_mismatch") {
     authError = "Use the Google account already linked to quieter.";

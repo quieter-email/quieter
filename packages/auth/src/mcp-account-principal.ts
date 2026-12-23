@@ -8,6 +8,8 @@ import type {
 import { withRequestDatabaseClient } from "@quieter/database/client";
 import { APIError } from "better-auth/api";
 
+import { hasDeploymentAccess } from "./deployment-access";
+
 export type AccountActionActor = { id: string };
 
 type AccountAuthInvocation = {
@@ -34,7 +36,7 @@ export const loadMcpAccountUser = async (
   id: string
 ) => {
   const user = await adapter.findUserById(id);
-  if (!user) {
+  if (!user || !(await hasDeploymentAccess(user.id))) {
     throw new APIError("UNAUTHORIZED", { message: "Account is unavailable." });
   }
   return user;

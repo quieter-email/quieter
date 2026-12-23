@@ -14,6 +14,7 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import { parseSendSender } from "@quieter/mail/send";
+import { isMailDomainAllowed } from "@quieter/mail/staging-recipients";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
@@ -260,6 +261,12 @@ export const assertOrganizationOwnsVerifiedSenderDomain = async (
     throw new OrganizationMailSendError(
       "Sender must be an email address.",
       400
+    );
+  }
+  if (!isMailDomainAllowed(domain)) {
+    throw new OrganizationMailSendError(
+      "Staging can only send from staging.quieter.email and its subdomains.",
+      403
     );
   }
   const hosted = domain === AGENT_INBOX_DOMAIN;

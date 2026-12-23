@@ -6,13 +6,14 @@ import {
   cloudflareWorkerBuild,
   cloudflareWorkerObservability,
 } from "./runtime";
-import { requireSecretBinding } from "./secrets";
+import { getDeploymentGuardBindings, requireSecretBinding } from "./secrets";
 import { production } from "./stage";
 import type { SecretBindings, SecretResource, SstLinkable } from "./types";
 
 export const createPublicApiWorkers = (input: {
   appDatabase: ReturnType<typeof createAppDatabase>;
   environment: Record<string, $util.Input<string>>;
+  mailSendResources: string[];
   permissions: SstLinkable[];
   secrets: SecretBindings;
   sentrySecret: SecretResource;
@@ -23,7 +24,7 @@ export const createPublicApiWorkers = (input: {
     include: [
       {
         actions: ["ses:SendEmail", "ses:SendRawEmail"],
-        resources: ["*"],
+        resources: input.mailSendResources,
         type: "aws.permission",
       },
     ],
@@ -61,6 +62,7 @@ export const createPublicApiWorkers = (input: {
           "R2_SECRET_ACCESS_KEY",
         ] as const
       ).map((name) => requireSecretBinding(secrets, name)),
+      ...getDeploymentGuardBindings(secrets),
     ],
     transform: {
       worker(args) {

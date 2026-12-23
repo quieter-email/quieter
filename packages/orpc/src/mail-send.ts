@@ -23,6 +23,12 @@ import { serverEnv } from "@quieter/env/server";
 import { assertRawMailSender } from "@quieter/mail/raw-message";
 import { getFollowUpReminderTitle } from "@quieter/mail/reminders";
 import type { SendMessageResult } from "@quieter/mail/send";
+import {
+  areMailRecipientsAllowed,
+  areRawMailRecipientsAllowed,
+  isMailRegionAllowed,
+  STAGING_RECIPIENT_ERROR,
+} from "@quieter/mail/staging-recipients";
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, lt } from "drizzle-orm";
 
@@ -334,6 +340,12 @@ export const sendPreparedMail = async (input: {
       ...input.snapshot.cc,
       ...input.snapshot.bcc,
     ];
+    if (!areMailRecipientsAllowed(recipients)) {
+      throw new ORPCError("FORBIDDEN", {
+        data: { sendRejected: true },
+        message: STAGING_RECIPIENT_ERROR,
+      });
+    }
     // Reject exhausted mailboxes before storing MIME. The team lock below decides concurrent sends.
     if (input.snapshot.kind === "mailbox") {
       await checkAgentRecipientBudget({
@@ -456,7 +468,11 @@ export const sendPreparedMail = async (input: {
   if (operation.status === "prepared") {
     if (!localTransport && sesClient === undefined) {
       const region = serverEnv.AWS_REGION ?? serverEnv.AWS_DEFAULT_REGION;
-      if (region === undefined || region === "") {
+      if (
+        region === undefined ||
+        region === "" ||
+        !isMailRegionAllowed(region)
+      ) {
         throw new Error("Mail sending is not configured.");
       }
       sesClient = new SESv2Client({ maxAttempts: 1, region });
@@ -494,6 +510,15 @@ export const sendPreparedMail = async (input: {
             transaction
           );
           const recipients = [...snapshot.to, ...snapshot.cc, ...snapshot.bcc];
+          if (
+            !areMailRecipientsAllowed(recipients) ||
+            !areRawMailRecipientsAllowed(raw)
+          ) {
+            throw new ORPCError("FORBIDDEN", {
+              data: { sendRejected: true },
+              message: STAGING_RECIPIENT_ERROR,
+            });
+          }
           agentRecipientCount = await checkAgentRecipientBudget(
             {
               agentCredentialId: snapshot.agentCredentialId,

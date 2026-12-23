@@ -25,6 +25,7 @@ import {
   calendarWallTimeToInstant,
 } from "@quieter/calendar/time";
 import { resolveCalendarTimeZone } from "@quieter/calendar/time-zones";
+import { serverEnv } from "@quieter/env/server";
 import { convert } from "html-to-text";
 import { z } from "zod";
 
@@ -128,13 +129,18 @@ const readPages = async <T extends z.ZodType>(
   return values;
 };
 
+const canWriteCalendar = (calendar: z.infer<typeof calendarSchema>) =>
+  calendar.canEdit &&
+  (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" ||
+    calendar.isDefaultCalendar === true);
+
 const toSummary = (
   calendar: z.infer<typeof calendarSchema>,
   connectionId: string
 ): CalendarSummary => {
   const color = calendarColorSchema.safeParse(calendar.hexColor);
   return {
-    access: calendar.canEdit ? "write" : "read",
+    access: canWriteCalendar(calendar) ? "write" : "read",
     calendarId: calendar.id,
     connectionId,
     ...(color.success ? { color: color.data } : {}),
@@ -168,7 +174,8 @@ const toEvent = (
         start: `${event.start.dateTime.replace(/Z$/u, "")}Z`,
         timeZone: originalZone ?? "UTC",
       };
-  const writable = context.calendar.canEdit && event.isCancelled !== true;
+  const writable =
+    canWriteCalendar(context.calendar) && event.isCancelled !== true;
   const hasGuests = event.attendees.length > 0;
   const safeOrganizerWrite = event.isOrganizer && !hasGuests;
   const onlineMeeting = event.isOnlineMeeting === true;
@@ -236,7 +243,10 @@ const toEvent = (
       edit: writable && safeOrganizerWrite,
       editInProvider: writable && event.isOrganizer && hasGuests,
       editMeetingDetails: !onlineMeeting,
-      respond: writable && !event.isOrganizer,
+      respond:
+        writable &&
+        !event.isOrganizer &&
+        serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging",
     },
     recurrence: fromMicrosoftRecurrence(event.recurrence, time),
     recurringEventId: event.seriesMasterId ?? undefined,
@@ -288,6 +298,15 @@ const withCalendar = async <T>(
       const calendar = calendarSchema.parse(
         JSON.parse(await readBoundedMicrosoftContent(response, 64 * 1024))
       );
+      if (
+        mutates &&
+        serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
+        calendar.isDefaultCalendar !== true
+      ) {
+        throw new ORPCError("FORBIDDEN", {
+          message: "Staging can only change the primary test calendar.",
+        });
+      }
       if (mutates && !calendar.canEdit) {
         throw new ORPCError("FORBIDDEN", {
           message:
@@ -784,6 +803,11 @@ export const respondToMicrosoftCalendarEventForUser = async (
       throw new ORPCError("CONFLICT", {
         message:
           "This event changed since you opened it. Refresh your calendar before trying again.",
+      });
+    }
+    if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+      throw new ORPCError("FORBIDDEN", {
+        message: "Staging cannot send invitation responses.",
       });
     }
     if (!toEvent(context, current).permissions.respond) {

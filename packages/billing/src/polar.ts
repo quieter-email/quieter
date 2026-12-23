@@ -10,7 +10,11 @@ export {
   resolvePolarServer,
 } from "./polar-config.ts";
 
-let polarClient: Polar | null = null;
+let polarClient: {
+  accessToken: string;
+  environment: ReturnType<typeof getPolarServer>;
+  client: Polar;
+} | null = null;
 
 const getPolarAccessToken = () => {
   const accessToken = serverEnv.POLAR_ACCESS_TOKEN;
@@ -32,24 +36,25 @@ export const getPolarSandboxMode = () => getPolarServer() === "sandbox";
  * report usage or read a plan.
  */
 export const getPolarClient = async () => {
+  const environment = getPolarServer();
   if (
     serverEnv.QUIETER_DEPLOYMENT_ENV === "local" &&
-    getPolarServer() !== "sandbox"
+    environment !== "sandbox"
   ) {
     throw new Error("Local billing requires the Polar sandbox.");
   }
-  if (polarClient !== null) {
-    return polarClient;
+  const accessToken = getPolarAccessToken();
+  if (
+    polarClient?.environment === environment &&
+    polarClient.accessToken === accessToken
+  ) {
+    return polarClient.client;
   }
 
-  const accessToken = getPolarAccessToken();
   const { createPolar } = await import("@polar-sh/sdk/2026-04");
-  polarClient ??= createPolar({
-    accessToken,
-    environment: getPolarServer(),
-  });
-
-  return polarClient;
+  const client = createPolar({ accessToken, environment });
+  polarClient = { accessToken, client, environment };
+  return client;
 };
 
 export const ingestPolarEvents = async (

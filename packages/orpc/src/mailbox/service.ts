@@ -32,6 +32,7 @@ import {
   organizationDivisionMember,
   user,
 } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { getGmailMessageCount, getGmailProfile } from "@quieter/gmail";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
@@ -54,6 +55,7 @@ import { z } from "zod";
 
 import { activeInbox } from "../agent-inboxes/access";
 import {
+  assertGmailSubjectAllowed,
   CALENDAR_SCOPES,
   encryptSecret,
   getGmailOAuthConfig,
@@ -950,10 +952,11 @@ export const startGmailOAuth = async (input: {
     .delete(gmailOAuthState)
     .where(lt(gmailOAuthState.expiresAt, new Date()));
 
-  // Onboarding passes the address from the identity sign-in so the first
-  // connection skips Google's account picker. Reconnects override it below
-  // with the mailbox's own address.
-  let loginHint: string | null = input.loginHint || null;
+  // The identity used to sign in to staging can own a production mailbox.
+  let loginHint: string | null =
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging"
+      ? null
+      : input.loginHint || null;
   let organizationId: string | null = null;
   if (input.mailboxId) {
     const [existingMailbox] = await db
@@ -1346,6 +1349,7 @@ export const connectGmailOAuthGrant = async (
   }
 ) => {
   const { target, tokenInfo, tokenResponse, userId } = input;
+  await assertGmailSubjectAllowed(tokenInfo.sub, userId);
   const grantedScopes = new Set(tokenResponse.scope.trim().split(/\s+/u));
   const wantsCalendar =
     target.kind === "connect" && target.capability === "calendar";

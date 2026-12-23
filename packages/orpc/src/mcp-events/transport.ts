@@ -9,6 +9,10 @@ import { serverEnv } from "@quieter/env/server";
 import { parsePublicHttpsEndpoint } from "@quieter/mail/public-endpoint";
 import { z } from "zod";
 
+import {
+  hasPublicWebhookTransport,
+  isAllowedWebhookUrl,
+} from "../mail-webhooks/staging";
 import { McpEventError } from "./error";
 
 export type McpEndpoint = {
@@ -41,6 +45,12 @@ export const checkedMcpEndpoint = (
   const target = parsePublicHttpsEndpoint(url);
   if (!target) {
     throw new McpEventError(-32_602, "Use a public HTTPS callback URL.");
+  }
+  if (!isAllowedWebhookUrl(target)) {
+    throw new McpEventError(
+      -32_602,
+      "Choose an approved test webhook for staging."
+    );
   }
   signingKey(secret);
   return { secret, url: target };
@@ -81,15 +91,16 @@ const postWebhook = async (
   fixture?: Receiver
 ) => {
   const url = parsePublicHttpsEndpoint(endpoint.url);
-  if (!url || Buffer.byteLength(body) > 256 * 1024) {
+  if (
+    !url ||
+    !isAllowedWebhookUrl(url) ||
+    Buffer.byteLength(body) > 256 * 1024
+  ) {
     throw new McpEventError(-32_602, "Invalid webhook delivery.");
   }
   // Only the deployed Workers enforce public routing at connection time.
   let receive: Receiver;
-  if (
-    serverEnv.QUIETER_DEPLOYMENT_ENV === "production" &&
-    globalThis.navigator?.userAgent === "Cloudflare-Workers"
-  ) {
+  if (hasPublicWebhookTransport()) {
     receive = fetch;
   } else if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local" && fixture) {
     receive = fixture;

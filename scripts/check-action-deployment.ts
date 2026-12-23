@@ -11,7 +11,10 @@ import {
 import { z } from "zod";
 
 import { GMAIL_PROCESSING_REGION } from "../infra/gmail-processing-region.ts";
-import { WEB_RELEASE_SLOTS } from "../infra/web-release-scope.ts";
+import {
+  STAGING_WEB_RELEASE_SLOTS,
+  WEB_RELEASE_SLOTS,
+} from "../infra/web-release-scope.ts";
 
 const targetsSchema = z.object({
   actionDeploymentTargets: z.object({
@@ -305,6 +308,7 @@ export const checkActionDeployment = async (input: {
 
 export const securePrivateReleaseWorkers = async (input: {
   account: string;
+  staging?: boolean;
   outputsFile: string;
   token: string;
 }) => {
@@ -313,21 +317,33 @@ export const securePrivateReleaseWorkers = async (input: {
     mailApiWorker,
     mailDispatchWorker,
     publicSiteWorker,
-  } = targetsSchema.parse(
-    JSON.parse(await readFile(input.outputsFile, "utf-8"))
-  );
+  } = targetsSchema
+    .extend({
+      stage: z.literal(input.staging === true ? "staging" : "production"),
+    })
+    .parse(JSON.parse(await readFile(input.outputsFile, "utf-8")));
   const api = createWorkersApi(input);
+  const releases = (
+    input.staging === true ? STAGING_WEB_RELEASE_SLOTS : WEB_RELEASE_SLOTS
+  ).map(({ serviceName }) => serviceName);
+  const privateWorkers = [
+    ...releases,
+    targets.workers.gmailProcessing,
+    ...[
+      mailApiWorker,
+      mailDispatchWorker,
+      publicSiteWorker,
+      targets.workers.mcp,
+    ].filter((worker) => worker !== undefined),
+  ];
+  if (
+    input.staging === true &&
+    privateWorkers.some((name) => !name.startsWith("quieter-staging-"))
+  ) {
+    throw new Error("Unexpected Worker in staging outputs.");
+  }
   await Promise.all(
-    [
-      ...WEB_RELEASE_SLOTS.map(({ serviceName }) => serviceName),
-      targets.workers.gmailProcessing,
-      ...[
-        mailApiWorker,
-        mailDispatchWorker,
-        publicSiteWorker,
-        targets.workers.mcp,
-      ].filter((worker) => worker !== undefined),
-    ].map(async (serviceName) => {
+    privateWorkers.map(async (serviceName) => {
       const route = `scripts/${serviceName}/subdomain`;
       const subdomain = subdomainSchema.parse(await api(route));
       if (subdomain.enabled || subdomain.previews_enabled) {
@@ -369,10 +385,11 @@ export const securePrivateReleaseWorkers = async (input: {
 if (import.meta.main) {
   const env = createDeploymentVerificationEnv();
   const [mode, outputsFile, evidenceFile] = process.argv.slice(2);
-  if (mode === "secure-private-releases") {
+  if (mode === "secure-private-releases" || mode === "secure-private-staging") {
     await securePrivateReleaseWorkers({
       account: env.CLOUDFLARE_DEFAULT_ACCOUNT_ID,
       outputsFile: outputsFile ?? ".sst/outputs.json",
+      staging: mode === "secure-private-staging",
       token: env.CLOUDFLARE_API_TOKEN,
     });
   } else if (mode === "verify") {
@@ -386,7 +403,7 @@ if (import.meta.main) {
     });
   } else {
     throw new Error(
-      "Usage: check-action-deployment.ts secure-private-releases|verify [outputs-file] [evidence-file]"
+      "Usage: check-action-deployment.ts secure-private-releases|secure-private-staging|verify [outputs-file] [evidence-file]"
     );
   }
 }
