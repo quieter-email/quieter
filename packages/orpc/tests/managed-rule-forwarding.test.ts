@@ -1,3 +1,5 @@
+import { ORPCError } from "@orpc/server";
+import { reportError } from "@quieter/observability";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { appendManagedMailboxContentChange } from "../src/managed-mail/changes";
@@ -84,6 +86,11 @@ vi.mock(import("../src/managed-mail/messages/raw-object"), () => ({
   readRawMailObject: fixtures.raw,
 }));
 
+vi.mock(import("@quieter/observability"), async (load) => ({
+  ...(await load()),
+  reportError: vi.fn<typeof reportError>(),
+}));
+
 const snapshot = managedRuleSnapshotSchema.parse({
   actions: [
     {
@@ -104,6 +111,7 @@ const snapshot = managedRuleSnapshotSchema.parse({
 
 describe("automatic rule forwarding", () => {
   beforeEach(() => {
+    vi.mocked(reportError).mockClear();
     fixtures.send.mockReset();
     fixtures.raw.mockReset();
     Object.assign(fixtures.message, {
@@ -126,6 +134,36 @@ describe("automatic rule forwarding", () => {
     fixtures.tables.set("managedMailRuleApplication", []);
     fixtures.tables.set("managedMailAttachment", []);
     fixtures.tables.set("managedMailMessageLabel", []);
+  });
+
+  test("reports a denied forward once without copying the provider message", async () => {
+    fixtures.send.mockRejectedValueOnce(
+      new ORPCError("FORBIDDEN", { message: "private@example.test" })
+    );
+    await expect(
+      applyManagedRulesToMessage({
+        mailboxId: "managed-mailbox",
+        messageId: "incoming-message",
+        snapshot,
+      })
+    ).resolves.toMatchObject({ error: "private@example.test", matched: true });
+    expect(reportError).toHaveBeenCalledExactlyOnceWith(
+      new Error("managed-mail:apply-actions"),
+      { operation: "managed-mail:apply-actions", status: 403 }
+    );
+  });
+
+  test("reports a skipped loop without sending", async () => {
+    Object.assign(fixtures.message, {
+      headers: [{ name: "X-Quieter-Rule-Forwarded", value: "prior" }],
+    });
+    await applyManagedRulesToMessage({
+      mailboxId: "managed-mailbox",
+      messageId: "incoming-message",
+      snapshot,
+    });
+    expect(fixtures.send).not.toHaveBeenCalled();
+    expect(reportError).toHaveBeenCalledOnce();
   });
 
   test("forwards encoded literal HTML fields and completes the following filter action", async () => {

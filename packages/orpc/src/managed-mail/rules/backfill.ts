@@ -5,7 +5,6 @@ import {
   managedMailMessage,
   managedMailRuleBackfill,
 } from "@quieter/database/schema";
-import { reportError } from "@quieter/observability";
 import {
   and,
   asc,
@@ -19,6 +18,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { reportMailFailure } from "../../mail-failure";
 import { applyManagedRulesToMessage } from "./evaluator";
 import { managedRuleSnapshotSchema } from "./snapshot";
 
@@ -71,6 +71,7 @@ export const processManagedRuleBackfills = async () => {
       eq(managedMailRuleBackfill.status, "running")
     );
     let current = claimed;
+    let ruleError: Error | undefined;
     try {
       const definition = managedRuleSnapshotSchema.safeParse(
         current.definition
@@ -146,7 +147,8 @@ export const processManagedRuleBackfills = async () => {
           snapshot: definition,
         });
         if (result.error !== null) {
-          throw new Error(result.error);
+          ruleError = new Error(result.error);
+          throw ruleError;
         }
         const [updated] = await db
           .update(managedMailRuleBackfill)
@@ -166,7 +168,9 @@ export const processManagedRuleBackfills = async () => {
         current = updated;
       }
     } catch (error) {
-      reportError(error, { operation: "managed-mail:rule-backfill" });
+      if (ruleError === undefined || error !== ruleError) {
+        reportMailFailure(error, "managed-mail:rule-backfill");
+      }
       await db
         .update(managedMailRuleBackfill)
         .set({
