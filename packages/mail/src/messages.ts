@@ -187,6 +187,7 @@ export type MessageAttachment = {
   attachmentId: string;
   fileName: string;
   mimeType: string;
+  partId?: string;
   size: number;
 };
 

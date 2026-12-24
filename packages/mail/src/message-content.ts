@@ -458,6 +458,7 @@ export const extractMessageAttachments = (
       attachmentId,
       fileName,
       mimeType: normalizeMimeType(part.mimeType) || "application/octet-stream",
+      partId: part.partId,
       size: part.body?.size ?? 0,
     });
   }

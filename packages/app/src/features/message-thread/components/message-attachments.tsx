@@ -20,6 +20,7 @@ import {
   clearMessageAttachmentDrag,
   formatAttachmentSize,
   describeMailAttachments,
+  getAttachmentThumbnailKey,
   loadMessageAttachment,
   startMessageAttachmentDrag,
 } from "@quieter/app/lib/mail/attachments";
@@ -445,18 +446,17 @@ export const MessageAttachments = ({
       )}
     >
       {describeMailAttachments(attachments).map(
-        ({ attachment, invitation, title }) => (
-          <AttachmentCard
-            key={JSON.stringify([
-              mailboxId,
-              attachment.messageId,
-              attachment.attachmentId,
-            ])}
-            attachment={{ ...attachment, mailboxId }}
-            focused={focused}
-            invitationTitle={invitation ? title : undefined}
-          />
-        )
+        ({ attachment, invitation, title }) => {
+          const file = { ...attachment, mailboxId };
+          return (
+            <AttachmentCard
+              key={JSON.stringify(getAttachmentThumbnailKey(file))}
+              attachment={file}
+              focused={focused}
+              invitationTitle={invitation ? title : undefined}
+            />
+          );
+        }
       )}
     </section>
   );
