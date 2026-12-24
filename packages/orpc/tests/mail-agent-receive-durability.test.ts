@@ -1,4 +1,5 @@
 import type { managedMailMessage } from "@quieter/database/schema";
+import { reportError } from "@quieter/observability";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { captureManagedMessageMemory } from "../src/ai-memory-capture";
@@ -7,23 +8,22 @@ import type {
   ensureMailImportanceWork,
   processPendingMailImportance,
 } from "../src/mail-importance";
+import { enqueueMailWebhooks } from "../src/mail-webhooks/enqueue";
 import type { publishMailboxChange } from "../src/mailbox-changes";
-import type {
+import {
   getManagedAutomationOwner,
-  loadManagedAutomationMessage,
   processManagedMailAutomation,
 } from "../src/managed-mail/automation";
+import type { loadManagedAutomationMessage } from "../src/managed-mail/automation";
 import type { appendManagedMailboxContentChange } from "../src/managed-mail/changes";
 import type { inheritManagedThreadLabels } from "../src/managed-mail/labels/repository";
 import { getManagedDeliveredTo } from "../src/managed-mail/messages/delivery-address";
 import { recordInboundManagedMessage } from "../src/managed-mail/messages/ingestion";
-import type { applyManagedRulesToMessage } from "../src/managed-mail/rules/evaluator";
-import type { observeReminderMail } from "../src/reminders/service";
+import { applyManagedRulesToMessage } from "../src/managed-mail/rules/evaluator";
+import { observeReminderMail } from "../src/reminders/service";
 import type { handleSnoozeInbound } from "../src/snooze/service";
-import type {
-  processMailVerificationCode,
-  reportPendingMailboxVerificationCodeUsage,
-} from "../src/verification-codes";
+import { processMailVerificationCode } from "../src/verification-codes";
+import type { reportPendingMailboxVerificationCodeUsage } from "../src/verification-codes";
 
 type IncomingRecord = Pick<
   typeof managedMailMessage.$inferSelect,
@@ -110,6 +110,9 @@ vi.mock("@quieter/database/client", async () => {
   };
 });
 
+vi.mock(import("../src/mail-webhooks/enqueue"), () => ({
+  enqueueMailWebhooks: vi.fn<typeof enqueueMailWebhooks>().mockResolvedValue(),
+}));
 vi.mock(import("../src/mail-agent/inbox"), () => ({
   enqueueMailAgentMessage: fixtures.enqueue,
 }));
@@ -150,6 +153,11 @@ vi.mock(import("../src/managed-mail/rules/evaluator"), () => ({
   applyManagedRulesToMessage: vi
     .fn<typeof applyManagedRulesToMessage>()
     .mockResolvedValue({ error: null, matched: false }),
+}));
+
+vi.mock(import("@quieter/observability"), async (load) => ({
+  ...(await load()),
+  reportError: vi.fn<typeof reportError>(),
 }));
 
 const arrival = new Date("2026-10-22T12:00:00Z");
@@ -277,19 +285,117 @@ describe("durable managed mail action receive", () => {
     );
   });
 
-  test("retries a failed Snooze observer against the existing canonical message", async () => {
-    fixtures.snooze.mockRejectedValueOnce(new Error("Snooze unavailable"));
-
+  test("retries webhook enqueueing against the stored message before acknowledging receipt", async () => {
+    const webhooks = vi.mocked(enqueueMailWebhooks).mockClear();
+    webhooks.mockRejectedValueOnce(
+      new Error("Webhook transaction unavailable")
+    );
     await expect(recordInboundManagedMessage(input)).rejects.toThrow(
-      "Snooze unavailable"
+      "Webhook transaction unavailable"
+    );
+    expect(fixtures.messages).toHaveLength(1);
+    await expect(
+      recordInboundManagedMessage({
+        ...input,
+        receivedAt: new Date(arrival.getTime() + 1000),
+      })
+    ).resolves.toContain("mailbox");
+    expect(fixtures.messages).toHaveLength(1);
+    expect(webhooks).toHaveBeenCalledTimes(2);
+    expect(webhooks.mock.calls[1]?.[1]).toMatchObject({
+      messageId: fixtures.messages[0]?.id,
+      receivedAt: arrival,
+    });
+  });
+
+  test("retries rule loading before enqueueing webhooks for the original message", async () => {
+    const webhooks = vi.mocked(enqueueMailWebhooks).mockClear();
+    const failure = new Error("Rule lookup unavailable");
+    vi.mocked(applyManagedRulesToMessage).mockRejectedValueOnce(failure);
+    await expect(recordInboundManagedMessage(input)).rejects.toBe(failure);
+    expect(webhooks).not.toHaveBeenCalled();
+    expect(fixtures.messages).toHaveLength(1);
+
+    await expect(
+      recordInboundManagedMessage({
+        ...input,
+        receivedAt: new Date(arrival.getTime() + 1000),
+      })
+    ).resolves.toContain("mailbox");
+    expect(fixtures.messages).toHaveLength(1);
+    expect(webhooks).toHaveBeenCalledOnce();
+    expect(webhooks.mock.calls[0]?.[1]).toMatchObject({
+      messageId: fixtures.messages[0]?.id,
+      receivedAt: arrival,
+    });
+  });
+
+  test("does not retry the receipt for a rule action needing attention", async () => {
+    const webhooks = vi.mocked(enqueueMailWebhooks).mockClear();
+    vi.mocked(applyManagedRulesToMessage).mockResolvedValueOnce({
+      error: "Forward denied",
+      matched: true,
+    });
+    await expect(recordInboundManagedMessage(input)).resolves.toContain(
+      "mailbox"
+    );
+    expect(webhooks).not.toHaveBeenCalled();
+  });
+
+  test.each(["owner lookup", "verification insert", "auto-label admission"])(
+    "retries a failed %s against the stored message",
+    async (stage) => {
+      const failure = new Error(stage);
+      const owner = { organizationId: "organization", userId: "owner" };
+      const lookup = vi.mocked(getManagedAutomationOwner);
+      const verify = vi.mocked(processMailVerificationCode).mockClear();
+      if (stage === "owner lookup") {
+        lookup.mockRejectedValueOnce(failure);
+      } else if (stage === "verification insert") {
+        lookup.mockResolvedValueOnce(owner);
+        verify.mockRejectedValueOnce(failure);
+      } else {
+        vi.mocked(processManagedMailAutomation).mockRejectedValueOnce(failure);
+      }
+      await expect(recordInboundManagedMessage(input)).rejects.toBe(failure);
+      expect(fixtures.messages).toHaveLength(1);
+      lookup.mockResolvedValueOnce(owner);
+      verify.mockResolvedValueOnce({
+        reason: "in_progress",
+        retryAt: arrival,
+        status: "retry",
+      });
+      await expect(recordInboundManagedMessage(input)).resolves.toContain(
+        "mailbox"
+      );
+      expect(fixtures.messages).toHaveLength(1);
+      expect(verify).toHaveBeenLastCalledWith(
+        expect.objectContaining({ messageId: fixtures.messages[0]?.id })
+      );
+    }
+  );
+
+  test("reports every observer failure without rejecting stored mail", async () => {
+    vi.mocked(reportError).mockClear();
+    fixtures.snooze.mockRejectedValueOnce(new Error("sender@example.test"));
+    fixtures.memory.mockRejectedValueOnce(new Error("private body"));
+    vi.mocked(observeReminderMail).mockRejectedValueOnce(
+      new Error("private subject")
     );
     await expect(recordInboundManagedMessage(input)).resolves.toContain(
       "mailbox"
     );
-
     expect(fixtures.messages).toHaveLength(1);
-    expect(fixtures.snooze).toHaveBeenLastCalledWith(
-      expect.objectContaining({ messageId: fixtures.messages[0]?.id })
-    );
+    expect(
+      vi
+        .mocked(reportError)
+        .mock.calls.map(([error]) =>
+          error instanceof Error ? error.message : null
+        )
+    ).toStrictEqual([
+      "managed-ingestion-snooze",
+      "managed-ingestion-reminders",
+      "managed-ingestion-memory",
+    ]);
   });
 });

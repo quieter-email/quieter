@@ -28,10 +28,10 @@ import type { ManagedMailboxRuleAction } from "@quieter/mail/mailbox-organizatio
 import { parseRawMailAttachments } from "@quieter/mail/raw-message";
 import { structuredMailSearchSchema } from "@quieter/mail/search";
 import { MAIL_SNOOZE_LIVE_STATUSES } from "@quieter/mail/snooze";
-import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { reportMailFailure } from "../../mail-failure";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getMailboxSenderDomain } from "../../mailbox/sender";
 import { appendManagedMailboxContentChange } from "../changes";
@@ -414,6 +414,7 @@ const advanceRuleRun = async (
             (header) => header.name.toLowerCase() === "x-quieter-rule-forwarded"
           )
         ) {
+          reportMailFailure(null, "managed-mail:forward-loop-skipped");
           results.push({
             kind: action.kind,
             message:
@@ -641,6 +642,12 @@ export const applyManagedRulesToMessage = async (input: {
         error instanceof ORPCError && error.status < 500
           ? error.message
           : "Rule execution failed. Review any changes already applied before retrying.";
+      reportMailFailure(
+        error,
+        run?.matched === true
+          ? "managed-mail:apply-actions"
+          : "managed-mail:apply-rules"
+      );
       if (run !== undefined) {
         await db
           .update(managedMailRuleRun)
@@ -651,12 +658,6 @@ export const applyManagedRulesToMessage = async (input: {
               isNull(managedMailRuleRun.completedAt)
             )
           );
-      }
-      if (
-        !(error instanceof ORPCError) ||
-        error.code === "INTERNAL_SERVER_ERROR"
-      ) {
-        reportError(error, { operation: "managed-mail:apply-rules" });
       }
       firstError ??= message;
     }

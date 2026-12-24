@@ -267,17 +267,26 @@ const processNotification = async (notification: SnsNotification) => {
 
 export const handler = async (event: SnsEvent) => {
   configureMailDatabaseSecrets();
-  const { reportAwsError } = await import("./sentry");
-  await withRequestDatabaseClient(async () => {
-    await Promise.all(
-      event.Records.map(async (record) => {
-        try {
+  const { flushAwsErrors, reportAwsError } = await import("./sentry");
+  try {
+    await withRequestDatabaseClient(async () => {
+      const results = await Promise.allSettled(
+        event.Records.map(async (record) => {
           await processNotification(record.Sns);
-        } catch (error) {
-          await reportAwsError(error, "MailOutboundFeedbackProcessor");
-          throw error;
-        }
-      })
-    );
-  });
+        })
+      );
+      const failures = results.filter((result) => result.status === "rejected");
+      for (const failure of failures.slice(1)) {
+        reportAwsError(failure.reason, "MailOutboundFeedbackProcessor");
+      }
+      if (failures[0] !== undefined) {
+        throw failures[0].reason;
+      }
+    });
+  } catch (error) {
+    reportAwsError(error, "MailOutboundFeedbackProcessor");
+    throw error;
+  } finally {
+    await flushAwsErrors();
+  }
 };

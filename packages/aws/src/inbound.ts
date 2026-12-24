@@ -57,7 +57,7 @@ export const handler = async (
   event: LambdaFunctionUrlEvent
 ): Promise<LambdaFunctionUrlResponse> => {
   configureMailProcessingSecrets();
-  const { reportAwsError } = await import("./sentry");
+  const { flushAwsErrors, reportAwsError } = await import("./sentry");
   try {
     const receivedAt = new Date();
     const method = event.requestContext?.http?.method?.toUpperCase();
@@ -174,7 +174,7 @@ export const handler = async (
       );
     });
   } catch (error) {
-    await reportAwsError(error, "MailIngress");
+    reportAwsError(error, "MailIngress");
 
     return toJson(
       {
@@ -182,5 +182,7 @@ export const handler = async (
       },
       500
     );
+  } finally {
+    await flushAwsErrors();
   }
 };

@@ -174,10 +174,10 @@ export const handler = async (event: ReceiptEvent) => {
           );
         });
       } catch (error) {
-        await reportAwsError(error, "MailReceiptProcessorRecord");
         if (!("body" in record)) {
           throw error;
         }
+        reportAwsError(error, "MailReceiptProcessorRecord");
         batchItemFailures.push({ itemIdentifier: record.messageId });
       }
     }

@@ -1,15 +1,22 @@
+import type * as Ses from "@aws-sdk/client-sesv2";
+import { SESv2ServiceException } from "@aws-sdk/client-sesv2";
 import { ORPCError } from "@orpc/server";
+import { reportError } from "@quieter/observability";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { sendPreparedMail } from "../src/mail-send";
 
 const fixtures = vi.hoisted(() => ({
+  claim: vi.fn<() => Promise<unknown>>(),
   deleteCleanup: vi.fn<() => Promise<void>>(),
   deleteObject: vi.fn<() => Promise<void>>(),
+  read: vi.fn<() => Promise<Uint8Array>>(),
   reserve: vi.fn<() => Promise<unknown>>(),
   storeObject:
     vi.fn<() => Promise<{ bucket: string; key: string; provider: "r2" }>>(),
+  submit: vi.fn<() => Promise<unknown>>(),
   tracked: false,
+  update: vi.fn<() => Promise<void>>(),
 }));
 
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- The fixture implements only the send lookup and cleanup-reference query.
@@ -24,6 +31,8 @@ vi.mock("@quieter/database/client", () => ({
         }),
       }),
     }),
+    transaction: fixtures.claim,
+    update: () => ({ set: () => ({ where: fixtures.update }) }),
   },
 }));
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- The fixture controls billing admission outcomes.
@@ -37,13 +46,11 @@ vi.mock("../src/managed-mail/messages/raw-object-lifecycle", () => ({
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- The fixture observes deletion without remote object I/O.
 vi.mock("../src/managed-mail/messages/raw-object", () => ({
   deleteRawMailObject: fixtures.deleteObject,
-  readRawMailObject: vi.fn<() => Promise<Uint8Array>>(),
+  readRawMailObject: fixtures.read,
 }));
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- Sender policy is outside the storage-ownership behavior under test.
-vi.mock("../src/organization-mail-policy", () => ({
-  OrganizationMailSendError: class OrganizationMailSendError extends Error {
-    override name = "OrganizationMailSendError";
-  },
+vi.mock("../src/organization-mail-policy", async (load) => ({
+  ...(await load<Record<string, unknown>>()),
   assertOrganizationOwnsVerifiedSenderDomain: vi.fn<() => Promise<void>>(),
 }));
 vi.mock(import("../src/organization-mail-delivery"), () => ({
@@ -52,6 +59,18 @@ vi.mock(import("../src/organization-mail-delivery"), () => ({
 }));
 vi.mock(import("@quieter/observability"), () => ({
   reportError: vi.fn<() => void>(),
+}));
+
+vi.mock(import("@quieter/env/server"), async (load) => {
+  const { serverEnv } = await load();
+  return { serverEnv: { ...serverEnv, AWS_REGION: "eu-central-1" } };
+});
+// oxlint-disable-next-line vitest/prefer-import-in-mock -- Only the transport method is exercised.
+vi.mock("@aws-sdk/client-sesv2", async (load) => ({
+  ...(await load<typeof Ses>()),
+  SESv2Client: class {
+    send = fixtures.submit;
+  },
 }));
 
 const input: Parameters<typeof sendPreparedMail>[0] = {
@@ -100,12 +119,38 @@ describe("mail send raw object ownership", () => {
       code: "FORBIDDEN",
     });
 
+    expect(reportError).toHaveBeenCalledExactlyOnceWith(
+      new Error("mail:send"),
+      { operation: "mail:send", status: 403 }
+    );
     expect(fixtures.deleteObject).toHaveBeenCalledExactlyOnceWith({
       bucket: "raw-mail",
       key: "messages/send-1.eml",
       provider: "r2",
     });
     expect(fixtures.deleteCleanup).toHaveBeenCalledOnce();
+  });
+
+  test("reports an SES rejection once without including the raw error", async () => {
+    fixtures.reserve.mockResolvedValueOnce({ ...input, status: "prepared" });
+    fixtures.read.mockResolvedValueOnce(Buffer.from(input.raw));
+    fixtures.claim.mockResolvedValueOnce({ ...input, status: "submitting" });
+    fixtures.submit.mockRejectedValueOnce(
+      new SESv2ServiceException({
+        $fault: "client",
+        $metadata: { httpStatusCode: 403 },
+        message: "sender@example.test",
+        name: "AccessDeniedException",
+      })
+    );
+    await expect(sendPreparedMail(input)).rejects.toMatchObject({
+      code: "BAD_GATEWAY",
+    });
+    expect(reportError).toHaveBeenCalledExactlyOnceWith(
+      new Error("mail:ses-rejected"),
+      { operation: "mail:ses-rejected", status: 403 }
+    );
+    expect(fixtures.update).toHaveBeenCalledOnce();
   });
 
   test("keeps the object after a valid reservation", async () => {
