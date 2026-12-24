@@ -14,18 +14,18 @@ vi.hoisted(() => {
 const mocks = vi.hoisted(() => ({
   recordOrganizationMailFeedback:
     vi.fn<(feedback: OrganizationMailFeedback) => Promise<void>>(),
-  reportAwsError: vi.fn<(error: unknown, operation: string) => Promise<void>>(),
+  reportAwsError: vi.fn<(error: unknown, operation: string) => void>(),
 }));
 
 vi.mock(import("@quieter/orpc/organization-mail-delivery"), () => ({
   recordOrganizationMailFeedback: mocks.recordOrganizationMailFeedback,
 }));
 vi.mock(import("../src/sentry"), () => ({
+  flushAwsErrors: vi.fn<() => Promise<void>>(),
   reportAwsError: mocks.reportAwsError,
 }));
 
 mocks.recordOrganizationMailFeedback.mockResolvedValue();
-mocks.reportAwsError.mockResolvedValue();
 
 const topicArn = "arn:aws:sns:eu-central-1:123456789012:feedback";
 
@@ -125,7 +125,6 @@ describe(handler, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.recordOrganizationMailFeedback.mockResolvedValue();
-    mocks.reportAwsError.mockResolvedValue();
   });
 
   test("reports persistence failures to Sentry and rethrows unchanged", async () => {

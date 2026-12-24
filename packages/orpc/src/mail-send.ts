@@ -29,11 +29,11 @@ import {
   isMailRegionAllowed,
   STAGING_RECIPIENT_ERROR,
 } from "@quieter/mail/staging-recipients";
-import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, lt } from "drizzle-orm";
 
 import { captureManagedMessageMemory } from "./ai-memory-capture";
 import { resolveLocalMailTransport } from "./local-managed-mail";
+import { reportMailFailure } from "./mail-failure";
 import { publishMailboxChange } from "./mailbox-changes";
 import { appendManagedMailboxContentChange } from "./managed-mail/changes";
 import { recordOutboundManagedMessageForSender } from "./managed-mail/messages/outbound";
@@ -242,7 +242,7 @@ const finishMailSend = async (
   try {
     await completeMailSend(operation);
   } catch (error) {
-    reportError(error, { operation: "mail:complete-send" });
+    reportMailFailure(error, "mail:complete-send");
   }
   return {
     ...operation.response,
@@ -284,7 +284,7 @@ export const replayAgentMailSend = async (input: {
   return { id, idempotent, messageId, threadId };
 };
 
-export const sendPreparedMail = async (input: {
+type PreparedMailInput = {
   agentSecretVersion?: string;
   authorizeSender?: (
     address: string,
@@ -297,7 +297,11 @@ export const sendPreparedMail = async (input: {
   raw: string;
   requestHash: string;
   snapshot: MailSendSnapshot;
-}): Promise<SendMessageResult & { id: string; threadId: string }> => {
+};
+
+const submitPreparedMail = async (
+  input: PreparedMailInput
+): Promise<SendMessageResult & { id: string; threadId: string }> => {
   let operation = await findMailSend(input);
   const retryContentChanged =
     (operation?.status === "rejected" || operation?.status === "prepared") &&
@@ -442,7 +446,7 @@ export const sendPreparedMail = async (input: {
               );
           }
         } catch (cleanupError) {
-          reportError(cleanupError, { operation: "mail:discard-unreserved" });
+          reportMailFailure(cleanupError, "mail:discard-unreserved");
         }
       }
       throw error;
@@ -637,6 +641,17 @@ export const sendPreparedMail = async (input: {
           : undefined;
       const rejected =
         status !== undefined && status >= 400 && status < 500 && status !== 408;
+      const failure = new ORPCError(rejected ? "BAD_GATEWAY" : "CONFLICT", {
+        data: rejected ? { sendRejected: true } : { deliveryUncertain: true },
+        message: rejected
+          ? "The message could not be sent. Try again."
+          : UNCERTAIN_DELIVERY_MESSAGE,
+      });
+      reportMailFailure(
+        failure,
+        rejected ? "mail:ses-rejected" : "mail:ses-unknown",
+        status
+      );
       await db
         .update(organizationMailSendIdempotency)
         .set({
@@ -652,13 +667,7 @@ export const sendPreparedMail = async (input: {
             eq(organizationMailSendIdempotency.status, "submitting")
           )
         );
-      reportError(error, { operation: "mail:send" });
-      throw new ORPCError(rejected ? "BAD_GATEWAY" : "CONFLICT", {
-        data: rejected ? { sendRejected: true } : { deliveryUncertain: true },
-        message: rejected
-          ? "The message could not be sent. Try again."
-          : UNCERTAIN_DELIVERY_MESSAGE,
-      });
+      throw failure;
     }
     if (messageId === undefined || messageId === "") {
       await db
@@ -693,12 +702,13 @@ export const sendPreparedMail = async (input: {
         )
       )
       .returning()
-      .catch((error: unknown) => {
-        reportError(error, { operation: "mail:persist-acceptance" });
-        throw new ORPCError("CONFLICT", {
+      .catch(() => {
+        const failure = new ORPCError("CONFLICT", {
           data: { deliveryUncertain: true },
           message: UNCERTAIN_DELIVERY_MESSAGE,
         });
+        reportMailFailure(failure, "mail:persist-acceptance");
+        throw failure;
       });
     const [current] =
       accepted === undefined
@@ -729,11 +739,20 @@ export const sendPreparedMail = async (input: {
         sender: fromAddress,
         sourceEventId: `${messageId}:delivered`,
       }).catch((error: unknown) => {
-        reportError(error, { operation: "mail:local-feedback" });
+        reportMailFailure(error, "mail:local-feedback");
       });
     }
   }
   return await finishMailSend(operation, acceptedThisRequest);
+};
+
+export const sendPreparedMail = async (input: PreparedMailInput) => {
+  try {
+    return await submitPreparedMail(input);
+  } catch (error) {
+    reportMailFailure(error, "mail:send");
+    throw error;
+  }
 };
 
 export const recoverMailSends = async () => {
@@ -781,7 +800,7 @@ export const recoverMailSends = async () => {
   );
   for (const result of results) {
     if (result.status === "rejected") {
-      reportError(result.reason, { operation: "mail:recover-send" });
+      reportMailFailure(result.reason, "mail:recover-send");
     }
   }
   await retryIdempotentDatabaseQuery(

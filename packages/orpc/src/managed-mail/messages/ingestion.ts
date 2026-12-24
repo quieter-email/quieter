@@ -19,7 +19,6 @@ import {
 import { getReplyReferenceIds } from "@quieter/mail/message-id";
 import { parseRawMailMessage } from "@quieter/mail/raw-message";
 import type { ParsedRawMailMessage } from "@quieter/mail/raw-message";
-import { reportError } from "@quieter/observability";
 import {
   and,
   eq,
@@ -37,6 +36,7 @@ import { activeInbox } from "../../agent-inboxes/access";
 import { enqueueAgentWebhook } from "../../agent-inboxes/enqueue";
 import { captureManagedMessageMemory } from "../../ai-memory-capture";
 import { enqueueMailAgentMessage } from "../../mail-agent/inbox";
+import { reportMailFailure } from "../../mail-failure";
 import {
   ensureMailImportanceWork,
   processPendingMailImportance,
@@ -165,11 +165,20 @@ const runPostIngestionProcessing = async (input: {
       messageId: input.messageId,
     }),
   ]);
-  const failed = [...rules, ...results].find(
-    (result) => result.status === "rejected"
-  );
-  if (failed) {
-    throw failed.reason;
+  const operations = [
+    "rules",
+    "webhooks",
+    "verification-code",
+    "importance",
+    "automation",
+  ];
+  for (const [index, result] of [...rules, ...results].entries()) {
+    if (result.status === "rejected") {
+      reportMailFailure(
+        result.reason,
+        `managed-ingestion-${operations[index]}`
+      );
+    }
   }
 };
 
@@ -253,10 +262,10 @@ const finishIngestion = async (input: {
     observeReminderMail(input),
   ]);
   if (snooze.status === "rejected") {
-    reportError(snooze.reason, { operation: "managed-ingestion-snooze" });
+    reportMailFailure(snooze.reason, "managed-ingestion-snooze");
   }
   if (reminders.status === "rejected") {
-    reportError(reminders.reason, { operation: "managed-ingestion-reminders" });
+    reportMailFailure(reminders.reason, "managed-ingestion-reminders");
   }
   const [enqueue, processing] = await Promise.allSettled([
     runReceiveStage({
@@ -273,9 +282,7 @@ const finishIngestion = async (input: {
     runPostIngestionProcessing(input),
   ]);
   if (processing.status === "rejected") {
-    reportError(processing.reason, {
-      operation: "managed-ingestion-processing",
-    });
+    reportMailFailure(processing.reason, "managed-ingestion-processing");
   }
   if (enqueue.status === "rejected") {
     throw enqueue.reason;
@@ -287,17 +294,7 @@ const finishIngestion = async (input: {
       source: "received",
     });
   } catch (error) {
-    reportError(error, { operation: "managed-ingestion-memory" });
-    throw error;
-  }
-  if (reminders.status === "rejected") {
-    throw reminders.reason;
-  }
-  if (processing.status === "rejected") {
-    throw processing.reason;
-  }
-  if (snooze.status === "rejected") {
-    throw snooze.reason;
+    reportMailFailure(error, "managed-ingestion-memory");
   }
 };
 

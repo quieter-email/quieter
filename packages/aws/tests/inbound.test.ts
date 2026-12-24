@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   putRawMailObject: vi.fn<() => Promise<void>>(),
   recordInboundManagedMessage: vi.fn<() => Promise<string[]>>(),
   recordInboundOrganizationMailUsage: vi.fn<() => Promise<void>>(),
-  reportAwsError: vi.fn<() => Promise<void>>(),
+  reportAwsError: vi.fn<() => void>(),
 }));
 
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- The fixture supplies only the linked resources read by this handler.
@@ -50,6 +50,7 @@ vi.mock(import("../src/raw-mail-object"), () => ({
   putRawMailObject: mocks.putRawMailObject,
 }));
 vi.mock(import("../src/sentry"), () => ({
+  flushAwsErrors: vi.fn<() => Promise<void>>(),
   reportAwsError: mocks.reportAwsError,
 }));
 
@@ -75,7 +76,6 @@ describe(handler, () => {
     mocks.putRawMailObject.mockResolvedValue();
     mocks.recordInboundManagedMessage.mockResolvedValue(["mailbox-1"]);
     mocks.recordInboundOrganizationMailUsage.mockResolvedValue();
-    mocks.reportAwsError.mockResolvedValue();
   });
 
   afterEach(() => {

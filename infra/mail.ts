@@ -369,6 +369,16 @@ export const createMailResources = async (
     threshold: 30 * 60,
     treatMissingData: "notBreaching",
   });
+  const mailSendResources = staging
+    ? [
+        ...identityArns,
+        `arn:aws:ses:${region.region}:${callerIdentity.accountId}:configuration-set/${outboundConfigurationSetName}`,
+      ]
+    : ["*"];
+  const sendPermission = {
+    actions: ["ses:SendEmail", "ses:SendRawEmail"],
+    resources: mailSendResources,
+  };
   const mailProcessingEnvironment = {
     ...context.billingEnvironment,
     ...context.releaseEnvironment,
@@ -378,6 +388,7 @@ export const createMailResources = async (
     R2_ACCOUNT_ID: context.env.R2_ACCOUNT_ID ?? "",
     R2_BUCKET: context.env.R2_BUCKET ?? "",
     R2_ENDPOINT: context.env.R2_ENDPOINT ?? "",
+    SES_CONFIGURATION_SET_NAME: outboundConfigurationSetName,
   };
   const mailProcessingLinks = [
     mailBucket,
@@ -388,6 +399,7 @@ export const createMailResources = async (
       environment: mailProcessingEnvironment,
       handler: "packages/aws/src/receipt.handler",
       link: mailProcessingLinks,
+      permissions: [sendPermission],
       timeout: "60 seconds",
     },
     { batch: { partialResponses: true, size: 1 } }
@@ -401,20 +413,14 @@ export const createMailResources = async (
     environment: mailProcessingEnvironment,
     handler: "packages/aws/src/inbound.handler",
     link: [...mailProcessingLinks, mailIngressToken],
+    permissions: [sendPermission],
     timeout: "60 seconds",
     url: true,
   });
-  const mailSendResources = staging
-    ? [
-        ...identityArns,
-        `arn:aws:ses:${region.region}:${callerIdentity.accountId}:configuration-set/${outboundConfigurationSetName}`,
-      ]
-    : ["*"];
   const webAwsPermissions = new sst.Linkable("WebAwsPermissions", {
     include: [
       {
-        actions: ["ses:SendEmail", "ses:SendRawEmail"],
-        resources: mailSendResources,
+        ...sendPermission,
         type: "aws.permission",
       },
       {

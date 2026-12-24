@@ -1,4 +1,5 @@
 import type { managedMailMessage } from "@quieter/database/schema";
+import { reportError } from "@quieter/observability";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { captureManagedMessageMemory } from "../src/ai-memory-capture";
@@ -17,7 +18,7 @@ import type { appendManagedMailboxContentChange } from "../src/managed-mail/chan
 import type { inheritManagedThreadLabels } from "../src/managed-mail/labels/repository";
 import { getManagedDeliveredTo } from "../src/managed-mail/messages/delivery-address";
 import { recordInboundManagedMessage } from "../src/managed-mail/messages/ingestion";
-import type { applyManagedRulesToMessage } from "../src/managed-mail/rules/evaluator";
+import { applyManagedRulesToMessage } from "../src/managed-mail/rules/evaluator";
 import type { observeReminderMail } from "../src/reminders/service";
 import type { handleSnoozeInbound } from "../src/snooze/service";
 import type {
@@ -152,6 +153,11 @@ vi.mock(import("../src/managed-mail/rules/evaluator"), () => ({
     .mockResolvedValue({ error: null, matched: false }),
 }));
 
+vi.mock(import("@quieter/observability"), async (load) => ({
+  ...(await load()),
+  reportError: vi.fn<typeof reportError>(),
+}));
+
 const arrival = new Date("2026-10-22T12:00:00Z");
 const input = {
   providerMessageId: "delivery",
@@ -277,19 +283,27 @@ describe("durable managed mail action receive", () => {
     );
   });
 
-  test("retries a failed Snooze observer against the existing canonical message", async () => {
-    fixtures.snooze.mockRejectedValueOnce(new Error("Snooze unavailable"));
-
-    await expect(recordInboundManagedMessage(input)).rejects.toThrow(
-      "Snooze unavailable"
+  test("reports every observer failure without rejecting stored mail", async () => {
+    vi.mocked(reportError).mockClear();
+    fixtures.snooze.mockRejectedValueOnce(new Error("sender@example.test"));
+    fixtures.memory.mockRejectedValueOnce(new Error("private body"));
+    vi.mocked(applyManagedRulesToMessage).mockRejectedValueOnce(
+      new Error("private subject")
     );
     await expect(recordInboundManagedMessage(input)).resolves.toContain(
       "mailbox"
     );
-
     expect(fixtures.messages).toHaveLength(1);
-    expect(fixtures.snooze).toHaveBeenLastCalledWith(
-      expect.objectContaining({ messageId: fixtures.messages[0]?.id })
-    );
+    expect(
+      vi
+        .mocked(reportError)
+        .mock.calls.map(([error]) =>
+          error instanceof Error ? error.message : null
+        )
+    ).toStrictEqual([
+      "managed-ingestion-snooze",
+      "managed-ingestion-rules",
+      "managed-ingestion-memory",
+    ]);
   });
 });
