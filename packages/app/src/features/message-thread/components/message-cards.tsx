@@ -459,6 +459,7 @@ const ThreadMessageBody = ({
   bodyLoadState,
   expanded,
   mailboxId,
+  mailboxProvider,
   message,
   onRetry,
 }: {
@@ -466,6 +467,7 @@ const ThreadMessageBody = ({
   expanded: boolean;
   focused?: boolean;
   mailboxId: string;
+  mailboxProvider: MessageViewProps["mailboxProvider"];
   message: MessageListItem;
   onRetry?: () => void;
 }) => {
@@ -514,11 +516,10 @@ const ThreadMessageBody = ({
               />
               {message.attachments && message.attachments.length > 0 ? (
                 <MessageAttachments
-                  attachments={message.attachments.map((attachment) => ({
-                    ...attachment,
-                    messageId: message.id,
-                  }))}
+                  attachments={message.attachments}
                   mailboxId={mailboxId}
+                  mailboxProvider={mailboxProvider}
+                  messageId={message.id}
                   focused={focused}
                   className="mt-5"
                 />
@@ -641,6 +642,7 @@ const ThreadMessageCardItem = ({
           bodyLoadState={bodyLoadState}
           expanded={expanded}
           mailboxId={mailboxId}
+          mailboxProvider={mailboxProvider}
           message={message}
           onRetry={onRetry}
         />

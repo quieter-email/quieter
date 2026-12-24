@@ -55,6 +55,7 @@ import { MailSearchHighlight } from "../../message-list/components/mail-search-h
 export type ProofAttachment = MessageAttachment & {
   mailboxId: string;
   messageId: string;
+  uniquePdf?: Pick<MessageAttachment, "fileName" | "size">;
 };
 export const AttachmentProofContext = createContext<
   ((file: ProofAttachment) => void) | null

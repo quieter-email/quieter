@@ -78,7 +78,10 @@ const MAX_INLINE_ATTACHMENT_BATCH_SIZE = 128;
 const getMessageAttachmentKey = (
   mailboxId: string,
   messageId: string,
-  identity: string | { partId: string }
+  identity:
+    | string
+    | { partId: string }
+    | Pick<MessageAttachment, "fileName" | "size">
 ) => ["message-attachment", mailboxId, messageId, identity] as const;
 
 export const getAttachmentThumbnailKey = (
@@ -87,16 +90,18 @@ export const getAttachmentThumbnailKey = (
     messageId,
     attachmentId,
     partId,
+    uniquePdf,
   }: Pick<MessageAttachment, "attachmentId" | "partId"> & {
     mailboxId: string;
     messageId: string;
+    uniquePdf?: Pick<MessageAttachment, "fileName" | "size">;
   },
   page = 1
 ) => {
   const key = getMessageAttachmentKey(
     mailboxId,
     messageId,
-    partId ? { partId } : attachmentId
+    uniquePdf ?? (partId ? { partId } : attachmentId)
   );
   return [...key, "thumbnail", page] as const;
 };
