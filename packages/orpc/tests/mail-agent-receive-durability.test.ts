@@ -20,7 +20,7 @@ import type { inheritManagedThreadLabels } from "../src/managed-mail/labels/repo
 import { getManagedDeliveredTo } from "../src/managed-mail/messages/delivery-address";
 import { recordInboundManagedMessage } from "../src/managed-mail/messages/ingestion";
 import { applyManagedRulesToMessage } from "../src/managed-mail/rules/evaluator";
-import type { observeReminderMail } from "../src/reminders/service";
+import { observeReminderMail } from "../src/reminders/service";
 import type { handleSnoozeInbound } from "../src/snooze/service";
 import type {
   processMailVerificationCode,
@@ -310,11 +310,45 @@ describe("durable managed mail action receive", () => {
     });
   });
 
+  test("retries rule loading before enqueueing webhooks for the original message", async () => {
+    const webhooks = vi.mocked(enqueueMailWebhooks).mockClear();
+    const failure = new Error("Rule lookup unavailable");
+    vi.mocked(applyManagedRulesToMessage).mockRejectedValueOnce(failure);
+    await expect(recordInboundManagedMessage(input)).rejects.toBe(failure);
+    expect(webhooks).not.toHaveBeenCalled();
+    expect(fixtures.messages).toHaveLength(1);
+
+    await expect(
+      recordInboundManagedMessage({
+        ...input,
+        receivedAt: new Date(arrival.getTime() + 1000),
+      })
+    ).resolves.toContain("mailbox");
+    expect(fixtures.messages).toHaveLength(1);
+    expect(webhooks).toHaveBeenCalledOnce();
+    expect(webhooks.mock.calls[0]?.[1]).toMatchObject({
+      messageId: fixtures.messages[0]?.id,
+      receivedAt: arrival,
+    });
+  });
+
+  test("does not retry the receipt for a rule action needing attention", async () => {
+    const webhooks = vi.mocked(enqueueMailWebhooks).mockClear();
+    vi.mocked(applyManagedRulesToMessage).mockResolvedValueOnce({
+      error: "Forward denied",
+      matched: true,
+    });
+    await expect(recordInboundManagedMessage(input)).resolves.toContain(
+      "mailbox"
+    );
+    expect(webhooks).not.toHaveBeenCalled();
+  });
+
   test("reports every observer failure without rejecting stored mail", async () => {
     vi.mocked(reportError).mockClear();
     fixtures.snooze.mockRejectedValueOnce(new Error("sender@example.test"));
     fixtures.memory.mockRejectedValueOnce(new Error("private body"));
-    vi.mocked(applyManagedRulesToMessage).mockRejectedValueOnce(
+    vi.mocked(observeReminderMail).mockRejectedValueOnce(
       new Error("private subject")
     );
     await expect(recordInboundManagedMessage(input)).resolves.toContain(
@@ -329,7 +363,7 @@ describe("durable managed mail action receive", () => {
         )
     ).toStrictEqual([
       "managed-ingestion-snooze",
-      "managed-ingestion-rules",
+      "managed-ingestion-reminders",
       "managed-ingestion-memory",
     ]);
   });

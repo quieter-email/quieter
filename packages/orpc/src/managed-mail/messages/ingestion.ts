@@ -138,7 +138,7 @@ const runPostIngestionProcessing = async (input: {
   mailboxId: string;
   messageId: string;
 }) => {
-  const rules = await Promise.allSettled([
+  const [rules] = await Promise.allSettled([
     runReceiveStage({
       execute: async (identity) => {
         const result = await applyManagedRulesToMessage(identity);
@@ -152,8 +152,8 @@ const runPostIngestionProcessing = async (input: {
   ]);
   const [webhooks, ...results] = await Promise.allSettled([
     input.agentInboxId === undefined &&
-    rules[0].status === "fulfilled" &&
-    rules[0].value.status === "complete"
+    rules.status === "fulfilled" &&
+    rules.value.status === "complete"
       ? db.transaction(async (tx) => {
           await enqueueMailWebhooks(tx, input);
         })
@@ -165,14 +165,21 @@ const runPostIngestionProcessing = async (input: {
       messageId: input.messageId,
     }),
   ]);
-  const operations = ["rules", "verification-code", "importance", "automation"];
-  for (const [index, result] of [...rules, ...results].entries()) {
+  const operations = ["verification-code", "importance", "automation"];
+  for (const [index, result] of results.entries()) {
     if (result.status === "rejected") {
       reportMailFailure(
         result.reason,
         `managed-ingestion-${operations[index]}`
       );
     }
+  }
+  if (rules.status === "rejected") {
+    // Managed webhooks cannot be queued until the rule lookup succeeds.
+    if (input.agentInboxId === undefined) {
+      return rules;
+    }
+    reportMailFailure(rules.reason, "managed-ingestion-rules");
   }
   return webhooks;
 };
