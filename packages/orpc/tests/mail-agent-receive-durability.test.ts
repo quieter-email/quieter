@@ -10,11 +10,11 @@ import type {
 } from "../src/mail-importance";
 import { enqueueMailWebhooks } from "../src/mail-webhooks/enqueue";
 import type { publishMailboxChange } from "../src/mailbox-changes";
-import type {
+import {
   getManagedAutomationOwner,
-  loadManagedAutomationMessage,
   processManagedMailAutomation,
 } from "../src/managed-mail/automation";
+import type { loadManagedAutomationMessage } from "../src/managed-mail/automation";
 import type { appendManagedMailboxContentChange } from "../src/managed-mail/changes";
 import type { inheritManagedThreadLabels } from "../src/managed-mail/labels/repository";
 import { getManagedDeliveredTo } from "../src/managed-mail/messages/delivery-address";
@@ -22,10 +22,8 @@ import { recordInboundManagedMessage } from "../src/managed-mail/messages/ingest
 import { applyManagedRulesToMessage } from "../src/managed-mail/rules/evaluator";
 import { observeReminderMail } from "../src/reminders/service";
 import type { handleSnoozeInbound } from "../src/snooze/service";
-import type {
-  processMailVerificationCode,
-  reportPendingMailboxVerificationCodeUsage,
-} from "../src/verification-codes";
+import { processMailVerificationCode } from "../src/verification-codes";
+import type { reportPendingMailboxVerificationCodeUsage } from "../src/verification-codes";
 
 type IncomingRecord = Pick<
   typeof managedMailMessage.$inferSelect,
@@ -343,6 +341,39 @@ describe("durable managed mail action receive", () => {
     );
     expect(webhooks).not.toHaveBeenCalled();
   });
+
+  test.each(["owner lookup", "verification insert", "auto-label admission"])(
+    "retries a failed %s against the stored message",
+    async (stage) => {
+      const failure = new Error(stage);
+      const owner = { organizationId: "organization", userId: "owner" };
+      const lookup = vi.mocked(getManagedAutomationOwner);
+      const verify = vi.mocked(processMailVerificationCode).mockClear();
+      if (stage === "owner lookup") {
+        lookup.mockRejectedValueOnce(failure);
+      } else if (stage === "verification insert") {
+        lookup.mockResolvedValueOnce(owner);
+        verify.mockRejectedValueOnce(failure);
+      } else {
+        vi.mocked(processManagedMailAutomation).mockRejectedValueOnce(failure);
+      }
+      await expect(recordInboundManagedMessage(input)).rejects.toBe(failure);
+      expect(fixtures.messages).toHaveLength(1);
+      lookup.mockResolvedValueOnce(owner);
+      verify.mockResolvedValueOnce({
+        reason: "in_progress",
+        retryAt: arrival,
+        status: "retry",
+      });
+      await expect(recordInboundManagedMessage(input)).resolves.toContain(
+        "mailbox"
+      );
+      expect(fixtures.messages).toHaveLength(1);
+      expect(verify).toHaveBeenLastCalledWith(
+        expect.objectContaining({ messageId: fixtures.messages[0]?.id })
+      );
+    }
+  );
 
   test("reports every observer failure without rejecting stored mail", async () => {
     vi.mocked(reportError).mockClear();
