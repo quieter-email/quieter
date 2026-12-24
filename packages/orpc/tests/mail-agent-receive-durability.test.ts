@@ -8,6 +8,7 @@ import type {
   ensureMailImportanceWork,
   processPendingMailImportance,
 } from "../src/mail-importance";
+import { enqueueMailWebhooks } from "../src/mail-webhooks/enqueue";
 import type { publishMailboxChange } from "../src/mailbox-changes";
 import type {
   getManagedAutomationOwner,
@@ -111,6 +112,9 @@ vi.mock("@quieter/database/client", async () => {
   };
 });
 
+vi.mock(import("../src/mail-webhooks/enqueue"), () => ({
+  enqueueMailWebhooks: vi.fn<typeof enqueueMailWebhooks>().mockResolvedValue(),
+}));
 vi.mock(import("../src/mail-agent/inbox"), () => ({
   enqueueMailAgentMessage: fixtures.enqueue,
 }));
@@ -281,6 +285,29 @@ describe("durable managed mail action receive", () => {
     expect(fixtures.enqueue).toHaveBeenLastCalledWith(
       expect.objectContaining({ receivedAt: arrival })
     );
+  });
+
+  test("retries webhook enqueueing against the stored message before acknowledging receipt", async () => {
+    const webhooks = vi.mocked(enqueueMailWebhooks).mockClear();
+    webhooks.mockRejectedValueOnce(
+      new Error("Webhook transaction unavailable")
+    );
+    await expect(recordInboundManagedMessage(input)).rejects.toThrow(
+      "Webhook transaction unavailable"
+    );
+    expect(fixtures.messages).toHaveLength(1);
+    await expect(
+      recordInboundManagedMessage({
+        ...input,
+        receivedAt: new Date(arrival.getTime() + 1000),
+      })
+    ).resolves.toContain("mailbox");
+    expect(fixtures.messages).toHaveLength(1);
+    expect(webhooks).toHaveBeenCalledTimes(2);
+    expect(webhooks.mock.calls[1]?.[1]).toMatchObject({
+      messageId: fixtures.messages[0]?.id,
+      receivedAt: arrival,
+    });
   });
 
   test("reports every observer failure without rejecting stored mail", async () => {

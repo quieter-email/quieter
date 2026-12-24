@@ -150,7 +150,7 @@ const runPostIngestionProcessing = async (input: {
       stage: "managed_rules",
     }),
   ]);
-  const results = await Promise.allSettled([
+  const [webhooks, ...results] = await Promise.allSettled([
     input.agentInboxId === undefined &&
     rules[0].status === "fulfilled" &&
     rules[0].value.status === "complete"
@@ -165,13 +165,7 @@ const runPostIngestionProcessing = async (input: {
       messageId: input.messageId,
     }),
   ]);
-  const operations = [
-    "rules",
-    "webhooks",
-    "verification-code",
-    "importance",
-    "automation",
-  ];
+  const operations = ["rules", "verification-code", "importance", "automation"];
   for (const [index, result] of [...rules, ...results].entries()) {
     if (result.status === "rejected") {
       reportMailFailure(
@@ -180,6 +174,7 @@ const runPostIngestionProcessing = async (input: {
       );
     }
   }
+  return webhooks;
 };
 
 export const retryPendingManagedVerificationCodes = async () => {
@@ -284,7 +279,12 @@ const finishIngestion = async (input: {
   if (processing.status === "rejected") {
     reportMailFailure(processing.reason, "managed-ingestion-processing");
   }
+  const webhooks =
+    processing.status === "fulfilled" ? processing.value : undefined;
   if (enqueue.status === "rejected") {
+    if (webhooks?.status === "rejected") {
+      reportMailFailure(webhooks.reason, "managed-ingestion-webhooks");
+    }
     throw enqueue.reason;
   }
   try {
@@ -295,6 +295,10 @@ const finishIngestion = async (input: {
     });
   } catch (error) {
     reportMailFailure(error, "managed-ingestion-memory");
+  }
+  // Until delivery rows exist, only the receipt can retry webhook enqueueing.
+  if (webhooks?.status === "rejected") {
+    throw webhooks.reason;
   }
 };
 
