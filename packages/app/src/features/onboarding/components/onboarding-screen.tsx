@@ -353,6 +353,7 @@ export const OnboardingScreen = () => {
     organizationId === null
       ? null
       : getTeamBilling(billingOverview, organizationId);
+  const [checkoutAttempt, setCheckoutAttempt] = useState(0);
   const checkoutCheck = useMutationState({
     filters: { mutationKey: orpc.billing.syncCheckout.mutationKey() },
     select: (mutation) => mutation.state.status,
@@ -425,7 +426,12 @@ export const OnboardingScreen = () => {
       return;
     }
     if (billingState === "unavailable") {
-      void billingQuery.refetch();
+      if (billing === "success") {
+        // Reloading billing can't find a purchase that was never recorded.
+        setCheckoutAttempt((attempt) => attempt + 1);
+      } else {
+        void billingQuery.refetch();
+      }
     } else if (billingState === "existing") {
       setLeavingFor("billing");
       portalMutation.mutate({});
@@ -798,6 +804,7 @@ export const OnboardingScreen = () => {
   return (
     <AuthLayout>
       <BillingCheckoutResultNotice
+        attempt={checkoutAttempt}
         billing={billing}
         checkoutId={checkoutId}
         onDismiss={onDismissCheckout}
