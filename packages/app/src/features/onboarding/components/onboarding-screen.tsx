@@ -177,10 +177,6 @@ const TermsConsent = ({
         Privacy Policy
       </PublicSiteLink>
       .
-      <span className="mt-1 block text-caption">
-        AI providers may keep inputs and replies to prevent abuse. You can opt
-        out in Settings.
-      </span>
     </span>
   </label>
 );
@@ -701,17 +697,14 @@ export const OnboardingScreen = () => {
     ...(starterMailboxes.length > 0 ? (["actions"] as const) : []),
   ];
   const termsAccepted = draft.termsVersion === TERMS_VERSION;
-  const hasTerms = state?.hasAcceptedTerms === true || termsAccepted;
+  const canContinue =
+    name.trim() !== "" && (state?.hasAcceptedTerms === true || termsAccepted);
   let step: OnboardingStepId = "about";
-  if (name.trim() !== "" && draft.step > 1) {
+  if (canContinue && draft.step > 1) {
     const requested = draft.step === 3 ? "actions" : "setup";
-    // Before the state loads, keep the saved step instead of falling back.
-    // The starter step has no terms consent, so its predecessor collects it.
-    step =
-      state === undefined ||
-      (steps.includes(requested) && (requested === "setup" || hasTerms))
-        ? requested
-        : (steps.findLast((candidate) => candidate !== "actions") ?? "about");
+    step = steps.includes(requested)
+      ? requested
+      : (steps.findLast((candidate) => candidate !== "actions") ?? "about");
   }
   const stepIndex = steps.indexOf(step);
   const stepNumber = onboardingStepNumbers[step];
@@ -975,12 +968,10 @@ export const OnboardingScreen = () => {
     });
   };
 
-  const canContinue = name.trim().length > 0;
   const canFinish =
     state !== undefined &&
     state !== null &&
     canContinue &&
-    (state.hasAcceptedTerms || termsAccepted) &&
     !completeMutation.isPending;
   const starterMailbox =
     starterMailboxes.find(({ id }) => id === draft.starterActions?.mailboxId) ??
@@ -1190,7 +1181,7 @@ export const OnboardingScreen = () => {
   if (!state || stateQuery.isError) {
     return (
       <AuthLayout title="Welcome to quieter">
-        <div className="mt-6 space-y-3">
+        <div className="mt-6 space-y-3 text-center">
           {stateQuery.isPending ? (
             <output className="block text-body-sm text-muted-fg">
               Loading your setup…
@@ -1217,7 +1208,6 @@ export const OnboardingScreen = () => {
 
   return (
     <AuthLayout
-      align="start"
       title={
         {
           about: "Welcome to quieter",
@@ -1262,6 +1252,7 @@ export const OnboardingScreen = () => {
                   <FieldLabel htmlFor="onboarding-name">Name</FieldLabel>
                   <Input
                     autoComplete="name"
+                    chrome="subtle"
                     id="onboarding-name"
                     maxLength={120}
                     onChange={(event) => {
@@ -1310,6 +1301,7 @@ export const OnboardingScreen = () => {
                       </span>
                     </FieldLabel>
                     <Input
+                      chrome="subtle"
                       id="onboarding-team-name"
                       maxLength={120}
                       onChange={(event) => {
@@ -1384,13 +1376,12 @@ export const OnboardingScreen = () => {
                   reducedMotion,
                 })}
               >
-                {(nextStep === undefined || nextStep === "actions") &&
-                !state.hasAcceptedTerms ? (
+                {state.hasAcceptedTerms ? null : (
                   <TermsConsent
                     accepted={termsAccepted}
                     onAcceptedChange={setTermsAccepted}
                   />
-                ) : null}
+                )}
                 <div>
                   {nextStep === undefined ? (
                     <Button
@@ -1406,9 +1397,7 @@ export const OnboardingScreen = () => {
                     </Button>
                   ) : (
                     <Button
-                      disabled={
-                        nextStep === "actions" ? !canFinish : !canContinue
-                      }
+                      disabled={!canFinish}
                       fullWidth
                       onClick={() => {
                         goToStep(nextStep);
@@ -1440,12 +1429,6 @@ export const OnboardingScreen = () => {
                 />
               ) : (
                 <div className="mt-6 space-y-4">
-                  {state.hasAcceptedTerms ? null : (
-                    <TermsConsent
-                      accepted={termsAccepted}
-                      onAcceptedChange={setTermsAccepted}
-                    />
-                  )}
                   {team !== undefined && state.organizations.length > 1 ? (
                     <p className="text-body-sm text-muted-fg">
                       Setting up {team.name}.
@@ -1543,7 +1526,7 @@ export const OnboardingScreen = () => {
           )}
         </m.div>
       </LazyMotion>
-      <div className="mt-auto flex justify-center pt-4">
+      <div className="mt-4 flex justify-center">
         <Button
           disabled={signOutMutation.isPending}
           onClick={() => {

@@ -2,7 +2,7 @@ export const ONBOARDING_INTENT_OPTIONS = [
   {
     description: "Connect Gmail accounts to read, search, and send from them.",
     id: "gmail",
-    title: "Bring my Gmail inboxes into quieter",
+    title: "Use my Gmail inboxes in quieter",
   },
   {
     description: "Set up a domain and API keys in Console.",
