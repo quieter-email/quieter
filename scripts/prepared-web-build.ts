@@ -44,13 +44,17 @@ if (mode === "deploy") {
 }
 // Unknown preview inputs can prevent SST from invoking the build before deployment.
 if (mode !== "deploy" || preparedReceipt === null) {
+  const skipSourceMaps =
+    process.env.QUIETER_DEPLOYMENT_ENV === "staging" &&
+    process.env.GITHUB_EVENT_NAME === "push";
   if (
-    (process.env.SENTRY_AUTH_TOKEN ?? "") === "" ||
-    (process.env.SENTRY_ORG ?? "") === "" ||
-    (process.env.SENTRY_PROJECT ?? "") === ""
+    !skipSourceMaps &&
+    (!process.env.SENTRY_AUTH_TOKEN ||
+      !process.env.SENTRY_ORG ||
+      !process.env.SENTRY_PROJECT)
   ) {
     throw new Error(
-      "Production preparation requires the Sentry source-map upload configuration."
+      "This build requires the Sentry source-map upload configuration."
     );
   }
   execFileSync("vp", ["run", "build"], {

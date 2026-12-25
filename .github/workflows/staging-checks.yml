@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       - name: Identify changes to staging
@@ -28,19 +29,19 @@ jobs:
           set -euo pipefail
           git rev-parse --verify HEAD^2 >/dev/null
           BASE="$(git rev-parse HEAD^1)"
-          if ! git diff --quiet origin/prod HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts; then
+          if ! git diff-tree -r --quiet --no-renames origin/prod HEAD -- .github/workflows .github/actions scripts/verify-staging-environments.ts; then
             echo "::error::Ship deployment helpers through prod first, then merge prod into main."
             exit 1
           fi
           for scope in database cloudflare aws billing; do
-            if ! git diff --quiet "$BASE" HEAD -- "packages/$scope" "apps/$scope" packages/env infra sst.config.ts pnpm-lock.yaml; then
+            if ! git diff-tree -r --quiet --no-renames "$BASE" HEAD -- "packages/$scope" "apps/$scope" packages/env infra sst.config.ts pnpm-lock.yaml; then
               echo "$scope=true" >> "$GITHUB_OUTPUT"
             fi
           done
-          if ! git diff --quiet "$BASE" HEAD -- apps/web packages/app packages/ui packages/orpc packages/auth packages/env packages/gmail packages/mail packages/database packages/billing pnpm-lock.yaml; then
+          if ! git diff-tree -r --quiet --no-renames "$BASE" HEAD -- apps/web packages/app packages/ui packages/orpc packages/auth packages/env packages/gmail packages/mail packages/database packages/billing pnpm-lock.yaml; then
             echo "web=true" >> "$GITHUB_OUTPUT"
           fi
-          if ! git diff --quiet "$BASE" HEAD -- packages/orpc packages/auth packages/database packages/billing packages/gmail packages/mail packages/ai; then
+          if ! git diff-tree -r --quiet --no-renames "$BASE" HEAD -- packages/orpc packages/auth packages/database packages/billing packages/gmail packages/mail packages/ai; then
             echo "cloudflare=true" >> "$GITHUB_OUTPUT"
             echo "aws=true" >> "$GITHUB_OUTPUT"
           fi
@@ -50,7 +51,7 @@ jobs:
       - name: Check types and package boundaries
         run: |
           vp exec sst install --stage ci
-          mapfile -d '' -t changed < <(git diff --name-only -z --diff-filter=ACMRT HEAD^1 HEAD -- '*.ts' '*.tsx' '*.js' '*.mjs')
+          mapfile -d '' -t changed < <(git diff --name-only -z --no-renames --diff-filter=AMT HEAD^1 HEAD -- '*.ts' '*.tsx' '*.js' '*.mjs')
           if (( ${#changed[@]} )); then
             vp check --no-fmt --no-error-on-unmatched-pattern -- "${changed[@]}"
           fi
@@ -85,8 +86,7 @@ jobs:
         env:
           SST_WRANGLER_PATH: ${{ runner.temp }}/staging-check.wrangler.jsonc
         run: |
-          vp run @quieter/observability#build
-          vp run quieter#build
+          vp run --filter @quieter/observability --filter quieter build
           touch .env.local
           node packages/cloudflare/scripts/write-build-wrangler.ts \
             --name quieter-staging-check \
