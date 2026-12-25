@@ -50,6 +50,8 @@ export const inputVariants = cva(inputControlClassName, {
         "rounded-md border border-border bg-input shadow-none read-only:cursor-default read-only:bg-input dark:border-transparent",
       // Text edited in place, e.g. an event title or a label name.
       ghost: ghostInputClassName,
+      subtle:
+        "rounded-md border border-border bg-section shadow-none dark:border-transparent",
     },
     size: inputControlSizeVariants,
   },
