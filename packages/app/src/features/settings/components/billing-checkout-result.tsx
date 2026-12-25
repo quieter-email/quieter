@@ -17,10 +17,17 @@ export const BillingCheckoutResultNotice = ({
 }: {
   billing?: "canceled" | "simulated" | "success";
   checkoutId?: string;
-  onDismiss: () => void;
+  onDismiss: () => Promise<void> | void;
 }) => {
   const queryClient = useQueryClient();
   const handled = useRef<string | null>(null);
+  const isMounted = useRef(false);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
   const { mutate: syncCheckout } = useMutation({
     ...orpc.billing.syncCheckout.mutationOptions(),
     onError: (error) => {
@@ -30,7 +37,7 @@ export const BillingCheckoutResultNotice = ({
           "Could not check your checkout. Reload this page to try again.",
       });
     },
-    onSuccess: (result, input) => {
+    onSuccess: async (result, input) => {
       const plan =
         result.product === null ? null : BILLING_PRODUCTS[result.product].name;
       if (result.status === "pending") {
@@ -48,17 +55,22 @@ export const BillingCheckoutResultNotice = ({
       if (result.status === "active") {
         toast.success(`Your ${plan} plan is active.`);
         void queryClient.invalidateQueries({
-          queryKey: USER_BILLING_QUERY_KEY,
-        });
-        void queryClient.invalidateQueries({
           queryKey: ["organization-mail-usage"],
+        });
+        // The return stays pending until the new plan is loaded, so checkout is
+        // never offered again in between.
+        await queryClient.invalidateQueries({
+          queryKey: USER_BILLING_QUERY_KEY,
         });
       } else if (result.status === "simulated") {
         toast.message("Local billing simulation. No purchase was made.");
       } else {
         toast.message("Checkout expired or was canceled.");
       }
-      onDismiss();
+      // A slow check must not navigate someone back to the page they left.
+      if (isMounted.current) {
+        await onDismiss();
+      }
     },
   });
 
@@ -81,7 +93,7 @@ export const BillingCheckoutResultNotice = ({
     } else if (billing === "simulated") {
       toast.message("Local billing simulation. No purchase was made.");
     }
-    onDismiss();
+    void onDismiss();
   }, [billing, checkoutId, onDismiss, syncCheckout]);
 
   return null;

@@ -192,7 +192,7 @@ Use `focusRing="inset"` on buttons against a clip boundary. Inside shared compon
 
 ### Motion
 
-Use the shared CSS motion tokens for feedback and entry (150ms) and layout changes (250ms). For coordinated Motion components, use the app presets in `features/motion/app-motion.ts`. Keep text at its natural width while revealing labels. Resize the sidebar and adjacent content together. Hover preview overlays the list without resizing it. Dragging follows the pointer, and reduced motion skips the transition. Preserve focus and scroll anchors through reversals and when a popup opens over its trigger.
+Use the shared CSS motion tokens for feedback and entry (150ms) and layout changes (250ms). For coordinated Motion components, use the app presets in `features/motion/app-motion.ts`. Full-page setup steps use the slow staggered `getAppRevealMotion` on their first view only. Returning to a step is instant. Keep text at its natural width while revealing labels. Resize the sidebar and adjacent content together. Hover preview overlays the list without resizing it. Dragging follows the pointer, and reduced motion skips the transition. Preserve focus and scroll anchors through reversals and when a popup opens over its trigger.
 
 `WorkspaceDock` coordinates a fixed-width right sidebar and the neighboring content. Narrow screens overlay the dock. App code supplies open state and makes covered content inert. Keep individual virtualized row measurements live and defer full-list measurement until width settles. Use `MailLayoutRegion` for changes in place and `@quieter/ui/reorder-motion` for reordering. Keep a change of destination direct.
 
