@@ -73,7 +73,10 @@ export const assertGmailSubjectAllowed = async (
     }
   }
   throw new ORPCError("FORBIDDEN", {
-    message: "This Gmail account cannot be connected in this environment.",
+    message:
+      stage === "staging"
+        ? "Staging only accepts approved Gmail test accounts. Manage personal Gmail in production."
+        : "This Gmail account cannot be connected in this environment.",
   });
 };
 

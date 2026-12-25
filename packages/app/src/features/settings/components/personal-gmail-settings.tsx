@@ -107,9 +107,10 @@ const EnrolledMailboxSettings = ({
   let description =
     "Mail keeps arriving. Changes are paused until the switch finishes.";
   if (active) {
-    title = `Active in ${current.owner}`;
-    description =
-      "Only the active environment can change mail, run automations or send alerts.";
+    title = `Processing in ${current.owner}`;
+    description = staging
+      ? "Your Gmail connection stays in production. Use the limited inbox here to manage mail."
+      : "Production handles changes, automations and alerts for this mailbox.";
   } else if (current.phase === "switching" && current.target !== null) {
     title = `Switching to ${current.target}`;
     description = "Confirm the switch again to resume processing new mail.";
@@ -161,7 +162,7 @@ const EnrolledMailboxSettings = ({
               ? "Could not refresh the mailbox status."
               : description}
             {active && staging && current.buildId !== null && (
-              <p>Active build {current.buildId}</p>
+              <p className="wrap-anywhere">Active build {current.buildId}</p>
             )}
             {current.availableBuildId === null && !staging && (
               <p>No staging build is available.</p>
@@ -252,7 +253,9 @@ const EnrolledMailboxSettings = ({
         >
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {returning ? "Return to production?" : "Switch to staging?"}
+              {returning
+                ? "Return processing to production?"
+                : "Switch processing to staging?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               Changes to <span className="wrap-anywhere">{emailAddress}</span>{" "}
@@ -272,9 +275,12 @@ const EnrolledMailboxSettings = ({
             ) : (
               <>
                 <p className="text-body text-muted-fg">
-                  Staging will process real mail. Your automations can change
-                  Gmail and connected apps. Existing webhooks and connected apps
-                  will keep receiving updates.
+                  Staging will process real mail. Your Gmail connection stays in
+                  production, where you can manage mail in the limited inbox.
+                </p>
+                <p className="text-body text-muted-fg">
+                  Your automations can change Gmail and connected apps. Existing
+                  webhooks and connected apps will keep receiving updates.
                 </p>
                 {approval.isPending && (
                   <SettingsInlineLoading label="Checking automations" />
@@ -339,8 +345,8 @@ const EnrolledMailboxSettings = ({
                   </p>
                 )}
                 <p className="text-body text-muted-fg">
-                  You can send to one recipient at a time. Once you confirm in
-                  production, the message sends immediately without Undo.
+                  The limited inbox sends to one recipient at a time. Once you
+                  confirm, the message sends immediately without Undo.
                 </p>
                 <p className="text-caption wrap-anywhere text-muted-fg">
                   Staging build {request?.buildId}
