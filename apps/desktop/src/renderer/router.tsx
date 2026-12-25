@@ -1,5 +1,8 @@
 import { AppProviders } from "@quieter/app/components/app-providers";
-import { LoadingPage } from "@quieter/app/components/loading-page";
+import {
+  AuthPendingPage,
+  LoadingPage,
+} from "@quieter/app/components/loading-page";
 import { supportsBrowserSettings } from "@quieter/app/features/settings/domain/settings-destination";
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
@@ -253,7 +256,7 @@ const onboardingRoute = createRoute({
     return { gmailError: null, user };
   },
   path: "/onboarding",
-  pendingComponent: LoadingPage,
+  pendingComponent: AuthPendingPage,
 });
 
 const homeRoute = createRoute({

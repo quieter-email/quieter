@@ -20,8 +20,13 @@ export const getOnboardingReturnTo = (value: string | null | undefined) => {
     : undefined;
 };
 
+export const onboardingStepIds = ["about", "setup", "actions"] as const;
+export type OnboardingStepId = (typeof onboardingStepIds)[number];
+
 const onboardingDraftSchema = z.object({
-  intents: z.array(z.enum(["gmail", "api", "custom"])),
+  // Unset until the user or a sign-up link chooses, so a connected Gmail can
+  // be preselected.
+  intents: z.array(z.enum(["gmail", "api", "custom"])).optional(),
   name: z.string().max(120).optional(),
   organizationId: z.string().optional(),
   returnTo: z.string().optional().transform(getOnboardingReturnTo),
@@ -34,6 +39,8 @@ const onboardingDraftSchema = z.object({
   step: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   teamName: z.string().max(120),
   termsVersion: z.string().optional(),
+  // Steps already shown in this browser session. Only a first view animates.
+  visitedSteps: z.array(z.enum(onboardingStepIds)).optional(),
 });
 
 export type OnboardingDraft = z.infer<typeof onboardingDraftSchema>;

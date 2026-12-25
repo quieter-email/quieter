@@ -21,3 +21,13 @@ export const LoadingState = ({
 export const LoadingPage = () => (
   <LoadingState className="min-h-dvh" label="Loading" />
 );
+
+/**
+ * Matches a pending `AuthLayout` before it mounts. It lives here because route
+ * placeholders load with every page, and `AuthLayout` brings the shader along.
+ */
+export const AuthPendingPage = () => (
+  <main className="dark flex min-h-dvh w-full bg-canvas">
+    <LoadingState label="Loading" />
+  </main>
+);

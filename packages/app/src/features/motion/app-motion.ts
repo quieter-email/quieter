@@ -29,70 +29,44 @@ export const appMotionDuration = {
 } as const;
 
 export const appMotionStagger = {
-  maxDelay: 0.16,
   step: 0.04,
 } as const;
 
-export const getAppStaggerDelay = (index: number) =>
-  Math.min(
-    Math.max(index, 0) * appMotionStagger.step,
-    appMotionStagger.maxDelay
-  );
+const appRevealMotion = {
+  blur: 12,
+  distance: 20,
+  duration: 1,
+  stagger: 0.09,
+} as const;
 
-type AppFlyInOptions = {
-  animate: boolean;
-  axis?: "x" | "y";
-  distance?: number;
-  index?: number;
-  reducedMotion: boolean | null;
-};
-
-export const getAppFlyInMotion = ({
+/**
+ * Slow staggered entrance for the first view of a full-page flow step. Without
+ * `animate`, the element is in place from its first frame.
+ */
+export const getAppRevealMotion = ({
   animate,
-  axis = "y",
-  distance = 8,
-  index = 0,
-  reducedMotion,
-}: AppFlyInOptions) => {
-  const initialTransform =
-    axis === "x"
-      ? `translate3d(${-distance}px, 0, 0)`
-      : `translate3d(0, ${distance}px, 0)`;
-  let initial:
-    | false
-    | {
-        filter?: string;
-        opacity: number;
-        transform?: string;
-      } = false;
-  if (animate) {
-    initial =
-      reducedMotion === true
-        ? { opacity: 0 }
-        : {
-            filter: "blur(6px)",
-            opacity: 0,
-            transform: initialTransform,
-          };
-  }
-
-  return {
-    animate: {
-      filter: "blur(0px)",
-      opacity: 1,
-      transform: "translate3d(0, 0, 0)",
-    },
-    initial,
-    transition: {
-      delay: animate && reducedMotion !== true ? getAppStaggerDelay(index) : 0,
-      duration:
-        reducedMotion === true
-          ? appMotionDuration.feedback
-          : appMotionDuration.enter,
-      ease: appEaseOut,
-    },
-  };
-};
+  index,
+}: {
+  animate: boolean;
+  index: number;
+}) => ({
+  animate: {
+    filter: "blur(0px)",
+    opacity: 1,
+    transform: "translate3d(0, 0, 0)",
+    transitionEnd: { filter: "none", transform: "none" },
+  },
+  initial: animate && {
+    filter: `blur(${appRevealMotion.blur}px)`,
+    opacity: 0,
+    transform: `translate3d(0, ${appRevealMotion.distance}px, 0)`,
+  },
+  transition: {
+    delay: index * appRevealMotion.stagger,
+    duration: appRevealMotion.duration,
+    ease: appEaseOut,
+  },
+});
 
 export const getAppPresenceMotion = ({
   distance = 6,
