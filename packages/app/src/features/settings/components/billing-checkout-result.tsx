@@ -11,10 +11,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
 
 export const BillingCheckoutResultNotice = ({
+  attempt = 0,
   billing,
   checkoutId,
   onDismiss,
 }: {
+  /** Raise this to check the same checkout again. */
+  attempt?: number;
   billing?: "canceled" | "simulated" | "success";
   checkoutId?: string;
   onDismiss: () => Promise<void> | void;
@@ -79,7 +82,7 @@ export const BillingCheckoutResultNotice = ({
       handled.current = null;
       return;
     }
-    const result = `${billing}:${checkoutId ?? ""}`;
+    const result = `${billing}:${checkoutId ?? ""}:${attempt}`;
     if (handled.current === result) {
       return;
     }
@@ -94,7 +97,7 @@ export const BillingCheckoutResultNotice = ({
       toast.message("Local billing simulation. No purchase was made.");
     }
     void onDismiss();
-  }, [billing, checkoutId, onDismiss, syncCheckout]);
+  }, [attempt, billing, checkoutId, onDismiss, syncCheckout]);
 
   return null;
 };
