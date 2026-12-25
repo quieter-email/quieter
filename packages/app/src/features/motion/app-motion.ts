@@ -40,8 +40,8 @@ const appRevealMotion = {
 } as const;
 
 /**
- * Slow staggered entrance for the first view of a full-page flow step. Without
- * `animate`, the element is in place from its first frame.
+ * Slow staggered entrance for a full-page flow step's first view in a page load.
+ * Without `animate`, the element is in place from its first frame.
  */
 export const getAppRevealMotion = ({
   animate,

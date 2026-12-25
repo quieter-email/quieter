@@ -41,7 +41,7 @@ import {
 } from "@tanstack/react-query";
 import { getRouteApi, useNavigate, useRouter } from "@tanstack/react-router";
 import type { HistoryState } from "@tanstack/react-router";
-import { domAnimation, LazyMotion } from "motion/react";
+import { domAnimation, LazyMotion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -71,6 +71,9 @@ const onboardingStepTitles = {
   setup: "Set up your mail",
 } as const;
 
+// In memory only. It outlives a remount, and a page load starts it empty.
+const revealedSteps = new Set<string>();
+
 export const OnboardingScreen = () => {
   const loaderData = onboardingRouteApi.useLoaderData();
   const { user } = loaderData;
@@ -88,6 +91,7 @@ export const OnboardingScreen = () => {
   const router = useRouter();
   const routeNavigate = onboardingRouteApi.useNavigate();
   const queryClient = useQueryClient();
+  const reducedMotion = useReducedMotion();
   const [savedDraft, setSavedDraft] = useState<OnboardingDraft>(() => {
     const saved = loadOnboardingDraft(user.id);
     let initialIntents: OnboardingIntentId[] = [];
@@ -165,7 +169,6 @@ export const OnboardingScreen = () => {
   const state = stateQuery.data;
   const name = draft.name ?? state?.name ?? "";
   const { teamName } = draft;
-  const visitedSteps = draft.visitedSteps ?? [];
   const gmailMailboxes = state?.gmailMailboxes ?? [];
   const isGmailConnected = gmailMailboxes.length > 0;
   const selectedIntents = useMemo<OnboardingIntentId[]>(
@@ -175,11 +178,11 @@ export const OnboardingScreen = () => {
   const needsDomain =
     selectedIntents.includes("api") || selectedIntents.includes("custom");
   // Google sign-in usually connects Gmail already, which leaves nothing to set
-  // up. A step the user has seen stays, so connecting there keeps them on it.
+  // up. Once reached, setup stays, so connecting there keeps the user on it.
   const needsSetup =
     needsDomain ||
     (selectedIntents.includes("gmail") &&
-      (!isGmailConnected || visitedSteps.includes("setup")));
+      (!isGmailConnected || draft.setupReached === true));
   const starterMailboxes = state?.starterActionMailboxes ?? [];
   const steps: OnboardingStepId[] = [
     "about",
@@ -244,12 +247,20 @@ export const OnboardingScreen = () => {
     (entrance !== null || step !== "setup" || !domainsQuery.isLoading);
   // Decided once as a step appears, so refetches and Back never replay it.
   if (isReady && entrance?.step !== step) {
-    const isFirstVisit = !visitedSteps.includes(step);
-    setEntrance({ isFirstVisit, step });
-    if (isFirstVisit) {
-      setSavedDraft({ ...savedDraft, visitedSteps: [...visitedSteps, step] });
+    setEntrance({
+      isFirstVisit: !revealedSteps.has(`${user.id}:${step}`),
+      step,
+    });
+    if (step === "setup" && draft.setupReached !== true) {
+      setSavedDraft({ ...savedDraft, setupReached: true });
     }
   }
+  const enteredStep = entrance?.step;
+  useEffect(() => {
+    if (enteredStep !== undefined) {
+      revealedSteps.add(`${user.id}:${enteredStep}`);
+    }
+  }, [enteredStep, user.id]);
   const domains = domainsQuery.data?.domains ?? [];
   const finishDestination = useRef<string | undefined>(undefined);
   const onDismissCheckout = useCallback(async () => {
@@ -813,7 +824,9 @@ export const OnboardingScreen = () => {
               Step {stepIndex + 1} of {steps.length}
             </span>
             <FlowProgress
-              animated={entrance?.isFirstVisit === true}
+              animated={
+                entrance?.isFirstVisit === true && reducedMotion !== true
+              }
               label="Onboarding progress"
               max={steps.length}
               value={stepIndex + 1}

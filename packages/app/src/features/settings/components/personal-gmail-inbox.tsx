@@ -268,10 +268,10 @@ const InboxContent = ({ active, ...scope }: InboxProps) => {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Staging inbox</DialogTitle>
+        <DialogTitle>Limited inbox</DialogTitle>
         <DialogDescription>
           {active
-            ? "Changes here affect your real Gmail account."
+            ? "Changes to these recent messages affect your real Gmail account."
             : "Read only. Opening a conversation leaves it unread."}
         </DialogDescription>
       </DialogHeader>
@@ -319,13 +319,24 @@ const InboxContent = ({ active, ...scope }: InboxProps) => {
   );
 };
 
-export const PersonalGmailInbox = (props: InboxProps) => (
-  <Dialog key={`${props.mailboxId}:${props.buildId}:${props.epoch}`}>
-    <DialogTrigger render={<Button size="sm" variant="secondary" />}>
-      Open staging inbox
-    </DialogTrigger>
-    <DialogContent className="flex max-h-[85dvh] flex-col">
-      <InboxContent {...props} />
-    </DialogContent>
-  </Dialog>
-);
+export const PersonalGmailInbox = (props: InboxProps) => {
+  // Reopening during the close animation would otherwise resume the composer.
+  const [openCount, setOpenCount] = useState(0);
+  return (
+    <Dialog
+      key={`${props.mailboxId}:${props.buildId}:${props.epoch}`}
+      onOpenChange={(open) => {
+        if (open) {
+          setOpenCount((count) => count + 1);
+        }
+      }}
+    >
+      <DialogTrigger render={<Button size="sm" variant="secondary" />}>
+        Open limited inbox
+      </DialogTrigger>
+      <DialogContent className="flex max-h-[85dvh] flex-col">
+        <InboxContent key={openCount} {...props} />
+      </DialogContent>
+    </Dialog>
+  );
+};

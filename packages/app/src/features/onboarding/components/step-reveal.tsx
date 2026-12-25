@@ -5,7 +5,7 @@ import { m, useReducedMotion } from "motion/react";
 import { createContext, use } from "react";
 import type { ReactNode } from "react";
 
-/** True while the current step is on screen for the first time. */
+/** True while a step is on screen for the first time since the page loaded. */
 export const FirstStepVisitContext = createContext(false);
 
 /**
