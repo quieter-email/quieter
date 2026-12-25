@@ -4,15 +4,13 @@ Feature PRs target `main` and deploy to [staging](staging-deploy.md) after merge
 
 ## Production
 
-### Merge queue
+### Release checks
 
-The `prod` ruleset requires the merge queue and six GitHub Actions checks. They are `Lint and typecheck`, `Tests`, `Deployment safety checks`, `Web worker build`, `Migration integration tests` and `Staging release provenance`. The queue verifies one PR at a time. Use merge commits to preserve the shared history with `main`.
+The `prod` ruleset requires six GitHub Actions checks on release PRs. They are `Lint and typecheck`, `Tests`, `Deployment safety checks`, `Web worker build`, `Migration integration tests` and `Staging release provenance`. The migration tests include the Drizzle migration conflict check.
 
-The shared `Checks` workflow runs on both pull requests and `merge_group.checks_requested` for `prod`, validating the queued changes against the current base branch. Migration integration tests include the Drizzle migration conflict check and validate the combined schema and migrations in the queue. Labeling and external review checks are not required on temporary queue commits.
+Once all six checks pass, merge the PR directly on GitHub. Choose **Create a merge commit** to preserve the shared history with `main`. If `prod` changes after the checks pass, merge those changes back into `main` and retest staging before promoting.
 
-Use GitHub's merge queue button to request a merge. Enabling auto-merge in repository settings does not enroll existing or future PRs automatically. Once a queued PR merges into `prod`, the protected production deployment starts.
-
-Production deploys run through `.github/workflows/sst-deploy.yml` on pushes to `prod` or a manual workflow dispatch. Both the production and reference workflows use `.github/workflows/verify-release.yml`. On a push, it looks for successful merge queue verification of that exact commit in `.github/workflows/ci-main.yml`. Reuse requires a completed successful canonical run, successful jobs from its current attempt, and unchanged evidence on a second read. Incomplete API results, failed or active attempts, missing evidence, and lookup failures run the full reusable verification instead. Manual dispatch always runs fresh verification. The reused run is linked in the job summary. PRs targeting `prod` and their merge queue entries always run the full suite.
+A push to `prod` starts the production deployment in `.github/workflows/sst-deploy.yml`. Both the production and reference workflows use `.github/workflows/verify-release.yml` to run the full suite on the merge commit. Manual dispatch also runs fresh verification.
 
 The shared setup action reads Vite+ and Node.js versions from the repository and caches dependencies and the toolchain. SST platform types are installed explicitly for typechecking and deployment. Node and Worker tests run concurrently in one GitHub-hosted Ubuntu job, and both suites must pass. The `ubuntu-24.04` jobs use GitHub's standard public-repository runner with 4 CPU cores, 16 GB of RAM, and free runner minutes. Production builds remain separate from CI's placeholder build and retain their existing preview-to-deploy integrity checks. SST is the source of truth for application runtime secrets; the protected GitHub `production` environment supplies deployment and operational credentials plus non-secret deployment configuration.
 

@@ -361,7 +361,7 @@ $env:PATH = 'C:\Program Files\Git\bin;' + $env:PATH
 vp test scripts/ai-credit-recovery.test.ts
 ```
 
-The pre-commit hook runs formatting and linting on staged files. Open feature PRs against `main`. Merging after **Staging checks** and review deploys to [staging](staging-deploy.md). To release the tested changes, [promote `main` to `prod`](staging-deploy.md#deploy-and-promote) through the full checks and merge queue.
+The pre-commit hook runs formatting and linting on staged files. Open feature PRs against `main`. Merging after **Staging checks** and review deploys to [staging](staging-deploy.md). To release the tested changes, [promote `main` to `prod`](staging-deploy.md#deploy-and-promote) with a merge commit after the [release checks](deployment.md#release-checks) pass.
 
 ## Generated Files
 
