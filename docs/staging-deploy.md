@@ -30,7 +30,7 @@ Add the following **Staging environment secrets** to GitHub. Never store these v
 | --- | --- |
 | `STAGING_AWS_ROLE_TO_ASSUME` | ARN of the shared account’s `quieter-staging-deploy` role |
 | `STAGING_CLOUDFLARE_API_TOKEN` | Staging Workers, storage and zone management |
-| `STAGING_SENTRY_AUTH_TOKEN` | Upload staging source maps |
+| `STAGING_SENTRY_AUTH_TOKEN` | Upload source maps on manual staging deployments |
 | `STAGING_DATABASE_MIGRATION_URL` | Direct TLS Postgres URL on port 5432, database `quieter_staging` |
 | `QUIETER_STAGING_DATABASE_HOST` | Expected database hostname, matching the SST secret |
 
@@ -39,7 +39,7 @@ Set these **Staging environment variables** in GitHub.
 - Set `QUIETER_AWS_ACCOUNT_ID` and `CLOUDFLARE_DEFAULT_ACCOUNT_ID` to the existing account IDs. The workflow also uses the Cloudflare ID for R2.
 - Set `QUIETER_STAGING_GOOGLE_PROJECT_ID`, `QUIETER_STAGING_GOOGLE_PROJECT_NUMBER`, `GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_SUBSCRIPTION` and `GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT` from the staging Google project. Set both `GMAIL_PUBSUB_PUSH_AUDIENCE` and the staging subscription’s custom OIDC audience to `https://staging.quieter.email/gmail/pubsub`. Use the `gmailPubSubIngressUrl` output from SST as the subscription’s push endpoint. Grant Gmail publish access to the staging topic. Register distinct sign-in and Gmail OAuth clients with the staging callback origins.
 - Set `R2_BUCKET` to a name beginning with `quieter-staging-`. Leave `R2_ENDPOINT` empty to use the account default or specify `https://<account-id>.r2.cloudflarestorage.com`. Set `QUIETER_AUTH_MAIL_SENDER` to an address at the verified `staging.quieter.email` domain.
-- Configure sandbox `POLAR_PRODUCT_MANAGED_ID` and `POLAR_PRODUCT_PRO_ID`, plus `SENTRY_ORG` and `SENTRY_PROJECT` for staging. Use separate analytics and monitoring projects.
+- Configure sandbox `POLAR_PRODUCT_MANAGED_ID` and `POLAR_PRODUCT_PRO_ID`, plus `SENTRY_ORG` and `SENTRY_PROJECT` for staging. Use separate analytics and monitoring projects. Automatic deployments report errors without uploading web source maps. For readable stack traces, run **Deploy staging** manually on `main` and reproduce the error on that build.
 - Review the [deployment variables](../.github/workflows/staging-deploy.yml) for optional IMAP, storage, mail dispatch, telemetry and AI quota settings. Set an AI spend limit in the staging model account. The workflow enables Gmail AI, forces sandbox billing and uses retained web release slots.
 
 Set runtime credentials in the staging SST secret store using the [secret catalog](../packages/env/src/sst-secrets.ts). Use distinct encryption keys, OAuth grants, billing tokens, R2 keys and a nonempty site password. The staging `DatabaseUrl` must point at the same host and database as the migration role. Both URLs must use `sslmode=verify-full`. SST preview validates the direct database target used by mail feedback and domain cleanup before the migration runs. Configure these additional SST secrets.
