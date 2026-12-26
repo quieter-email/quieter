@@ -44,7 +44,7 @@ export const getMailAiRequestBudget = async (
 ) => {
   if (
     billing.kind === "team" &&
-    (billing.account !== null || billing.personalMailboxId !== undefined) &&
+    billing.account !== null &&
     (mailContextVerifiedUntil.get(model) ?? 0) <= Date.now()
   ) {
     const response = await fetch(

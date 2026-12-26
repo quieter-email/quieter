@@ -5,7 +5,6 @@ import {
   mailboxAutomationSettings,
   member,
   organizationMailboxPreferences,
-  personalGmailOwnership as ownership,
 } from "@quieter/database/schema";
 import { and, eq, exists, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
@@ -79,22 +78,8 @@ export const organizationMailboxPreferenceDefaults = {
   verificationCodeExtraction: sql<boolean>`coalesce(${organizationMailboxPreferences.verificationCodeExtraction}, false)`,
 };
 
-export const effectiveMailboxPreference = (key: MailboxPreferenceKey) => {
-  const live = sql<boolean>`coalesce(${mailboxPreferenceOverrides[key]}, ${organizationMailboxPreferenceDefaults[key]})`;
-  if (key === "includeApiSentMessages") {
-    return live;
-  }
-  // Team defaults and membership can change independently of the mailbox lock.
-  // During personal staging they can narrow the reviewed scope, never expand it.
-  return sql<boolean>`(${live} and not exists (
-    select 1 from ${ownership}
-    where ${ownership.mailboxId} = ${mailbox.id}
-      and ${ownership.owner} = 'staging'
-      and (${ownership.reviewedAutomation} @> jsonb_build_object(
-        'epoch', ${ownership.epoch}, ${key}::text, true
-      )) is not true
-  ))`;
-};
+export const effectiveMailboxPreference = (key: MailboxPreferenceKey) =>
+  sql<boolean>`coalesce(${mailboxPreferenceOverrides[key]}, ${organizationMailboxPreferenceDefaults[key]})`;
 
 const preferenceRows = new QueryBuilder()
   .select({

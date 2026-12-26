@@ -50,7 +50,6 @@ import {
 } from "../chat/continuation";
 import { createAiChatResponse } from "../chat/service";
 import { assertAccessibleMailbox } from "../mailbox/service";
-import { withMailboxReadEffects } from "../personal-gmail/admission";
 import {
   browserSessionProcedure,
   mailboxIdSchema,
@@ -263,15 +262,12 @@ export const chatRouter = {
           if (parts === message.parts) {
             return message;
           }
-          let normalized = true;
-          await withMailboxReadEffects(authorizedChat.mailboxId, async () => {
-            normalized = await replaceChatParts({
-              chatId: authorizedChat.id,
-              expectedParts: message.parts,
-              messageId: message.id,
-              parts,
-              userId: context.userId,
-            });
+          const normalized = await replaceChatParts({
+            chatId: authorizedChat.id,
+            expectedParts: message.parts,
+            messageId: message.id,
+            parts,
+            userId: context.userId,
           });
           return normalized ? { ...message, parts } : message;
         })

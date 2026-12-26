@@ -31,6 +31,7 @@ type PendingSource = {
   from: SQL;
   mailboxId: AnyPgColumn;
   eligible: SQL;
+  manualOnly?: SQL;
   readyAt: SQL;
   withTimezone?: true;
   delayMs?: number;
@@ -42,6 +43,7 @@ const sources = {
       eligible: sql`(${mailboxAgentRun.status} = 'queued' or (${mailboxAgentRun.status} = 'running' and ${mailboxAgentRun.leaseExpiresAt} is not null))`,
       from: sql`${mailboxAgentRun}`,
       mailboxId: mailboxAgentRun.mailboxId,
+      manualOnly: sql`${mailboxAgentRun.triggerKind} = 'manual'`,
       readyAt: sql`coalesce(${mailboxAgentRun.leaseExpiresAt}, ${mailboxAgentRun.createdAt})`,
     },
   ],
@@ -59,6 +61,7 @@ const sources = {
       eligible: sql`${userAiContextEvent.mergedAt} is null and ${userAiContextEvent.skippedAt} is null and ${userAiContextEvent.metadata}->>'memoryScope' = 'user'`,
       from: sql`${userAiContextEvent}`,
       mailboxId: userAiContextEvent.mailboxId,
+      manualOnly: sql`false`,
       readyAt: sql`greatest(${userAiContextEvent.updatedAt}, ${userAiContextEvent.processingAt})`,
     },
     {
@@ -75,6 +78,7 @@ const sources = {
       `,
       from: sql`${aiMemoryMailboxState}`,
       mailboxId: aiMemoryMailboxState.mailboxId,
+      manualOnly: sql`false`,
       readyAt: sql`case ${aiMemoryMailboxState.status}
         when 'pending' then ${aiMemoryMailboxState.updatedAt}
         when 'processing' then ${aiMemoryMailboxState.processingAt} + ${sql.raw(String(BOOTSTRAP_LEASE_MS))} * interval '1 millisecond'
@@ -88,6 +92,7 @@ const sources = {
         and (${semanticIndexRequest.completedAt} is null or ${semanticIndexRequest.requestedAt} > ${semanticIndexRequest.completedAt})`,
       from: sql`${semanticIndexRequest}`,
       mailboxId: semanticIndexRequest.mailboxId,
+      manualOnly: sql`${semanticIndexRequest.preparationPayer} is not null`,
       readyAt: sql`greatest(${semanticIndexRequest.availableAt}, ${semanticIndexRequest.leaseExpiresAt})`,
     },
   ],
@@ -103,6 +108,7 @@ const sources = {
       eligible: sql`${mailReminderSuggestion.status} = 'pending'`,
       from: sql`${mailReminderSuggestion}`,
       mailboxId: mailReminderSuggestion.mailboxId,
+      manualOnly: sql`false`,
       readyAt: sql`greatest(${mailReminderSuggestion.availableAt}, ${mailReminderSuggestion.leaseUntil})`,
       withTimezone: true,
     },
@@ -120,7 +126,7 @@ export type GmailMailboxAutomationKind = keyof typeof sources;
 
 const pendingGmailMailboxRows = (
   kind: GmailMailboxAutomationKind,
-  scope: { mailboxId: string } | { now: Date }
+  scope: { mailboxId: string; manualOnly?: boolean } | { now: Date }
 ) =>
   sql.join(
     sources[kind].map((source: PendingSource) => {
@@ -138,6 +144,7 @@ const pendingGmailMailboxRows = (
         from ${from}
         inner join ${mailbox} on ${mailbox.id} = ${mailboxId}
         where ${mailbox.provider} = 'gmail' and (${eligible})
+          ${"manualOnly" in scope && scope.manualOnly === true && source.manualOnly ? sql`and (${source.manualOnly})` : sql.empty()}
           and ${
             "mailboxId" in scope
               ? sql`${mailboxId} = ${scope.mailboxId}`
@@ -153,6 +160,7 @@ const pendingGmailMailboxRows = (
 export const getGmailMailboxAutomationWake = async (input: {
   kind: GmailMailboxAutomationKind;
   mailboxId: string;
+  manualOnly?: boolean;
 }): Promise<{ nextWakeAt: number | null }> => {
   const [row] = await db.execute<{ nextWakeAt: number | null }>(sql`
     select min("wakeAt") as "nextWakeAt"

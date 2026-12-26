@@ -16,6 +16,7 @@ import {
   hosted,
   hostedZone,
   mailDispatchDomain,
+  production,
   sentryEnvironment,
 } from "./stage";
 import type { SecretBindings, SecretResources } from "./types";
@@ -46,6 +47,14 @@ export const createMailDispatchWorker = (input: {
       ...(input.gmailProcessor === undefined ? [] : [input.gmailProcessor]),
       requireSecretBinding(input.secretBindings, "SENTRY_DSN"),
       ...getDeploymentGuardBindings(input.secretBindings),
+      ...(production
+        ? [
+            requireSecretBinding(
+              input.secretBindings,
+              "QUIETER_GMAIL_LIVE_SECRET"
+            ),
+          ]
+        : []),
       requireSecretResource(
         input.secretResources,
         "GMAIL_LIVE_SYNC_TOKEN_SECRET"

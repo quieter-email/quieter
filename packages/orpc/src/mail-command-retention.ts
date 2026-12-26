@@ -1,16 +1,9 @@
 import { db } from "@quieter/database/client";
-import {
-  mailCommandReceipt,
-  personalGmailOwnership,
-} from "@quieter/database/schema";
+import { mailCommandReceipt } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { and, isNull, lt, or, sql } from "drizzle-orm";
 
-import {
-  abandonedCommand,
-  reconciledCommandExists,
-  uncertainCommandResult,
-} from "./personal-gmail/blockers";
+import { reconciledCommandExists } from "./mail/reconciled-receipts";
 
 const RETENTION_BATCH_SIZE = 1000;
 
@@ -28,11 +21,7 @@ export const cleanupMailCommandReceipts = async (now = new Date()) => {
           // Retain provider evidence and the original idempotency key even
           // after the normal undo and retry window has closed.
           serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
-            ? sql`not exists (
-                select 1 from ${personalGmailOwnership}
-                where ${personalGmailOwnership.mailboxId} = ${mailCommandReceipt.mailboxId}
-                  and (${uncertainCommandResult} or (${abandonedCommand}) or ${reconciledCommandExists})
-              )`
+            ? sql`not ${reconciledCommandExists}`
             : undefined,
           or(
             lt(

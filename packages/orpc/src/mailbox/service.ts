@@ -5,10 +5,7 @@ import { filterMcpMailboxes } from "@quieter/auth/mcp";
 import type { McpAccess } from "@quieter/auth/mcp";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
-import {
-  blocksPersonalGmailRemoval,
-  managedMailboxSoleOwner,
-} from "@quieter/database/mailbox-ownership";
+import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
 import type {
   MailboxConnectionStatus,
   MailboxGrantRole,
@@ -57,8 +54,10 @@ import {
 import { z } from "zod";
 
 import { activeInbox } from "../agent-inboxes/access";
+import { releaseGmailLiveOnStagingDisconnect } from "../gmail-live";
+import { lockGmailLiveSubject } from "../gmail-live/authority";
 import {
-  assertGmailSubjectAllowed,
+  assertGmailAccessAllowed,
   CALENDAR_SCOPES,
   encryptSecret,
   getGmailOAuthConfig,
@@ -955,11 +954,7 @@ export const startGmailOAuth = async (input: {
     .delete(gmailOAuthState)
     .where(lt(gmailOAuthState.expiresAt, new Date()));
 
-  // The identity used to sign in to staging can own a production mailbox.
-  let loginHint: string | null =
-    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging"
-      ? null
-      : input.loginHint || null;
+  let loginHint: string | null = input.loginHint || null;
   let organizationId: string | null = null;
   if (input.mailboxId) {
     const [existingMailbox] = await db
@@ -1183,6 +1178,9 @@ const persistGmailOAuthMailbox = async (input: {
   const { existingMailboxId, refreshToken } = input;
   const persist = async (database: DatabaseTransaction) => {
     const now = new Date();
+    if (serverEnv.QUIETER_DEPLOYMENT_ENV === "production") {
+      await lockGmailLiveSubject(database, input.tokenInfo.sub);
+    }
     await lockMailboxAddress(database, input.emailAddress);
     const [addressConflict] = await database
       .select({ id: mailbox.id })
@@ -1352,7 +1350,7 @@ export const connectGmailOAuthGrant = async (
   }
 ) => {
   const { target, tokenInfo, tokenResponse, userId } = input;
-  await assertGmailSubjectAllowed(tokenInfo.sub, userId);
+  await assertGmailAccessAllowed(userId);
   const grantedScopes = new Set(tokenResponse.scope.trim().split(/\s+/u));
   const wantsCalendar =
     target.kind === "connect" && target.capability === "calendar";
@@ -1575,10 +1573,11 @@ export const completeGmailOAuth = async (input: {
 };
 
 export const disconnectGmailMailbox = async (input: {
+  scheduleBackgroundTask?: (task: Promise<unknown>) => void;
   mailboxId: string;
   userId: string;
 }) => {
-  await db.transaction(async (tx) => {
+  const subject = await db.transaction(async (tx) => {
     // Account deletion takes the user lock before locking the owner's mailboxes.
     await tx
       .select({ id: user.id })
@@ -1596,15 +1595,13 @@ export const disconnectGmailMailbox = async (input: {
       },
       tx
     );
-    if (
-      serverEnv.QUIETER_DEPLOYMENT_ENV === "production" &&
-      (await blocksPersonalGmailRemoval(tx, input))
-    ) {
-      throw new ORPCError("CONFLICT", {
-        message:
-          "Return this mailbox to production and wait for pending work to finish before disconnecting.",
-      });
-    }
+    const [credential] =
+      serverEnv.QUIETER_DEPLOYMENT_ENV === "staging"
+        ? await tx
+            .select({ subject: gmailCredential.googleSubject })
+            .from(gmailCredential)
+            .where(eq(gmailCredential.mailboxId, input.mailboxId))
+        : [];
     const [deletedMailbox] = await tx
       .delete(mailbox)
       .where(
@@ -1631,7 +1628,16 @@ export const disconnectGmailMailbox = async (input: {
           eq(user.defaultMailboxId, input.mailboxId)
         )
       );
+    return credential?.subject;
   });
+  if (subject) {
+    const release = releaseGmailLiveOnStagingDisconnect(subject);
+    if (input.scheduleBackgroundTask) {
+      input.scheduleBackgroundTask(release);
+    } else {
+      await release;
+    }
+  }
   await signalGmailMailbox({ kind: "sync", mailboxId: input.mailboxId });
   return { disconnected: true, mailboxId: input.mailboxId };
 };

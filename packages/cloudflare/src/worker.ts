@@ -55,7 +55,7 @@ export default withSentryReporting({
         });
       }
       if (route === "/gmail/pubsub" && request.method === "POST") {
-        return await handlePubSub(request, env, undefined, ctx);
+        return await handlePubSub(request, env);
       }
       return new Response(null, { status: 404 });
     } catch (error) {

@@ -1,4 +1,3 @@
-import { serverEnv } from "@quieter/env/server";
 import type { GmailPubSubNotificationMessage } from "@quieter/orpc/gmail-pubsub";
 
 import { readBoundedJson } from "./bounded-json";
@@ -9,7 +8,6 @@ import {
   gmailJobSchema,
 } from "./gmail-processing-job";
 import type { GmailJob } from "./gmail-processing-job";
-import { broadcastGmailUpdate } from "./mail-updates";
 import { reportWorkerError } from "./worker-runtime";
 
 export const sendGmailProcessingJob = async (
@@ -41,8 +39,7 @@ export const sendGmailProcessingJob = async (
 
 export const acceptGmailNotification = async (
   notification: GmailPubSubNotificationMessage,
-  env: Pick<Env, "GmailProcessingWorker" | "MailLiveUser">,
-  ctx?: Pick<ExecutionContext, "waitUntil">
+  env: Pick<Env, "GmailProcessingWorker">
 ) => {
   const decision = await sendGmailProcessingJob(env, {
     ...notification,
@@ -50,29 +47,6 @@ export const acceptGmailNotification = async (
   });
   if (decision.action !== "ack") {
     throw new Error("Gmail notification was not accepted.");
-  }
-  if (serverEnv.QUIETER_GMAIL_EVENTS_ENABLED === true) {
-    return;
-  }
-  const broadcast = (async () => {
-    try {
-      await broadcastGmailUpdate(
-        env,
-        notification.emailAddress,
-        "mailbox.changed",
-        notification.historyId
-      );
-    } catch (error) {
-      reportWorkerError(error, {
-        category: "gmail_processing_intake_broadcast_error",
-        route: "gmail/pubsub",
-      });
-    }
-  })();
-  if (ctx === undefined) {
-    await broadcast;
-  } else {
-    ctx.waitUntil(broadcast);
   }
 };
 

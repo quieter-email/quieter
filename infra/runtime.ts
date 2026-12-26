@@ -51,34 +51,6 @@ const createGmailPubSubEnvironment = (env: SstEnvironment) => ({
   GMAIL_PUBSUB_TOPIC: env.GMAIL_PUBSUB_TOPIC ?? "",
 });
 
-/** Binds the pinned private build only while a personal account is enrolled. */
-const createPersonalGmailCandidateBindings = (
-  secretResources: SecretResources
-) => {
-  const buildId = secretResources.QUIETER_PERSONAL_BUILD_ID?.value;
-  const subject = secretResources.QUIETER_PERSONAL_GMAIL_SUBJECT?.value;
-  if (!production || buildId === undefined || subject === undefined) {
-    return $util.output([]);
-  }
-  // The build is a commit SHA and only the presence of the subject is exposed.
-  return $util.unsecret(
-    $util.all([buildId, subject]).apply(([build, account]) => {
-      if (build !== "" && !/^[\da-f]{40}$/u.test(build)) {
-        throw new Error("QuieterPersonalBuildId must be a full commit SHA.");
-      }
-      return build === "" || account === ""
-        ? []
-        : [
-            {
-              name: "PersonalGmailCandidate",
-              service: `quieter-personal-gmail-${build}`,
-              type: "service",
-            },
-          ];
-    })
-  );
-};
-
 export const createDeploymentContext = (secretResources: SecretResources) => {
   const env = createSstConfigEnv({ environment: deploymentEnvironment });
   const { QUIETER_ACTION_CUTOVER_BUILD_ID, QUIETER_BUILD_ID } =
@@ -89,6 +61,9 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
   ) {
     throw new Error("The cutover build ID must match the production release.");
   }
+  const gmailLiveEnvironment: Record<string, string> = staging
+    ? { QUIETER_GMAIL_LIVE_URL: "https://dispatch.quieter.email/gmail/live" }
+    : {};
   const mailAutomationAiEnabled = String(
     env.QUIETER_GMAIL_AI_AUTOMATION_ENABLED ?? production
   );
@@ -108,6 +83,7 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
       "CONNECTOR_TOKEN_ENCRYPTION_KEY"
     ).value,
     env,
+    gmailLiveEnvironment,
     gmailPubSubEnabled: env.GMAIL_PUBSUB_ENABLED,
     gmailPubSubEnvironment: createGmailPubSubEnvironment(env),
     gmailTokenEncryptionKey: requireSecretResource(
@@ -137,8 +113,6 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
       secretResources,
       "OPENROUTER_API_KEY"
     ).value,
-    personalGmailCandidateBindings:
-      createPersonalGmailCandidateBindings(secretResources),
     polarAccessToken: requireSecretResource(
       secretResources,
       "POLAR_ACCESS_TOKEN"

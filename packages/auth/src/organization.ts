@@ -8,6 +8,7 @@ import { db } from "@quieter/database/client";
 import { blocksMailboxOwnerDeparture } from "@quieter/database/mailbox-ownership";
 import {
   billingAccountSettings,
+  gmailCredential,
   invitation,
   mailObjectCleanup,
   mailbox,
@@ -19,6 +20,7 @@ import {
   user,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import { signMailPayload } from "@quieter/mail/updates";
 import { reportError } from "@quieter/observability";
 import { APIError } from "better-auth/api";
 import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
@@ -535,6 +537,16 @@ export const cleanupMailboxesForDeletedOrganization = async (
 
 export const prepareAccountDeletion = async (userId: string) => {
   await assertCanDeleteAccount(userId);
+  const connections =
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging"
+      ? await db
+          .select({ subject: gmailCredential.googleSubject })
+          .from(mailbox)
+          .innerJoin(gmailCredential, eq(gmailCredential.mailboxId, mailbox.id))
+          .where(
+            and(eq(mailbox.ownerUserId, userId), eq(mailbox.provider, "gmail"))
+          )
+      : [];
   const fundedTeams = await db
     .select({ id: organization.id })
     .from(organization)
@@ -544,6 +556,53 @@ export const prepareAccountDeletion = async (userId: string) => {
       deletingUserId: userId,
     });
   }
+  return connections.map(({ subject }) => subject);
+};
+
+export const releaseDeletedGmailConnections = async (subjects: string[]) => {
+  const { QUIETER_GMAIL_LIVE_SECRET: secret, QUIETER_GMAIL_LIVE_URL: url } =
+    serverEnv;
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" || subjects.length === 0) {
+    return;
+  }
+  if (!secret?.trim() || !url) {
+    reportError(new Error("Gmail live handoff is not configured."), {
+      operation: "gmail-live:account-deletion",
+    });
+    return;
+  }
+  await Promise.all(
+    subjects.map(async (subject) => {
+      try {
+        const body = JSON.stringify({
+          call: "move",
+          expiresAt: Date.now() + 30_000,
+          purpose: "gmail-live",
+          subject,
+          to: "production",
+        });
+        const response = await fetch(url, {
+          body,
+          headers: {
+            "content-type": "application/json",
+            "x-mail-signature": await signMailPayload(body, secret),
+          },
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (
+          !response.ok &&
+          response.status !== 400 &&
+          response.status !== 403
+        ) {
+          throw new Error("Gmail live handoff failed.");
+        }
+      } catch (error) {
+        reportError(error, { operation: "gmail-live:account-deletion" });
+      }
+    })
+  );
 };
 
 export const detachGmailAfterTeamExit = async (input: {

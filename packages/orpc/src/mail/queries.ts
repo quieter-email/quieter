@@ -42,6 +42,7 @@ import {
   hydrateUnsubscribeStatus,
   restoreGmailDraftRecipients,
 } from "../gmail-compose";
+import { withGmailLiveReadEffect } from "../gmail-live";
 import { getGmailMessageDelivery } from "../gmail-open-tracking";
 import { callGmail } from "../gmail-request";
 import type { MailRequestContext } from "../gmail-request";
@@ -76,7 +77,6 @@ import {
   listOrganizationApiMailDeliveryStatuses,
   listOrganizationApiMailMessages,
 } from "../organization-api-mail";
-import { withMailboxReadEffects } from "../personal-gmail/admission";
 import { loadDraftMetadata } from "../reminders/draft-state";
 import { attachScheduledSendMetadata } from "../scheduled-send/sent-metadata";
 import {
@@ -424,6 +424,30 @@ const getGmailAttachmentFile = async (
   };
 };
 
+const scheduleReadEffect = async (
+  context: MailRequestContext,
+  mailboxId: string,
+  run: () => Promise<unknown>
+) => {
+  if (!context.scheduleBackgroundTask) {
+    await withGmailLiveReadEffect(mailboxId, run);
+    return;
+  }
+  const capture = async () => {
+    try {
+      await withRequestDatabaseClient(
+        async () => {
+          await withGmailLiveReadEffect(mailboxId, run);
+        },
+        { independent: true }
+      );
+    } catch (error) {
+      reportError(error, { operation: "mail:read-effect" });
+    }
+  };
+  context.scheduleBackgroundTask(capture());
+};
+
 export const queriesMailOperations = {
   getAttachment: async ({
     context,
@@ -518,7 +542,8 @@ export const queriesMailOperations = {
             return recipients;
           },
         });
-        await withMailboxReadEffects(
+        await scheduleReadEffect(
+          context,
           input.mailboxId,
           async () =>
             await captureMailboxDraftMemory({
@@ -678,7 +703,7 @@ export const queriesMailOperations = {
       mailboxId: input.mailboxId,
       userId: context.userId,
     });
-    await withMailboxReadEffects(input.mailboxId, async () => {
+    await scheduleReadEffect(context, input.mailboxId, async () => {
       await queueMailboxMessageMemory({
         mailboxId: input.mailboxId,
         messageIds: [input.messageId],
@@ -768,84 +793,57 @@ export const queriesMailOperations = {
     if (input.prefetch === true) {
       return result;
     }
-    const capture = (async () => {
-      try {
-        await withRequestDatabaseClient(
-          async () => {
-            await withMailboxReadEffects(input.mailboxId, async () => {
-              const failures: unknown[] = [];
-              for (const snapshot of snapshots) {
-                try {
-                  await writeGmailCapturedMessage({
-                    mailboxId: input.mailboxId,
-                    snapshot,
-                    source: "on_demand",
-                  });
-                } catch (error) {
-                  failures.push(error);
-                }
-              }
-              const messagesToLearn =
-                reader?.kind === "assistant"
-                  ? thread.messages.slice(-reader.messageLimit)
-                  : thread.messages;
-              const memoryMessages =
-                reader?.kind === "management" ? [] : messagesToLearn;
-              for (
-                let offset = 0;
-                offset < memoryMessages.length;
-                offset += 4
-              ) {
-                const outcomes = await Promise.allSettled(
-                  memoryMessages.slice(offset, offset + 4).map(
-                    async (message) =>
-                      await captureMailboxMessageMemory({
-                        actorUserId: context.userId,
-                        mailboxId: input.mailboxId,
-                        message,
-                        source:
-                          reader?.kind === "assistant" ? "ai_read" : "open",
-                      })
-                  )
-                );
-                for (const outcome of outcomes) {
-                  if (outcome.status === "rejected") {
-                    failures.push(outcome.reason);
-                  }
-                }
-              }
-              if (
-                reader === undefined &&
-                selectedMailbox.provider !== "managed"
-              ) {
-                try {
-                  await processPendingMailImportance({
-                    limit: 4,
-                    mailboxId: input.mailboxId,
-                  });
-                } catch (error) {
-                  failures.push(error);
-                }
-              }
-              if (failures.length > 0) {
-                throw new AggregateError(failures, "Thread capture failed.");
-              }
-            });
-          },
-          { independent: context.scheduleBackgroundTask !== undefined }
-        );
-      } catch (error) {
-        if (reader === undefined && !context.scheduleBackgroundTask) {
-          throw error;
+    await scheduleReadEffect(context, input.mailboxId, async () => {
+      const failures: unknown[] = [];
+      for (const snapshot of snapshots) {
+        try {
+          await writeGmailCapturedMessage({
+            mailboxId: input.mailboxId,
+            snapshot,
+            source: "on_demand",
+          });
+        } catch (error) {
+          failures.push(error);
         }
-        reportError(error, { operation: "mail:capture-open-thread" });
       }
-    })();
-    if (context.scheduleBackgroundTask) {
-      context.scheduleBackgroundTask(capture);
-    } else {
-      await capture;
-    }
+      const messagesToLearn =
+        reader?.kind === "assistant"
+          ? thread.messages.slice(-reader.messageLimit)
+          : thread.messages;
+      const memoryMessages =
+        reader?.kind === "management" ? [] : messagesToLearn;
+      for (let offset = 0; offset < memoryMessages.length; offset += 4) {
+        const outcomes = await Promise.allSettled(
+          memoryMessages.slice(offset, offset + 4).map(
+            async (message) =>
+              await captureMailboxMessageMemory({
+                actorUserId: context.userId,
+                mailboxId: input.mailboxId,
+                message,
+                source: reader?.kind === "assistant" ? "ai_read" : "open",
+              })
+          )
+        );
+        for (const outcome of outcomes) {
+          if (outcome.status === "rejected") {
+            failures.push(outcome.reason);
+          }
+        }
+      }
+      if (reader === undefined && selectedMailbox.provider !== "managed") {
+        try {
+          await processPendingMailImportance({
+            limit: 4,
+            mailboxId: input.mailboxId,
+          });
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length > 0) {
+        throw new AggregateError(failures, "Thread capture failed.");
+      }
+    });
     const messages = await attachMailSnoozeStates({
       mailboxId: input.mailboxId,
       messages: result.messages,

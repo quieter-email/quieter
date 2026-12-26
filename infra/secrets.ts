@@ -19,6 +19,7 @@ const directOnlySecretNames = new Set<SstSecretName>([
 const optionalSecretNames = new Set<SstSecretName>([
   "IMAP_CREDENTIAL_SECRET",
   "IMAP_GATEWAY_TOKEN",
+  "QUIETER_GMAIL_LIVE_SECRET",
 ]);
 
 const guardSecretNames: ReadonlySet<SstSecretName> = new Set(
@@ -29,23 +30,10 @@ const activeGuardSecretNames: readonly SstSecretName[] =
     ? []
     : deploymentGuardSecretNames[deploymentEnvironment];
 
-const googleSubjects = /^(?:\d+(?:,\d+)*)?$/u;
 const stagingSecretFormats: Partial<Record<SstSecretName, RegExp>> = {
   APP_SITE_PASSWORD: /\S/u,
-  QUIETER_PERSONAL_GMAIL_SUBJECT: /^\d+$/u,
-  QUIETER_STAGING_CONNECTOR_ACCOUNTS:
-    /^(?:[a-z_]+:[^\s,]+(?:,[a-z_]+:[^\s,]+)*)?$/u,
   QUIETER_STAGING_DATABASE_HOST: /^[a-z\d](?:[a-z\d.-]*[a-z\d])?$/u,
-  QUIETER_STAGING_GMAIL_SUBJECTS: googleSubjects,
-  QUIETER_STAGING_RECIPIENTS: /^[^\s,@*]+@[^\s,@*]+(?:,[^\s,@*]+@[^\s,@*]+)*$/u,
-  QUIETER_STAGING_WEBHOOK_SHA256: /^(?:[\da-f]{64}(?:,[\da-f]{64})*)?$/u,
 };
-
-const isOptionalGuardSecret = (name: SstSecretName) =>
-  guardSecretNames.has(name) &&
-  (!staging ||
-    name === "QUIETER_STAGING_CONNECTOR_ACCOUNTS" ||
-    name === "QUIETER_STAGING_WEBHOOK_SHA256");
 
 const isSecretName = (name: string): name is SstSecretName =>
   Object.hasOwn(sstSecretNames, name);
@@ -105,10 +93,8 @@ const requireSeparateGoogleAccounts = (
       value("GOOGLE_AUTH_CLIENT_SECRET"),
       value("GOOGLE_GMAIL_CLIENT_ID"),
       value("GOOGLE_GMAIL_CLIENT_SECRET"),
-      value("QUIETER_PERSONAL_GMAIL_SUBJECT"),
-      value("QUIETER_STAGING_GMAIL_SUBJECTS"),
     ])
-    .apply(([authId, authSecret, gmailId, gmailSecret, personal, subjects]) => {
+    .apply(([authId, authSecret, gmailId, gmailSecret]) => {
       if (authId === gmailId || authSecret === gmailSecret) {
         throw new Error(
           "Staging Google sign-in and Gmail must use different OAuth clients."
@@ -118,11 +104,6 @@ const requireSeparateGoogleAccounts = (
       if ([authId, gmailId].some((id) => !id.startsWith(`${projectNumber}-`))) {
         throw new Error(
           "Staging Google OAuth clients must belong to the staging Google project."
-        );
-      }
-      if (subjects.split(",").includes(personal)) {
-        throw new Error(
-          "The personal Gmail account cannot be a dedicated staging account."
         );
       }
       return true;
@@ -135,7 +116,9 @@ export const createSecretInfrastructure = (env: DeploymentContext["env"]) => {
   const secretResources: SecretResources = {};
   for (const [environmentName, secretName] of Object.entries(sstSecretNames)) {
     if (
-      (!production && environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY") ||
+      (!production &&
+        !staging &&
+        environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY") ||
       (staging && !Object.hasOwn(activeSstSecretNames, environmentName))
     ) {
       continue;
@@ -152,7 +135,7 @@ export const createSecretInfrastructure = (env: DeploymentContext["env"]) => {
     secretResources[environmentName] = new sst.Secret(
       secretName,
       optionalSecretNames.has(environmentName) ||
-        isOptionalGuardSecret(environmentName) ||
+        !Object.hasOwn(activeSstSecretNames, environmentName) ||
         (staging && environmentName === "QUIETER_MAIL_API_KEY") ||
         (environmentName === "AGENT_WEBHOOK_ENCRYPTION_KEY" &&
           agentInboxRollout === "off") ||

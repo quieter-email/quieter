@@ -63,7 +63,6 @@ import {
   getMailboxSenderDomain,
   resolveOptionalDraftSender,
 } from "../mailbox/sender";
-import { candidateAllowsAction } from "../personal-gmail/candidate";
 import { assertAgentMailboxAccess } from "./access";
 import { assertMailAgentRunAuthority } from "./authority";
 import { createAutonomousRun } from "./autonomous-run";
@@ -157,7 +156,7 @@ const runResultSchema = z.strictObject({
 });
 
 const claimNextRun = async (
-  scope: MailboxAutomationScope
+  scope: MailboxAutomationScope & { manualOnly?: boolean }
 ): Promise<
   | { kind: "claimed"; run: ClaimedRun }
   | { kind: "needs_attention"; run: typeof mailboxAgentRun.$inferSelect }
@@ -174,6 +173,9 @@ const claimNextRun = async (
       .where(
         and(
           mailboxAutomationFilter(mailboxAgentRun.mailboxId, scope),
+          scope.manualOnly === true
+            ? eq(mailboxAgentRun.triggerKind, "manual")
+            : undefined,
           or(
             and(
               eq(mailboxAgentRun.status, "queued"),
@@ -293,13 +295,8 @@ const executeRun = async (
   let effectStarted = false;
   let mutationUncertain = false;
   const usage: MailboxAgentUsage[] = run.usage ?? [];
-  // Later requests in a started run wait for a busy personal allowance. Leave
-  // time to finish the request before the run deadline.
   const markProviderStarted = () => {
     providerStarted = true;
-    if (billing?.personalMailboxId !== undefined) {
-      billing.personalAdmissionWaitUntil = new Date(deadline - 20_000);
-    }
   };
   try {
     const authorized = await assertMailAgentRunAuthority(run);
@@ -461,50 +458,40 @@ const executeRun = async (
           "Only part of this message is available. The action could not check the approved body conditions.",
       });
     }
-    const eligible =
-      (await candidateAllowsAction(run.mailboxId, {
-        eligibility,
-        message: {
-          bodyText: targetBody,
-          from: sourceTarget.from,
-          subject: sourceTarget.subject,
-        },
-      })) &&
-      (await checkMailActionEligibility({
-        eligibility,
-        matchesSemantic: async () => {
-          const { semanticRestriction } =
-            await assertMailAgentRunAuthority(run);
-          if (!semanticRestriction) {
-            return true;
-          }
-          billing ??= await createMailboxAiBillingContext(billingScope);
-          const matches = await matchesSemanticMailAction({
-            billing,
-            description: semanticRestriction,
-            message: {
-              ...sourceTarget,
-              bodyText: targetBody ?? sourceTarget.snippet,
-            },
-            onUsage: (report) => {
-              usage.push({ ...report, model: MAIL_ACTION_DECISION_MODEL });
-            },
-          });
-          markProviderStarted();
-          await db
-            .update(mailboxAgentRun)
-            .set({ updatedAt: new Date(), usage, usageReportedAt: null })
-            .where(
-              and(
-                eq(mailboxAgentRun.id, run.id),
-                eq(mailboxAgentRun.leaseToken, run.leaseToken)
-              )
-            );
-          return matches;
-        },
-        message: { ...sourceTarget, bodyText: targetBody },
-        semantic: authorized.semanticRestriction ?? "",
-      }));
+    const eligible = await checkMailActionEligibility({
+      eligibility,
+      matchesSemantic: async () => {
+        const { semanticRestriction } = await assertMailAgentRunAuthority(run);
+        if (!semanticRestriction) {
+          return true;
+        }
+        billing ??= await createMailboxAiBillingContext(billingScope);
+        const matches = await matchesSemanticMailAction({
+          billing,
+          description: semanticRestriction,
+          message: {
+            ...sourceTarget,
+            bodyText: targetBody ?? sourceTarget.snippet,
+          },
+          onUsage: (report) => {
+            usage.push({ ...report, model: MAIL_ACTION_DECISION_MODEL });
+          },
+        });
+        markProviderStarted();
+        await db
+          .update(mailboxAgentRun)
+          .set({ updatedAt: new Date(), usage, usageReportedAt: null })
+          .where(
+            and(
+              eq(mailboxAgentRun.id, run.id),
+              eq(mailboxAgentRun.leaseToken, run.leaseToken)
+            )
+          );
+        return matches;
+      },
+      message: { ...sourceTarget, bodyText: targetBody },
+      semantic: authorized.semanticRestriction ?? "",
+    });
     if (!eligible) {
       const [skipped] = await db
         .update(mailboxAgentRun)
@@ -1493,7 +1480,11 @@ export const reportPendingMailAgentUsage = async (
 };
 
 export const drainMailAgentRuns = async (
-  input: MailboxAutomationScope & { concurrency?: number; limit?: number } = {}
+  input: MailboxAutomationScope & {
+    manualOnly?: boolean;
+    concurrency?: number;
+    limit?: number;
+  } = {}
 ) => {
   const limit = Math.min(12, Math.max(1, input.limit ?? 2));
   const concurrency = Math.min(limit, Math.max(1, input.concurrency ?? 2));

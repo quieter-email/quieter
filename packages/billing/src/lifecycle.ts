@@ -3,10 +3,7 @@ import type { Polar } from "@polar-sh/sdk/2026-04";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
-import {
-  blocksMailboxOwnerDeparture,
-  blocksPersonalGmailRemoval,
-} from "@quieter/database/mailbox-ownership";
+import { blocksMailboxOwnerDeparture } from "@quieter/database/mailbox-ownership";
 import {
   aiCreditReservation,
   billingAccountSettings,
@@ -19,7 +16,6 @@ import {
   organizationMailUsageEvent,
   user,
 } from "@quieter/database/schema";
-import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import {
   and,
@@ -135,12 +131,6 @@ const checkAccountDeletion = async (userId: string, close: boolean) =>
       .for("update");
     if (payer === undefined) {
       return null;
-    }
-    if (
-      serverEnv.QUIETER_DEPLOYMENT_ENV === "production" &&
-      (await blocksPersonalGmailRemoval(transaction, { userId }))
-    ) {
-      return "Return your Gmail mailbox to production and wait for pending work to finish before deleting your account.";
     }
     const [ownedMailbox] = await transaction
       .select({ id: mailbox.id })

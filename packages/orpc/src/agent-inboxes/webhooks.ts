@@ -22,10 +22,7 @@ import {
   decryptGmailCredentialSecret,
   encryptGmailCredentialSecret,
 } from "../gmail-credential-crypto";
-import {
-  hasPublicWebhookTransport,
-  isAllowedWebhookUrl,
-} from "../mail-webhooks/staging";
+import { hasPublicWebhookTransport } from "../mail-webhooks/staging";
 import { managedAllMailCondition } from "../managed-mail/messages/visibility";
 import {
   activeCredential,
@@ -50,11 +47,6 @@ const checkedEndpoint = (url: string) => {
   if (!target) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Enter a public HTTPS webhook URL on the default port.",
-    });
-  }
-  if (!isAllowedWebhookUrl(target)) {
-    throw new ORPCError("FORBIDDEN", {
-      message: "Choose an approved test webhook for staging.",
     });
   }
   return target;

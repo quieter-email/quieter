@@ -1,6 +1,5 @@
 import { ORPCError } from "@orpc/server";
 import { GmailApiError, isGmailRateLimitedError } from "@quieter/gmail";
-import { StagingRecipientError } from "@quieter/mail/staging-recipients";
 
 const invalidRecipientFields = new Map([
   ["Invalid To header", "To"],
@@ -15,12 +14,6 @@ export const classifyGmailRequestError = (
     automaticRetry = false,
   }: { headers?: Headers; automaticRetry?: boolean } = {}
 ) => {
-  if (error instanceof StagingRecipientError) {
-    return new ORPCError("FORBIDDEN", {
-      data: { sendRejected: true },
-      message: error.message,
-    });
-  }
   if (!(error instanceof GmailApiError)) {
     return null;
   }

@@ -364,7 +364,6 @@ describe.skipIf(!fixture.enabled)("durable mailbox Snooze", () => {
     await fixture.client.unsafe(`
       create table if not exists "user" (id text primary key);
       create table if not exists mailbox (id text primary key, provider text not null, "contentRevision" bigint not null default 0, "updatedAt" timestamptz not null default now());
-      create table if not exists "personalGmailOwnership" ("mailboxId" text primary key references mailbox(id) on delete cascade, "googleSubject" text, owner text, epoch integer, "buildId" text, target text, "targetBuildId" text, "requestId" text, "reviewedAutomation" jsonb, "updatedAt" timestamp);
       create table if not exists "personalGmailReconciliation" ("mailboxId" text references mailbox(id) on delete cascade, kind text, "operationId" text);
       create table if not exists "managedMailMessage" (id text primary key, "mailboxId" text not null references mailbox(id) on delete cascade, "threadId" text not null, direction text not null, "mailboxState" text not null, "createdAt" timestamptz not null, "updatedAt" timestamptz not null);
       create table if not exists "gmailCapturedMessage" ("mailboxId" text references mailbox(id) on delete cascade, "messageId" text, snapshot jsonb, "deletedAt" timestamptz, primary key ("mailboxId", "messageId"));

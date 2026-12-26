@@ -1,5 +1,6 @@
 "use client";
 
+import { GmailLiveSettings } from "@quieter/app/features/settings/components/gmail-live-settings";
 import { MailboxPreferenceOverrideRow } from "@quieter/app/features/settings/components/mailbox-preference-controls";
 import { MailboxRemovalSettings } from "@quieter/app/features/settings/components/mailbox-removal-settings";
 import {
@@ -21,8 +22,6 @@ import { Button } from "@quieter/ui/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-
-import { PersonalGmailSettings } from "./personal-gmail-settings";
 
 export const GmailCalendarConnectionRow = ({
   connectionStatus,
@@ -266,10 +265,10 @@ export const GmailMailboxDetailSections = ({
         </SettingsInsetRows>
       </SettingsCard>
     </SettingsSection>
-    <PersonalGmailSettings
+    <GmailLiveSettings
       key={mailboxId}
-      mailboxId={mailboxId}
       emailAddress={emailAddress}
+      mailboxId={mailboxId}
     />
     <MailboxRemovalSettings
       key={emailAddress}

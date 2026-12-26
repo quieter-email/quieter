@@ -1,14 +1,12 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
-import { readPersonalGmailOwnership } from "@quieter/database/mailbox-ownership";
 import {
   mailReminder,
   mailReminderJob,
   mailReminderPreference,
   mailReminderSuggestion,
 } from "@quieter/database/schema";
-import { serverEnv } from "@quieter/env/server";
 import type { CreateReminder, ReminderSource } from "@quieter/mail/reminders";
 import { and, asc, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
 
@@ -122,19 +120,6 @@ export const finishReminderJob = async (input: {
     );
 };
 
-export const canScheduleReminders = async (
-  executor: DatabaseExecutor,
-  mailboxId: string
-) => {
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
-    return true;
-  }
-  const state = await readPersonalGmailOwnership(executor, mailboxId);
-  return (
-    state === null || (state.owner === "production" && state.target === null)
-  );
-};
-
 export const createReminderRecord = async (
   input: CreateReminder & {
     userId: string;
@@ -144,11 +129,6 @@ export const createReminderRecord = async (
   }
 ) =>
   await db.transaction(async (tx) => {
-    if (!(await canScheduleReminders(tx, input.mailboxId))) {
-      throw new ORPCError("CONFLICT", {
-        message: "Return to production to schedule reminders.",
-      });
-    }
     const owner = and(
       eq(mailReminder.mailboxId, input.mailboxId),
       eq(mailReminder.userId, input.userId)

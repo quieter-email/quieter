@@ -7,7 +7,7 @@ import {
   cloudflareWorkerObservability,
 } from "./runtime";
 import { getDeploymentGuardBindings, requireSecretBinding } from "./secrets";
-import { production } from "./stage";
+import { production, staging } from "./stage";
 import type { SecretBindings, SecretResource, SstLinkable } from "./types";
 
 export const createPublicApiWorkers = (input: {
@@ -90,7 +90,8 @@ export const createPublicApiWorkers = (input: {
       ...Object.entries(secrets).flatMap(([name, secret]) =>
         /^(?:APP_SITE_PASSWORD|GOOGLE_AUTH_CLIENT_ID|GOOGLE_AUTH_CLIENT_SECRET|GMAIL_CREDENTIAL_ROTATION_TOKEN|IMAP_CREDENTIAL_SECRET|IMAP_GATEWAY_TOKEN|POLAR_WEBHOOK_SECRET|SENTRY_DSN)$/u.test(
           name
-        )
+        ) ||
+        (!staging && name === "QUIETER_GMAIL_LIVE_SECRET")
           ? []
           : [secret]
       ),
