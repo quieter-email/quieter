@@ -76,28 +76,72 @@ const wakeSearchEnrollment = async (env: Env) => {
 };
 
 const seedGmailMemory = async () => {
-  const boxes = await listMissingMailMemoryMailboxes({ provider: "gmail" });
-  for (const { id } of boxes) {
-    await withGmailLive(id, async () => {
-      await seedMissingMailMemoryBootstrap({
-        mailboxId: id,
-        provider: "gmail",
-      });
+  const pageSize = 10;
+  let after: { createdAt: Date; id: string } | undefined;
+  let seeded = 0;
+  for (let page = 0; page < 10 && seeded < 2; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- Paginate past inactive mailboxes sequentially.
+    const boxes = await listMissingMailMemoryMailboxes({
+      after,
+      limit: pageSize,
+      provider: "gmail",
     });
+    for (const box of boxes) {
+      if (seeded >= 2) {
+        break;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- Respect the per-run enrollment cap.
+      const outcome = await withGmailLive(box.id, async () => {
+        await seedMissingMailMemoryBootstrap({
+          mailboxId: box.id,
+          provider: "gmail",
+        });
+      });
+      if (outcome.kind === "ran") {
+        seeded += 1;
+      }
+    }
+    const last = boxes.at(-1);
+    if (!last || boxes.length < pageSize) {
+      break;
+    }
+    after = { createdAt: last.createdAt, id: last.id };
   }
 };
 
 const backfillGmailImportance = async () => {
-  const boxes = await listMissingMailImportanceMailboxes({ provider: "gmail" });
-  for (const { id } of boxes) {
-    await withGmailLive(
-      id,
-      async () =>
-        await backfillMissingMailImportanceWork({
-          mailboxId: id,
-          provider: "gmail",
-        })
-    );
+  const pageSize = 20;
+  let afterMailboxId: string | undefined;
+  let backfilled = 0;
+  for (let page = 0; page < 10 && backfilled < 4; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- Paginate past inactive mailboxes sequentially.
+    const boxes = await listMissingMailImportanceMailboxes({
+      afterMailboxId,
+      limit: pageSize,
+      provider: "gmail",
+    });
+    for (const { id } of boxes) {
+      if (backfilled >= 4) {
+        break;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- Respect the per-run backfill cap.
+      const outcome = await withGmailLive(
+        id,
+        async () =>
+          await backfillMissingMailImportanceWork({
+            mailboxId: id,
+            provider: "gmail",
+          })
+      );
+      if (outcome.kind === "ran") {
+        backfilled += 1;
+      }
+    }
+    const last = boxes.at(-1);
+    if (!last || boxes.length < pageSize) {
+      break;
+    }
+    afterMailboxId = last.id;
   }
 };
 

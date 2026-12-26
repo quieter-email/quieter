@@ -57,6 +57,7 @@ import {
 } from "vite-plus/test";
 import { z, ZodError } from "zod";
 
+import { listMissingMailMemoryMailboxes } from "../src/ai-memory-capture";
 import { toCalendarEvent, toCalendarSummary } from "../src/calendar/google";
 import {
   encryptConnectorSecret,
@@ -917,14 +918,34 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
       .mockResolvedValue({
         messages: [
           { id: "auto-message", labelIds: ["INBOX"], threadId: "thread" },
+          { id: "post-switch", labelIds: ["INBOX"], threadId: "thread" },
         ],
         threadId: "thread",
       });
     try {
+      // Before startEpoch(2) runs, pre-switch automatic work must stay untouched.
       await expect(
         getReminderSuggestion({
           ...owner,
           messageId: "auto-message",
+          threadId: "thread",
+          timeZone: "UTC",
+        })
+      ).resolves.toStrictEqual({ status: "pending", suggestion: null });
+      await expect(sql`select * from "mailReminder"`).resolves.toHaveLength(0);
+
+      await startEpoch({ epoch: 2, mailboxId, ownerUserId: userId });
+      await expect(
+        sql`select status from "mailReminderSuggestion" where id = ${autoId}`
+      ).resolves.toMatchObject([{ status: "none" }]);
+
+      const postSwitchId = crypto.randomUUID();
+      await sql`insert into "mailReminderSuggestion" (id,"mailboxId","userId","threadId","messageId","timeZone",automatic,status,"availableAt",attempts,result)
+        values (${postSwitchId},${mailboxId},${userId},'thread','post-switch','UTC',true,'pending',now(),0,${sql.json({ automaticEligible: true, condition: "always", confidence: 0.9, dueAt, reason: "Follow up", title: "Follow up" })})`;
+      await expect(
+        getReminderSuggestion({
+          ...owner,
+          messageId: "post-switch",
           threadId: "thread",
           timeZone: "UTC",
         })
@@ -936,6 +957,27 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
       threadSpy.mockRestore();
     }
     await expect(sql`select * from "mailReminder"`).resolves.toHaveLength(1);
+  });
+
+  test("missing memory enrollment paginates past skipped mailboxes", async () => {
+    const sql = postgres.client;
+    await sql`insert into "aiMemoryScopeConfig" (id,"scopeKey","activeLearningEnabled") values ('s-1','user:u-1',true),('s-2','user:u-2',true),('s-3','user:u-3',true)`;
+    const base = new Date("2026-12-01T00:00:00.000Z");
+    await sql`insert into mailbox (id,provider,"ownerUserId",status,"createdAt") values
+      ('mb-1','gmail','u-1','connected',${base}),
+      ('mb-2','gmail','u-2','connected',${new Date(base.getTime() + 1000)}),
+      ('mb-3','gmail','u-3','connected',${new Date(base.getTime() + 1000)})`;
+    const first = await listMissingMailMemoryMailboxes({
+      limit: 2,
+      provider: "gmail",
+    });
+    expect(first.map((row) => row.id)).toStrictEqual(["mb-1", "mb-2"]);
+    const second = await listMissingMailMemoryMailboxes({
+      after: { createdAt: first[1].createdAt, id: first[1].id },
+      limit: 2,
+      provider: "gmail",
+    });
+    expect(second.map((row) => row.id)).toStrictEqual(["mb-3"]);
   });
 
   test("manual-only lanes run manual Actions, existing reminders, and explicit search preparation while skipping automatic memory and suggestions", async () => {

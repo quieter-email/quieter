@@ -536,7 +536,10 @@ export const getReminderSuggestion = async (
       }
     };
     if (row.automatic) {
-      await withGmailLive(input.mailboxId, run, { initializeEpoch: false });
+      await withGmailLive(input.mailboxId, run, {
+        initializeEpoch: false,
+        requireInitializedEpoch: true,
+      });
     } else {
       await run();
     }

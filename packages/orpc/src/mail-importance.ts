@@ -779,7 +779,7 @@ export const gmailCaptureAllowsImportance = sql<boolean>`
   )`;
 
 export const listMissingMailImportanceMailboxes = async (
-  input: MailboxAutomationScope
+  input: MailboxAutomationScope & { afterMailboxId?: string; limit?: number }
 ) =>
   await db
     .select({ id: mailbox.id })
@@ -788,6 +788,9 @@ export const listMissingMailImportanceMailboxes = async (
       and(
         mailboxAutomationFilter(mailbox.id, input),
         mailboxAllowsImportance(mailbox.id),
+        input.afterMailboxId === undefined
+          ? undefined
+          : gt(mailbox.id, input.afterMailboxId),
         sql`(
     exists (
       select 1 from ${gmailCapturedMessage}
@@ -804,7 +807,8 @@ export const listMissingMailImportanceMailboxes = async (
   )`
       )
     )
-    .limit(20);
+    .orderBy(asc(mailbox.id))
+    .limit(Math.min(input.limit ?? 20, 50));
 
 export const backfillMissingMailImportanceWork = async (
   input: MailboxAutomationScope & { limit?: number } = {}

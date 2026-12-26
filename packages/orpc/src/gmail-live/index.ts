@@ -96,7 +96,7 @@ const leavePermit = async (authority: Authority, permitId: string) => {
 export const withGmailLive = async <T>(
   mailboxId: string,
   run: () => Promise<T>,
-  options?: { initializeEpoch?: boolean }
+  options?: { initializeEpoch?: boolean; requireInitializedEpoch?: boolean }
 ): Promise<LiveOutcome<T>> => {
   const here = serverEnv.QUIETER_DEPLOYMENT_ENV;
   if (here === "local") {
@@ -139,8 +139,21 @@ export const withGmailLive = async <T>(
     return admission;
   }
   try {
-    if (admission.kind === "granted" && options?.initializeEpoch !== false) {
-      await startEpoch({ epoch: admission.epoch, mailboxId, ownerUserId });
+    if (admission.kind === "granted") {
+      if (options?.initializeEpoch !== false) {
+        await startEpoch({ epoch: admission.epoch, mailboxId, ownerUserId });
+      } else if (
+        options?.requireInitializedEpoch === true &&
+        admission.epoch > 0
+      ) {
+        const [watch] = await db
+          .select({ liveEpoch: gmailWatchState.liveEpoch })
+          .from(gmailWatchState)
+          .where(eq(gmailWatchState.mailboxId, mailboxId));
+        if ((watch?.liveEpoch ?? 0) < admission.epoch) {
+          return { kind: "waiting", retryAt: Date.now() + AUTHORITY_RETRY_MS };
+        }
+      }
     }
     return { kind: "ran", value: await run() };
   } finally {
