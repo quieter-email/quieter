@@ -32,7 +32,6 @@ import type { MailRequestContext } from "../gmail-request";
 import { refreshGmailCapturedMessageMetadata } from "../mail-capture";
 import { publishMailboxChange } from "../mailbox-changes";
 import { appendManagedMailboxContentChange } from "../managed-mail/changes";
-import { reconciledPlacementExists } from "../personal-gmail/blockers";
 import {
   appendSnoozeContentChange,
   MAIL_SNOOZE_LIVE_STATUSES,
@@ -50,6 +49,7 @@ import {
 } from "./placement-model";
 import type { PlacementMessage } from "./placement-model";
 import { supersedeLockedMailPlacement } from "./placement-supersession";
+import { reconciledPlacementExists } from "./reconciled-receipts";
 import { confirmGmailUndoEffects } from "./undo-evidence";
 
 export type MailSnoozePlacement = {

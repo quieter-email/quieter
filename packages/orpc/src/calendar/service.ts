@@ -31,7 +31,6 @@ import type {
   GoogleCalendarEventDraft,
 } from "../connectors/ical";
 import {
-  assertStagingConnectorAccount,
   ConnectorHttpError,
   hasRequiredConnectorScopes,
 } from "../connectors/runtime";
@@ -39,7 +38,6 @@ import {
   CALENDAR_SCOPES,
   runAuthorizedGmailMailbox,
 } from "../gmail-mailbox-access";
-import { withProductionMailboxOperation } from "../personal-gmail/admission";
 import {
   createGoogleEvent,
   deleteGoogleEvent,
@@ -47,7 +45,6 @@ import {
   getGoogleColors,
   getGoogleEvent,
   googleEventChanges,
-  hasCalendarGuests,
   importGoogleEvent,
   listGoogleCalendars,
   listGoogleEvents,
@@ -322,18 +319,6 @@ const getAuthorizedCalendarAccount = async (
       message: "Reconnect this Gmail mailbox before trying again.",
     });
   }
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
-    const [credential] = await db
-      .select({ subject: gmailCredential.googleSubject })
-      .from(gmailCredential)
-      .where(eq(gmailCredential.mailboxId, account.mailboxId));
-    if (credential === undefined) {
-      throw new ORPCError("FORBIDDEN", {
-        message: "Connect an approved test mailbox for staging.",
-      });
-    }
-    assertStagingConnectorAccount("google_calendar", credential.subject);
-  }
   return account;
 };
 
@@ -363,69 +348,52 @@ const withCalendar = async <T>(
     });
   }
   try {
-    const execute = async () =>
-      await runAuthorizedGmailMailbox(
-        {
-          isUnauthorized: (error) =>
-            error instanceof ConnectorHttpError && error.status === 401,
-          mailboxId: account.mailboxId,
-          retryUnauthorized: input.retryUnauthorized,
-          userId: input.userId,
-        },
-        async (accessToken) => {
-          const { signal } = input;
-          signal?.throwIfAborted();
-          const calendar = await getGoogleCalendar({
-            accessToken,
-            calendarId: input.calendarId,
-            signal,
-          });
-          if (
-            access === "event-write" &&
-            calendar.accessRole !== "owner" &&
-            calendar.accessRole !== "writer" &&
-            calendar.accessRole !== "writerWithoutPrivateAccess"
-          ) {
-            throw new ORPCError("FORBIDDEN", {
-              message:
-                "This calendar is read only. Choose a calendar you can edit.",
-            });
-          }
-          if (
-            serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
-            access !== "read" &&
-            calendar.primary !== true
-          ) {
-            throw new ORPCError("FORBIDDEN", {
-              message: "Staging can only change the primary test calendar.",
-            });
-          }
-          if (
-            localWrite &&
-            calendar.primary !== true &&
-            !allowed.has(calendar.id.toLowerCase())
-          ) {
-            throw new ORPCError("FORBIDDEN", {
-              message:
-                "This calendar is not allowed for development write tests.",
-            });
-          }
-          return await run({
-            accessToken,
-            calendar,
-            calendarId: calendar.id,
-            connectionId: input.connectionId,
-            signal,
+    return await runAuthorizedGmailMailbox(
+      {
+        isUnauthorized: (error) =>
+          error instanceof ConnectorHttpError && error.status === 401,
+        mailboxId: account.mailboxId,
+        retryUnauthorized: input.retryUnauthorized,
+        userId: input.userId,
+      },
+      async (accessToken) => {
+        const { signal } = input;
+        signal?.throwIfAborted();
+        const calendar = await getGoogleCalendar({
+          accessToken,
+          calendarId: input.calendarId,
+          signal,
+        });
+        if (
+          access === "event-write" &&
+          calendar.accessRole !== "owner" &&
+          calendar.accessRole !== "writer" &&
+          calendar.accessRole !== "writerWithoutPrivateAccess"
+        ) {
+          throw new ORPCError("FORBIDDEN", {
+            message:
+              "This calendar is read only. Choose a calendar you can edit.",
           });
         }
-      );
-    return access === "read"
-      ? await execute()
-      : await withProductionMailboxOperation(
-          account.mailboxId,
-          execute,
-          input.userId
-        );
+        if (
+          localWrite &&
+          calendar.primary !== true &&
+          !allowed.has(calendar.id.toLowerCase())
+        ) {
+          throw new ORPCError("FORBIDDEN", {
+            message:
+              "This calendar is not allowed for development write tests.",
+          });
+        }
+        return await run({
+          accessToken,
+          calendar,
+          calendarId: calendar.id,
+          connectionId: input.connectionId,
+          signal,
+        });
+      }
+    );
   } catch (error) {
     return readCalendarFailure(error);
   }
@@ -545,26 +513,10 @@ const getCalendarEventForUserGoogle = async (
       )
   );
 
-const assertStagingCalendarGuests = (
-  guests: readonly unknown[] | undefined,
-  current?: GoogleEvent
-) => {
-  if (
-    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
-    ((guests?.length ?? 0) > 0 ||
-      (current !== undefined && hasCalendarGuests(current)))
-  ) {
-    throw new ORPCError("FORBIDDEN", {
-      message: "Staging cannot change meetings with guests.",
-    });
-  }
-};
-
 const createCalendarEventForUserGoogle = async (
   input: z.infer<typeof calendarCreateInputSchema> & UserRequest
 ): Promise<CalendarMutationResult> =>
   await withCalendar(input, "event-write", async (context) => {
-    assertStagingCalendarGuests(input.event.attendees);
     if (
       input.event.addMeeting &&
       context.calendar.conferenceProperties?.allowedConferenceSolutionTypes?.includes(
@@ -606,7 +558,6 @@ const updateCalendarEventForUserGoogle = async (
           "This event changed since you opened it. Refresh your calendar before trying again.",
       });
     }
-    assertStagingCalendarGuests(input.changes.attendees, current);
     if (!toCalendarEvent({ ...context, event: current }).permissions.edit) {
       throw new ORPCError("FORBIDDEN", {
         message: "This event cannot be edited here.",
@@ -686,7 +637,6 @@ const deleteCalendarEventForUserGoogle = async (
           "This event changed since you opened it. Refresh your calendar before trying again.",
       });
     }
-    assertStagingCalendarGuests(undefined, current);
     if (!toCalendarEvent({ ...context, event: current }).permissions.delete) {
       throw new ORPCError("FORBIDDEN", {
         message: "This event cannot be deleted here.",
@@ -718,11 +668,6 @@ const respondToCalendarEventForUserGoogle = async (
       throw new ORPCError("CONFLICT", {
         message:
           "This event changed since you opened it. Refresh your calendar before trying again.",
-      });
-    }
-    if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
-      throw new ORPCError("FORBIDDEN", {
-        message: "Staging cannot send invitation responses.",
       });
     }
     const self = current.attendees?.find(

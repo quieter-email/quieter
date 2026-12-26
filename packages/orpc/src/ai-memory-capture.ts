@@ -736,11 +736,11 @@ const captureBootstrapDirection = async (input: {
   };
 };
 
-export const seedMissingMailMemoryBootstrap = async (
-  input: MailboxAutomationScope & { limit?: number; userId?: string } = {}
+export const listMissingMailMemoryMailboxes = async (
+  input: MailboxAutomationScope & { limit?: number; userId?: string }
 ) => {
   const { limit = 2, userId } = input;
-  const missing = await retryIdempotentDatabaseQuery(
+  return await retryIdempotentDatabaseQuery(
     async () =>
       await db
         .select({
@@ -777,6 +777,12 @@ export const seedMissingMailMemoryBootstrap = async (
         .orderBy(asc(mailbox.createdAt), asc(mailbox.id))
         .limit(limit)
   );
+};
+
+export const seedMissingMailMemoryBootstrap = async (
+  input: MailboxAutomationScope & { limit?: number; userId?: string } = {}
+) => {
+  const missing = await listMissingMailMemoryMailboxes(input);
   for (const selected of missing) {
     const ownerId = selected.personalContextOwnerId;
     if (ownerId) {

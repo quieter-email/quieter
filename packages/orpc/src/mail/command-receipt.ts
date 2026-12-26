@@ -14,8 +14,8 @@ import type { MailMutationResult } from "@quieter/mail/data-plane";
 import { reportError } from "@quieter/observability";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 
-import { reconciledCommandExists } from "../personal-gmail/blockers";
 import type { MailInputs } from "./inputs";
+import { reconciledCommandExists } from "./reconciled-receipts";
 
 const COMMAND_PENDING_MS = 60_000;
 const MAIL_UNDO_WINDOW_MS = 15_000;

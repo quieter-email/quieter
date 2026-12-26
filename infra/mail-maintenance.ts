@@ -8,7 +8,7 @@ import {
 } from "./runtime";
 import type { DeploymentContext } from "./runtime";
 import { getDeploymentGuardBindings, requireSecretBinding } from "./secrets";
-import { appOrigin, production } from "./stage";
+import { appOrigin, production, staging } from "./stage";
 import type { SecretBindings } from "./types";
 
 export const createMailMaintenanceResources = (
@@ -45,6 +45,7 @@ export const createMailMaintenanceResources = (
     },
     environment: {
       ...context.billingEnvironment,
+      ...context.gmailLiveEnvironment,
       ...context.releaseEnvironment,
       BETTER_AUTH_URL: appOrigin,
       GMAIL_BODY_STORAGE_ENABLED: String(
@@ -68,7 +69,10 @@ export const createMailMaintenanceResources = (
       gmail.projectQuota,
       appDatabase,
       sentryDsnBinding,
-      ...(production
+      ...(staging
+        ? [requireSecretBinding(secretBindings, "QUIETER_GMAIL_LIVE_SECRET")]
+        : []),
+      ...(production || staging
         ? [requireSecretBinding(secretBindings, "AGENT_WEBHOOK_ENCRYPTION_KEY")]
         : []),
       ...(
@@ -110,19 +114,14 @@ export const createMailMaintenanceResources = (
     transform: {
       worker(args) {
         args.bindings = $util
-          .all([
-            args.bindings,
-            gmailProcessingScript,
-            context.personalGmailCandidateBindings,
-          ])
-          .apply(([bindings, scriptName, candidateBindings]) => [
-            ...(bindings ?? []).map((binding) =>
+          .all([args.bindings, gmailProcessingScript])
+          .apply(([bindings, scriptName]) =>
+            (bindings ?? []).map((binding) =>
               binding.name === "GmailProjectQuota" && scriptName !== undefined
                 ? { ...binding, scriptName }
                 : binding
-            ),
-            ...candidateBindings,
-          ]);
+            )
+          );
         args.observability = cloudflareWorkerObservability;
       },
     },

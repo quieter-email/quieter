@@ -45,39 +45,15 @@ const GMAIL_ACCESS_TOKEN_EXPIRY_BUFFER_MS = 60 * 1000;
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const permanentGoogleTokenErrors = new Set(["invalid_grant", "invalid_token"]);
 
-export const assertGmailSubjectAllowed = async (
-  subject: string,
-  userId: string
-) => {
-  const stage = serverEnv.QUIETER_DEPLOYMENT_ENV;
-  if (stage === "local") {
+export const assertGmailAccessAllowed = async (userId: string) => {
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging") {
     return;
   }
-  const reserved =
-    serverEnv.QUIETER_STAGING_GMAIL_SUBJECTS?.split(",").some(
-      (value) => value.trim() === subject
-    ) ?? false;
-  if (stage === "production" && !reserved) {
-    return;
+  const { hasDeploymentAccess } =
+    await import("@quieter/auth/deployment-access");
+  if (!(await hasDeploymentAccess(userId))) {
+    throw new ORPCError("FORBIDDEN");
   }
-  if (
-    stage === "staging" &&
-    reserved &&
-    subject !== serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT?.trim()
-  ) {
-    // Background jobs and callbacks may run after the owner's session ends.
-    const { hasDeploymentAccess } =
-      await import("@quieter/auth/deployment-access");
-    if (await hasDeploymentAccess(userId)) {
-      return;
-    }
-  }
-  throw new ORPCError("FORBIDDEN", {
-    message:
-      stage === "staging"
-        ? "Staging only accepts approved Gmail test accounts. Manage personal Gmail in production."
-        : "This Gmail account cannot be connected in this environment.",
-  });
 };
 
 const googleRefreshResponseSchema = z.object({
@@ -195,7 +171,6 @@ const getOwnedGmailCredential = async (mailboxId: string, userId: string) => {
       id: mailbox.id,
       scopes: gmailCredential.scopes,
       status: mailbox.status,
-      subject: gmailCredential.googleSubject,
     })
     .from(mailbox)
     .innerJoin(gmailCredential, eq(gmailCredential.mailboxId, mailbox.id))
@@ -211,9 +186,8 @@ const getOwnedGmailCredential = async (mailboxId: string, userId: string) => {
   if (record === undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
   }
-  const { subject, ...credential } = record;
-  await assertGmailSubjectAllowed(subject, userId);
-  const rotated = await rotateGmailCredentialSecrets(credential);
+  await assertGmailAccessAllowed(userId);
+  const rotated = await rotateGmailCredentialSecrets(record);
   return rotated.record;
 };
 

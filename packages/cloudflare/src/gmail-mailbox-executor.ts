@@ -10,6 +10,7 @@ import {
 } from "./gmail-mailbox-scheduler";
 import type {
   GmailDispatch,
+  GmailMailboxTask,
   GmailMailboxScheduler,
 } from "./gmail-mailbox-scheduler";
 import { withProjectGmailQuota } from "./gmail-project-quota";
@@ -22,7 +23,8 @@ const RECONCILIATION_INTERVAL_MS = 2 * 60 * 60_000;
 
 const runGmailMailboxTask = async (
   { mailboxId, notification, task }: GmailDispatch,
-  env: Env
+  env: Env,
+  manualOnly = false
 ): Promise<ExecutionOutcome> => {
   const automation = gmailAutomationKindSchema.safeParse(task);
   if (automation.success) {
@@ -33,6 +35,7 @@ const runGmailMailboxTask = async (
       kind: automation.data,
       limit: task === "actions" ? 1 : 4,
       mailboxId,
+      manualOnly,
     });
     return {
       nextAt:
@@ -221,29 +224,51 @@ const runGmailMailboxTask = async (
   };
 };
 
-const runAdmittedTask = async (dispatch: GmailDispatch, env: Env) => {
-  if (
-    serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" ||
-    dispatch.task === "sync" ||
-    dispatch.task === "discover"
-  ) {
-    return await runGmailMailboxTask(dispatch, env);
-  }
-  const { tryMailboxMaintenance, withPersonalGmailCandidate } =
-    await import("@quieter/orpc/personal-gmail/candidate");
-  const result = await withPersonalGmailCandidate(
-    env,
-    async () =>
-      await tryMailboxMaintenance(
-        dispatch.mailboxId,
-        async () => await runGmailMailboxTask(dispatch, env)
-      )
+const taskWork = {
+  actions: "mixed",
+  catchup: "arrival",
+  discover: "arrival",
+  fresh: "arrival",
+  importance: "arrival",
+  memory: "arrival",
+  reminders: "mixed",
+  sync: "watch",
+} satisfies Record<GmailMailboxTask, "mixed" | "watch" | "arrival">;
+
+const runAdmittedTask = async (
+  dispatch: GmailDispatch,
+  env: Env
+): Promise<ExecutionOutcome> => {
+  const { withGmailLive } = await import("@quieter/orpc/gmail-live");
+  const result = await withGmailLive(
+    dispatch.mailboxId,
+    async () => await runGmailMailboxTask(dispatch, env)
   );
-  if (result === null) {
-    const retryAt = Date.now() + 60_000;
-    return { nextAt: retryAt, retryAt };
+  if (result.kind === "ran") {
+    return result.value;
   }
-  return result;
+  const work = taskWork[dispatch.task];
+  if (work === "mixed") {
+    const manual = await runGmailMailboxTask(dispatch, env, true);
+    if (result.kind === "waiting") {
+      return {
+        nextAt:
+          manual.nextAt === null
+            ? result.retryAt
+            : Math.min(result.retryAt, manual.nextAt),
+        retryAt: result.retryAt,
+      };
+    }
+    return manual;
+  }
+  if (result.kind === "waiting") {
+    return { nextAt: result.retryAt, retryAt: result.retryAt };
+  }
+  const interval =
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging"
+      ? 60_000
+      : RECONCILIATION_INTERVAL_MS;
+  return { nextAt: work === "watch" ? Date.now() + interval : null };
 };
 
 export const executeGmailMailboxDispatch = async (

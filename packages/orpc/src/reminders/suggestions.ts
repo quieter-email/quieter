@@ -29,7 +29,6 @@ import { queriesMailOperations } from "../mail/queries";
 import { mailboxAutomationFilter } from "../mailbox/automation-scope";
 import type { MailboxAutomationScope } from "../mailbox/automation-scope";
 import { assertAccessibleMailbox } from "../mailbox/service";
-import { canScheduleReminders } from "./persistence";
 import { createReminder, getReminder } from "./service";
 import {
   claimReminderSuggestion,
@@ -237,7 +236,10 @@ const createSuggestedReminder = async (
 
 const processSuggestion = async (
   claimed: NonNullable<Awaited<ReturnType<typeof claimReminderSuggestion>>>,
-  allowLocal = false
+  {
+    allowAutomatic = true,
+    allowLocal = false,
+  }: { allowAutomatic?: boolean; allowLocal?: boolean } = {}
 ) => {
   const { row, token } = claimed;
   const lease = and(
@@ -249,12 +251,7 @@ const processSuggestion = async (
   try {
     const access = await assertAccessibleMailbox(row);
     const preferences = await getReminderPreferences(row);
-    if (
-      row.automatic
-        ? !preferences.automatic ||
-          !(await canScheduleReminders(db, row.mailboxId))
-        : !preferences.suggestions
-    ) {
+    if (row.automatic ? !preferences.automatic : !preferences.suggestions) {
       await db
         .update(mailReminderSuggestion)
         .set({ status: "none" })
@@ -418,16 +415,18 @@ ${evidence.bodyText}`
     }
     await assertAccessibleMailbox(row);
     const current = await getReminderPreferences(row);
+    const automatic =
+      allowAutomatic && current.automatic && result.automaticEligible;
     const [ready] = await db
       .update(mailReminderSuggestion)
       .set({
         status: sql`case when ${mailReminderSuggestion.automatic}
-          and ${current.automatic} and ${result.automaticEligible}
+          and ${automatic}
           then 'pending' else ${current.suggestions ? "suggested" : "none"} end`,
       })
       .where(lease)
       .returning();
-    if (ready?.automatic && current.automatic && result.automaticEligible) {
+    if (ready?.automatic && automatic) {
       await createSuggestedReminder({ ...ready, result }, true);
     }
   } catch (error) {
@@ -529,7 +528,7 @@ export const getReminderSuggestion = async (
       mailboxId: input.mailboxId,
     });
     if (claimed) {
-      await processSuggestion(claimed);
+      await processSuggestion(claimed, { allowAutomatic: false });
     }
   }
   const [current] = await db
@@ -666,7 +665,7 @@ export const processReminderSuggestions = async (
     if (!claimed) {
       break;
     }
-    await processSuggestion(claimed, input.allowLocal);
+    await processSuggestion(claimed, { allowLocal: input.allowLocal });
   }
   await reportPendingReminderSuggestionUsage(input);
   return count;

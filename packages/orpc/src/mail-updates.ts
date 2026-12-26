@@ -13,7 +13,7 @@ import { publishMailUpdate } from "@quieter/mail/publish-update";
 import { mailConnectionSchema, signMailPayload } from "@quieter/mail/updates";
 import type { MailUpdate } from "@quieter/mail/updates";
 import { reportError } from "@quieter/observability";
-import { and, eq, gt, isNull, notExists, or } from "drizzle-orm";
+import { and, eq, gt, isNull, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import type { MailRequestContext } from "./gmail-request";
@@ -160,21 +160,6 @@ export const isBulkMailChangingMailbox = async (
   );
   return job !== undefined;
 };
-
-export const findGmailUpdateMailboxIds = async (emailAddress: string) =>
-  await db
-    .select({ id: mailbox.id })
-    .from(mailbox)
-    .where(
-      and(
-        eq(mailbox.emailAddress, emailAddress.trim().toLowerCase()),
-        eq(mailbox.provider, "gmail"),
-        eq(mailbox.status, "connected"),
-        notExists(
-          findChangingBulkMailJobs(db, eq(bulkMailJob.mailboxId, mailbox.id))
-        )
-      )
-    );
 
 export const withMailUpdate =
   <TInput extends { mailboxId: string }, TResult>(

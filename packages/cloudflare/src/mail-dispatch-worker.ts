@@ -1,4 +1,5 @@
 import { withRequestDatabaseClient } from "@quieter/database/client";
+import { serverEnv } from "@quieter/env/server";
 import {
   MAIL_DISPATCH_BATCH_SIZE,
   MAIL_DISPATCH_PROBE_ID,
@@ -7,10 +8,13 @@ import {
   mailDispatchPath,
   mailDispatchRepairJobSchema,
   mailDispatchRequestSchema,
-  personalGmailProbeSchema,
 } from "@quieter/mail/dispatch";
 import type { MailDispatchEvent } from "@quieter/mail/dispatch";
 import { verifyMailPayload } from "@quieter/mail/updates";
+import {
+  answerGmailLiveCall,
+  GMAIL_LIVE_PATH,
+} from "@quieter/orpc/gmail-live/remote";
 import {
   claimMailDispatchEvents,
   completeMailDispatchEvents,
@@ -20,7 +24,6 @@ import { listMailUpdateRecipients } from "@quieter/orpc/mail-updates";
 
 import { readBoundedJson } from "./bounded-json";
 import { sendGmailProcessingJob } from "./gmail-processing";
-import { GMAIL_PROCESSING_URL } from "./gmail-processing-job";
 import { broadcastMailUpdate } from "./mail-updates";
 import { requestErrorResponse } from "./request-error";
 import {
@@ -209,6 +212,32 @@ export const handleMailDispatch = async (
   ctx?: Pick<ExecutionContext, "waitUntil">
 ) => {
   const url = new URL(request.url);
+  if (url.pathname === GMAIL_LIVE_PATH && !url.search) {
+    return await answerGmailLiveCall(
+      request,
+      serverEnv.QUIETER_GMAIL_LIVE_SECRET,
+      {
+        async onProductionWake(mailboxId) {
+          if (env.GmailProcessingWorker === undefined) {
+            return;
+          }
+          const delivery = sendGmailProcessingJob(env, {
+            kind: "dispatch-wake",
+            mailboxId,
+            tasks: ["sync"],
+          }).catch((error: unknown) => {
+            reportWorkerError(error, { route: GMAIL_LIVE_PATH });
+          });
+          if (ctx) {
+            ctx.waitUntil(delivery);
+          } else {
+            await delivery;
+          }
+        },
+        runWithDb: withRequestDatabaseClient,
+      }
+    );
+  }
   if (
     request.method !== "POST" ||
     url.pathname !== mailDispatchPath ||
@@ -229,38 +258,6 @@ export const handleMailDispatch = async (
       return new Response(null, { status: 401 });
     }
     const now = Date.now();
-    const probe = personalGmailProbeSchema.safeParse(body);
-    if (probe.success) {
-      if (
-        probe.data.expiresAt <= now ||
-        probe.data.expiresAt > now + 30_000 ||
-        env.GmailProcessingWorker === undefined
-      ) {
-        return new Response(null, { status: 400 });
-      }
-      const init = {
-        headers: { "x-quieter-build": probe.data.buildId },
-        method: "HEAD",
-        redirect: "manual",
-      } as const;
-      const results = await Promise.all([
-        env.GmailProcessingWorker.fetch(GMAIL_PROCESSING_URL, init),
-        env.MAIL_MAINTENANCE.fetch(
-          "https://maintenance.internal/internal/maintenance/personal-gmail",
-          init
-        ),
-      ]);
-      if (
-        results.some(
-          (result) =>
-            result.status !== 204 ||
-            result.headers.get("x-quieter-build") !== probe.data.buildId
-        )
-      ) {
-        return new Response(null, { status: 503 });
-      }
-      return new Response(null, { headers: init.headers, status: 204 });
-    }
     const payload = mailDispatchRequestSchema.safeParse(body);
     if (
       !payload.success ||

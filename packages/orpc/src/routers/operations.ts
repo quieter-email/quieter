@@ -1,3 +1,4 @@
+import { serverEnv } from "@quieter/env/server";
 import { z } from "zod";
 
 import { getRequestHeaders } from "../context";
@@ -49,9 +50,15 @@ const platformAdminWriteProcedure = platformAdminProcedure
 export const operationsRouter = {
   access: operationsProcedure
     .route({ method: "GET" })
-    .handler(async ({ context }) => ({
-      allowed: await hasPlatformOperationsAccess(context.userId),
-    })),
+    .handler(async ({ context }) => {
+      const allowed = await hasPlatformOperationsAccess(context.userId);
+      const env = serverEnv.QUIETER_DEPLOYMENT_ENV;
+      return {
+        allowed,
+        gmailLiveVisible:
+          env === "staging" || (env === "production" && allowed),
+      };
+    }),
   overview: platformAdminProcedure
     .route({ method: "GET" })
     .input(operationsRangeSchema)

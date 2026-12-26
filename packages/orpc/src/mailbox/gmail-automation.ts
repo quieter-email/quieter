@@ -24,6 +24,7 @@ export const processGmailMailboxAutomation = async (input: {
   mailboxId: string;
   limit?: number;
   allowLocal?: boolean;
+  manualOnly?: boolean;
 }): Promise<{ nextWakeAt: number | null }> => {
   const scope = {
     allowLocal: input.allowLocal,
@@ -33,7 +34,11 @@ export const processGmailMailboxAutomation = async (input: {
   } satisfies MailboxAutomationScope & { allowLocal?: boolean; limit: number };
   switch (input.kind) {
     case "actions": {
-      await drainMailAgentRuns({ ...scope, concurrency: 1 });
+      await drainMailAgentRuns({
+        ...scope,
+        concurrency: 1,
+        manualOnly: input.manualOnly,
+      });
       break;
     }
     case "importance": {
@@ -75,7 +80,7 @@ export const processGmailMailboxAutomation = async (input: {
       break;
     }
     case "reminders": {
-      await processReminderJobs(scope);
+      await processReminderJobs({ ...scope, manualOnly: input.manualOnly });
       break;
     }
     default: {

@@ -4,13 +4,12 @@ import { user } from "@quieter/database/schema";
 import { eq } from "drizzle-orm";
 
 import { withMailUpdate } from "../mail-updates";
-import { productionMailboxTask } from "../personal-gmail/admission";
 import { createHeldSend } from "../scheduled-send/service";
 import { composeMailOperations } from "./compose";
 import type { MailInputs } from "./inputs";
 import { assertSnippetFieldsResolved } from "./snippet-fields";
 
-const dispatchOrdinaryMailTask = async ({
+export const dispatchOrdinaryMail = async ({
   allowUndoHold = true,
   context,
   mailboxId,
@@ -70,7 +69,3 @@ const dispatchOrdinaryMailTask = async ({
     undoUntil: null,
   };
 };
-
-export const dispatchOrdinaryMail = productionMailboxTask(
-  dispatchOrdinaryMailTask
-);

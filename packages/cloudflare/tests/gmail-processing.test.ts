@@ -13,10 +13,7 @@ import { processGmailQueue } from "../src/gmail-processing";
 import { GMAIL_PROCESSING_URL } from "../src/gmail-processing-job";
 import type { GmailJob } from "../src/gmail-processing-job";
 import processingWorker from "../src/gmail-processing-worker";
-import type {
-  broadcastMailUpdate,
-  broadcastGmailUpdate,
-} from "../src/mail-updates";
+import type { broadcastMailUpdate } from "../src/mail-updates";
 
 vi.mock(import("@quieter/database/client"), async (importOriginal) => {
   const original = await importOriginal();
@@ -32,9 +29,6 @@ vi.mock(import("@quieter/orpc/gmail-pubsub"), () => ({
 }));
 
 vi.mock(import("../src/mail-updates"), () => ({
-  broadcastGmailUpdate: vi.fn<typeof broadcastGmailUpdate>(async () => {
-    await Promise.resolve();
-  }),
   broadcastMailUpdate: vi.fn<typeof broadcastMailUpdate>(async () => {
     await Promise.resolve();
   }),

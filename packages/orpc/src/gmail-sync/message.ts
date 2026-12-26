@@ -25,6 +25,7 @@ import {
   mutateGmailMessage,
 } from "@quieter/gmail";
 import type { GmailServiceError } from "@quieter/gmail";
+import { partitionAutoLabelCandidates } from "@quieter/mail/auto-label-matching";
 import type { CapturedMailSnapshot } from "@quieter/mail/capture";
 import { MAILBOX_LABELS } from "@quieter/mail/messages";
 import { reportError } from "@quieter/observability";
@@ -49,7 +50,6 @@ import { writeGmailCapturedMessage } from "../mail-capture";
 import { runReceiveStage } from "../mail-receive";
 import type { ReceiveStageOutcome } from "../mail-receive";
 import { AI_ADMISSION_RETRY_MS } from "../mailbox/automation-timing";
-import { chooseAutoLabelCandidates } from "../personal-gmail/candidate";
 import { observeReminderMail } from "../reminders/service";
 import { handleSnoozeInbound } from "../snooze/service";
 import { processMailVerificationCode } from "../verification-codes";
@@ -361,11 +361,7 @@ const processAutoLabelMessage = async ({
           promptTokens: 0,
         };
         const { aiLabels: modelCandidates, deterministicLabelIds } =
-          await chooseAutoLabelCandidates(
-            mailboxId,
-            autoLabelContext.labels,
-            message
-          );
+          partitionAutoLabelCandidates(autoLabelContext.labels, message);
         let aiLabels = modelCandidates;
         attempt.aiLabelCount = aiLabels.length;
         attempt.deterministicLabelCount = deterministicLabelIds.length;

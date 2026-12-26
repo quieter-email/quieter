@@ -312,7 +312,11 @@ export const recoverSentReminderIntents = async (
 };
 
 export const processReminderJobs = async (
-  input: MailboxAutomationScope & { limit?: number; allowLocal?: boolean } = {}
+  input: MailboxAutomationScope & {
+    limit?: number;
+    allowLocal?: boolean;
+    manualOnly?: boolean;
+  } = {}
 ) => {
   await recoverSentReminderIntents(input);
   await reportPendingReminderUsage(input);
@@ -624,6 +628,7 @@ export const processReminderJobs = async (
     }
   }
   await reportPendingReminderUsage(input);
-  const suggestions = await processReminderSuggestions(input);
+  const suggestions =
+    input.manualOnly === true ? 0 : await processReminderSuggestions(input);
   return { count, suggestions };
 };

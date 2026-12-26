@@ -1,0 +1,430 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "982a2cc7-9e15-4bbb-a726-dce25c05c6ab",
+  "prevIds": ["42e89770-fc71-4765-93e2-0260652f0a75"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "gmailLive"],
+      "writes": [
+        "s|tbl|public.gmailLive",
+        "n|tbl|public.gmailLive",
+        "e|tbl|public.gmailLive",
+        "n|rel|public.gmailLive",
+        "n|type|public.gmailLive",
+        "n|rel|public.gmailLive_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "gmailLivePermit"],
+      "writes": [
+        "s|tbl|public.gmailLivePermit",
+        "n|tbl|public.gmailLivePermit",
+        "e|tbl|public.gmailLivePermit",
+        "n|rel|public.gmailLivePermit",
+        "n|type|public.gmailLivePermit",
+        "n|rel|public.gmailLivePermit_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "gmailWatchState",
+        "liveAfterHistoryId"
+      ],
+      "writes": [
+        "s|col|public.gmailWatchState.liveAfterHistoryId",
+        "n|col|public.gmailWatchState.liveAfterHistoryId",
+        "e|col|public.gmailWatchState.liveAfterHistoryId"
+      ],
+      "reads": ["n|tbl|public.gmailWatchState", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "gmailWatchState", "liveEpoch"],
+      "writes": [
+        "s|col|public.gmailWatchState.liveEpoch",
+        "n|col|public.gmailWatchState.liveEpoch",
+        "e|col|public.gmailWatchState.liveEpoch"
+      ],
+      "reads": ["n|tbl|public.gmailWatchState", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "gmailWatchState", "liveSince"],
+      "writes": [
+        "s|col|public.gmailWatchState.liveSince",
+        "n|col|public.gmailWatchState.liveSince",
+        "e|col|public.gmailWatchState.liveSince"
+      ],
+      "reads": ["n|tbl|public.gmailWatchState", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "gmailLivePermit",
+        "gmail_live_permit_subject_expires_idx"
+      ],
+      "writes": [
+        "s|idx|public.gmail_live_permit_subject_expires_idx",
+        "n|idx|public.gmail_live_permit_subject_expires_idx",
+        "e|idx|public.gmail_live_permit_subject_expires_idx",
+        "n|rel|public.gmail_live_permit_subject_expires_idx"
+      ],
+      "reads": [
+        "n|tbl|public.gmailLivePermit",
+        "n|sch|public",
+        "n|col|public.gmailLivePermit.googleSubject",
+        "n|col|public.gmailLivePermit.expiresAt"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "gmailLivePermit"],
+      "writes": [
+        "s|fk|public.gmailLivePermit.gmailLivePermit_googleSubject_gmailLive_googleSubject_fkey",
+        "n|fk|public.gmailLivePermit.gmailLivePermit_googleSubject_gmailLive_googleSubject_fkey",
+        "e|fk|public.gmailLivePermit.gmailLivePermit_googleSubject_gmailLive_googleSubject_fkey",
+        "n|con|public.gmailLivePermit.gmailLivePermit_googleSubject_gmailLive_googleSubject_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.gmailLivePermit",
+        "n|sch|public",
+        "n|tbl|public.gmailLive",
+        "n|sch|public",
+        "n|col|public.gmailLivePermit.googleSubject",
+        "n|col|public.gmailLive.googleSubject",
+        "e|uniqueness|public.gmailLive.googleSubject"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "gmailLive",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "gmailLivePermit",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLive",
+        "name": "epoch",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLive",
+        "name": "googleSubject",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLive",
+        "name": "holder",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLive",
+        "name": "movedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLivePermit",
+        "name": "environment",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLivePermit",
+        "name": "epoch",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLivePermit",
+        "name": "expiresAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLivePermit",
+        "name": "googleSubject",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLivePermit",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailWatchState",
+        "name": "liveAfterHistoryId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailWatchState",
+        "name": "liveEpoch",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailWatchState",
+        "name": "liveSince",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLivePermit",
+        "name": "gmail_live_permit_subject_expires_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "googleSubject",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "expiresAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLivePermit",
+        "name": "gmailLivePermit_googleSubject_gmailLive_googleSubject_fkey",
+        "nameExplicit": false,
+        "columns": ["googleSubject"],
+        "schemaTo": "public",
+        "tableTo": "gmailLive",
+        "columnsTo": ["googleSubject"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLive",
+        "name": "gmailLive_pkey",
+        "columns": ["googleSubject"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLivePermit",
+        "name": "gmailLivePermit_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLive",
+        "name": "gmail_live_holder_check",
+        "value": "\"holder\" in ('production', 'staging')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLive",
+        "name": "gmail_live_epoch_check",
+        "value": "\"epoch\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLivePermit",
+        "name": "gmail_live_permit_environment_check",
+        "value": "\"environment\" in ('production', 'staging')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailLivePermit",
+        "name": "gmail_live_permit_epoch_check",
+        "value": "\"epoch\" >= 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

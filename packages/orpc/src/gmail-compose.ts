@@ -6,7 +6,6 @@ import {
   gmailComposeOperation,
   gmailMessageOpenTracking,
 } from "@quieter/database/schema";
-import { serverEnv } from "@quieter/env/server";
 import {
   createDraft,
   deleteDraft,
@@ -1050,14 +1049,6 @@ export const sendGmailUnsubscribe = async (
   },
   signal?: AbortSignal
 ): Promise<{ idempotent: boolean }> => {
-  if (
-    "url" in input.outbound &&
-    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging"
-  ) {
-    throw new ORPCError("FORBIDDEN", {
-      message: "One-click unsubscribe links are unavailable in staging.",
-    });
-  }
   const requestSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(45_000)])
     : AbortSignal.timeout(45_000);

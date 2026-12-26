@@ -1,17 +1,13 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
-import type { DatabaseExecutor, DatabaseTransaction } from "./client";
 import {
   agentCredential,
   agentInbox,
-  gmailCredential,
   mailbox,
   mailboxDivisionGrant,
   mailboxGrant,
   mailboxOwnership,
   member,
-  personalGmailAdmission,
-  personalGmailOwnership,
 } from "./schema";
 
 export const mailboxDepartureOwnerIds = sql<string[]>`array(
@@ -96,71 +92,3 @@ export const mailboxPersonalContextOwner = sql<string | null>`case
   when ${agentMailbox} then null
   else ${managedMailboxSoleOwner}
 end`;
-
-export const readPersonalGmailOwnership = async (
-  tx: DatabaseExecutor,
-  mailboxId: string
-) => {
-  const rows = await tx
-    .select()
-    .from(personalGmailOwnership)
-    .where(eq(personalGmailOwnership.mailboxId, mailboxId));
-  return rows.at(0) ?? null;
-};
-
-// Removal cascades through ownership, so it must lock enrollment instead of creating
-// its own admission. The FK on admissions is the final guard against concurrent work.
-export const blocksPersonalGmailRemoval = async (
-  tx: DatabaseTransaction,
-  input: { userId: string; mailboxId?: string }
-) => {
-  const credentials = await tx
-    .select({ id: gmailCredential.mailboxId })
-    .from(mailbox)
-    .innerJoin(gmailCredential, eq(gmailCredential.mailboxId, mailbox.id))
-    .where(
-      and(
-        eq(mailbox.ownerUserId, input.userId),
-        input.mailboxId === undefined
-          ? undefined
-          : eq(mailbox.id, input.mailboxId)
-      )
-    )
-    .orderBy(asc(gmailCredential.mailboxId))
-    .for("update");
-  if (credentials.length === 0) {
-    return false;
-  }
-  const states = await tx
-    .select()
-    .from(personalGmailOwnership)
-    .where(
-      inArray(
-        personalGmailOwnership.mailboxId,
-        credentials.map(({ id }) => id)
-      )
-    )
-    .orderBy(asc(personalGmailOwnership.mailboxId))
-    .for("update");
-  if (states.length === 0) {
-    return false;
-  }
-  if (
-    states.some(
-      (state) => state.owner !== "production" || state.target !== null
-    )
-  ) {
-    return true;
-  }
-  const [active] = await tx
-    .select({ id: personalGmailAdmission.id })
-    .from(personalGmailAdmission)
-    .where(
-      inArray(
-        personalGmailAdmission.mailboxId,
-        states.map(({ mailboxId }) => mailboxId)
-      )
-    )
-    .limit(1);
-  return active !== undefined;
-};

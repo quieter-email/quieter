@@ -3,8 +3,6 @@ import type { MailWebhookFields } from "@quieter/database/schema";
 import { formatAttachmentSize } from "@quieter/mail/messages";
 import { detectMailWebhookProvider } from "@quieter/mail/webhook";
 
-import { isAllowedWebhookUrl } from "./staging";
-
 type Provider = "discord" | "slack";
 
 export type WebhookMessage = {
@@ -19,11 +17,6 @@ export const checkedWebhookUrl = (provider: Provider, url: string): string => {
   if (detectMailWebhookProvider(url) !== provider) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Enter a valid incoming webhook URL for this service.",
-    });
-  }
-  if (!isAllowedWebhookUrl(url)) {
-    throw new ORPCError("FORBIDDEN", {
-      message: "Choose an approved test webhook for staging.",
     });
   }
   return url;

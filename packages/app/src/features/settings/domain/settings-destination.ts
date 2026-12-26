@@ -18,6 +18,7 @@ export type SettingsSectionId =
   | "include-sent-in-inbox"
   | "keyboard-shortcuts"
   | "label-style"
+  | "live-updates"
   | "mail-layout"
   | "mobile-done-action"
   | "show-shortcut-hints"

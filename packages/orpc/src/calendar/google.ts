@@ -14,7 +14,6 @@ import {
   calendarTimeZoneSchema,
 } from "@quieter/calendar";
 import { calendarWallTimeToInstant } from "@quieter/calendar/time";
-import { serverEnv } from "@quieter/env/server";
 import { z } from "zod";
 
 import type {
@@ -282,12 +281,7 @@ export const toCalendarSummary = (input: {
   colors?: GoogleColors;
   connectionId: string;
 }): CalendarSummary => ({
-  access:
-    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging" &&
-    input.calendar.primary !== true &&
-    input.calendar.accessRole !== "freeBusyReader"
-      ? "read"
-      : accessRoles[input.calendar.accessRole],
+  access: accessRoles[input.calendar.accessRole],
   calendarId: input.calendar.id,
   color:
     input.calendar.backgroundColor ??
@@ -386,11 +380,6 @@ export const getGoogleEvent = async (
   return event;
 };
 
-export const hasCalendarGuests = (event: GoogleEvent) =>
-  (event.attendees?.length ?? 0) > 0 ||
-  event.attendeesOmitted === true ||
-  event.organizer?.self === false;
-
 export const toCalendarEvent = (input: {
   calendar: GoogleCalendar;
   colors?: GoogleColors;
@@ -418,8 +407,6 @@ export const toCalendarEvent = (input: {
     });
   }
   const writable =
-    (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" ||
-      (calendar.primary === true && !hasCalendarGuests(event))) &&
     (calendar.accessRole === "owner" ||
       calendar.accessRole === "writer" ||
       (calendar.accessRole === "writerWithoutPrivateAccess" &&

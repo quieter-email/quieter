@@ -91,6 +91,8 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE:
         runtimeEnv.QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE,
       QUIETER_GMAIL_EVENTS_ENABLED: runtimeEnv.QUIETER_GMAIL_EVENTS_ENABLED,
+      QUIETER_GMAIL_LIVE_SECRET: runtimeEnv.QUIETER_GMAIL_LIVE_SECRET,
+      QUIETER_GMAIL_LIVE_URL: runtimeEnv.QUIETER_GMAIL_LIVE_URL,
       QUIETER_GMAIL_MAILBOX_LANES: runtimeEnv.QUIETER_GMAIL_MAILBOX_LANES,
       QUIETER_LOCAL_BILLING_BYPASS: runtimeEnv.QUIETER_LOCAL_BILLING_BYPASS,
       QUIETER_LOCAL_CALENDAR_WRITE_ACCOUNTS:
@@ -110,16 +112,9 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_MAIL_API_URL: runtimeEnv.QUIETER_MAIL_API_URL,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED:
         runtimeEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED,
-      QUIETER_PERSONAL_BUILD_ID: runtimeEnv.QUIETER_PERSONAL_BUILD_ID,
-      QUIETER_PERSONAL_GMAIL_SUBJECT: runtimeEnv.QUIETER_PERSONAL_GMAIL_SUBJECT,
       QUIETER_PREVIEW_PERSONAS_ENABLED:
         runtimeEnv.QUIETER_PREVIEW_PERSONAS_ENABLED,
-      QUIETER_STAGING_CONNECTOR_ACCOUNTS:
-        runtimeEnv.QUIETER_STAGING_CONNECTOR_ACCOUNTS,
       QUIETER_STAGING_DATABASE_HOST: runtimeEnv.QUIETER_STAGING_DATABASE_HOST,
-      QUIETER_STAGING_GMAIL_SUBJECTS: runtimeEnv.QUIETER_STAGING_GMAIL_SUBJECTS,
-      QUIETER_STAGING_RECIPIENTS: runtimeEnv.QUIETER_STAGING_RECIPIENTS,
-      QUIETER_STAGING_WEBHOOK_SHA256: runtimeEnv.QUIETER_STAGING_WEBHOOK_SHA256,
       R2_ACCESS_KEY_ID: runtimeEnv.R2_ACCESS_KEY_ID,
       R2_ACCOUNT_ID: runtimeEnv.R2_ACCOUNT_ID,
       R2_BUCKET: runtimeEnv.R2_BUCKET,
@@ -227,6 +222,8 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
         .max(100_000_000)
         .default(600_000),
       QUIETER_GMAIL_EVENTS_ENABLED: optionalBooleanString,
+      QUIETER_GMAIL_LIVE_SECRET: optionalString,
+      QUIETER_GMAIL_LIVE_URL: optionalHttpUrl,
       QUIETER_GMAIL_MAILBOX_LANES: optionalBooleanString,
       QUIETER_LOCAL_BILLING_BYPASS: optionalBooleanString,
       QUIETER_LOCAL_CALENDAR_WRITE_ACCOUNTS: optionalString,
@@ -245,14 +242,8 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_MAIL_API_KEY: optionalString,
       QUIETER_MAIL_API_URL: optionalHttpUrl,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: optionalBooleanString,
-      QUIETER_PERSONAL_BUILD_ID: optionalString,
-      QUIETER_PERSONAL_GMAIL_SUBJECT: optionalString,
       QUIETER_PREVIEW_PERSONAS_ENABLED: optionalBooleanString,
-      QUIETER_STAGING_CONNECTOR_ACCOUNTS: optionalString,
       QUIETER_STAGING_DATABASE_HOST: optionalString,
-      QUIETER_STAGING_GMAIL_SUBJECTS: optionalString,
-      QUIETER_STAGING_RECIPIENTS: optionalString,
-      QUIETER_STAGING_WEBHOOK_SHA256: optionalString,
       R2_ACCESS_KEY_ID: optionalString,
       R2_ACCOUNT_ID: optionalString,
       R2_BUCKET: optionalString,

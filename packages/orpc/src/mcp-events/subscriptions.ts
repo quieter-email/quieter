@@ -23,7 +23,6 @@ import {
 } from "../gmail-credential-crypto";
 import { hasPublicWebhookTransport } from "../mail-webhooks/staging";
 import { assertAccessibleMailbox } from "../mailbox/service";
-import { withProductionMailboxOperation } from "../personal-gmail/admission";
 import { McpEventError } from "./error";
 import { checkedMcpEndpoint, verifyMcpEndpoint } from "./transport";
 import type { McpEndpoint } from "./transport";
@@ -312,13 +311,9 @@ const saveSubscription = async (
   };
 };
 
-const withSubscriptionChange = async <T>(
-  account: McpAccount,
-  mailboxId: string,
-  run: () => Promise<T>
-) => {
+const withSubscriptionChange = async <T>(run: () => Promise<T>) => {
   try {
-    return await withProductionMailboxOperation(mailboxId, run, account.id);
+    return await run();
   } catch (error) {
     if (
       error instanceof ORPCError &&
@@ -348,8 +343,6 @@ export const subscribeMcpEvent = async (
     throw new McpEventError(-32_602, "Mailbox unavailable.");
   }
   return await withSubscriptionChange(
-    account,
-    mailboxId,
     async () => await saveSubscription(account, mailboxId, endpoint, ttlMs)
   );
 };
@@ -366,7 +359,7 @@ export const unsubscribeMcpEvent = async (
     throw new McpEventError(-32_602, "Invalid event subscription.");
   }
   const owner = ownerFor(account, parsed.data.arguments.mailboxId, url);
-  return await withSubscriptionChange(account, owner.mailboxId, async () => {
+  return await withSubscriptionChange(async () => {
     await db
       .delete(subscription)
       .where(

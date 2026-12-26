@@ -99,6 +99,7 @@ export const createInfrastructure = async (input: {
       MAIL_RECEIPT_TOPIC_ARN: mail.mailReceiptTopic.arn,
       MAIL_UPDATES_URL: updates.url,
       ...context.billingEnvironment,
+      ...context.gmailLiveEnvironment,
       ...context.releaseEnvironment,
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
       QUIETER_GMAIL_EVENTS_ENABLED: String(

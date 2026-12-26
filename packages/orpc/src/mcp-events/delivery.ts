@@ -188,22 +188,7 @@ export const deliverMcpEvents = async (
   if (!receive && !hasPublicWebhookTransport()) {
     return { nextWakeAt: null };
   }
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
-    return await deliverPending(subscriptionId, receive);
-  }
-  const [target] = await db
-    .select({ mailboxId: subscription.mailboxId })
-    .from(subscription)
-    .where(eq(subscription.id, subscriptionId));
-  if (target === undefined) {
-    return { nextWakeAt: null };
-  }
-  const { tryMailboxMaintenance } = await import("../personal-gmail/candidate");
-  const result = await tryMailboxMaintenance(
-    target.mailboxId,
-    async () => await deliverPending(subscriptionId, receive)
-  );
-  return result ?? { nextWakeAt: Date.now() + 60_000 };
+  return await deliverPending(subscriptionId, receive);
 };
 
 export const removeExpiredMcpEvents = async () => {

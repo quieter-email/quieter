@@ -8,8 +8,8 @@ import type { MailCommandSnoozeVersion } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 
-import { reconciledPlacementExists } from "../personal-gmail/blockers";
 import { MAIL_SNOOZE_LIVE_STATUSES } from "../snooze/state";
+import { reconciledPlacementExists } from "./reconciled-receipts";
 
 export const supersedeLockedMailPlacement = async (
   tx: DatabaseTransaction,

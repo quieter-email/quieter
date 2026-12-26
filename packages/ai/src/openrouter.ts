@@ -5,7 +5,7 @@ import type { LanguageModelMiddleware } from "ai";
 import { z } from "zod";
 
 import { createAiBillingMiddleware } from "./billing";
-import type { ChatModel, GenerationModel } from "./chat-models";
+import type { GenerationModel } from "./chat-models";
 import {
   chatModelSchema,
   chatModels,
@@ -21,17 +21,6 @@ const memoryLearningMaxPrice: MaxPrice = {
   completion: 0.5,
   prompt: 0.1,
   request: 0,
-};
-
-// Personal Gmail testing reserves a request's ceiling from a small daily
-// allowance. OpenRouter rejects any route above these prices. They must also
-// admit the configured fallbacks. A model without a price reserves everything
-// that remains, so nothing else runs beside it.
-const personalMaxPrices: Partial<Record<ChatModel, MaxPrice>> = {
-  "anthropic/claude-haiku-4.5": { completion: 5, prompt: 1, request: 0 },
-  "google/gemini-3.5-flash-lite": { completion: 5, prompt: 1, request: 0 },
-  "google/gemini-helium": { completion: 7.5, prompt: 1.5, request: 0 },
-  "openai/gpt-5.6-luna": { completion: 5, prompt: 1, request: 0 },
 };
 
 const getMaximumCostUsd = (
@@ -131,12 +120,7 @@ export const createChatModel = (
     options.allowFallbacks === false || automaticMemory || coveredModel
       ? []
       : resolveModelFallbacks(parsedModel);
-  const personalMaxPrice =
-    options.billing.kind === "team" &&
-    options.billing.personalMailboxId !== undefined
-      ? personalMaxPrices[parsedModel]
-      : undefined;
-  const maxPrice = automaticMemory ? memoryLearningMaxPrice : personalMaxPrice;
+  const maxPrice = automaticMemory ? memoryLearningMaxPrice : undefined;
   const providerRouting = {
     ...(options.prioritizeLatency === true ? { sort: "latency" } : {}),
     ...(options.providers ? { only: options.providers } : {}),

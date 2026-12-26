@@ -66,6 +66,7 @@ import {
   detachGmailAfterTeamExit,
   ensureUserOrganizationState,
   prepareAccountDeletion,
+  releaseDeletedGmailConnections,
 } from "./organization";
 import {
   ORGANIZATION_API_KEY_CONFIG_ID,
@@ -184,6 +185,9 @@ const organizationApiKeyPlugin = apiKey({
     shouldStore: true,
   },
 });
+
+// Better Auth passes the same user object to both deletion hooks.
+const deletingGmailConnections = new WeakMap<object, string[]>();
 
 export const auth = lazyAuth(
   () =>
@@ -595,8 +599,18 @@ export const auth = lazyAuth(
           enabled: true,
         },
         deleteUser: {
+          afterDelete: async (deletedUser) => {
+            const subjects = deletingGmailConnections.get(deletedUser);
+            if (subjects) {
+              deletingGmailConnections.delete(deletedUser);
+              await releaseDeletedGmailConnections(subjects);
+            }
+          },
           beforeDelete: async (deletedUser) => {
-            await prepareAccountDeletion(deletedUser.id);
+            const subjects = await prepareAccountDeletion(deletedUser.id);
+            if (subjects.length > 0) {
+              deletingGmailConnections.set(deletedUser, subjects);
+            }
           },
           enabled: true,
         },
