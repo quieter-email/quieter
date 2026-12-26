@@ -52,8 +52,13 @@ export const processGmailMailboxAutomation = async (input: {
       ) {
         return { nextWakeAt: null };
       }
-      await processPendingAiMemoryEvents(scope);
-      await processPendingMailMemoryBootstrap({ ...scope, seedMissing: false });
+      if (input.manualOnly !== true) {
+        await processPendingAiMemoryEvents(scope);
+        await processPendingMailMemoryBootstrap({
+          ...scope,
+          seedMissing: false,
+        });
+      }
       const local = serverEnv.QUIETER_DEPLOYMENT_ENV === "local";
       const [owner] = local
         ? await db
@@ -71,6 +76,7 @@ export const processGmailMailboxAutomation = async (input: {
       if (!local || owner?.userId) {
         await processPendingSemanticIndexes({
           allowLocal: local,
+          explicitOnly: input.manualOnly === true,
           limit: 1,
           mailboxId: input.mailboxId,
           provider: "gmail",

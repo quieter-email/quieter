@@ -544,11 +544,7 @@ export const prepareAccountDeletion = async (userId: string) => {
           .from(mailbox)
           .innerJoin(gmailCredential, eq(gmailCredential.mailboxId, mailbox.id))
           .where(
-            and(
-              eq(mailbox.ownerUserId, userId),
-              eq(mailbox.provider, "gmail"),
-              eq(mailbox.status, "connected")
-            )
+            and(eq(mailbox.ownerUserId, userId), eq(mailbox.provider, "gmail"))
           )
       : [];
   const fundedTeams = await db

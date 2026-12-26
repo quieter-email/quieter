@@ -10,21 +10,13 @@ import {
   mailReminderSuggestion,
 } from "@quieter/database/schema";
 import { getGmailProfile } from "@quieter/gmail";
-import {
-  and,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 import { runAuthorizedGmailMailbox } from "../gmail-mailbox-access";
 import { enqueueMailDispatch } from "../mail-dispatch";
 
+// startEpoch runs under the watch-state row lock after all permits from earlier
+// epochs have released or expired, so any remaining work lease is orphaned.
 const settleArrivals = async (
   mailboxId: string,
   executor: DatabaseTransaction
@@ -36,6 +28,8 @@ const settleArrivals = async (
       actionsCompletedAt: sql`coalesce(${gmailMessageWork.actionsCompletedAt}, timezone('UTC', now()))`,
       completedAt: sql`coalesce(${gmailMessageWork.completedAt}, timezone('UTC', now()))`,
       lastError: null,
+      leaseToken: null,
+      leaseUntil: null,
       newMailProcessedAt: sql`coalesce(${gmailMessageWork.newMailProcessedAt}, timezone('UTC', now()))`,
       updatedAt: now,
     })
@@ -49,10 +43,6 @@ const settleArrivals = async (
             eq(gmailMessageWork.triggerActions, true),
             isNull(gmailMessageWork.actionsCompletedAt)
           )
-        ),
-        or(
-          isNull(gmailMessageWork.leaseUntil),
-          lte(gmailMessageWork.leaseUntil, now)
         )
       )
     );
@@ -67,20 +57,28 @@ const settleArrivals = async (
     );
   await executor
     .update(mailboxVerificationCode)
-    .set({ nextAttemptAt: null, processedAt: now, updatedAt: now })
+    .set({
+      leaseToken: null,
+      leaseUntil: null,
+      nextAttemptAt: null,
+      processedAt: now,
+      updatedAt: now,
+    })
     .where(
       and(
         eq(mailboxVerificationCode.mailboxId, mailboxId),
-        isNull(mailboxVerificationCode.processedAt),
-        or(
-          isNull(mailboxVerificationCode.leaseUntil),
-          lte(mailboxVerificationCode.leaseUntil, now)
-        )
+        isNull(mailboxVerificationCode.processedAt)
       )
     );
   await executor
     .update(mailboxAgentRun)
-    .set({ finishedAt: now, status: "skipped", updatedAt: now })
+    .set({
+      finishedAt: now,
+      leaseExpiresAt: null,
+      leaseToken: null,
+      status: "skipped",
+      updatedAt: now,
+    })
     .where(
       and(
         eq(mailboxAgentRun.mailboxId, mailboxId),
@@ -89,16 +87,6 @@ const settleArrivals = async (
           eq(mailboxAgentRun.status, "queued"),
           and(
             eq(mailboxAgentRun.status, "running"),
-            or(
-              lte(mailboxAgentRun.leaseExpiresAt, now),
-              and(
-                isNull(mailboxAgentRun.leaseExpiresAt),
-                lte(
-                  mailboxAgentRun.updatedAt,
-                  new Date(now.getTime() - 60 * 60_000)
-                )
-              )
-            ),
             sql`not exists (select 1 from ${mailboxAgentEffect} where ${mailboxAgentEffect.runId} = ${mailboxAgentRun.id})`
           )
         )
@@ -111,11 +99,7 @@ const settleArrivals = async (
       and(
         eq(mailReminderSuggestion.mailboxId, mailboxId),
         eq(mailReminderSuggestion.automatic, true),
-        inArray(mailReminderSuggestion.status, ["pending", "deferred"]),
-        or(
-          isNull(mailReminderSuggestion.leaseUntil),
-          lte(mailReminderSuggestion.leaseUntil, now)
-        )
+        inArray(mailReminderSuggestion.status, ["pending", "deferred"])
       )
     );
 };

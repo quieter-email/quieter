@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 
 import { hasDeploymentAccess } from "@quieter/auth/deployment-access";
 import {
+  aiMemoryMailboxState,
+  aiMemoryScopeConfig,
   connectorCredential,
   gmailAutoLabelEvent,
   gmailCapturedMessage,
@@ -27,8 +29,10 @@ import {
   member,
   organizationMailboxPreferences,
   scheduledMailSend,
+  semanticIndexRequest,
   stagingAccess,
   user,
+  userAiContextEvent,
   platformAdmin,
 } from "@quieter/database/schema";
 import { configureServerEnv } from "@quieter/env/server";
@@ -88,6 +92,8 @@ import { writeGmailCapturedMessage } from "../src/mail-capture";
 import type { processGmailMailCapture } from "../src/mail-capture";
 import { backfillMissingMailImportanceWork } from "../src/mail-importance";
 import type { publishMailUpdate } from "../src/mail-updates";
+import { queriesMailOperations } from "../src/mail/queries";
+import { getGmailMailboxAutomationWake } from "../src/mailbox/automation-readiness";
 import { processGmailMailboxAutomation } from "../src/mailbox/gmail-automation";
 import { checkedMcpEndpoint } from "../src/mcp-events/transport";
 import { getReminderSuggestion } from "../src/reminders/suggestions";
@@ -151,6 +157,10 @@ const fixtureTables = [
   member,
   organizationMailboxPreferences,
   connectorCredential,
+  aiMemoryMailboxState,
+  aiMemoryScopeConfig,
+  semanticIndexRequest,
+  userAiContextEvent,
 ];
 
 // Use real column names and types for the surrounding tables. The migration
@@ -382,6 +392,28 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
     });
     await staging.leave(active);
     await expect(production.enter(permit())).resolves.toStrictEqual({
+      epoch: 2,
+      kind: "granted",
+    });
+  });
+
+  test("untracked production disconnect starts staging at epoch 1 so a fresh floor is initialized", async () => {
+    await connect("customer");
+    await expect(staging.enter(permit())).resolves.toStrictEqual({
+      kind: "elsewhere",
+    });
+    await expect(
+      postgres.client`select * from "gmailLive"`
+    ).resolves.toHaveLength(0);
+    await postgres.client`delete from "gmailCredential"`;
+    await postgres.client`delete from mailbox`;
+    await expect(staging.read({ subject })).resolves.toStrictEqual({
+      canMove: false,
+      epoch: 1,
+      finishingBy: null,
+      holder: "staging",
+    });
+    await expect(staging.enter(permit())).resolves.toStrictEqual({
       epoch: 1,
       kind: "granted",
     });
@@ -410,7 +442,7 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
       const status = await client.read({ subject });
       expect(status).toMatchObject({
         canMove: false,
-        epoch: 1,
+        epoch: 2,
         holder: "production",
       });
       expect(status.finishingBy).not.toBeNull();
@@ -610,41 +642,45 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
     ).resolves.toHaveLength(0);
   });
 
-  test("starting an epoch skips abandoned automatic runs only when they have no effects", async () => {
+  test("starting an epoch skips effect-free automatic runs including orphaned leases and preserves effects and manual runs", async () => {
     await connect();
     const sql = postgres.client;
-    await sql`insert into "mailboxAgentRun" (id, "mailboxId", "triggerKind", status, "leaseExpiresAt", "updatedAt") values
-      ('active',${mailboxId},'mail_received','running',now() + interval '1 minute',now() - interval '2 hours'),
-      ('effect',${mailboxId},'mail_received','running',now() - interval '1 minute',now()),
-      ('expired',${mailboxId},'quick_received','running',now() - interval '1 minute',now()),
-      ('manual',${mailboxId},'manual','running',now() - interval '1 minute',now()),
-      ('recent',${mailboxId},'mail_received','running',null,now()),
-      ('stale',${mailboxId},'mail_received','running',null,now() - interval '2 hours')`;
+    await sql`insert into "mailboxAgentRun" (id, "mailboxId", "triggerKind", status, "leaseToken", "leaseExpiresAt", "updatedAt") values
+      ('orphaned',${mailboxId},'mail_received','running','tok-1',now() + interval '1 minute',now() - interval '2 hours'),
+      ('effect',${mailboxId},'mail_received','running','tok-2',now() - interval '1 minute',now()),
+      ('expired',${mailboxId},'quick_received','running','tok-3',now() - interval '1 minute',now()),
+      ('manual',${mailboxId},'manual','running','tok-4',now() - interval '1 minute',now()),
+      ('recent',${mailboxId},'mail_received','running',null,null,now()),
+      ('stale',${mailboxId},'mail_received','running',null,null,now() - interval '2 hours')`;
     await sql`insert into "mailboxAgentEffect" (id,"mailboxId","runId") values ('sent',${mailboxId},'effect')`;
     await startEpoch({ epoch: 1, mailboxId, ownerUserId: userId });
     await expect(
-      sql`select id,status from "mailboxAgentRun" order by id`
+      sql`select id, status, "leaseToken" from "mailboxAgentRun" order by id`
     ).resolves.toMatchObject([
-      { id: "active", status: "running" },
-      { id: "effect", status: "running" },
-      { id: "expired", status: "skipped" },
-      { id: "manual", status: "running" },
-      { id: "recent", status: "running" },
-      { id: "stale", status: "skipped" },
+      { id: "effect", leaseToken: "tok-2", status: "running" },
+      { id: "expired", leaseToken: null, status: "skipped" },
+      { id: "manual", leaseToken: "tok-4", status: "running" },
+      { id: "orphaned", leaseToken: null, status: "skipped" },
+      { id: "recent", leaseToken: null, status: "skipped" },
+      { id: "stale", leaseToken: null, status: "skipped" },
     ]);
   });
 
-  test("starting an epoch settles only unleased arrivals and preserves user work", async () => {
+  test("starting an epoch settles all prior arrivals including orphaned leases and preserves user work", async () => {
     await connect();
     const sql = postgres.client;
     await sql`insert into "gmailWatchState" ("mailboxId", "historyId", "historyPageToken", "watchRenewedAt", "recoveryAfter") values (${mailboxId}, '40', 'old', now(), now())`;
-    await sql`insert into "gmailMessageWork" (id,"mailboxId","gmailMessageId","leaseUntil","lastError") values
-      ('stale',${mailboxId}, 'stale', now() - interval '1 minute', 'retry'), ('busy',${mailboxId}, 'busy', now() + interval '1 minute', null)`;
+    await sql`insert into "gmailMessageWork" (id,"mailboxId","gmailMessageId","leaseToken","leaseUntil","lastError") values
+      ('stale',${mailboxId}, 'stale', 'tok-stale', now() - interval '1 minute', 'retry'),
+      ('orphaned',${mailboxId}, 'orphaned', 'tok-orphaned', now() + interval '1 minute', null)`;
     await sql`insert into "gmailAutoLabelEvent" (id,"mailboxId") values ('label',${mailboxId})`;
-    await sql`insert into "mailboxVerificationCode" (id,"mailboxId") values ('code',${mailboxId})`;
+    await sql`insert into "mailboxVerificationCode" (id,"mailboxId","leaseToken","leaseUntil") values ('code',${mailboxId},'tok-code',now() + interval '1 minute')`;
     await sql`insert into "mailboxAgentRun" (id, "mailboxId", "triggerKind", status) values
-      ('auto',${mailboxId}, 'mail_received', 'queued'), ('running',${mailboxId}, 'quick_received', 'running'), ('manual',${mailboxId}, 'manual', 'queued')`;
-    await sql`insert into "mailReminderSuggestion" (id,"mailboxId",automatic,status) values ('auto',${mailboxId},true,'pending'), ('user',${mailboxId},false,'pending')`;
+      ('auto',${mailboxId}, 'mail_received', 'queued'), ('running-with-effect',${mailboxId}, 'quick_received', 'running'), ('manual',${mailboxId}, 'manual', 'queued')`;
+    await sql`insert into "mailboxAgentEffect" (id,"mailboxId","runId") values ('effect',${mailboxId},'running-with-effect')`;
+    await sql`insert into "mailReminderSuggestion" (id,"mailboxId",automatic,status,"leaseToken","leaseUntil") values
+      ('auto',${mailboxId},true,'pending','tok-auto',now() + interval '1 minute'),
+      ('user',${mailboxId},false,'pending',null,null)`;
     await sql`insert into "mailReminder" (id,"mailboxId",status) values ('user',${mailboxId},'active')`;
     await sql`insert into "mailSnooze" (id,"mailboxId",status) values ('user',${mailboxId},'active')`;
     await sql`insert into "scheduledMailSend" (id,"mailboxId",status) values ('user',${mailboxId},'scheduled')`;
@@ -671,26 +707,29 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
       },
     ]);
     await expect(
-      sql`select "gmailMessageId" from "gmailMessageWork" where "completedAt" is not null and "actionsCompletedAt" is not null and "newMailProcessedAt" is not null and "lastError" is null`
-    ).resolves.toMatchObject([{ gmailMessageId: "stale" }]);
+      sql`select "gmailMessageId", "leaseToken", "leaseUntil" from "gmailMessageWork" where "completedAt" is not null and "actionsCompletedAt" is not null and "newMailProcessedAt" is not null and "lastError" is null order by "gmailMessageId"`
+    ).resolves.toMatchObject([
+      { gmailMessageId: "orphaned", leaseToken: null, leaseUntil: null },
+      { gmailMessageId: "stale", leaseToken: null, leaseUntil: null },
+    ]);
     await expect(
       sql`select * from "gmailAutoLabelEvent" where "appliedAt" is not null and "usageReportedAt" is null`
     ).resolves.toHaveLength(1);
     await expect(
-      sql`select * from "mailboxVerificationCode" where "processedAt" is not null`
-    ).resolves.toHaveLength(1);
+      sql`select "leaseToken", "leaseUntil" from "mailboxVerificationCode" where "processedAt" is not null`
+    ).resolves.toMatchObject([{ leaseToken: null, leaseUntil: null }]);
     await expect(
       sql`select id, status from "mailboxAgentRun" order by id`
     ).resolves.toMatchObject([
       { id: "auto", status: "skipped" },
       { id: "manual", status: "queued" },
-      { id: "running", status: "running" },
+      { id: "running-with-effect", status: "running" },
     ]);
     await expect(
-      sql`select id, status from "mailReminderSuggestion" order by id`
+      sql`select id, status, "leaseToken" from "mailReminderSuggestion" order by id`
     ).resolves.toMatchObject([
-      { id: "auto", status: "none" },
-      { id: "user", status: "pending" },
+      { id: "auto", leaseToken: null, status: "none" },
+      { id: "user", leaseToken: null, status: "pending" },
     ]);
     await expect(
       sql`select status from "mailReminder" union all select status from "mailSnooze" union all select status from "scheduledMailSend"`
@@ -804,33 +843,65 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
     ).resolves.toMatchObject([{ messageId: "current" }]);
   });
 
-  test("fresh search resumes after the handoff window while history is replaying", async () => {
+  test("fresh search resumes after the handoff window and clamps deferred notifications to liveSince", async () => {
     await connect();
-    await postgres.client`insert into "gmailWatchState" ("mailboxId","historyId","liveAfterHistoryId","liveSince") values (${mailboxId},'100','100',now()-interval '151 minutes')`;
+    const liveSince = new Date(Date.now() - 151 * 60_000);
+    await postgres.client`insert into "gmailWatchState" ("mailboxId","historyId","liveAfterHistoryId","liveSince") values (${mailboxId},'100','100',${liveSince})`;
+    await expect(
+      willNeedGmailFreshDiscovery({ mailboxId })
+    ).resolves.toBeTruthy();
+    await expect(
+      discoverFreshGmailMessages({
+        mailboxId,
+        notificationReceivedAt: liveSince.getTime() - 1000,
+      })
+    ).resolves.toMatchObject({ ignored: true });
+    expect(gmail.search).not.toHaveBeenCalled();
     gmail.search.mockResolvedValueOnce({
       messageIds: ["fresh"],
       nextPageToken: undefined,
     });
     await expect(
-      willNeedGmailFreshDiscovery({ mailboxId })
-    ).resolves.toBeTruthy();
-    await expect(
-      discoverFreshGmailMessages({ mailboxId })
+      discoverFreshGmailMessages({
+        mailboxId,
+        notificationReceivedAt: liveSince.getTime() + 60_000,
+      })
     ).resolves.toMatchObject({ ignored: false, queued: 1 });
+    expect(gmail.search).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        query: `after:${Math.ceil(liveSince.getTime() / 1000)} -in:drafts -in:sent -in:spam -in:trash`,
+      })
+    );
   });
 
-  test("opening an automatic suggestion returns it without creating a reminder", async () => {
+  test("interactive suggestion reads gate automatic reminders on live ownership while keeping manual suggestions local", async () => {
     await connect();
     await move("staging");
     const sql = postgres.client;
     const dueAt = new Date(Date.now() + 86_400_000).toISOString();
+    const autoId = crypto.randomUUID();
+    const manualId = crypto.randomUUID();
     await sql`insert into "mailReminderPreference" ("mailboxId","userId", automatic, "suggestionsOptedIn") values (${mailboxId},${userId},true,true)`;
-    await sql`insert into "mailReminderSuggestion" (id,"mailboxId","userId","threadId","messageId",automatic,status,"availableAt",attempts,result)
-      values ('suggestion',${mailboxId},${userId},'thread','message',true,'pending',now(),0,${sql.json({ automaticEligible: true, dueAt, title: "Follow up" })})`;
+    await sql`insert into "mailReminderSuggestion" (id,"mailboxId","userId","threadId","messageId","timeZone",automatic,status,"availableAt",attempts,result)
+      values
+        (${autoId},${mailboxId},${userId},'thread','auto-message','UTC',true,'pending',now(),0,${sql.json({ automaticEligible: true, condition: "always", confidence: 0.9, dueAt, reason: "Follow up", title: "Follow up" })}),
+        (${manualId},${mailboxId},${userId},'thread','manual-message','UTC',false,'pending',now(),0,${sql.json({ automaticEligible: true, condition: "always", confidence: 0.9, dueAt, reason: "Follow up", title: "Follow up" })})`;
     await expect(
       getReminderSuggestion({
         ...owner,
-        messageId: "message",
+        messageId: "auto-message",
+        threadId: "thread",
+        timeZone: "UTC",
+      })
+    ).resolves.toStrictEqual({ status: "pending", suggestion: null });
+    await expect(
+      sql`select status from "mailReminderSuggestion" where id = ${autoId}`
+    ).resolves.toMatchObject([{ status: "pending" }]);
+    await expect(
+      getReminderSuggestion({
+        ...owner,
+        messageId: "manual-message",
         threadId: "thread",
         timeZone: "UTC",
       })
@@ -839,11 +910,38 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
       suggestion: { dueAt, status: "suggested" },
     });
     await expect(sql`select * from "mailReminder"`).resolves.toHaveLength(0);
+
+    await move("production");
+    const threadSpy = vi
+      .spyOn(queriesMailOperations, "getThread")
+      .mockResolvedValue({
+        messages: [
+          { id: "auto-message", labelIds: ["INBOX"], threadId: "thread" },
+        ],
+        threadId: "thread",
+      });
+    try {
+      await expect(
+        getReminderSuggestion({
+          ...owner,
+          messageId: "auto-message",
+          threadId: "thread",
+          timeZone: "UTC",
+        })
+      ).resolves.toMatchObject({
+        status: "ready",
+        suggestion: { dueAt, status: "accepted" },
+      });
+    } finally {
+      threadSpy.mockRestore();
+    }
+    await expect(sql`select * from "mailReminder"`).resolves.toHaveLength(1);
   });
 
-  test("manual-only lanes run manual Actions and existing reminders but leave suggestions alone", async () => {
+  test("manual-only lanes run manual Actions, existing reminders, and explicit search preparation while skipping automatic memory and suggestions", async () => {
     await connect();
     const sql = postgres.client;
+    const future = new Date(Date.now() + 5 * 60_000);
     await sql`insert into "mailboxAgentRun" (id, "mailboxId","triggerKind",status,attempts,"createdAt") values
       ('auto',${mailboxId},'mail_received','queued',2,now()-interval '1 minute'), ('manual',${mailboxId},'manual','queued',2,now())`;
     await sql`insert into "mailReminderSuggestion" (id,"mailboxId",automatic,status,"availableAt") values ('pending',${mailboxId},true,'pending',now())`;
@@ -851,6 +949,13 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
       ('auto',${mailboxId},'completed','{"kind":"automatic"}'), ('manual',${mailboxId},'completed',null)`;
     await sql`insert into "mailReminderJob" (id,"reminderId",kind,attempts,"availableAt") values
       ('automatic','auto','evaluate',0,now()-interval '1 minute'), ('user','manual','evaluate',0,now())`;
+    await sql`insert into "userAiContextEvent" (id,"mailboxId",metadata,"updatedAt") values
+      ('mem-event',${mailboxId},${sql.json({ memoryScope: "user" })},now()-interval '1 hour')`;
+    await sql`insert into "aiMemoryMailboxState" ("mailboxId","userId",status,"updatedAt") values
+      (${mailboxId},${userId},'pending',now()-interval '1 hour')`;
+    await sql`insert into "semanticIndexRequest" ("userId","mailboxId",kind,"preparationPayer","availableAt","requestedAt") values
+      (${userId},${mailboxId},'memory',null,now()-interval '1 minute',now()-interval '1 minute'),
+      (${userId},${mailboxId},'mail','personal',${future},${future})`;
     for (const kind of ["actions", "reminders"] as const) {
       await expect(
         processGmailMailboxAutomation({
@@ -860,6 +965,26 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
         })
       ).resolves.toStrictEqual({ nextWakeAt: null });
     }
+    await expect(
+      getGmailMailboxAutomationWake({
+        kind: "memory",
+        mailboxId,
+        manualOnly: true,
+      })
+    ).resolves.toStrictEqual({ nextWakeAt: future.getTime() });
+    await expect(
+      processGmailMailboxAutomation({
+        kind: "memory",
+        mailboxId,
+        manualOnly: true,
+      })
+    ).resolves.toStrictEqual({ nextWakeAt: future.getTime() });
+    await expect(
+      sql`select "mergedAt", "skippedAt" from "userAiContextEvent" where id = 'mem-event'`
+    ).resolves.toMatchObject([{ mergedAt: null, skippedAt: null }]);
+    await expect(
+      sql`select status from "aiMemoryMailboxState" where "mailboxId" = ${mailboxId}`
+    ).resolves.toMatchObject([{ status: "pending" }]);
     await expect(
       sql`select id, status from "mailboxAgentRun" order by id`
     ).resolves.toMatchObject([

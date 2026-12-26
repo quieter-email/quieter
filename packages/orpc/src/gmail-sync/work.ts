@@ -186,12 +186,24 @@ export const discoverFreshGmailMessages = async (
   const notificationReceivedAt = new Date(
     input.notificationReceivedAt ?? Date.now()
   );
+  if (
+    account.liveSince &&
+    notificationReceivedAt.getTime() < account.liveSince.getTime()
+  ) {
+    return { ignored: true as const, reason: "mailbox_not_connected" as const };
+  }
+  const afterSeconds = Math.max(
+    Math.floor(
+      (notificationReceivedAt.getTime() - FRESH_DISCOVERY_LOOKBACK_MS) / 1000
+    ),
+    account.liveSince ? Math.ceil(account.liveSince.getTime() / 1000) : 0
+  );
   const recent = await runAuthorizedGmailMailbox(
     { mailboxId: account.id, userId: account.ownerUserId },
     async (accessToken) =>
       await listGmailMessageIds(accessToken, {
         maxResults: 25,
-        query: `after:${Math.floor((notificationReceivedAt.getTime() - FRESH_DISCOVERY_LOOKBACK_MS) / 1000)} -in:drafts -in:sent -in:spam -in:trash`,
+        query: `after:${afterSeconds} -in:drafts -in:sent -in:spam -in:trash`,
       })
   ).catch(async (error: unknown) => {
     if (isGmailRateLimitedError(error)) {

@@ -24,6 +24,7 @@ import { and, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { convert } from "html-to-text";
 
 import { assertCanUseAi } from "../ai-access";
+import { withGmailLive } from "../gmail-live";
 import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
 import { queriesMailOperations } from "../mail/queries";
 import { mailboxAutomationFilter } from "../mailbox/automation-scope";
@@ -523,12 +524,21 @@ export const getReminderSuggestion = async (
     }
   }
   if (row.status === "pending") {
-    const claimed = await claimReminderSuggestion({
-      id: row.id,
-      mailboxId: input.mailboxId,
-    });
-    if (claimed) {
-      await processSuggestion(claimed, { allowAutomatic: false });
+    const run = async () => {
+      const claimed = await claimReminderSuggestion({
+        id: row.id,
+        mailboxId: input.mailboxId,
+      });
+      if (claimed) {
+        await processSuggestion(claimed, {
+          allowAutomatic: row.automatic,
+        });
+      }
+    };
+    if (row.automatic) {
+      await withGmailLive(input.mailboxId, run, { initializeEpoch: false });
+    } else {
+      await run();
     }
   }
   const [current] = await db

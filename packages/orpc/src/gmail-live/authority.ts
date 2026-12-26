@@ -105,7 +105,12 @@ const settleHolder = async (
   const previous = account.holder ?? decideHolder(owner, null);
   const holder = decideHolder(owner, to ?? previous);
   const moved = previous !== holder;
-  const epoch = (account.epoch ?? 0) + Number(moved);
+  // A first staging grant can follow an untracked production disconnect, so start
+  // at epoch 1 to establish a fresh local history floor before syncing.
+  const epoch =
+    account.holder === null && holder === "staging"
+      ? 1
+      : (account.epoch ?? 0) + Number(moved);
   if (!account.holder) {
     await tx
       .insert(gmailLive)
@@ -188,7 +193,7 @@ const status = async (
   account: Account
 ): Promise<AuthorityStatus> => {
   const holder = decideHolder(account.owner, account.holder);
-  const epoch = account.epoch ?? 0;
+  const epoch = account.epoch ?? (holder === "staging" ? 1 : 0);
   const deadline =
     account.holder === null
       ? null

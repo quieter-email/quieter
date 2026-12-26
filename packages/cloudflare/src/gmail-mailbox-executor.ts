@@ -230,7 +230,7 @@ const taskWork = {
   discover: "arrival",
   fresh: "arrival",
   importance: "arrival",
-  memory: "arrival",
+  memory: "mixed",
   reminders: "mixed",
   sync: "watch",
 } satisfies Record<GmailMailboxTask, "mixed" | "watch" | "arrival">;

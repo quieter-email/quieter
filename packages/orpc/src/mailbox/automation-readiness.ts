@@ -61,6 +61,7 @@ const sources = {
       eligible: sql`${userAiContextEvent.mergedAt} is null and ${userAiContextEvent.skippedAt} is null and ${userAiContextEvent.metadata}->>'memoryScope' = 'user'`,
       from: sql`${userAiContextEvent}`,
       mailboxId: userAiContextEvent.mailboxId,
+      manualOnly: sql`false`,
       readyAt: sql`greatest(${userAiContextEvent.updatedAt}, ${userAiContextEvent.processingAt})`,
     },
     {
@@ -77,6 +78,7 @@ const sources = {
       `,
       from: sql`${aiMemoryMailboxState}`,
       mailboxId: aiMemoryMailboxState.mailboxId,
+      manualOnly: sql`false`,
       readyAt: sql`case ${aiMemoryMailboxState.status}
         when 'pending' then ${aiMemoryMailboxState.updatedAt}
         when 'processing' then ${aiMemoryMailboxState.processingAt} + ${sql.raw(String(BOOTSTRAP_LEASE_MS))} * interval '1 millisecond'
@@ -90,6 +92,7 @@ const sources = {
         and (${semanticIndexRequest.completedAt} is null or ${semanticIndexRequest.requestedAt} > ${semanticIndexRequest.completedAt})`,
       from: sql`${semanticIndexRequest}`,
       mailboxId: semanticIndexRequest.mailboxId,
+      manualOnly: sql`${semanticIndexRequest.preparationPayer} is not null`,
       readyAt: sql`greatest(${semanticIndexRequest.availableAt}, ${semanticIndexRequest.leaseExpiresAt})`,
     },
   ],
