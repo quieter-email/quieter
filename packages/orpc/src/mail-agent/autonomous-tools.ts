@@ -6,7 +6,6 @@ import type { z } from "zod";
 import type { LinearMcpScope } from "../connectors/linear-mcp";
 import type { MailRequestContext } from "../gmail-request";
 import type { queriesMailOperations } from "../mail/queries";
-import { unsupportedPersonalTool } from "../personal-gmail/admission";
 import {
   createAutonomousAccountTools,
   getAutonomousAccountActions,
@@ -180,17 +179,6 @@ export const loadAutonomousTools = async (
     linearScope: LinearMcpScope;
   }
 ) => {
-  if (input.automation.tools.some(unsupportedPersonalTool)) {
-    const { getPersonalGmailRoute } =
-      await import("../personal-gmail/ownership");
-    const route = await getPersonalGmailRoute(input.mailboxId);
-    if (route.kind !== "production") {
-      throw new ORPCError("FORBIDDEN", {
-        message:
-          "Return to production to run Actions that send mail, schedule work or make bulk changes.",
-      });
-    }
-  }
   const available = [
     ...createAutonomousAssistantTools(input),
     ...createAutonomousBulkTools(input),

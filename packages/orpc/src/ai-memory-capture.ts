@@ -34,6 +34,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   gte,
   isNotNull,
   isNull,
@@ -736,16 +737,25 @@ const captureBootstrapDirection = async (input: {
   };
 };
 
-export const seedMissingMailMemoryBootstrap = async (
-  input: MailboxAutomationScope & { limit?: number; userId?: string } = {}
+export const listMissingMailMemoryMailboxes = async (
+  input: MailboxAutomationScope & {
+    after?: { createdAt: Date; id: string };
+    limit?: number;
+    userId?: string;
+  }
 ) => {
-  const { limit = 2, userId } = input;
-  const missing = await retryIdempotentDatabaseQuery(
+  const { after, limit = 2, userId } = input;
+  const owner =
+    input.provider === "gmail"
+      ? sql<string | null>`${mailbox.ownerUserId}`
+      : mailboxPersonalContextOwner;
+  return await retryIdempotentDatabaseQuery(
     async () =>
       await db
         .select({
+          createdAt: mailbox.createdAt,
           id: mailbox.id,
-          personalContextOwnerId: mailboxPersonalContextOwner,
+          personalContextOwnerId: owner,
         })
         .from(mailbox)
         .leftJoin(
@@ -754,29 +764,39 @@ export const seedMissingMailMemoryBootstrap = async (
         )
         .leftJoin(
           aiMemoryScopeConfig,
-          eq(
-            aiMemoryScopeConfig.scopeKey,
-            sql`'user:' || (${mailboxPersonalContextOwner})`
-          )
+          eq(aiMemoryScopeConfig.scopeKey, sql`'user:' || (${owner})`)
         )
         .where(
           and(
             eq(mailbox.status, "connected"),
             mailboxAutomationFilter(mailbox.id, input),
+            after === undefined
+              ? undefined
+              : or(
+                  gt(mailbox.createdAt, after.createdAt),
+                  and(
+                    eq(mailbox.createdAt, after.createdAt),
+                    gt(mailbox.id, after.id)
+                  )
+                ),
             or(
               isNull(aiMemoryMailboxState.mailboxId),
-              sql`${aiMemoryMailboxState.userId} is distinct from (${mailboxPersonalContextOwner})`
+              sql`${aiMemoryMailboxState.userId} is distinct from (${owner})`
             ),
             eq(aiMemoryScopeConfig.activeLearningEnabled, true),
-            isNotNull(mailboxPersonalContextOwner),
-            userId === undefined
-              ? undefined
-              : eq(mailboxPersonalContextOwner, userId)
+            isNotNull(owner),
+            userId === undefined ? undefined : eq(owner, userId)
           )
         )
         .orderBy(asc(mailbox.createdAt), asc(mailbox.id))
         .limit(limit)
   );
+};
+
+export const seedMissingMailMemoryBootstrap = async (
+  input: MailboxAutomationScope & { limit?: number; userId?: string } = {}
+) => {
+  const missing = await listMissingMailMemoryMailboxes(input);
   for (const selected of missing) {
     const ownerId = selected.personalContextOwnerId;
     if (ownerId) {

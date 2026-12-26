@@ -208,21 +208,10 @@ export const scheduleMailActionTitle = async (
   const work = (async () => {
     try {
       await delay(600);
-      const { withPersonalGmailOperation } =
-        await import("../personal-gmail/ownership");
       const deadline = Date.now() + 26_000;
       do {
         const outcome = await withRequestDatabaseClient(
-          async () =>
-            await withPersonalGmailOperation(
-              {
-                actorUserId: input.userId,
-                independent: true,
-                mailboxId: input.mailboxId,
-                source: "production",
-              },
-              async () => await settleTitle(input)
-            ),
+          async () => await settleTitle(input),
           { independent: schedule !== undefined }
         );
         if (outcome === "done") {

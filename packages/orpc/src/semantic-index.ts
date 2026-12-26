@@ -89,6 +89,7 @@ export const processPendingSemanticIndexes = async (
   input: MailboxAutomationScope & {
     allowLocal?: boolean;
     eventDriven?: boolean;
+    explicitOnly?: boolean;
     kind?: "chat" | "mail" | "memory";
     limit?: number;
     userId?: string;
@@ -98,6 +99,7 @@ export const processPendingSemanticIndexes = async (
     .object({
       allowLocal: z.boolean().default(false),
       eventDriven: z.boolean().default(false),
+      explicitOnly: z.boolean().default(false),
       kind: z.enum(["chat", "mail", "memory"]).optional(),
       limit: z.number().int().min(1).max(10).default(3),
       mailboxId: z.string().min(1).optional(),
@@ -138,9 +140,13 @@ export const processPendingSemanticIndexes = async (
       ? undefined
       : eq(semanticIndexRequest.userId, options.userId),
     mailboxAutomationFilter(semanticIndexRequest.mailboxId, options),
-    activeRegistration,
+    options.explicitOnly
+      ? isNotNull(semanticIndexRequest.preparationPayer)
+      : activeRegistration,
     or(
-      eventDriven ? undefined : eq(semanticIndexRequest.kind, "memory"),
+      eventDriven || options.explicitOnly
+        ? undefined
+        : eq(semanticIndexRequest.kind, "memory"),
       incompleteRegistration
     )
   );

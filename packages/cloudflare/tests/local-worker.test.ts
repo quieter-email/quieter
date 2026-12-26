@@ -1,8 +1,5 @@
 import { maintainGmailPubSubMailbox } from "@quieter/orpc/gmail-pubsub";
-import type {
-  findGmailUpdateMailboxIds,
-  listMailUpdateRecipients,
-} from "@quieter/orpc/mail-updates";
+import type { listMailUpdateRecipients } from "@quieter/orpc/mail-updates";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
@@ -22,9 +19,6 @@ vi.mock(import("@quieter/orpc/gmail-pubsub"), () => ({
 }));
 
 vi.mock(import("@quieter/orpc/mail-updates"), () => ({
-  findGmailUpdateMailboxIds: vi.fn<typeof findGmailUpdateMailboxIds>(
-    async () => await Promise.resolve([])
-  ),
   listMailUpdateRecipients: vi.fn<typeof listMailUpdateRecipients>(
     async () => await Promise.resolve([])
   ),

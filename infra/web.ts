@@ -203,7 +203,9 @@ export const createWeb = (
   };
   const webSecrets = Object.fromEntries(
     Object.entries(nativeBindings.secretBindings).filter(
-      ([name]) => name !== "AGENT_WEBHOOK_ENCRYPTION_KEY"
+      ([name]) =>
+        name !== "AGENT_WEBHOOK_ENCRYPTION_KEY" &&
+        (staging || name !== "QUIETER_GMAIL_LIVE_SECRET")
     )
   );
   const nativeWeb = nativeMode

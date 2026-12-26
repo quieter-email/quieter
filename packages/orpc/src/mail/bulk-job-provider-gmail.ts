@@ -49,7 +49,6 @@ import {
   writeGmailCapturedMessage,
 } from "../mail-capture";
 import { markBulkMailMessagesImportant } from "../mail-importance";
-import { unreviewedReceipt } from "../personal-gmail/blockers";
 import { MAIL_SNOOZE_LIVE_STATUSES } from "../snooze/state";
 import {
   BulkMailWriteUnavailableError,
@@ -72,6 +71,7 @@ import {
   getGmailMessagePlacement,
   resolvePlacementMessageIds,
 } from "./placement-model";
+import { unreviewedReceipt } from "./reconciled-receipts";
 
 type GmailBulkState = { labelIds: string[]; receivedAt: number };
 type GmailLocalCheck = (state: GmailBulkState) => boolean | undefined;
@@ -395,7 +395,7 @@ const getGmailBulkBlockedThreads = async (
                   "submitting",
                 ]),
                 serverEnv.QUIETER_DEPLOYMENT_ENV === "production"
-                  ? unreviewedReceipt("placement")
+                  ? unreviewedReceipt
                   : undefined
               ),
               gte(mailPlacementOperation.updatedAt, cutoffAt)

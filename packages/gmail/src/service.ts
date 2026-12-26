@@ -35,10 +35,6 @@ import type {
 } from "@quieter/mail/messages";
 import { parseOtpTokenHeaders } from "@quieter/mail/otp-token";
 import { getSenderAvatarUrls } from "@quieter/mail/sender-avatar";
-import {
-  areRawMailRecipientsAllowed,
-  StagingRecipientError,
-} from "@quieter/mail/staging-recipients";
 import { decodeHTML } from "entities";
 import { z } from "zod";
 
@@ -3243,29 +3239,14 @@ export const updateDraft = async (
     }
   );
 
-const assertSendRecipients = (raw: string | undefined) => {
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging") {
-    return;
-  }
-  // Sending a draft by ID alone would let its recipients change after validation.
-  const bytes = Buffer.from(raw ?? "", "base64url");
-  if (
-    bytes.toString("base64url") !== raw ||
-    !areRawMailRecipientsAllowed(bytes)
-  ) {
-    throw new StagingRecipientError();
-  }
-};
-
 export const sendDraft = async (
   accessToken: string,
   draftId: string,
   raw?: string,
   threadId?: string,
   signal?: AbortSignal
-): Promise<GmailMessage> => {
-  assertSendRecipients(raw);
-  return await requestGmail(
+): Promise<GmailMessage> =>
+  await requestGmail(
     accessToken,
     "/gmail/v1/users/me/drafts/send",
     gmailMessageSchema,
@@ -3284,16 +3265,14 @@ export const sendDraft = async (
       signal,
     }
   );
-};
 
 export const sendRawMessage = async (
   accessToken: string,
   raw: string,
   threadId?: string,
   signal?: AbortSignal
-): Promise<GmailMessage> => {
-  assertSendRecipients(raw);
-  return await requestGmail(
+): Promise<GmailMessage> =>
+  await requestGmail(
     accessToken,
     "/gmail/v1/users/me/messages/send",
     gmailMessageSchema,
@@ -3306,7 +3285,6 @@ export const sendRawMessage = async (
       signal,
     }
   );
-};
 
 export const deleteDraft = async (
   accessToken: string,

@@ -17,6 +17,7 @@ import {
   requireSecretBinding,
   requireSecretResource,
 } from "./secrets";
+import { staging } from "./stage";
 import type { SecretBindings, SecretResources } from "./types";
 
 const processingSecretNames = [
@@ -135,6 +136,7 @@ export const createGmailResources = (
           GMAIL_PUBSUB_TOPIC: context.gmailPubSubEnvironment.GMAIL_PUBSUB_TOPIC,
           MAIL_UPDATES_URL: updates.url,
           ...context.billingEnvironment,
+          ...context.gmailLiveEnvironment,
           ...context.releaseEnvironment,
           QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
           QUIETER_GMAIL_BACKGROUND_AI_REQUESTS_PER_MINUTE: String(
@@ -160,6 +162,14 @@ export const createGmailResources = (
           mailLiveUser,
           appDatabase,
           sentryDsnBinding,
+          ...(staging
+            ? [
+                requireSecretBinding(
+                  secretBindings,
+                  "QUIETER_GMAIL_LIVE_SECRET"
+                ),
+              ]
+            : []),
           requireSecretBinding(secretBindings, "GMAIL_LIVE_SYNC_TOKEN_SECRET"),
           ...processingSecretBindings,
           ...guardBindings,
@@ -179,19 +189,14 @@ export const createGmailResources = (
         transform: {
           worker(args) {
             args.bindings = $util
-              .all([
-                args.bindings,
-                updates.worker.nodes.worker.scriptName,
-                context.personalGmailCandidateBindings,
-              ])
-              .apply(([bindings, scriptName, candidateBindings]) => [
-                ...(bindings ?? []).map((binding) =>
+              .all([args.bindings, updates.worker.nodes.worker.scriptName])
+              .apply(([bindings, scriptName]) =>
+                (bindings ?? []).map((binding) =>
                   binding.name === "MailLiveUser"
                     ? { ...binding, scriptName }
                     : binding
-                ),
-                ...candidateBindings,
-              ]);
+                )
+              );
             args.limits = { cpuMs: 300_000 };
             args.observability = cloudflareWorkerObservability;
           },

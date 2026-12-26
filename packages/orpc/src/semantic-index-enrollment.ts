@@ -5,9 +5,8 @@ import { mailbox, semanticIndexRequest } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
 import { and, eq, gt, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 
+import { withGmailLiveReadEffect } from "./gmail-live";
 import { listMailUpdateRecipients } from "./mail-updates";
-import { productionOwnedMailboxFilter } from "./mailbox/automation-scope";
-import { withMailboxReadEffects } from "./personal-gmail/admission";
 import { requestSearchPreparation } from "./semantic-index-request";
 
 export const enrollMailboxSearch = async (input: {
@@ -94,7 +93,6 @@ export const enrollMailboxSearchPage = async (cursor: string | null) => {
       and(
         eq(mailbox.status, "connected"),
         isNotNull(mailbox.organizationId),
-        productionOwnedMailboxFilter(mailbox.id),
         cursor === null ? undefined : gt(mailbox.id, cursor),
         notExists(
           db
@@ -114,7 +112,7 @@ export const enrollMailboxSearchPage = async (cursor: string | null) => {
     .limit(pageSize);
   for (const box of boxes) {
     try {
-      await withMailboxReadEffects(
+      await withGmailLiveReadEffect(
         box.id,
         async () => await enrollMailboxSearch({ mailboxId: box.id })
       );

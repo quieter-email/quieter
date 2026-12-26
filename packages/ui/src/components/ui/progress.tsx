@@ -43,17 +43,22 @@ export const ProgressIndicator = ({
 
 // Compact progress for flow headers, e.g. onboarding and mailbox setup.
 export const FlowProgress = ({
+  animated = true,
   label,
   max,
   value,
 }: {
+  /** Turn off when a revisited step should appear without movement. */
+  animated?: boolean;
   label: string;
   max: number;
   value: number;
 }) => (
   <Progress aria-label={label} className="w-16 gap-0" max={max} value={value}>
     <ProgressTrack className="h-1 bg-control-hover">
-      <ProgressIndicator className="bg-fg" />
+      <ProgressIndicator
+        className={cn("bg-fg", { "transition-none": !animated })}
+      />
     </ProgressTrack>
   </Progress>
 );

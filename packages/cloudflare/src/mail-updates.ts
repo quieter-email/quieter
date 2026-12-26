@@ -11,10 +11,7 @@ import {
   verifyMailPayload,
 } from "@quieter/mail/updates";
 import type { MailUpdate } from "@quieter/mail/updates";
-import {
-  findGmailUpdateMailboxIds,
-  listMailUpdateRecipients,
-} from "@quieter/orpc/mail-updates";
+import { listMailUpdateRecipients } from "@quieter/orpc/mail-updates";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -188,30 +185,4 @@ export const handleMailUpdates = async (
   }
   await delivery;
   return new Response(null, { status: 204 });
-};
-
-export const broadcastGmailUpdate = async (
-  env: Pick<Env, "MailLiveUser">,
-  emailAddress: string,
-  type: MailUpdate["type"],
-  revision?: string
-) => {
-  try {
-    const mailboxes = await withRequestDatabaseClient(
-      async () => await findGmailUpdateMailboxIds(emailAddress)
-    );
-    for (const box of mailboxes) {
-      await broadcastMailUpdate(env, {
-        eventId: crypto.randomUUID(),
-        mailboxId: box.id,
-        revision,
-        type,
-      });
-    }
-  } catch (error) {
-    reportWorkerError(error, {
-      category: "mail_broadcast_error",
-      route: "mail-updates",
-    });
-  }
 };

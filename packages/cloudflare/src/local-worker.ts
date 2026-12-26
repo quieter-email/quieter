@@ -159,8 +159,7 @@ export default {
             historyId: notification.historyId,
             pubSubMessageId: delivery.data.message.messageId,
           },
-          env,
-          ctx
+          env
         );
         return new Response(null, { status: 204 });
       } catch (error) {

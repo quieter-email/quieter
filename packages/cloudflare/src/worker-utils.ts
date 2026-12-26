@@ -102,8 +102,7 @@ export const parseGmailNotification = (data: string) => {
 export const handlePubSub = async (
   request: Request,
   env: Env,
-  enqueueNotification = acceptGmailNotification,
-  ctx?: Pick<ExecutionContext, "waitUntil">
+  enqueueNotification = acceptGmailNotification
 ) => {
   await verifyPubSubToken(request, env);
   const envelope = pubSubEnvelopeSchema.safeParse(
@@ -123,7 +122,7 @@ export const handlePubSub = async (
     historyId: notification.historyId,
     pubSubMessageId: envelope.data.message.messageId,
   };
-  await enqueueNotification(processorMessage, env, ctx);
+  await enqueueNotification(processorMessage, env);
   return new Response(null, { status: 204 });
 };
 

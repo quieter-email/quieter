@@ -1,5 +1,3 @@
-import { setTimeout } from "node:timers/promises";
-
 import { ORPCError } from "@orpc/server";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
@@ -27,13 +25,7 @@ import { lockBillingAccount, recordBillingCreditUsage } from "./credits.ts";
 import type { BillingUsageKind } from "./credits.ts";
 import { hasUserBillingFeature } from "./entitlements.ts";
 import type { BillingAccount } from "./entitlements.ts";
-import {
-  isPersonalGmailUsage,
-  personalBillingMailbox,
-  reservePersonalGmailUsage,
-} from "./personal-gmail.ts";
-
-export { withPersonalGmailBilling } from "./personal-gmail.ts";
+import { isPersonalGmailUsage } from "./personal-gmail.ts";
 
 export type AiBillingContext =
   | { kind: "development" }
@@ -45,10 +37,6 @@ export type AiBillingContext =
       groupId: string;
       includedOnly?: boolean;
       organizationId: string;
-      // Personal Gmail work that has already started waits for admission until
-      // this time, because it cannot safely restart after making a change.
-      personalAdmissionWaitUntil?: Date;
-      personalMailboxId?: string;
       strictAiPrivacy?: boolean;
       usageKind: BillingUsageKind;
     };
@@ -114,7 +102,6 @@ export const createMailboxAiBillingContext = async (input: {
     includedOnly: input.includedOnly,
     kind: "team",
     organizationId: row.organizationId,
-    personalMailboxId: personalBillingMailbox(input.mailboxId),
     strictAiPrivacy: row.strictAiPrivacy ?? false,
     usageKind: input.usageKind,
   };
@@ -150,17 +137,6 @@ const tryReserveAiCreditUsage = async (
     throw new ORPCError("CONFLICT", {
       message: "Your AI privacy settings changed. Please try again.",
     });
-  }
-  if (
-    personalBillingMailbox(context.personalMailboxId) !==
-    context.personalMailboxId
-  ) {
-    throw new ORPCError("CONFLICT", {
-      message: "Personal Gmail billing has ended. Try again.",
-    });
-  }
-  if (context.personalMailboxId !== undefined) {
-    return await reservePersonalGmailUsage(context, maximumCostMicroCents);
   }
   const { account } = context;
   if (account === null) {
@@ -564,23 +540,7 @@ export const reserveAiCreditUsage = async (
   context: AiBillingContext,
   maximumCostUsd?: number
 ) => {
-  let attempt: Awaited<ReturnType<typeof tryReserveAiCreditUsage>> | undefined;
-  while (attempt === undefined) {
-    try {
-      attempt = await tryReserveAiCreditUsage(context, maximumCostUsd);
-    } catch (error) {
-      if (
-        !(error instanceof AiCreditAdmissionBusyError) ||
-        context.kind !== "team" ||
-        context.personalMailboxId === undefined ||
-        context.personalAdmissionWaitUntil === undefined ||
-        context.personalAdmissionWaitUntil.getTime() <= Date.now()
-      ) {
-        throw error;
-      }
-      await setTimeout(1000);
-    }
-  }
+  const attempt = await tryReserveAiCreditUsage(context, maximumCostUsd);
   if (attempt === null || typeof attempt === "string") {
     return attempt;
   }

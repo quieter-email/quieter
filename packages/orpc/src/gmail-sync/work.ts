@@ -7,7 +7,7 @@ import {
   mailboxAutomationSettings,
   mcpEventSubscription,
   organizationMailboxPreferences,
-  personalGmailOwnership,
+  gmailWatchState,
 } from "@quieter/database/schema";
 import {
   GmailBackgroundQuotaDeferredError,
@@ -15,18 +15,21 @@ import {
   listLabels,
   isGmailRateLimitedError,
 } from "@quieter/gmail";
-import { and, eq, exists, gt, sql } from "drizzle-orm";
+import { and, eq, exists, gt } from "drizzle-orm";
 
 import { loadAiAgentMemoryCandidates, loadAiConfiguration } from "../ai-memory";
 import { getMailboxMemoryActor } from "../ai-memory-capture";
 import { gmailAutoLabelRules, syncGmailLabels } from "../gmail-labels";
 import { runAuthorizedGmailMailbox } from "../gmail-mailbox-access";
-import { agentDigest } from "../mail-agent/catalog";
 import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
 import {
   effectiveMailboxPreference,
   mailboxAutomationPreferenceDefaultsJoin,
 } from "../mailbox/preference-values";
+import {
+  FRESH_DISCOVERY_LOOKBACK_MS,
+  isWithinLiveDiscoveryWindow,
+} from "./fresh-discovery";
 import { processGmailMessage } from "./message";
 import type {
   AutoLabelContext,
@@ -99,7 +102,6 @@ export const createGmailAutomationRuntime = (input: {
   accessToken: string;
   mailboxId: string;
   organizationId: string | null;
-  reviewedLabelDigests: string[] | null;
   userId: string;
 }): MailAutomationRuntime => {
   let context: Promise<AutoLabelContext> | undefined;
@@ -112,13 +114,7 @@ export const createGmailAutomationRuntime = (input: {
           input.mailboxId,
           async (signal) => await listLabels(input.accessToken, signal)
         );
-        const approved =
-          input.reviewedLabelDigests === null
-            ? null
-            : new Set(input.reviewedLabelDigests);
-        const candidates = gmailAutoLabelRules(labels).filter(
-          (rule) => approved === null || approved.has(agentDigest(rule))
-        );
+        const candidates = gmailAutoLabelRules(labels);
         return {
           availableLabelIds: new Set(candidates.map((label) => label.id)),
           getMemoryCandidates: async () => {
@@ -135,10 +131,9 @@ export const createGmailAutomationRuntime = (input: {
             })();
             return await memory;
           },
-          historyLabels: (approved === null
-            ? labels.filter((label) => label.type === "user")
-            : candidates
-          ).map(({ id, name }) => ({ id, name })),
+          historyLabels: labels
+            .filter((label) => label.type === "user")
+            .map(({ id, name }) => ({ id, name })),
           labels: candidates,
           model: loadAiConfiguration().autoLabelModel,
         };
@@ -158,8 +153,13 @@ export const discoverFreshGmailMessages = async (
   }
 ) => {
   const [account] = await db
-    .select()
+    .select({
+      id: mailbox.id,
+      liveSince: gmailWatchState.liveSince,
+      ownerUserId: mailbox.ownerUserId,
+    })
     .from(mailbox)
+    .leftJoin(gmailWatchState, eq(gmailWatchState.mailboxId, mailbox.id))
     .where(
       and(
         "mailboxId" in input
@@ -170,7 +170,7 @@ export const discoverFreshGmailMessages = async (
       )
     )
     .limit(1);
-  if (!account?.ownerUserId) {
+  if (!account?.ownerUserId || isWithinLiveDiscoveryWindow(account.liveSince)) {
     return { ignored: true as const, reason: "mailbox_not_connected" as const };
   }
   const providerRetryAt = await getGmailMailboxProviderRetryAt(account.id);
@@ -186,12 +186,24 @@ export const discoverFreshGmailMessages = async (
   const notificationReceivedAt = new Date(
     input.notificationReceivedAt ?? Date.now()
   );
+  if (
+    account.liveSince &&
+    notificationReceivedAt.getTime() < account.liveSince.getTime()
+  ) {
+    return { ignored: true as const, reason: "mailbox_not_connected" as const };
+  }
+  const afterSeconds = Math.max(
+    Math.floor(
+      (notificationReceivedAt.getTime() - FRESH_DISCOVERY_LOOKBACK_MS) / 1000
+    ),
+    account.liveSince ? Math.ceil(account.liveSince.getTime() / 1000) : 0
+  );
   const recent = await runAuthorizedGmailMailbox(
     { mailboxId: account.id, userId: account.ownerUserId },
     async (accessToken) =>
       await listGmailMessageIds(accessToken, {
         maxResults: 25,
-        query: `after:${Math.floor((notificationReceivedAt.getTime() - 2 * 60 * 60_000) / 1000)} -in:drafts -in:sent -in:spam -in:trash`,
+        query: `after:${afterSeconds} -in:drafts -in:sent -in:spam -in:trash`,
       })
   ).catch(async (error: unknown) => {
     if (isGmailRateLimitedError(error)) {
@@ -290,12 +302,6 @@ export const processNextGmailMessageWork = async (input: {
           ),
           settings: {
             autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
-            reviewedLabelDigests: sql<string[] | null>`(
-              select coalesce(${personalGmailOwnership.reviewedAutomation}->'labelRuleDigests', '[]'::jsonb)
-              from ${personalGmailOwnership}
-              where ${personalGmailOwnership.mailboxId} = ${mailbox.id}
-                and ${personalGmailOwnership.owner} = 'staging'
-            )`,
           },
         })
         .from(mailbox)
@@ -368,7 +374,6 @@ export const processNextGmailMessageWork = async (input: {
                   accessToken,
                   mailboxId: work.mailboxId,
                   organizationId,
-                  reviewedLabelDigests: account.settings.reviewedLabelDigests,
                   userId,
                 }),
                 extractCodes: !criticalComplete,

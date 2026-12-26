@@ -1,8 +1,5 @@
 import { signMailPayload } from "@quieter/mail/updates";
-import {
-  findGmailUpdateMailboxIds,
-  listMailUpdateRecipients,
-} from "@quieter/orpc/mail-updates";
+import { listMailUpdateRecipients } from "@quieter/orpc/mail-updates";
 import { env } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { JWK } from "jose";
@@ -23,9 +20,6 @@ import worker from "../src/type-generation-worker";
 import { handlePubSub, requestErrorResponse } from "../src/worker-utils";
 
 vi.mock(import("@quieter/orpc/mail-updates"), () => ({
-  findGmailUpdateMailboxIds: vi.fn<typeof findGmailUpdateMailboxIds>(
-    async () => await Promise.resolve([])
-  ),
   listMailUpdateRecipients: vi.fn<typeof listMailUpdateRecipients>(
     async () => await Promise.resolve([])
   ),
@@ -131,7 +125,6 @@ describe("mail update fan-out", () => {
   });
 });
 const subscription = "projects/example/subscriptions/gmail";
-const mailboxId = "mailbox-1";
 const emailAddress = "mailbox@example.com";
 const originalFetch = globalThis.fetch;
 let jwks: { keys: JWK[] };
@@ -257,48 +250,9 @@ describe("Cloudflare worker runtime", () => {
       expect(send).not.toHaveBeenCalled();
     });
 
-    test("enqueues notifications and recovers a transient broadcast failure", async () => {
+    test("waits for durable enqueue without broadcasting before admission", async () => {
       installFetchMock();
-      const userId = crypto.randomUUID();
-      vi.mocked(findGmailUpdateMailboxIds).mockResolvedValueOnce([
-        { id: mailboxId },
-      ]);
-      vi.mocked(listMailUpdateRecipients).mockResolvedValueOnce([userId]);
-      const ticket = JSON.stringify({
-        expiresAt: Date.now() + 60_000,
-        purpose: "mail-connection",
-        userId,
-      });
-      const url = new URL("https://worker.invalid/mail/live");
-      url.searchParams.set("ticket", ticket);
-      url.searchParams.set(
-        "signature",
-        await signMailPayload(ticket, "live-sync-secret")
-      );
-      const socketResponse = await worker.fetch(
-        new Request(url, {
-          headers: { upgrade: "websocket" },
-        }),
-        env
-      );
-      const socket = socketResponse.webSocket;
-      if (socket === null) {
-        throw new Error("Expected WebSocket upgrade.");
-      }
-      const failedStub = env.MailLiveUser.get(
-        env.MailLiveUser.idFromName(userId)
-      );
-      const failedFetch = vi
-        .spyOn(failedStub, "fetch")
-        .mockRejectedValue(
-          Object.assign(new Error("internal error"), { retryable: true })
-        );
-      vi.spyOn(env.MailLiveUser, "get").mockReturnValueOnce(failedStub);
-      socket.accept();
-      const events: unknown[] = [];
-      socket.addEventListener("message", (event) => {
-        events.push(JSON.parse(String(event.data)));
-      });
+      vi.mocked(listMailUpdateRecipients).mockClear();
       const { promise: pending, resolve: finish } =
         Promise.withResolvers<null>();
       const send = vi
@@ -323,16 +277,7 @@ describe("Cloudflare worker runtime", () => {
       finish(null);
       const response = await responsePromise;
       expect(response.status).toBe(204);
-      await vi.waitFor(() => {
-        expect(events).toHaveLength(1);
-      });
-      expect(events).toStrictEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ mailboxId, type: "mailbox.changed" }),
-        ])
-      );
-      expect(failedFetch).toHaveBeenCalledOnce();
-      socket.close(1000, "done");
+      expect(listMailUpdateRecipients).not.toHaveBeenCalled();
       send.mockRestore();
     });
 

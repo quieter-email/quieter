@@ -174,22 +174,7 @@ export const deliverMailWebhook = async (
     }
     assertLocalMailApiFixtureDatabase();
   }
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production") {
-    return await deliverPending(webhookId, fixture);
-  }
-  const [hook] = await db
-    .select({ mailboxId: mailWebhook.mailboxId })
-    .from(mailWebhook)
-    .where(eq(mailWebhook.id, webhookId));
-  if (hook === undefined) {
-    return { nextWakeAt: null };
-  }
-  const { tryMailboxMaintenance } = await import("../personal-gmail/candidate");
-  const result = await tryMailboxMaintenance(
-    hook.mailboxId,
-    async () => await deliverPending(webhookId, fixture)
-  );
-  return result ?? { nextWakeAt: Date.now() + 60_000 };
+  return await deliverPending(webhookId, fixture);
 };
 
 export const expireMailWebhookDeliveries = async () => {

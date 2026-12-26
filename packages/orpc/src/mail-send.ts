@@ -23,12 +23,7 @@ import { serverEnv } from "@quieter/env/server";
 import { assertRawMailSender } from "@quieter/mail/raw-message";
 import { getFollowUpReminderTitle } from "@quieter/mail/reminders";
 import type { SendMessageResult } from "@quieter/mail/send";
-import {
-  areMailRecipientsAllowed,
-  areRawMailRecipientsAllowed,
-  isMailRegionAllowed,
-  STAGING_RECIPIENT_ERROR,
-} from "@quieter/mail/staging-recipients";
+import { isMailRegionAllowed } from "@quieter/mail/staging-recipients";
 import { and, asc, eq, inArray, lt } from "drizzle-orm";
 
 import { captureManagedMessageMemory } from "./ai-memory-capture";
@@ -344,12 +339,6 @@ const submitPreparedMail = async (
       ...input.snapshot.cc,
       ...input.snapshot.bcc,
     ];
-    if (!areMailRecipientsAllowed(recipients)) {
-      throw new ORPCError("FORBIDDEN", {
-        data: { sendRejected: true },
-        message: STAGING_RECIPIENT_ERROR,
-      });
-    }
     // Reject exhausted mailboxes before storing MIME. The team lock below decides concurrent sends.
     if (input.snapshot.kind === "mailbox") {
       await checkAgentRecipientBudget({
@@ -514,15 +503,6 @@ const submitPreparedMail = async (
             transaction
           );
           const recipients = [...snapshot.to, ...snapshot.cc, ...snapshot.bcc];
-          if (
-            !areMailRecipientsAllowed(recipients) ||
-            !areRawMailRecipientsAllowed(raw)
-          ) {
-            throw new ORPCError("FORBIDDEN", {
-              data: { sendRejected: true },
-              message: STAGING_RECIPIENT_ERROR,
-            });
-          }
           agentRecipientCount = await checkAgentRecipientBudget(
             {
               agentCredentialId: snapshot.agentCredentialId,

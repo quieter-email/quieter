@@ -1330,6 +1330,51 @@ export const gmailCredential = pgTable(
   ]
 );
 
+export const gmailLive = pgTable(
+  "gmailLive",
+  {
+    epoch: integer("epoch").notNull().default(0),
+    googleSubject: text("googleSubject").primaryKey(),
+    holder: text("holder").$type<"production" | "staging">().notNull(),
+    movedAt: timestamp("movedAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "gmail_live_holder_check",
+      sql`${table.holder} in ('production', 'staging')`
+    ),
+    check("gmail_live_epoch_check", sql`${table.epoch} >= 0`),
+  ]
+);
+
+export const gmailLivePermit = pgTable(
+  "gmailLivePermit",
+  {
+    environment: text("environment")
+      .$type<"production" | "staging">()
+      .notNull(),
+    epoch: integer("epoch").notNull(),
+    expiresAt: timestamp("expiresAt", { withTimezone: true }).notNull(),
+    googleSubject: text("googleSubject")
+      .notNull()
+      .references(() => gmailLive.googleSubject, { onDelete: "cascade" }),
+    id: text("id").primaryKey(),
+  },
+  (table) => [
+    check(
+      "gmail_live_permit_environment_check",
+      sql`${table.environment} in ('production', 'staging')`
+    ),
+    check("gmail_live_permit_epoch_check", sql`${table.epoch} >= 0`),
+    index("gmail_live_permit_subject_expires_idx").on(
+      table.googleSubject,
+      table.expiresAt
+    ),
+  ]
+);
+
 export const personalGmailOwnership = pgTable(
   "personalGmailOwnership",
   {
@@ -1515,6 +1560,9 @@ export const gmailWatchState = pgTable(
     lastNotificationAt: timestamp("lastNotificationAt"),
     lastProcessedAt: timestamp("lastProcessedAt"),
     lastReconciledAt: timestamp("lastReconciledAt"),
+    liveAfterHistoryId: text("liveAfterHistoryId"),
+    liveEpoch: integer("liveEpoch"),
+    liveSince: timestamp("liveSince", { withTimezone: true }),
     mailboxId: text("mailboxId")
       .primaryKey()
       .references(() => mailbox.id, { onDelete: "cascade" }),
@@ -5751,6 +5799,8 @@ export const tables = {
   gmailCapturedMessage,
   gmailCredential,
   gmailLabel,
+  gmailLive,
+  gmailLivePermit,
   gmailMessageOpenTracking,
   gmailOAuthState,
   gmailUsefulDetail,

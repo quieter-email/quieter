@@ -15,14 +15,13 @@ import type {
 } from "@quieter/database/client";
 import {
   gmailCapturedMessage,
-  gmailCredential,
+  gmailWatchState,
   mailbox,
   mailMessageImportance,
   mailImportanceAttempt,
   managedMailMessage,
   organization,
 } from "@quieter/database/schema";
-import { serverEnv } from "@quieter/env/server";
 import { getGmailUnsubscribeFields } from "@quieter/gmail";
 import { hasAuthenticatedFrom } from "@quieter/mail/authentication-results";
 import { readCapturedLabelIds } from "@quieter/mail/capture";
@@ -86,17 +85,13 @@ import {
   mailImportanceWorkEligible,
   mailImportanceWorkReadyAt,
 } from "./mailbox/automation-readiness";
-import {
-  mailboxAutomationFilter,
-  productionOwnedMailboxFilter,
-} from "./mailbox/automation-scope";
+import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
 import {
   isMailboxImportanceEnabled,
   mailboxAllowsImportance,
 } from "./mailbox/importance-preference";
 import { assertAccessibleMailbox } from "./mailbox/service";
-import { withMailboxReadEffects } from "./personal-gmail/admission";
 
 const CLASSIFIER_VERSION = "1";
 
@@ -772,24 +767,54 @@ export const reportPendingMailImportanceUsage = async (
   }
 };
 
-export const backfillMissingMailImportanceWork = async (
-  input: MailboxAutomationScope & { limit?: number } = {}
-) => {
-  const limit = Math.min(input.limit ?? 4, 20);
-  const boxes = await db
+export const gmailCaptureAllowsImportance = sql<boolean>`
+  ${gmailCapturedMessage.source} <> 'search' and (
+    ${gmailCapturedMessage.source} <> 'history' or not exists (
+      select 1 from ${gmailWatchState} w
+      where w."mailboxId" = ${gmailCapturedMessage}."mailboxId"
+        and extract(epoch from w."liveSince") * 1000 >
+          case when ${gmailCapturedMessage.snapshot}->>'internalDate' ~ '^[0-9]+$'
+            then (${gmailCapturedMessage.snapshot}->>'internalDate')::numeric end
+    )
+  )`;
+
+export const listMissingMailImportanceMailboxes = async (
+  input: MailboxAutomationScope & { afterMailboxId?: string; limit?: number }
+) =>
+  await db
     .select({ id: mailbox.id })
     .from(mailbox)
     .where(
       and(
         mailboxAutomationFilter(mailbox.id, input),
         mailboxAllowsImportance(mailbox.id),
+        input.afterMailboxId === undefined
+          ? undefined
+          : gt(mailbox.id, input.afterMailboxId),
         sql`(
-    exists (select 1 from ${gmailCapturedMessage} c where c."mailboxId" = ${mailbox.id} and c."deletedAt" is null and c.source <> 'search' and not (${gmailCapturedLabelIds(sql`c.snapshot`)} ?| array['SENT','DRAFT']) and not exists (select 1 from ${mailMessageImportance} i where i."mailboxId" = c."mailboxId" and i."messageId" = c."messageId"))
+    exists (
+      select 1 from ${gmailCapturedMessage}
+      where ${gmailCapturedMessage.mailboxId} = ${mailbox.id}
+        and ${gmailCapturedMessage.deletedAt} is null
+        and ${gmailCaptureAllowsImportance}
+        and not (${gmailCapturedLabelIds(gmailCapturedMessage.snapshot)} ?| array['SENT','DRAFT'])
+        and not exists (
+          select 1 from ${mailMessageImportance} i
+          where i."mailboxId" = ${gmailCapturedMessage.mailboxId} and i."messageId" = ${gmailCapturedMessage.messageId}
+        )
+    )
     or exists (select 1 from ${managedMailMessage} m where m."mailboxId" = ${mailbox.id} and m.direction = 'inbound' and not exists (select 1 from ${mailMessageImportance} i where i."mailboxId" = m."mailboxId" and i."messageId" = m.id))
   )`
       )
     )
-    .limit(20);
+    .orderBy(asc(mailbox.id))
+    .limit(Math.min(input.limit ?? 20, 50));
+
+export const backfillMissingMailImportanceWork = async (
+  input: MailboxAutomationScope & { limit?: number } = {}
+) => {
+  const limit = Math.min(input.limit ?? 4, 20);
+  const boxes = await listMissingMailImportanceMailboxes(input);
   let created = 0;
   for (const box of boxes) {
     const gmail = await db
@@ -811,7 +836,7 @@ export const backfillMissingMailImportanceWork = async (
         and(
           eq(gmailCapturedMessage.mailboxId, box.id),
           isNull(gmailCapturedMessage.deletedAt),
-          sql`${gmailCapturedMessage.source} <> 'search'`,
+          gmailCaptureAllowsImportance,
           sql`not (${gmailCapturedLabelIds(gmailCapturedMessage.snapshot)} ?| array['SENT','DRAFT'])`,
           isNull(mailMessageImportance.messageId)
         )
@@ -1421,35 +1446,4 @@ export const listCapturedImportantMessages = async (input: {
           ).toString("base64url")
         : undefined,
   };
-};
-
-// Global repair deliberately skips the enrolled mailbox. Admit its repair
-// separately so a switch drains it before the candidate can start.
-export const repairPersonalMailImportance = async (mailboxLanes: boolean) => {
-  const subject = serverEnv.QUIETER_PERSONAL_GMAIL_SUBJECT?.trim();
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "production" || !subject) {
-    return;
-  }
-  const [box] = await db
-    .select({ id: gmailCredential.mailboxId })
-    .from(gmailCredential)
-    .where(
-      and(
-        eq(gmailCredential.googleSubject, subject),
-        productionOwnedMailboxFilter(gmailCredential.mailboxId)
-      )
-    )
-    .limit(1);
-  if (box === undefined) {
-    return;
-  }
-  await withMailboxReadEffects(box.id, async () => {
-    const scope = { mailboxId: box.id, provider: "gmail" } as const;
-    if (mailboxLanes) {
-      await backfillMissingMailImportanceWork(scope);
-      await reportPendingMailImportanceUsage(box.id, "gmail");
-    } else {
-      await processPendingMailImportance(scope);
-    }
-  });
 };

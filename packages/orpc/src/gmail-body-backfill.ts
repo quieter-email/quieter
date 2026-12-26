@@ -9,7 +9,7 @@ import {
   hydrateGmailCapturedSnapshot,
   stageGmailCapturedBody,
 } from "./gmail-captured-body";
-import { tryMailboxMaintenance } from "./personal-gmail/candidate";
+import { withGmailLive } from "./gmail-live";
 
 export const backfillGmailCapturedBodies = async () => {
   if (serverEnv.GMAIL_BODY_STORAGE_ENABLED !== true) {
@@ -42,7 +42,7 @@ export const backfillGmailCapturedBodies = async () => {
   for (const row of rows) {
     let retryAfter = 60_000;
     try {
-      const accepted = await tryMailboxMaintenance(row.mailboxId, async () => {
+      const accepted = await withGmailLive(row.mailboxId, async () => {
         const snapshot = await hydrateGmailCapturedSnapshot(row);
         if (snapshot === null) {
           return 0;
@@ -80,8 +80,8 @@ export const backfillGmailCapturedBodies = async () => {
           return updated.length;
         });
       });
-      if (accepted !== null) {
-        migrated += accepted;
+      if (accepted.kind === "ran") {
+        migrated += accepted.value;
         continue;
       }
     } catch (error) {

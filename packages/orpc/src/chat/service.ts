@@ -93,7 +93,6 @@ import { createLinearMcpScope } from "../connectors/linear-mcp";
 import { composeMailOperations } from "../mail/compose";
 import { dispatchOrdinaryMail } from "../mail/dispatch";
 import { assertAccessibleMailbox } from "../mailbox/service";
-import { withProductionMailboxOperation } from "../personal-gmail/admission";
 import {
   createReminder,
   changeReminder,
@@ -2556,19 +2555,10 @@ export const createAiChatResponse = async (input: ChatResponseInput) => {
 
   const run = async () => {
     try {
-      await withRequestDatabaseClient(
-        async () => {
-          await withProductionMailboxOperation(
-            validated.mailboxId,
-            serve,
-            input.userId
-          );
-        },
-        { independent: true }
-      );
+      await withRequestDatabaseClient(serve, { independent: true });
     } catch (error) {
       if (streaming) {
-        reportError(error, { operation: "chat:mailbox-admission" });
+        reportError(error, { operation: "chat:stream" });
         return;
       }
       const expected = findExpectedChatError(error);

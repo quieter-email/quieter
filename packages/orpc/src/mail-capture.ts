@@ -45,7 +45,10 @@ import {
   finishGmailCapturedBody,
   stageGmailCapturedBody,
 } from "./gmail-captured-body";
-import { ensureMailImportanceWork } from "./mail-importance";
+import {
+  ensureMailImportanceWork,
+  gmailCaptureAllowsImportance,
+} from "./mail-importance";
 import { enqueueMailWebhooks } from "./mail-webhooks/enqueue";
 import { deferBulkMailboxRefresh } from "./mail/bulk-mail-refresh";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
@@ -203,7 +206,9 @@ export const writeGmailCapturedMessage = async (input: {
           gmailCapturedMessage.messageId,
         ],
       })
-      .returning({ messageId: gmailCapturedMessage.messageId });
+      .returning({
+        allowImportance: gmailCaptureAllowsImportance,
+      });
     // Search or history capture can persist this snapshot before arrival work runs.
     if (input.newMail) {
       const [arrival] = await tx
@@ -228,11 +233,7 @@ export const writeGmailCapturedMessage = async (input: {
         });
       }
     }
-    if (
-      accepted.length &&
-      input.source !== "search" &&
-      !snapshot.labelIds.includes("SENT")
-    ) {
+    if (accepted[0]?.allowImportance && !snapshot.labelIds.includes("SENT")) {
       await ensureMailImportanceWork(tx, {
         mailboxId: input.mailboxId,
         message: snapshot,

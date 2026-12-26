@@ -1,20 +1,17 @@
 export const ONBOARDING_INTENT_OPTIONS = [
   {
-    description: "Connect Gmail accounts to read, search, and send from them.",
     id: "gmail",
-    title: "Bring my Gmail inboxes into quieter",
+    title: "Use Gmail",
   },
   {
-    description: "Set up a domain and API keys in Console.",
     id: "api",
     requiresManagedBilling: true,
-    title: "Send mail through the API or MCP",
+    title: "Send via API or MCP",
   },
   {
-    description: "Shared addresses like support@yourdomain.com.",
     id: "custom",
     requiresManagedBilling: true,
-    title: "Create custom inboxes on my domain",
+    title: "Create custom inboxes",
   },
 ] as const;
 

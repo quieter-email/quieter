@@ -35,7 +35,6 @@ import {
   isActiveBillingSubscription,
   isLocalDevelopmentBillingEntitlementEnabled,
 } from "./entitlements.ts";
-import { personalBillingMailbox } from "./personal-gmail.ts";
 import type { BillingProductId } from "./plans.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 import { getPolarClient } from "./polar.ts";
@@ -772,10 +771,7 @@ const recordAiCreditUsage = async (input: {
 }) => {
   // Retain reporting of pre-rollout usage. New provider requests settle their
   // own durable operations, including unlimited-account markers.
-  if (
-    personalBillingMailbox(input.mailboxId) !== undefined ||
-    (await hasAiCreditReservationGroup(input.externalId))
-  ) {
+  if (await hasAiCreditReservationGroup(input.externalId)) {
     return;
   }
   const mailboxId = input.mailboxId ?? "";

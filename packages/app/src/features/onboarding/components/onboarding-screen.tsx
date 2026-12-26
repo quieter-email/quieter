@@ -1,29 +1,15 @@
 "use client";
 
-import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  CheckmarkCircle02Icon,
-  Globe02Icon,
-  Key02Icon,
-  Mail01Icon,
-} from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { AuthLayout } from "@quieter/app/components/auth-layout";
-import { GoogleLogo } from "@quieter/app/components/google-logo";
-import { PublicSiteLink } from "@quieter/app/components/public-site-link";
-import { getAppFlyInMotion } from "@quieter/app/features/motion/app-motion";
 import {
   isOnboardingIntentId,
   loadStoredOnboardingIntents,
-  ONBOARDING_INTENT_OPTIONS,
 } from "@quieter/app/features/onboarding/domain/onboarding-intents";
 import type { OnboardingIntentId } from "@quieter/app/features/onboarding/domain/onboarding-intents";
-import { partitionMailDomains } from "@quieter/app/features/onboarding/domain/onboarding-playbooks";
-import type { OnboardingMailDomain } from "@quieter/app/features/onboarding/domain/onboarding-playbooks";
 import { BillingCheckoutResultNotice } from "@quieter/app/features/settings/components/billing-checkout-result";
 import { hasOrganizationRole } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
-import { RegisterDomainForm } from "@quieter/app/features/settings/components/organization-settings/register-domain-dialog";
 import {
   getTeamBilling,
   USER_BILLING_QUERY_KEY,
@@ -37,576 +23,56 @@ import { orpc } from "@quieter/app/lib/orpc";
 import { isWorkspaceStart } from "@quieter/app/route-search";
 import { appRuntime, openExternalUrl } from "@quieter/app/runtime";
 import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
-import { BILLING_FEATURES } from "@quieter/billing/plans";
-import { DOCS_ORIGIN, TERMS_VERSION } from "@quieter/env/public";
-import type { RouterOutputs } from "@quieter/orpc";
+import { TERMS_VERSION } from "@quieter/env/public";
 import { starterMailActions } from "@quieter/orpc/mail-agent/contracts";
 import type { StarterMailActionId } from "@quieter/orpc/mail-agent/contracts";
 import { ActionFooter } from "@quieter/ui/action-footer";
-import { Button, buttonVariants } from "@quieter/ui/button";
-import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
-import { cn } from "@quieter/ui/cn";
-import { Field, FieldLabel } from "@quieter/ui/field";
+import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
-import { Input } from "@quieter/ui/input";
-import { InputAddon, InputGroup } from "@quieter/ui/input-group";
-import { Pill } from "@quieter/ui/pill";
 import { FlowProgress } from "@quieter/ui/progress";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@quieter/ui/select";
-import { TextFieldInput } from "@quieter/ui/text-field";
+import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { getRouteApi, useNavigate, useRouter } from "@tanstack/react-router";
 import type { HistoryState } from "@tanstack/react-router";
-import { domAnimation, LazyMotion, m, useReducedMotion } from "motion/react";
+import { domAnimation, LazyMotion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   loadOnboardingDraft,
   storeOnboardingDraft,
 } from "../domain/onboarding-draft";
-import type { OnboardingDraft } from "../domain/onboarding-draft";
+import type {
+  OnboardingDraft,
+  OnboardingStepId,
+} from "../domain/onboarding-draft";
+import { AboutStep } from "./about-step";
+import { SetupStep } from "./setup-step";
+import type { OnboardingBillingState } from "./setup-step";
 import { StarterActionsStep } from "./starter-actions-step";
+import { FirstStepVisitContext, StepReveal } from "./step-reveal";
 
 const onboardingRouteApi = getRouteApi("/_app/onboarding");
 
-type OnboardingState = NonNullable<RouterOutputs["onboarding"]["getState"]>;
-
 const onboardingStepNumbers = { about: 1, actions: 3, setup: 2 } as const;
-type OnboardingStepId = keyof typeof onboardingStepNumbers;
 
-const ConnectedAddressList = ({
-  mailboxes,
-}: {
-  mailboxes: { emailAddress: string; id: string }[];
-}) => (
-  <ul className="space-y-1">
-    {mailboxes.map((mailbox) => (
-      <li
-        className="flex min-w-0 items-center gap-2 text-body-sm text-fg"
-        key={mailbox.id}
-      >
-        <Icon
-          aria-hidden
-          size={14}
-          tone="success"
+// Where the shared footer joins the stagger, right after each step's own rows.
+const footerRevealIndexes = { about: 9, actions: 6, setup: 4 } as const;
 
-          icon={CheckmarkCircle02Icon}
-        />
-        <span className="min-w-0 break-all">{mailbox.emailAddress}</span>
-      </li>
-    ))}
-  </ul>
-);
+const onboardingStepTitles = {
+  about: "Welcome to quieter",
+  actions: "Automate new mail",
+  setup: "Set up your mail",
+} as const;
 
-const PlaybookCard = ({
-  children,
-  icon,
-  requirement,
-  state,
-  title,
-}: {
-  children: React.ReactNode;
-  icon: React.ComponentProps<typeof Icon>["icon"];
-  requirement?: string;
-  state: "done" | "todo";
-  title: string;
-}) => (
-  <section
-    className={cn("rounded-lg p-4", {
-      "bg-success/15": state === "done",
-    })}
-  >
-    <div className="flex items-center gap-2">
-      <Icon
-        aria-hidden
-        tone={state === "done" ? "success" : "muted"}
-        icon={state === "done" ? CheckmarkCircle02Icon : icon}
-      />
-      <h3 className="text-body font-medium text-fg">{title}</h3>
-      {requirement === undefined ? null : (
-        <Pill size="xs" tone="neutral">
-          {requirement}
-        </Pill>
-      )}
-    </div>
-    <div className="mt-3">{children}</div>
-  </section>
-);
-
-const TermsConsent = ({
-  accepted,
-  onAcceptedChange,
-}: {
-  accepted: boolean;
-  onAcceptedChange: (next: boolean) => void;
-}) => (
-  <label
-    className="flex items-start gap-3 text-body-sm text-muted-fg"
-    htmlFor="onboarding-terms"
-  >
-    <Checkbox
-      checked={accepted}
-      className="mt-0.5"
-      id="onboarding-terms"
-      onCheckedChange={onAcceptedChange}
-    >
-      <CheckboxIndicator />
-    </Checkbox>
-    <span>
-      I agree to the{" "}
-      <PublicSiteLink
-        className="text-fg underline"
-        href="/terms"
-        target="_blank"
-      >
-        Terms of Service
-      </PublicSiteLink>{" "}
-      and{" "}
-      <PublicSiteLink
-        className="text-fg underline"
-        href="/privacy"
-        target="_blank"
-      >
-        Privacy Policy
-      </PublicSiteLink>
-      .
-      <span className="mt-1 block text-caption">
-        AI providers may keep inputs and replies to prevent abuse. You can opt
-        out in Settings.
-      </span>
-    </span>
-  </label>
-);
-
-type OnboardingBillingState = "checking" | "existing" | "ready" | "unavailable";
-
-const billingActionLabel: Record<OnboardingBillingState, string> = {
-  checking: "Checking billing…",
-  existing: "Manage billing",
-  ready: `Set up ${BILLING_FEATURES.organizationDomains.requirementLabel} account billing`,
-  unavailable: "Retry billing check",
-};
-
-const PlaybookBillingAction = ({
-  billingState,
-  fixedMode,
-  hasManagedBilling,
-  isUpgrading,
-  onUpgrade,
-  organizationId,
-}: {
-  billingState: OnboardingBillingState;
-  fixedMode: "send_and_receive" | "send_only";
-  hasManagedBilling: boolean;
-  isUpgrading: boolean;
-  onUpgrade: () => void;
-  organizationId: string | null;
-}) => {
-  const [registering, setRegistering] = useState(false);
-  if (organizationId === null) {
-    return (
-      <p className="text-micro text-muted-fg">
-        Finish setup first, then add a domain in Console.
-      </p>
-    );
-  }
-
-  if (!hasManagedBilling) {
-    return (
-      <>
-        {billingState === "ready" && (
-          <p className="text-body-sm text-muted-fg">
-            Managed mail uses monthly credits. Sending pauses when they run out
-            unless you enable overage within your spending limits.
-          </p>
-        )}
-        <Button
-          disabled={isUpgrading || billingState === "checking"}
-          onClick={onUpgrade}
-          pending={isUpgrading}
-          pendingLabel="Opening checkout…"
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          {billingActionLabel[billingState]}
-        </Button>
-      </>
-    );
-  }
-
-  if (registering) {
-    return (
-      <RegisterDomainForm
-        fixedMode={fixedMode}
-        onCancel={() => {
-          setRegistering(false);
-        }}
-        onCreated={() => {
-          setRegistering(false);
-        }}
-        organizationId={organizationId}
-      />
-    );
-  }
-  return (
-    <Button
-      onClick={() => {
-        setRegistering(true);
-      }}
-      size="sm"
-      type="button"
-    >
-      <Icon aria-hidden icon={Globe02Icon} />
-      Add a domain
-    </Button>
-  );
-};
-
-const DomainStatusNote = ({
-  count,
-  onContinue,
-  canFinish,
-}: {
-  count: number;
-  onContinue: () => void;
-  canFinish: boolean;
-}) => (
-  <div className="space-y-2">
-    <p className="flex items-center gap-2 text-body-sm text-muted-fg">
-      <Icon aria-hidden size={14} tone="muted" icon={Globe02Icon} />
-      DNS setup in progress for {count} {count === 1 ? "domain" : "domains"}.
-    </p>
-    <Button
-      disabled={!canFinish}
-      onClick={onContinue}
-      size="sm"
-      variant="secondary"
-    >
-      Finish and verify domains
-    </Button>
-  </div>
-);
-
-const GmailPlaybook = ({
-  gmailMailboxes,
-  googleEmail,
-  isConnecting,
-  onConnect,
-}: {
-  gmailMailboxes: OnboardingState["gmailMailboxes"];
-  googleEmail: string | null;
-  isConnecting: boolean;
-  onConnect: () => void;
-}) => {
-  const isConnected = gmailMailboxes.length > 0;
-
-  const body = () => {
-    if (isConnected) {
-      return (
-        <div className="space-y-2">
-          <ConnectedAddressList mailboxes={gmailMailboxes} />
-          <Button
-            disabled={isConnecting}
-            fullWidth
-            onClick={onConnect}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            <GoogleLogo className="size-4" />
-            Add another Gmail mailbox
-          </Button>
-        </div>
-      );
-    }
-
-    return (
-      <div className="space-y-2">
-        <p className="text-body-sm text-muted-fg">
-          Connect a Gmail account to sync your mail and send replies. Optional
-          AI learning uses credits and can be turned on in Settings after setup.
-        </p>
-        <Button
-          disabled={isConnecting}
-          fullWidth
-          onClick={onConnect}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          <GoogleLogo className="size-4" />
-          <span className="min-w-0 truncate">
-            {googleEmail?.trim() ? `Add ${googleEmail}` : "Add a Gmail mailbox"}
-          </span>
-        </Button>
-        {googleEmail?.trim() ? (
-          <p className="text-micro text-muted-fg">
-            Signing in only proved who you are. Google asks separately before
-            quieter can read this mailbox.
-          </p>
-        ) : null}
-      </div>
-    );
-  };
-
-  return (
-    <PlaybookCard
-      icon={Mail01Icon}
-      state={isConnected ? "done" : "todo"}
-      title="Gmail"
-    >
-      {body()}
-    </PlaybookCard>
-  );
-};
-
-const SendingPlaybook = ({
-  billingState,
-  canFinish,
-  domains,
-  hasManagedBilling,
-  isUpgrading,
-  onContinueInConsole,
-  onUpgrade,
-  organizationId,
-}: {
-  billingState: OnboardingBillingState;
-  canFinish: boolean;
-  domains: OnboardingMailDomain[];
-  hasManagedBilling: boolean;
-  isUpgrading: boolean;
-  onContinueInConsole: (view: "domains" | "api-keys") => void;
-  onUpgrade: () => void;
-  organizationId: string | null;
-}) => {
-  const { pendingSending, verifiedSending } = partitionMailDomains(domains);
-  const isDone = verifiedSending.length > 0;
-
-  const body = () => {
-    if (isDone) {
-      return (
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            {verifiedSending.map((domain) => (
-              <Pill key={domain.id} size="xs" tone="success">
-                {domain.domain}
-              </Pill>
-            ))}
-          </div>
-          <p className="text-body-sm text-muted-fg">
-            Next steps to start sending:
-          </p>
-          <ul className="space-y-1 text-body-sm">
-            <li>
-              <Button
-                disabled={!canFinish}
-                onClick={() => {
-                  onContinueInConsole("api-keys");
-                }}
-                size="sm"
-                variant="secondary"
-              >
-                Finish and create an API key
-              </Button>
-            </li>
-            <li>
-              <a
-                className={cn(
-                  buttonVariants({ size: "text", variant: "subtle-link" })
-                )}
-                href={`${DOCS_ORIGIN}/send`}
-                rel="noreferrer"
-                target="_blank"
-              >
-                Open the API reference
-              </a>
-            </li>
-          </ul>
-        </div>
-      );
-    }
-
-    if (pendingSending.length > 0) {
-      return (
-        <DomainStatusNote
-          canFinish={canFinish}
-          count={pendingSending.length}
-          onContinue={() => {
-            onContinueInConsole("domains");
-          }}
-        />
-      );
-    }
-
-    return (
-      <div className="space-y-2">
-        <p className="text-body-sm text-muted-fg">
-          Verify a domain to authorize sending from it.
-        </p>
-        <PlaybookBillingAction
-          billingState={billingState}
-          fixedMode="send_only"
-          hasManagedBilling={hasManagedBilling}
-          isUpgrading={isUpgrading}
-          onUpgrade={onUpgrade}
-          organizationId={organizationId}
-        />
-      </div>
-    );
-  };
-
-  return (
-    <PlaybookCard
-      icon={Key02Icon}
-      requirement={BILLING_FEATURES.organizationDomains.requirementLabel}
-      state={isDone ? "done" : "todo"}
-      title="API and MCP sending"
-    >
-      {body()}
-    </PlaybookCard>
-  );
-};
-
-const CustomInboxPlaybook = ({
-  billingState,
-  canFinish,
-  domains,
-  hasManagedBilling,
-  isUpgrading,
-  managedMailboxes,
-  onCreateMailbox,
-  onContinueInConsole,
-  onUpgrade,
-  organizationId,
-  isCreating,
-}: {
-  billingState: OnboardingBillingState;
-  canFinish: boolean;
-  domains: OnboardingMailDomain[];
-  hasManagedBilling: boolean;
-  isUpgrading: boolean;
-  managedMailboxes: OnboardingState["managedMailboxes"];
-  onCreateMailbox: (emailAddress: string) => void;
-  onContinueInConsole: (view: "domains" | "api-keys") => void;
-  onUpgrade: () => void;
-  organizationId: string | null;
-  isCreating: boolean;
-}) => {
-  const { pendingReceiving, verifiedReceiving } = partitionMailDomains(domains);
-  const isDone = managedMailboxes.length > 0;
-  const [localPart, setLocalPart] = useState("");
-  const [selectedDomain, setSelectedDomain] = useState<string>();
-  const domain = selectedDomain ?? verifiedReceiving[0]?.domain ?? "";
-  const trimmedLocalPart = localPart.trim();
-
-  const body = () => {
-    if (verifiedReceiving.length > 0) {
-      return (
-        <div className="space-y-3">
-          {managedMailboxes.length > 0 ? (
-            <ConnectedAddressList mailboxes={managedMailboxes} />
-          ) : null}
-          <InputGroup className="w-full max-w-md" surface="page">
-            <TextFieldInput
-              aria-label="Mailbox address"
-              chrome="attached"
-              onChange={(event) => {
-                setLocalPart(
-                  event.currentTarget.value.replaceAll(/[@\s]/gu, "")
-                );
-              }}
-              placeholder="support"
-              value={localPart}
-            />
-            <InputAddon aria-hidden>@</InputAddon>
-            <Select
-              items={verifiedReceiving.map((item) => ({
-                label: item.domain,
-                value: item.domain,
-              }))}
-              onValueChange={(value) => {
-                setSelectedDomain(value ?? undefined);
-              }}
-              value={domain}
-            >
-              <SelectTrigger
-                aria-label="Mailbox domain"
-                size="sm"
-                variant="attached"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="end">
-                {verifiedReceiving.map((item) => (
-                  <SelectItem key={item.id} value={item.domain}>
-                    {item.domain}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </InputGroup>
-          <Button
-            disabled={trimmedLocalPart === "" || domain === "" || isCreating}
-            onClick={() => {
-              onCreateMailbox(`${trimmedLocalPart}@${domain}`);
-            }}
-            size="sm"
-            type="button"
-          >
-            Create a mailbox
-          </Button>
-        </div>
-      );
-    }
-
-    if (pendingReceiving.length > 0) {
-      return (
-        <DomainStatusNote
-          canFinish={canFinish}
-          count={pendingReceiving.length}
-          onContinue={() => {
-            onContinueInConsole("domains");
-          }}
-        />
-      );
-    }
-
-    return (
-      <div className="space-y-2">
-        <p className="text-body-sm text-muted-fg">
-          Verify a domain that can receive mail, then add mailboxes on it.
-        </p>
-        <PlaybookBillingAction
-          billingState={billingState}
-          fixedMode="send_and_receive"
-          hasManagedBilling={hasManagedBilling}
-          isUpgrading={isUpgrading}
-          onUpgrade={onUpgrade}
-          organizationId={organizationId}
-        />
-      </div>
-    );
-  };
-
-  return (
-    <PlaybookCard
-      icon={Globe02Icon}
-      requirement={BILLING_FEATURES.organizationDomains.requirementLabel}
-      state={isDone ? "done" : "todo"}
-      title="Custom inboxes"
-    >
-      {body()}
-    </PlaybookCard>
-  );
-};
+// In memory only. It outlives a remount, and a page load starts it empty.
+const revealedSteps = new Set<string>();
 
 export const OnboardingScreen = () => {
   const loaderData = onboardingRouteApi.useLoaderData();
@@ -625,12 +91,11 @@ export const OnboardingScreen = () => {
   const router = useRouter();
   const routeNavigate = onboardingRouteApi.useNavigate();
   const queryClient = useQueryClient();
+  const reducedMotion = useReducedMotion();
   const [savedDraft, setSavedDraft] = useState<OnboardingDraft>(() => {
     const saved = loadOnboardingDraft(user.id);
-    let initialIntents = saved?.intents ?? [];
-    if (saved === undefined && intents !== undefined) {
-      initialIntents = intents.split(",").filter(isOnboardingIntentId);
-    } else if (saved === undefined) {
+    let initialIntents: OnboardingIntentId[] = [];
+    if (intents === undefined) {
       try {
         initialIntents = loadStoredOnboardingIntents(
           globalThis.localStorage,
@@ -639,10 +104,15 @@ export const OnboardingScreen = () => {
       } catch {
         // Storage can be blocked in a browser profile.
       }
+    } else {
+      initialIntents = intents.split(",").filter(isOnboardingIntentId);
     }
     return {
       ...saved,
-      intents: [...new Set(initialIntents)],
+      intents:
+        saved === undefined && initialIntents.length > 0
+          ? [...new Set(initialIntents)]
+          : saved?.intents,
       returnTo: returnTo ?? saved?.returnTo,
       step: saved?.step ?? 1,
       teamName: saved?.teamName ?? "",
@@ -666,7 +136,6 @@ export const OnboardingScreen = () => {
     storeOnboardingDraft(user.id, draft);
   }, [draft, user.id]);
 
-  const reducedMotion = useReducedMotion();
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears only the captured session's queries.
   const signOutMutation = useMutation({
     mutationFn: signOutSession,
@@ -683,35 +152,52 @@ export const OnboardingScreen = () => {
       });
     },
   });
-  const [isConnectingGmail, setIsConnectingGmail] = useState(false);
+  // Set from the click until the page unloads, so neither button settles back
+  // while the browser is still leaving.
+  const [leavingFor, setLeavingFor] = useState<"billing" | "gmail" | null>(
+    null
+  );
   const autoStartedGmailRef = useRef(false);
   const handledGmail = useRef<typeof gmail>(undefined);
-  const stateQuery = useQuery(
-    orpc.onboarding.getState.queryOptions({
+  const stateQuery = useQuery({
+    ...orpc.onboarding.getState.queryOptions({
       input: { organizationId: draft.organizationId },
-    })
-  );
+    }),
+    // Choosing another team keeps the form in place while its setup loads.
+    placeholderData: keepPreviousData,
+  });
   const state = stateQuery.data;
   const name = draft.name ?? state?.name ?? "";
-  const { intents: selectedIntents, teamName } = draft;
+  const { teamName } = draft;
+  const gmailMailboxes = state?.gmailMailboxes ?? [];
+  const isGmailConnected = gmailMailboxes.length > 0;
+  const selectedIntents = useMemo<OnboardingIntentId[]>(
+    () => draft.intents ?? (isGmailConnected ? ["gmail"] : []),
+    [draft.intents, isGmailConnected]
+  );
+  const needsDomain =
+    selectedIntents.includes("api") || selectedIntents.includes("custom");
+  // Google sign-in usually connects Gmail already, which leaves nothing to set
+  // up. Once reached, setup stays, so connecting there keeps the user on it.
+  const needsSetup =
+    needsDomain ||
+    (selectedIntents.includes("gmail") &&
+      (!isGmailConnected || draft.setupReached === true));
   const starterMailboxes = state?.starterActionMailboxes ?? [];
   const steps: OnboardingStepId[] = [
     "about",
-    ...(selectedIntents.length > 0 ? (["setup"] as const) : []),
+    ...(needsSetup ? (["setup"] as const) : []),
     ...(starterMailboxes.length > 0 ? (["actions"] as const) : []),
   ];
   const termsAccepted = draft.termsVersion === TERMS_VERSION;
-  const hasTerms = state?.hasAcceptedTerms === true || termsAccepted;
+  const canContinue =
+    name.trim() !== "" && (state?.hasAcceptedTerms === true || termsAccepted);
   let step: OnboardingStepId = "about";
-  if (name.trim() !== "" && draft.step > 1) {
+  if (canContinue && draft.step > 1) {
     const requested = draft.step === 3 ? "actions" : "setup";
-    // Before the state loads, keep the saved step instead of falling back.
-    // The starter step has no terms consent, so its predecessor collects it.
-    step =
-      state === undefined ||
-      (steps.includes(requested) && (requested === "setup" || hasTerms))
-        ? requested
-        : (steps.findLast((candidate) => candidate !== "actions") ?? "about");
+    step = steps.includes(requested)
+      ? requested
+      : (steps.findLast((candidate) => candidate !== "actions") ?? "about");
   }
   const stepIndex = steps.indexOf(step);
   const stepNumber = onboardingStepNumbers[step];
@@ -734,24 +220,51 @@ export const OnboardingScreen = () => {
   const setTermsAccepted = (accepted: boolean) => {
     updateDraft({ termsVersion: accepted ? TERMS_VERSION : undefined });
   };
-  const organizationId = state?.organizationId ?? null;
-  const team = state?.organizations.find(({ id }) => id === organizationId);
+  const organizations = state?.organizations ?? [];
+  const organizationId =
+    organizations.find(({ id }) => id === draft.organizationId)?.id ??
+    state?.organizationId ??
+    null;
+  const team = organizations.find(({ id }) => id === organizationId);
   const canManageTeam =
     team !== undefined &&
     (hasOrganizationRole(team.role, "owner") ||
       hasOrganizationRole(team.role, "admin"));
   const domainsQuery = useQuery({
     ...organizationMailDomainsQueryOptions(organizationId ?? ""),
-    enabled:
-      canManageTeam &&
-      organizationId !== null &&
-      step === "setup" &&
-      (selectedIntents.includes("api") || selectedIntents.includes("custom")),
+    // Starts while the user is still choosing, so the next step opens settled.
+    enabled: canManageTeam && organizationId !== null && needsDomain,
   });
+  const [entrance, setEntrance] = useState<{
+    isFirstVisit: boolean;
+    step: OnboardingStepId;
+  } | null>(null);
+  // A return from Polar or Google opens straight on the setup step. Waiting for
+  // its domains there avoids swapping rows a moment after they appear.
+  const isReady =
+    state !== undefined &&
+    state !== null &&
+    (entrance !== null || step !== "setup" || !domainsQuery.isLoading);
+  // Decided once as a step appears, so refetches and Back never replay it.
+  if (isReady && entrance?.step !== step) {
+    setEntrance({
+      isFirstVisit: !revealedSteps.has(`${user.id}:${step}`),
+      step,
+    });
+    if (step === "setup" && draft.setupReached !== true) {
+      setSavedDraft({ ...savedDraft, setupReached: true });
+    }
+  }
+  const enteredStep = entrance?.step;
+  useEffect(() => {
+    if (enteredStep !== undefined) {
+      revealedSteps.add(`${user.id}:${enteredStep}`);
+    }
+  }, [enteredStep, user.id]);
   const domains = domainsQuery.data?.domains ?? [];
   const finishDestination = useRef<string | undefined>(undefined);
-  const onDismissCheckout = useCallback(() => {
-    void routeNavigate({
+  const onDismissCheckout = useCallback(async () => {
+    await routeNavigate({
       replace: true,
       search: (previous) => ({
         ...previous,
@@ -840,15 +353,28 @@ export const OnboardingScreen = () => {
     organizationId === null
       ? null
       : getTeamBilling(billingOverview, organizationId);
-  const hasManagedBilling = teamBilling?.hasAccess === true;
-  let billingState: OnboardingBillingState = "unavailable";
-  if (billingQuery.isPending || billingQuery.isFetching) {
-    billingState = "checking";
-  } else if (
-    !billingQuery.isError &&
-    billingOverview?.account.isAvailable === true &&
-    teamBilling?.isAvailable === true
-  ) {
+  const [checkoutAttempt, setCheckoutAttempt] = useState(0);
+  const checkoutCheck = useMutationState({
+    filters: { mutationKey: orpc.billing.syncCheckout.mutationKey() },
+    select: (mutation) => mutation.state.status,
+  }).at(-1);
+  const getBillingState = (): OnboardingBillingState => {
+    if (teamBilling?.hasAccess === true) {
+      return "active";
+    }
+    if (billing === "success") {
+      // Checkout is not offered again until this return is resolved.
+      if (checkoutCheck === undefined || checkoutCheck === "pending") {
+        return "confirming";
+      }
+      return billingQuery.isFetching ? "checking" : "unavailable";
+    }
+    if (
+      billingOverview?.account.isAvailable !== true ||
+      teamBilling?.isAvailable !== true
+    ) {
+      return billingQuery.isFetching ? "checking" : "unavailable";
+    }
     const hasExistingPlan = [
       billingOverview.account.subscription,
       teamBilling.subscription,
@@ -858,11 +384,13 @@ export const OnboardingScreen = () => {
         subscription.status !== "canceled" &&
         subscription.status !== "expired"
     );
-    billingState = hasExistingPlan ? "existing" : "ready";
-  }
+    return hasExistingPlan ? "existing" : "ready";
+  };
+  const billingState = getBillingState();
   const checkoutMutation = useMutation({
     ...orpc.billing.createCheckout.mutationOptions(),
     onError: (error) => {
+      setLeavingFor(null);
       toastError(error, {
         boundary: "billing",
         fallback: "Could not start checkout.",
@@ -872,11 +400,15 @@ export const OnboardingScreen = () => {
     onSuccess: async (result) => {
       void queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
       await openExternalUrl(result.checkoutUrl);
+      if (appRuntime.platform === "desktop") {
+        setLeavingFor(null);
+      }
     },
   });
   const portalMutation = useMutation({
     ...orpc.billing.createPortal.mutationOptions(),
     onError: (error) => {
+      setLeavingFor(null);
       toastError(error, {
         boundary: "billing",
         fallback: "Could not open billing.",
@@ -884,6 +416,9 @@ export const OnboardingScreen = () => {
     },
     onSuccess: async (result) => {
       await openExternalUrl(result.portalUrl);
+      if (appRuntime.platform === "desktop") {
+        setLeavingFor(null);
+      }
     },
   });
   const startManagedUpgrade = () => {
@@ -891,17 +426,41 @@ export const OnboardingScreen = () => {
       return;
     }
     if (billingState === "unavailable") {
-      void billingQuery.refetch();
+      if (billing === "success") {
+        // Reloading billing can't find a purchase that was never recorded.
+        setCheckoutAttempt((attempt) => attempt + 1);
+      } else {
+        void billingQuery.refetch();
+      }
     } else if (billingState === "existing") {
+      setLeavingFor("billing");
       portalMutation.mutate({});
     } else if (billingState === "ready") {
+      setLeavingFor("billing");
       checkoutMutation.mutate({ organizationId, product: "managed" });
     }
   };
-  const isGmailConnected = (state?.gmailMailboxes.length ?? 0) > 0;
+  useEffect(() => {
+    // The browser's own Back button can restore this page exactly as it left.
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setLeavingFor(null);
+        void queryClient.invalidateQueries({
+          queryKey: USER_BILLING_QUERY_KEY,
+        });
+        void queryClient.invalidateQueries({
+          queryKey: orpc.onboarding.getState.key(),
+        });
+      }
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, [queryClient]);
 
   const connectGmail = useCallback(async () => {
-    setIsConnectingGmail(true);
+    setLeavingFor("gmail");
     const saved = storeOnboardingDraft(user.id, draft);
     const search = new URLSearchParams({ step: String(draft.step) });
     if (!saved) {
@@ -918,10 +477,10 @@ export const OnboardingScreen = () => {
         returnTo: `/onboarding?${search}`,
       });
       if (appRuntime.platform === "desktop") {
-        setIsConnectingGmail(false);
+        setLeavingFor(null);
       }
     } catch (error) {
-      setIsConnectingGmail(false);
+      setLeavingFor(null);
       toastError(error, {
         boundary: "gmail-connect",
         fallback: "Could not start the Gmail connection.",
@@ -975,12 +534,11 @@ export const OnboardingScreen = () => {
     });
   };
 
-  const canContinue = name.trim().length > 0;
   const canFinish =
     state !== undefined &&
     state !== null &&
     canContinue &&
-    (state.hasAcceptedTerms || termsAccepted) &&
+    !stateQuery.isPlaceholderData &&
     !completeMutation.isPending;
   const starterMailbox =
     starterMailboxes.find(({ id }) => id === draft.starterActions?.mailboxId) ??
@@ -1007,12 +565,6 @@ export const OnboardingScreen = () => {
   };
   const prefersConsole =
     selectedIntents.length === 1 && selectedIntents.includes("api");
-  let setupHint = "You can add more mailboxes later.";
-  if (prefersConsole) {
-    setupHint = canManageTeam
-      ? "You can finish setting up your domain and API key in Console."
-      : "You can view sent emails in Console.";
-  }
   const finishSetup = ({
     destination,
     withStarterActions = false,
@@ -1065,105 +617,6 @@ export const OnboardingScreen = () => {
       });
     }
   };
-  const hasAnySetup =
-    isGmailConnected ||
-    domains.length > 0 ||
-    (state?.managedMailboxes.length ?? 0) > 0;
-
-  const renderIntentPlaybooks = () =>
-    ONBOARDING_INTENT_OPTIONS.filter((option) =>
-      selectedIntents.includes(option.id)
-    ).map((option) => {
-      if (option.id === "gmail") {
-        return (
-          <GmailPlaybook
-            gmailMailboxes={state?.gmailMailboxes ?? []}
-            googleEmail={googleEmail}
-            isConnecting={
-              isConnectingGmail ||
-              ((state?.organizations.length ?? 0) > 1 &&
-                organizationId === null)
-            }
-            key={option.id}
-            onConnect={() => {
-              void connectGmail();
-            }}
-          />
-        );
-      }
-      if (domainsQuery.isError) {
-        return (
-          <div className="space-y-2" key={option.id}>
-            <p className="text-body-sm text-destructive" role="alert">
-              Could not load team domains.
-            </p>
-            <Button
-              onClick={() => {
-                void domainsQuery.refetch();
-              }}
-              size="sm"
-              variant="secondary"
-            >
-              Retry
-            </Button>
-          </div>
-        );
-      }
-      if (domainsQuery.isLoading) {
-        return (
-          <output className="block text-body-sm text-muted-fg" key={option.id}>
-            Loading team domains…
-          </output>
-        );
-      }
-      if (team !== undefined && !canManageTeam) {
-        return (
-          <p className="text-body-sm text-muted-fg" key={option.id}>
-            Ask an admin of {team.name} to set up domains and inboxes.
-          </p>
-        );
-      }
-      if (option.id === "api") {
-        return (
-          <SendingPlaybook
-            billingState={billingState}
-            canFinish={canFinish}
-            domains={domains}
-            hasManagedBilling={hasManagedBilling}
-            isUpgrading={checkoutMutation.isPending || portalMutation.isPending}
-            key={option.id}
-            onContinueInConsole={continueInConsole}
-            onUpgrade={startManagedUpgrade}
-            organizationId={organizationId}
-          />
-        );
-      }
-      return (
-        <CustomInboxPlaybook
-          billingState={billingState}
-          canFinish={canFinish}
-          domains={domains}
-          hasManagedBilling={hasManagedBilling}
-          isCreating={createMailboxMutation.isPending}
-          isUpgrading={checkoutMutation.isPending || portalMutation.isPending}
-          key={option.id}
-          managedMailboxes={state?.managedMailboxes ?? []}
-          onCreateMailbox={(emailAddress) => {
-            if (organizationId !== null) {
-              createMailboxMutation.mutate({
-                emailAddress,
-                grants: [],
-                organizationId,
-              });
-            }
-          }}
-          onContinueInConsole={continueInConsole}
-          onUpgrade={startManagedUpgrade}
-          organizationId={organizationId}
-        />
-      );
-    });
-
   const goToStep = (target: OnboardingStepId) => {
     const back = target === previousStep;
     const entry = router.history.location.state;
@@ -1183,385 +636,244 @@ export const OnboardingScreen = () => {
       to: ".",
     });
   };
+  let domainsStatus: "error" | "loading" | "ready" = "ready";
+  if (domainsQuery.data === undefined && canManageTeam && needsDomain) {
+    domainsStatus = domainsQuery.isFetching ? "loading" : "error";
+  }
   const finishingWithStarterActions =
     completeMutation.isPending &&
     completeMutation.variables?.starterActions !== undefined;
 
-  if (!state || stateQuery.isError) {
+  if (!isReady) {
+    if (state || stateQuery.isPending) {
+      return <AuthLayout pending />;
+    }
     return (
       <AuthLayout title="Welcome to quieter">
-        <div className="mt-6 space-y-3">
-          {stateQuery.isPending ? (
-            <output className="block text-body-sm text-muted-fg">
-              Loading your setup…
-            </output>
-          ) : (
-            <>
-              <p className="text-body-sm text-destructive" role="alert">
-                Could not load your setup.
-              </p>
-              <Button
-                onClick={() => {
-                  void stateQuery.refetch();
-                }}
-                fullWidth
-              >
-                Retry
-              </Button>
-            </>
-          )}
+        <div className="mt-6 space-y-3 text-center">
+          <p className="text-body-sm text-destructive" role="alert">
+            Could not load your setup.
+          </p>
+          <Button
+            fullWidth
+            onClick={() => {
+              void stateQuery.refetch();
+            }}
+            pending={stateQuery.isFetching}
+          >
+            Retry
+          </Button>
         </div>
       </AuthLayout>
     );
   }
 
+  const renderStep = () => {
+    if (step === "about") {
+      return (
+        <AboutStep
+          gmailMailboxes={gmailMailboxes}
+          name={name}
+          onChange={updateDraft}
+          onTermsAcceptedChange={setTermsAccepted}
+          onToggleIntent={toggleIntent}
+          organizationId={organizationId}
+          organizations={organizations}
+          renameableTeam={canManageTeam ? team : undefined}
+          selectedIntents={selectedIntents}
+          teamName={teamName}
+          termsAccepted={state.hasAcceptedTerms ? null : termsAccepted}
+        />
+      );
+    }
+    if (step === "actions" && starterMailbox !== undefined) {
+      return (
+        <StarterActionsStep
+          mailbox={starterMailbox}
+          mailboxes={starterMailboxes}
+          onMailboxChange={(mailboxId) => {
+            updateDraft({
+              starterActions: {
+                mailboxId,
+                presetIds: draft.starterActions?.presetIds ?? [],
+              },
+            });
+          }}
+          onTogglePreset={toggleStarterPreset}
+          presetIds={starterPresetIds}
+        />
+      );
+    }
+    return (
+      <SetupStep
+        adminTeamName={
+          team === undefined || canManageTeam ? undefined : team.name
+        }
+        domainSetup={{
+          billingState,
+          canFinish,
+          domains,
+          domainsStatus,
+          isCreatingMailbox: createMailboxMutation.isPending,
+          isOpeningBilling: leavingFor === "billing",
+          managedMailboxes: state.managedMailboxes,
+          onBillingAction: startManagedUpgrade,
+          onCreateMailbox: (emailAddress, onCreated) => {
+            if (organizationId !== null) {
+              createMailboxMutation.mutate(
+                { emailAddress, grants: [], organizationId },
+                { onSuccess: onCreated }
+              );
+            }
+          },
+          onFinishInConsole: continueInConsole,
+          onRetryDomains: () => {
+            void domainsQuery.refetch();
+          },
+          organizationId,
+        }}
+        gmailMailboxes={gmailMailboxes}
+        isConnectingGmail={leavingFor === "gmail"}
+        needsTeam={organizationId === null && organizations.length > 1}
+        onConnectGmail={() => {
+          void connectGmail();
+        }}
+        selectedIntents={selectedIntents}
+        teamName={organizations.length > 1 ? team?.name : undefined}
+      />
+    );
+  };
+
+  const renderPrimaryAction = () => {
+    if (nextStep !== undefined) {
+      return (
+        <Button
+          disabled={!canFinish}
+          fullWidth
+          onClick={() => {
+            goToStep(nextStep);
+          }}
+        >
+          Continue
+          <Icon aria-hidden icon={ArrowRight01Icon} />
+        </Button>
+      );
+    }
+    if (step === "actions") {
+      return (
+        <ActionFooter>
+          <Button
+            disabled={!canFinish}
+            onClick={() => {
+              finishSetup();
+            }}
+            pending={completeMutation.isPending && !finishingWithStarterActions}
+            pendingLabel="Setting up…"
+            variant="secondary"
+          >
+            Skip
+          </Button>
+          <Button
+            disabled={!canFinish || starterPresetIds.length === 0}
+            onClick={() => {
+              finishSetup({ withStarterActions: true });
+            }}
+            pending={finishingWithStarterActions}
+            pendingLabel="Setting up…"
+          >
+            Finish
+          </Button>
+        </ActionFooter>
+      );
+    }
+    return (
+      <Button
+        disabled={!canFinish}
+        fullWidth
+        onClick={() => {
+          finishSetup();
+        }}
+        pending={completeMutation.isPending}
+        pendingLabel="Setting up…"
+      >
+        Finish
+      </Button>
+    );
+  };
+
   return (
-    <AuthLayout
-      align="start"
-      title={
-        {
-          about: "Welcome to quieter",
-          actions: "Start with an action",
-          setup: "Set up what you need",
-        }[step]
-      }
-    >
+    <AuthLayout>
       <BillingCheckoutResultNotice
+        attempt={checkoutAttempt}
         billing={billing}
         checkoutId={checkoutId}
         onDismiss={onDismissCheckout}
       />
-      <div className="mt-4 flex items-center justify-center gap-3">
-        <span className="text-caption text-muted-fg tabular-nums">
-          Step {stepIndex + 1} of {steps.length}
-        </span>
-        <div className="hidden sm:block">
-          <FlowProgress
-            label="Onboarding progress"
-            max={steps.length}
-            value={stepIndex + 1}
-          />
-        </div>
-      </div>
       <LazyMotion features={domAnimation}>
-        <m.div
-          key={step}
-          {...getAppFlyInMotion({ animate: true, reducedMotion })}
-        >
-          {step === "about" ? (
-            <div>
-              <m.div
-                className="mt-6 space-y-4"
-                {...getAppFlyInMotion({
-                  animate: true,
-                  index: 1,
-                  reducedMotion,
-                })}
-              >
-                <Field>
-                  <FieldLabel htmlFor="onboarding-name">Name</FieldLabel>
-                  <Input
-                    autoComplete="name"
-                    id="onboarding-name"
-                    maxLength={120}
-                    onChange={(event) => {
-                      updateDraft({ name: event.target.value });
-                    }}
-                    placeholder="Your name"
-                    value={name}
-                  />
-                </Field>
-                {(state?.organizations.length ?? 0) > 1 ? (
-                  <Field>
-                    <FieldLabel htmlFor="onboarding-team">
-                      Team for setup
-                    </FieldLabel>
-                    <Select
-                      items={state?.organizations.map(
-                        ({ id, name: label }) => ({ label, value: id })
-                      )}
-                      onValueChange={(id) => {
-                        updateDraft({
-                          organizationId: id ?? undefined,
-                          teamName: "",
-                        });
-                      }}
-                      value={organizationId}
-                    >
-                      <SelectTrigger id="onboarding-team">
-                        <SelectValue placeholder="Choose a team" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {state?.organizations.map(({ id, name: label }) => (
-                          <SelectItem key={id} value={id}>
-                            {label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                ) : null}
-                {canManageTeam ? (
-                  <Field>
-                    <FieldLabel htmlFor="onboarding-team-name">
-                      Team name{" "}
-                      <span className="text-micro font-normal text-muted-fg">
-                        Optional
-                      </span>
-                    </FieldLabel>
-                    <Input
-                      id="onboarding-team-name"
-                      maxLength={120}
-                      onChange={(event) => {
-                        updateDraft({ teamName: event.target.value });
-                      }}
-                      placeholder={team.name}
-                      value={teamName}
-                    />
-                  </Field>
-                ) : null}
-              </m.div>
-
-              <m.fieldset
-                className="mt-6"
-                {...getAppFlyInMotion({
-                  animate: true,
-                  index: 2,
-                  reducedMotion,
-                })}
-              >
-                <legend className="w-full text-center text-body font-medium text-fg">
-                  What brings you here?
-                </legend>
-                <p className="mt-1 text-center text-body-sm text-muted-fg">
-                  Choose any, or skip for now.
-                </p>
-                <div className="mt-4 space-y-1">
-                  {ONBOARDING_INTENT_OPTIONS.map((option) => {
-                    const checked = selectedIntents.includes(option.id);
-                    const inputId = `onboarding-intent-${option.id}`;
-                    return (
-                      <label
-                        className={cn(
-                          "flex cursor-default items-center gap-3 py-1.5 text-body transition-colors",
-                          {
-                            "text-fg": checked,
-                            "text-muted-fg hover:text-fg": !checked,
-                          }
-                        )}
-                        htmlFor={inputId}
-                        key={option.id}
-                      >
-                        <Checkbox
-                          checked={checked}
-                          id={inputId}
-                          onCheckedChange={() => {
-                            toggleIntent(option.id);
-                          }}
-                        >
-                          <CheckboxIndicator />
-                        </Checkbox>
-                        <span className="min-w-0 flex-1">{option.title}</span>
-                        {"requiresManagedBilling" in option ? (
-                          <span className="shrink-0 text-micro text-muted-fg">
-                            {
-                              BILLING_FEATURES.organizationDomains
-                                .requirementLabel
-                            }
-                          </span>
-                        ) : null}
-                      </label>
-                    );
-                  })}
-                </div>
-              </m.fieldset>
-
-              <m.div
-                className="mt-6 space-y-4"
-                {...getAppFlyInMotion({
-                  animate: true,
-                  index: 3,
-                  reducedMotion,
-                })}
-              >
-                {(nextStep === undefined || nextStep === "actions") &&
-                !state.hasAcceptedTerms ? (
-                  <TermsConsent
-                    accepted={termsAccepted}
-                    onAcceptedChange={setTermsAccepted}
-                  />
-                ) : null}
-                <div>
-                  {nextStep === undefined ? (
-                    <Button
-                      disabled={!canFinish}
-                      fullWidth
-                      onClick={() => {
-                        finishSetup();
-                      }}
-                      pending={completeMutation.isPending}
-                      pendingLabel="Setting up…"
-                    >
-                      Finish
-                    </Button>
-                  ) : (
-                    <Button
-                      disabled={
-                        nextStep === "actions" ? !canFinish : !canContinue
-                      }
-                      fullWidth
-                      onClick={() => {
-                        goToStep(nextStep);
-                      }}
-                    >
-                      Continue
-                      <Icon aria-hidden icon={ArrowRight01Icon} />
-                    </Button>
-                  )}
-                </div>
-              </m.div>
-            </div>
-          ) : (
-            <div>
-              {step === "actions" && starterMailbox !== undefined ? (
-                <StarterActionsStep
-                  mailbox={starterMailbox}
-                  mailboxes={starterMailboxes}
-                  onMailboxChange={(mailboxId) => {
-                    updateDraft({
-                      starterActions: {
-                        mailboxId,
-                        presetIds: draft.starterActions?.presetIds ?? [],
-                      },
-                    });
+        <FirstStepVisitContext value={entrance?.isFirstVisit === true}>
+          <StepReveal index={0} key={`${step}-title`}>
+            <Text as="h1" className="text-center" size="title" weight="medium">
+              {onboardingStepTitles[step]}
+            </Text>
+          </StepReveal>
+          <StepReveal
+            className="mt-3 flex items-center justify-center gap-3"
+            index={1}
+          >
+            <span className="text-caption text-muted-fg tabular-nums">
+              Step {stepIndex + 1} of {steps.length}
+            </span>
+            <FlowProgress
+              animated={
+                entrance?.isFirstVisit === true && reducedMotion !== true
+              }
+              label="Onboarding progress"
+              max={steps.length}
+              value={stepIndex + 1}
+            />
+          </StepReveal>
+          <div className="mt-6" key={step}>
+            {renderStep()}
+            <StepReveal className="mt-6" index={footerRevealIndexes[step]}>
+              {renderPrimaryAction()}
+            </StepReveal>
+            <StepReveal
+              className="mt-4 flex flex-col items-center gap-2"
+              index={footerRevealIndexes[step] + 1}
+            >
+              {previousStep === undefined ? null : (
+                <Button
+                  onClick={() => {
+                    goToStep(previousStep);
                   }}
-                  onTogglePreset={toggleStarterPreset}
-                  presetIds={starterPresetIds}
-                />
-              ) : (
-                <div className="mt-6 space-y-4">
-                  {state.hasAcceptedTerms ? null : (
-                    <TermsConsent
-                      accepted={termsAccepted}
-                      onAcceptedChange={setTermsAccepted}
-                    />
-                  )}
-                  {team !== undefined && state.organizations.length > 1 ? (
-                    <p className="text-body-sm text-muted-fg">
-                      Setting up {team.name}.
-                    </p>
-                  ) : null}
-                  {organizationId === null && state.organizations.length > 1 ? (
-                    <p className="text-body-sm text-muted-fg">
-                      Choose a team on the About you step to connect a mailbox
-                      or set up domains.
-                    </p>
-                  ) : null}
-                  {renderIntentPlaybooks()}
-                </div>
+                  size="sm"
+                  variant="subtle-link"
+                >
+                  <Icon aria-hidden icon={ArrowLeft01Icon} />
+                  Back
+                </Button>
               )}
-
-              <div className="mt-6 space-y-4">
-                {step === "setup" ? (
-                  <p
-                    className={cn("text-center text-micro text-muted-fg", {
-                      invisible: hasAnySetup,
-                    })}
-                  >
-                    {setupHint}
-                  </p>
-                ) : null}
-                {nextStep === undefined ? null : (
-                  <Button
-                    disabled={!canFinish}
-                    fullWidth
-                    onClick={() => {
-                      goToStep(nextStep);
-                    }}
-                  >
-                    Continue
-                    <Icon aria-hidden icon={ArrowRight01Icon} />
-                  </Button>
-                )}
-                {nextStep === undefined && step === "actions" ? (
-                  <ActionFooter>
-                    <Button
-                      disabled={!canFinish}
-                      onClick={() => {
-                        finishSetup();
-                      }}
-                      pending={
-                        completeMutation.isPending &&
-                        !finishingWithStarterActions
-                      }
-                      pendingLabel="Setting up…"
-                      variant="secondary"
-                    >
-                      Skip
-                    </Button>
-                    <Button
-                      disabled={!canFinish || starterPresetIds.length === 0}
-                      onClick={() => {
-                        finishSetup({ withStarterActions: true });
-                      }}
-                      pending={finishingWithStarterActions}
-                      pendingLabel="Setting up…"
-                    >
-                      Finish
-                    </Button>
-                  </ActionFooter>
-                ) : null}
-                {nextStep === undefined && step === "setup" ? (
-                  <Button
-                    disabled={!canFinish}
-                    fullWidth
-                    onClick={() => {
-                      finishSetup();
-                    }}
-                    pending={completeMutation.isPending}
-                    pendingLabel="Setting up…"
-                  >
-                    Finish setup
-                  </Button>
-                ) : null}
-                {previousStep === undefined ? null : (
-                  <div className="flex justify-center">
-                    <Button
-                      onClick={() => {
-                        goToStep(previousStep);
-                      }}
-                      size="sm"
-                      variant="subtle-link"
-                    >
-                      <Icon aria-hidden icon={ArrowLeft01Icon} />
-                      {previousStep === "about" ? "About you" : "Your setup"}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </m.div>
+              <Button
+                disabled={signOutMutation.isPending}
+                onClick={() => {
+                  signOutMutation.mutate(user.sessionId, {
+                    onError: (error) => {
+                      toastError(error, {
+                        boundary: "onboarding-sign-out",
+                        fallback: "Could not sign out.",
+                      });
+                    },
+                  });
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                Sign out
+              </Button>
+            </StepReveal>
+          </div>
+        </FirstStepVisitContext>
       </LazyMotion>
-      <div className="mt-auto flex justify-center pt-4">
-        <Button
-          disabled={signOutMutation.isPending}
-          onClick={() => {
-            signOutMutation.mutate(user.sessionId, {
-              onError: (error) => {
-                toastError(error, {
-                  boundary: "onboarding-sign-out",
-                  fallback: "Could not sign out.",
-                });
-              },
-            });
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          Sign out
-        </Button>
-      </div>
     </AuthLayout>
   );
 };

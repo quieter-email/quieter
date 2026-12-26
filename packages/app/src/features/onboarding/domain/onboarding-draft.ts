@@ -20,11 +20,17 @@ export const getOnboardingReturnTo = (value: string | null | undefined) => {
     : undefined;
 };
 
-const onboardingDraftSchema = z.object({
-  intents: z.array(z.enum(["gmail", "api", "custom"])),
+export type OnboardingStepId = "about" | "setup" | "actions";
+
+const onboardingDraftFields = z.object({
+  // Unset until the user or a sign-up link chooses, so a connected Gmail can
+  // be preselected.
+  intents: z.array(z.enum(["gmail", "api", "custom"])).optional(),
   name: z.string().max(120).optional(),
   organizationId: z.string().optional(),
   returnTo: z.string().optional().transform(getOnboardingReturnTo),
+  // Keeps setup in the flow once reached, even after Gmail connects there.
+  setupReached: z.boolean().optional(),
   starterActions: z
     .object({
       mailboxId: z.string().optional(),
@@ -36,7 +42,15 @@ const onboardingDraftSchema = z.object({
   termsVersion: z.string().optional(),
 });
 
-export type OnboardingDraft = z.infer<typeof onboardingDraftSchema>;
+export type OnboardingDraft = z.infer<typeof onboardingDraftFields>;
+
+// Drafts saved before `setupReached` listed every step already shown.
+const onboardingDraftSchema = onboardingDraftFields
+  .extend({ visitedSteps: z.array(z.string()).optional() })
+  .transform(({ visitedSteps, ...draft }): OnboardingDraft => ({
+    ...draft,
+    setupReached: draft.setupReached ?? visitedSteps?.includes("setup"),
+  }));
 
 export const loadOnboardingDraft = (
   userId: string

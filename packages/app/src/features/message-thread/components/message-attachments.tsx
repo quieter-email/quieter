@@ -20,6 +20,7 @@ import {
   clearMessageAttachmentDrag,
   formatAttachmentSize,
   describeMailAttachments,
+  getAttachmentThumbnailKey,
   loadMessageAttachment,
   startMessageAttachmentDrag,
 } from "@quieter/app/lib/mail/attachments";
@@ -45,14 +46,13 @@ import {
 } from "./attachment-proof";
 import type { ProofAttachment } from "./attachment-proof";
 import { CalendarInvitationMenu } from "./calendar-invitation-menu";
-
-type ThreadAttachment = MessageAttachment & {
-  messageId: string;
-};
+import type { MessageViewProps } from "./message-view-types";
 
 type MessageAttachmentsProps = {
-  attachments: ThreadAttachment[];
+  attachments: MessageAttachment[];
   mailboxId: string;
+  mailboxProvider: MessageViewProps["mailboxProvider"];
+  messageId: string;
   className?: string;
   focused?: boolean;
 };
@@ -431,10 +431,17 @@ export const MessageAttachments = ({
   className,
   focused,
   mailboxId,
+  mailboxProvider,
+  messageId,
 }: MessageAttachmentsProps) => {
   if (attachments.length === 0) {
     return null;
   }
+
+  const gmailFilesByName =
+    mailboxProvider === "gmail"
+      ? Map.groupBy(attachments, (attachment) => attachment.fileName)
+      : undefined;
 
   return (
     <section
@@ -445,18 +452,27 @@ export const MessageAttachments = ({
       )}
     >
       {describeMailAttachments(attachments).map(
-        ({ attachment, invitation, title }) => (
-          <AttachmentCard
-            key={JSON.stringify([
-              mailboxId,
-              attachment.messageId,
-              attachment.attachmentId,
-            ])}
-            attachment={{ ...attachment, mailboxId }}
-            focused={focused}
-            invitationTitle={invitation ? title : undefined}
-          />
-        )
+        ({ attachment, invitation, title }) => {
+          const { fileName, mimeType, size } = attachment;
+          const file = {
+            ...attachment,
+            mailboxId,
+            messageId,
+            uniquePdf:
+              gmailFilesByName?.get(fileName)?.length === 1 &&
+              isPdfAttachment(mimeType, fileName)
+                ? { fileName, size }
+                : undefined,
+          };
+          return (
+            <AttachmentCard
+              key={JSON.stringify(getAttachmentThumbnailKey(file))}
+              attachment={file}
+              focused={focused}
+              invitationTitle={invitation ? title : undefined}
+            />
+          );
+        }
       )}
     </section>
   );

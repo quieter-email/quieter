@@ -4,11 +4,13 @@ import { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
 import { purgeExpiredAiGeneratedMailBodies } from "@quieter/orpc/ai-mail-authorship";
 import { processPendingAiMemoryEvents } from "@quieter/orpc/ai-memory";
 import {
+  listMissingMailMemoryMailboxes,
   processPendingMailMemoryBootstrap,
   seedMissingMailMemoryBootstrap,
 } from "@quieter/orpc/ai-memory-capture";
 import { backfillGmailCapturedBodies } from "@quieter/orpc/gmail-body-backfill";
 import { cleanupGmailComposeOperations } from "@quieter/orpc/gmail-compose-retention";
+import { withGmailLive } from "@quieter/orpc/gmail-live";
 import {
   drainMailAgentRuns,
   reportPendingMailAgentUsage,
@@ -17,8 +19,8 @@ import { listDueBulkMailboxes } from "@quieter/orpc/mail-bulk-jobs";
 import { cleanupMailCommandReceipts } from "@quieter/orpc/mail-command-retention";
 import {
   backfillMissingMailImportanceWork,
+  listMissingMailImportanceMailboxes,
   processPendingMailImportance,
-  repairPersonalMailImportance,
   reportPendingMailImportanceUsage,
 } from "@quieter/orpc/mail-importance";
 import { recoverMailSends } from "@quieter/orpc/mail-send";
@@ -29,10 +31,6 @@ import {
 } from "@quieter/orpc/managed-mail/ingestion";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
-import {
-  personalGmailReadinessResponse,
-  withPersonalGmailCandidate,
-} from "@quieter/orpc/personal-gmail/candidate";
 import { reconcileReminderSchedules } from "@quieter/orpc/reminders/clock";
 import {
   processReminderJobs,
@@ -74,6 +72,76 @@ const wakeSearchEnrollment = async (env: Env) => {
       scopeKey: "global",
       task: "semantic-index-enroll",
     });
+  }
+};
+
+const seedGmailMemory = async () => {
+  const pageSize = 10;
+  let after: { createdAt: Date; id: string } | undefined;
+  let seeded = 0;
+  for (let page = 0; page < 10 && seeded < 2; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- Paginate past inactive mailboxes sequentially.
+    const boxes = await listMissingMailMemoryMailboxes({
+      after,
+      limit: pageSize,
+      provider: "gmail",
+    });
+    for (const box of boxes) {
+      if (seeded >= 2) {
+        break;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- Respect the per-run enrollment cap.
+      const outcome = await withGmailLive(box.id, async () => {
+        await seedMissingMailMemoryBootstrap({
+          mailboxId: box.id,
+          provider: "gmail",
+        });
+      });
+      if (outcome.kind === "ran") {
+        seeded += 1;
+      }
+    }
+    const last = boxes.at(-1);
+    if (!last || boxes.length < pageSize) {
+      break;
+    }
+    after = { createdAt: last.createdAt, id: last.id };
+  }
+};
+
+const backfillGmailImportance = async () => {
+  const pageSize = 20;
+  let afterMailboxId: string | undefined;
+  let backfilled = 0;
+  for (let page = 0; page < 10 && backfilled < 4; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- Paginate past inactive mailboxes sequentially.
+    const boxes = await listMissingMailImportanceMailboxes({
+      afterMailboxId,
+      limit: pageSize,
+      provider: "gmail",
+    });
+    for (const { id } of boxes) {
+      if (backfilled >= 4) {
+        break;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- Respect the per-run backfill cap.
+      const outcome = await withGmailLive(
+        id,
+        async () =>
+          await backfillMissingMailImportanceWork({
+            mailboxId: id,
+            provider: "gmail",
+          })
+      );
+      if (outcome.kind === "ran") {
+        backfilled += 1;
+      }
+    }
+    const last = boxes.at(-1);
+    if (!last || boxes.length < pageSize) {
+      break;
+    }
+    afterMailboxId = last.id;
   }
 };
 
@@ -179,16 +247,6 @@ export class MailMaintenanceScheduler extends DurableObject<Env> {
 export default withSentryReporting({
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (
-      request.method === "HEAD" &&
-      request.url ===
-        "https://maintenance.internal/internal/maintenance/personal-gmail"
-    ) {
-      return await personalGmailReadinessResponse(
-        env,
-        request.headers.get("x-quieter-build")
-      );
-    }
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
@@ -244,7 +302,9 @@ export default withSentryReporting({
     }
     try {
       await withRequestDatabaseClient(async () => {
-        const mailboxLanes = serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
+        const mailboxLanes =
+          serverEnv.QUIETER_DEPLOYMENT_ENV !== "local" ||
+          serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
         const globalScope = mailboxLanes
           ? ({ provider: "managed" } as const)
           : {};
@@ -263,13 +323,11 @@ export default withSentryReporting({
             : undefined,
           processPendingSemanticIndexes(globalScope),
           processPendingMailMemoryBootstrap(globalScope),
-          mailboxLanes
-            ? seedMissingMailMemoryBootstrap({ provider: "gmail" })
-            : undefined,
+          mailboxLanes ? seedGmailMemory() : undefined,
           purgeExpiredAiGeneratedMailBodies(),
           cleanupGmailComposeOperations(),
           cleanupMailCommandReceipts(),
-          withPersonalGmailCandidate(env, backfillGmailCapturedBodies),
+          backfillGmailCapturedBodies(),
           cleanupMailObjects(),
           cleanupRateLimitBuckets(),
           cleanupExpiredImapSessions(),
@@ -284,10 +342,7 @@ export default withSentryReporting({
             ? reportPendingMailAgentUsage({ provider: "gmail" })
             : undefined,
           processPendingMailImportance({ limit: 20, ...globalScope }),
-          repairPersonalMailImportance(mailboxLanes),
-          mailboxLanes
-            ? backfillMissingMailImportanceWork({ provider: "gmail" })
-            : undefined,
+          mailboxLanes ? backfillGmailImportance() : undefined,
           mailboxLanes
             ? reportPendingMailImportanceUsage(undefined, "gmail")
             : undefined,

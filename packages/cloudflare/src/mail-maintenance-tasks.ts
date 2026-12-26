@@ -23,6 +23,7 @@ import {
 } from "@quieter/orpc/ai-memory-capture";
 import { backfillGmailCapturedBodies } from "@quieter/orpc/gmail-body-backfill";
 import { cleanupGmailComposeOperations } from "@quieter/orpc/gmail-compose-retention";
+import { withGmailLive } from "@quieter/orpc/gmail-live";
 import {
   drainMailAgentRuns,
   reportPendingMailAgentUsage,
@@ -54,10 +55,6 @@ import {
   listMcpEventWakes,
   removeExpiredMcpEvents,
 } from "@quieter/orpc/mcp-events/delivery";
-import {
-  tryMailboxMaintenance,
-  withPersonalGmailCandidate,
-} from "@quieter/orpc/personal-gmail/candidate";
 import {
   processReminderJobs,
   reportPendingReminderUsage,
@@ -162,21 +159,23 @@ export const runMailMaintenance = async (
   cursor: string | null,
   env: Pick<Env, "GmailProjectQuota" | "MailMaintenanceScheduler">
 ): Promise<{ nextWakeAt: number | null; cursor?: string | null }> => {
-  const mailboxLanes = serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
-  const scope = mailboxLanes ? managed : {};
   const local = serverEnv.QUIETER_DEPLOYMENT_ENV === "local";
+  const mailboxLanes = !local || serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
+  const scope = mailboxLanes ? managed : {};
   const runMailbox = async (
     mailboxId: string,
     run: () => Promise<{ nextWakeAt: number | null; cursor?: string | null }>
   ) => {
-    const result = await withPersonalGmailCandidate(
-      env,
-      async () => await tryMailboxMaintenance(mailboxId, run)
-    );
-    if (result !== null) {
-      return result;
+    const result = await withGmailLive(mailboxId, run);
+    if (result.kind === "ran") {
+      return result.value;
     }
-    const nextWakeAt = Date.now() + 60_000;
+    const nextWakeAt = result.kind === "waiting" ? result.retryAt : null;
+    if (nextWakeAt === null) {
+      return task === "bootstrap-memory" || task === "bootstrap-importance"
+        ? { cursor: mailboxId, nextWakeAt: Date.now() }
+        : { nextWakeAt };
+    }
     if (task === "bootstrap-memory" || task === "bootstrap-importance") {
       // A paused account must not hold up the remaining bootstrap page.
       await wakeMaintenance(env, {
@@ -520,7 +519,7 @@ export const runMailMaintenance = async (
       if (serverEnv.GMAIL_BODY_STORAGE_ENABLED !== true) {
         return { nextWakeAt: null };
       }
-      await withPersonalGmailCandidate(env, backfillGmailCapturedBodies);
+      await backfillGmailCapturedBodies();
       break;
     }
     default: {
