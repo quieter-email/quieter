@@ -372,6 +372,15 @@ describe("scheduled send execution", () => {
     ).toStrictEqual([row.sendOperationId, row.sendOperationId]);
   });
 
+  test("stops trying after a day", async () => {
+    row.sendAt = new Date(Date.now() - 25 * 60 * 60_000);
+    fixture.readObject.mockRejectedValue(new Error("The storage is down."));
+    await expect(dispatchScheduledSend(scope)).resolves.toStrictEqual({
+      nextWakeAt: null,
+    });
+    expect(row.status).toBe("failed");
+  });
+
   test("does not erase an earlier uncertain submission on a later preparation failure", async () => {
     row.status = "uncertain";
     fixture.getStatus.mockRejectedValue(

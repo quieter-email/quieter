@@ -54,6 +54,8 @@ type SendOperationScope = {
 };
 const LEASE_MS = 2 * 60_000;
 const RECONCILE_MS = 5 * 60_000;
+/** A send that still cannot start after a day needs its author. */
+const MAX_RETRY_MS = 24 * 60 * 60_000;
 const UNDO_SEND_WINDOW_MS = 5000;
 
 export const validateScheduledSendTime = (
@@ -889,6 +891,7 @@ export const rescheduleSend = async (
     .update(scheduledMailSend)
     .set({
       errorMessage: null,
+      leaseToken: null,
       leaseUntil: null,
       nextWakeAt: new Date(Math.min(sendAt.getTime(), Date.now() + 60_000)),
       sendAt,
@@ -1084,13 +1087,8 @@ export const cancelScheduledSend = async (
                 ),
                 sql`${scheduledMailSend.sendAt} > clock_timestamp()`
               )
-            : undefined,
-          or(
-            eq(scheduledMailSend.status, "preparing"),
-            isNull(scheduledMailSend.leaseToken),
-            isNull(scheduledMailSend.leaseUntil),
-            sql`${scheduledMailSend.leaseUntil} <= clock_timestamp()`
-          )
+            : undefined
+          // A running attempt loses its lease here, so it can no longer submit.
         )
       )
       .returning();
@@ -1411,10 +1409,18 @@ export const dispatchScheduledSend = async (
       errorMessage =
         "Delivery is being confirmed. Check Sent before sending again.";
     } else if (retry) {
-      nextWakeAt = Date.now() + 60_000;
-      status = "scheduled";
-      errorMessage =
-        "Sending could not start. Your message is saved and will retry shortly.";
+      // Every try stores the message again, so tries get further apart.
+      const waitedMs = Date.now() - row.sendAt.getTime();
+      if (waitedMs < MAX_RETRY_MS) {
+        nextWakeAt =
+          Date.now() + Math.min(60 * 60_000, Math.max(60_000, waitedMs));
+        status = "scheduled";
+        errorMessage =
+          "Sending could not start. Your message is saved and will retry shortly.";
+      } else {
+        errorMessage =
+          "Sending could not start. Return this message to Drafts to review it and try again.";
+      }
     }
     await db
       .update(scheduledMailSend)
