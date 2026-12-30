@@ -9,6 +9,7 @@ import { authorizeOrganizationApiKey } from "./organization-api-auth";
 const mocks = vi.hoisted(() => ({
   consumeRateLimit: vi.fn<typeof consumeRateLimit>(),
   hasBillingAccess: vi.fn<() => Promise<boolean>>(),
+  isTeamActive: vi.fn<() => Promise<boolean>>(),
   verifyApiKey: vi.fn<
     () => Promise<{
       valid: boolean;
@@ -26,6 +27,10 @@ vi.mock("@quieter/orpc/organization-mail", () => ({
   organizationHasBillingFeature: mocks.hasBillingAccess,
 }));
 
+vi.mock(import("@quieter/orpc/gmail-live/team"), () => ({
+  isTeamActive: mocks.isTeamActive,
+}));
+
 vi.mock(import("@quieter/orpc/abuse-protection"), () => ({
   cleanupRateLimitBuckets: vi.fn<typeof cleanupRateLimitBuckets>(),
   consumeRateLimit: mocks.consumeRateLimit,
@@ -34,6 +39,7 @@ vi.mock(import("@quieter/orpc/abuse-protection"), () => ({
 describe("organization API access", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.isTeamActive.mockResolvedValue(true);
     mocks.consumeRateLimit.mockResolvedValue({
       allowed: true,
       remaining: 1,

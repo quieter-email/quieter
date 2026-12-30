@@ -1330,6 +1330,23 @@ export const gmailCredential = pgTable(
   ]
 );
 
+export const teamEnvironment = pgTable(
+  "teamEnvironment",
+  {
+    holder: text("holder").$type<"production" | "staging">().notNull(),
+    organizationId: text("organizationId")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    stagingOrganizationId: text("stagingOrganizationId").unique(),
+  },
+  (table) => [
+    check(
+      "team_environment_holder_check",
+      sql`${table.holder} in ('production', 'staging')`
+    ),
+  ]
+);
+
 export const gmailLive = pgTable(
   "gmailLive",
   {

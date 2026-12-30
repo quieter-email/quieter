@@ -10,7 +10,6 @@ import {
 } from "./gmail-mailbox-scheduler";
 import type {
   GmailDispatch,
-  GmailMailboxTask,
   GmailMailboxScheduler,
 } from "./gmail-mailbox-scheduler";
 import { withProjectGmailQuota } from "./gmail-project-quota";
@@ -23,8 +22,7 @@ const RECONCILIATION_INTERVAL_MS = 2 * 60 * 60_000;
 
 const runGmailMailboxTask = async (
   { mailboxId, notification, task }: GmailDispatch,
-  env: Env,
-  manualOnly = false
+  env: Env
 ): Promise<ExecutionOutcome> => {
   const automation = gmailAutomationKindSchema.safeParse(task);
   if (automation.success) {
@@ -35,7 +33,7 @@ const runGmailMailboxTask = async (
       kind: automation.data,
       limit: task === "actions" ? 1 : 4,
       mailboxId,
-      manualOnly,
+      manualOnly: false,
     });
     return {
       nextAt:
@@ -224,17 +222,6 @@ const runGmailMailboxTask = async (
   };
 };
 
-const taskWork = {
-  actions: "mixed",
-  catchup: "arrival",
-  discover: "arrival",
-  fresh: "arrival",
-  importance: "arrival",
-  memory: "mixed",
-  reminders: "mixed",
-  sync: "watch",
-} satisfies Record<GmailMailboxTask, "mixed" | "watch" | "arrival">;
-
 const runAdmittedTask = async (
   dispatch: GmailDispatch,
   env: Env
@@ -247,20 +234,6 @@ const runAdmittedTask = async (
   if (result.kind === "ran") {
     return result.value;
   }
-  const work = taskWork[dispatch.task];
-  if (work === "mixed") {
-    const manual = await runGmailMailboxTask(dispatch, env, true);
-    if (result.kind === "waiting") {
-      return {
-        nextAt:
-          manual.nextAt === null
-            ? result.retryAt
-            : Math.min(result.retryAt, manual.nextAt),
-        retryAt: result.retryAt,
-      };
-    }
-    return manual;
-  }
   if (result.kind === "waiting") {
     return { nextAt: result.retryAt, retryAt: result.retryAt };
   }
@@ -268,7 +241,7 @@ const runAdmittedTask = async (
     serverEnv.QUIETER_DEPLOYMENT_ENV === "staging"
       ? 60_000
       : RECONCILIATION_INTERVAL_MS;
-  return { nextAt: work === "watch" ? Date.now() + interval : null };
+  return { nextAt: dispatch.task === "sync" ? Date.now() + interval : null };
 };
 
 export const executeGmailMailboxDispatch = async (

@@ -261,7 +261,6 @@ export const orpcActions = {
       "read",
       "Read a conversation and its full message bodies. Use mailboxId and threadId from listThreads. To reply, copy the parent message's replyContext.",
     ],
-    gmailLive: "internal",
     listConversationRows: "internal",
     listDomainCatchAllTargets: [
       "read",
@@ -315,9 +314,9 @@ export const orpcActions = {
     markMessageAsUnread: ["write", "Mark a specific message unread."],
     markThreadAsRead: ["write", "Mark a conversation read."],
     markThreadAsUnread: ["write", "Mark a conversation unread."],
-    moveGmailLive: "internal",
     moveGmailMailbox: ["write", "Change which team funds a Gmail mailbox."],
     moveMessageToTrash: ["delete", "Move one message to Trash."],
+    moveTeamEnvironment: "internal",
     moveThreadToTrash: [
       "bulk_delete",
       "Move every message in a conversation to Trash. Use applyChanges with exact message IDs for a small explicit request.",
@@ -385,6 +384,7 @@ export const orpcActions = {
       "Apply an enabled mailbox rule to existing mail. Preview first with mail.previewManagedRuleBackfill. To resume a failed job include its retryBackfillId.",
     ],
     syncMailbox: ["read", "Read mailbox changes since a specific revision."],
+    teamEnvironment: "internal",
     testMailWebhook: "internal",
     undoChanges: "internal",
     undoSend: ["write", "Undo a send during its hold period."],

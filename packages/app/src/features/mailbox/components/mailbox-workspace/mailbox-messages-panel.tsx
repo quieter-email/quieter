@@ -5,7 +5,6 @@ import { EmptyMessageState } from "@quieter/app/components/empty-message-state";
 import type { ComposeSenderMailbox } from "@quieter/app/features/compose/components/compose-workspace";
 import { buildComposeDraftFromSavedDraftMessage } from "@quieter/app/features/compose/domain/compose-actions";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
-import { GmailLiveNotice } from "@quieter/app/features/mailbox/components/gmail-live-notice";
 import { MailboxIdleState } from "@quieter/app/features/mailbox/components/mailbox-idle-state";
 import { useMailboxListController } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-list-controller";
 import {
@@ -59,9 +58,7 @@ type MailboxMessagesPanelProps = {
   onSearchQueryChange: (query: string) => void;
   persistComposeDrafts: boolean;
   searchQuery: string;
-  senderMailbox?: ComposeSenderMailbox & {
-    connectionStatus?: "connected" | "needs_reconnect";
-  };
+  senderMailbox?: ComposeSenderMailbox;
 };
 
 export const MailboxMessagesPanel = ({
@@ -429,21 +426,10 @@ export const MailboxMessagesPanel = ({
       }
       listNotices={
         mailboxProvider === "api" ? null : (
-          <>
-            <ReminderDueStrip
-              mailboxId={mailboxId}
-              demo={isDemoMode || isManagedDemoMode}
-            />
-            {mailboxProvider === "gmail" &&
-              !isDemoMode &&
-              senderMailbox?.connectionStatus === "connected" && (
-                <GmailLiveNotice
-                  key={mailboxId}
-                  emailAddress={senderMailbox.emailAddress}
-                  mailboxId={mailboxId}
-                />
-              )}
-          </>
+          <ReminderDueStrip
+            mailboxId={mailboxId}
+            demo={isDemoMode || isManagedDemoMode}
+          />
         )
       }
       wideCompactRows={onePanelDesktop}

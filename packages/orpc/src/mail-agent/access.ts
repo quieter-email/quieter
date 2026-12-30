@@ -4,6 +4,7 @@ import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership
 import { mailbox, member } from "@quieter/database/schema";
 import { and, eq } from "drizzle-orm";
 
+import { assertTeamActive } from "../gmail-live/team";
 import { getAuthorizedManagedMailbox } from "../mailbox/access";
 
 export const assertAgentMailboxAccess = async (
@@ -40,6 +41,9 @@ export const assertAgentMailboxAccess = async (
       record.personalContextOwnerId !== input.userId)
   ) {
     throw new ORPCError("NOT_FOUND", { message: "Mailbox not found." });
+  }
+  if (record.provider === "gmail") {
+    await assertTeamActive(record.organizationId, database);
   }
   const [membership] =
     record.provider === "managed" && record.organizationId !== null

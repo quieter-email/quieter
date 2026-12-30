@@ -1,6 +1,6 @@
 # Deploy staging from `main`
 
-Merge feature PRs into `main` to deploy [staging](https://staging.quieter.email). To release everything tested there, [promote `main` to `prod`](#deploy-and-promote). Both branches stay in place after each release. A deployment never changes [where a Gmail mailbox is live](#switch-live-gmail-updates).
+Merge feature PRs into `main` to deploy [staging](https://staging.quieter.email). To release everything tested there, [promote `main` to `prod`](#deploy-and-promote). Both branches stay in place after each release. A deployment never changes [where a team is active](#switch-a-team).
 
 ## Restrict deployment access
 
@@ -47,7 +47,7 @@ Set runtime credentials in the staging SST secret store using the [secret catalo
 | SST secret | Value |
 | --- | --- |
 | `QuieterStagingDatabaseHost` | Staging database hostname |
-| `QuieterGmailLiveSecret` | Random secret of at least 32 bytes, identical in production and staging. It signs staging's requests to [switch live Gmail updates](#switch-live-gmail-updates). |
+| `QuieterGmailLiveSecret` | Random secret of at least 32 bytes, identical in production and staging. It signs staging's requests to [switch a team](#switch-a-team). |
 
 Generate the shared secret once with `openssl rand -base64 32` and set it in both SST stages. Production binds it only to `MailDispatchWorker`. Staging binds it to the web app, Gmail processing and mail maintenance. This is the only secret the two environments share. Keep every other key, OAuth client and token separate. To rotate it, update both stages and redeploy both. Staging pauses live Gmail work while the values differ.
 
@@ -93,7 +93,7 @@ Removing the approval blocks the next request through the live router without a 
 ## Deploy and promote
 
 1. Open a feature PR against `main`. After the fast checks and review, merge it to start [Deploy staging](../.github/workflows/staging-deploy.yml). Leave **bootstrap** off for an existing site. Deployments run one at a time. A superseded commit stops before migration. The nightly job runs the full **Checks** workflow on `main` outside the deployment path.
-2. Confirm the deployment summary shows the expected build and tree IDs. **Verify staging** checks server health, the database, assets, public APIs, live updates and signed mail dispatch. Sign in, receive test mail and confirm a live refresh, one expected automation and isolated billing. To test Gmail processing with your own mailbox, [switch its live updates](#switch-live-gmail-updates) to staging and back.
+2. Confirm the deployment summary shows the expected build and tree IDs. **Verify staging** checks server health, the database, assets, public APIs, live updates and signed mail dispatch. Sign in, receive test mail and confirm a live refresh, one expected automation and isolated billing. To test Gmail processing with your own mailbox, [switch its team](#switch-a-team) to staging and back.
 3. Pause merges to `main` and open one release PR with base `prod` and head `main`. [Release verification](../.github/workflows/staging-release.yml) requires successful deployment and smoke checks for the exact `main` commit. It also checks that the proposed production tree matches the tested tree. Wait for the full PR and merge queue checks.
 4. Merge through the production queue. Keep `main` for the next feature. A production hotfix goes through the full checks on `prod`. Merge it back into `main` through a PR and retest before promoting again.
 
@@ -116,36 +116,31 @@ The environments stay separate in these ways.
 - Billing always uses the sandbox.
 - Managed mail sends and receives only in `eu-west-1`, on `staging.quieter.email` and its subdomains.
 
-## Switch live Gmail updates
+## Switch a team
 
-A Gmail account can be connected in production and staging at the same time. Both can read, search and send. Only one is live. The live environment labels new mail and runs automations, so a message is never handled twice. The other refreshes its open inbox every minute.
+Open **Settings** on either site, select the team and look under **General**. Choose **Switch to staging** or **Switch to production**. The change applies to the whole team. On the inactive site the mailboxes disappear and the team still has a button to switch back. Other teams keep working.
 
-| Google account | Where it is live | Can it switch? |
-| --- | --- | --- |
-| Connected in production by someone with Operations access (a `platformAdmin` row) | Production until switched | Yes, from either site |
-| Connected in production by any other customer | Production | No. Staging can never take a customer's live updates. |
-| Connected only on staging | Staging | No |
+Use a verified owner account with Operations access in production. To switch from staging, sign in as a verified owner of the staging team with the same email address. Every connected production Gmail mailbox on the team must belong to someone with Operations access. Customer mailboxes stay in production.
 
-To switch, open the mailbox in Settings on either site and use **Live updates**. The inbox also shows a notice with **Switch here** while the other environment is live. In production, these controls appear only with Operations access. The desktop app does not show them.
+### Set up staging
 
-1. Connect the mailbox in both environments and set up its staging rules.
-2. Choose **Switch to staging** and confirm.
-3. If production is still finishing work, staging starts when that work ends or its permit expires, after 16 minutes at most. A mailbox whose owner gained Operations access in the last 16 minutes also waits.
-4. Send a test message. Confirm one set of labels and one automation run, on staging only.
-5. Choose **Switch to production** when you finish.
+1. Set up the staging team separately. Connect at least one of the same Google accounts so production can identify the team. Keep mailboxes from different production teams in separate staging teams.
+2. Open the team in staging as the owner. The two team IDs are linked when the match is unambiguous. Credentials, memberships, rules and mail are separate on each site. A switch does not copy them.
+3. Switch to staging, connect any remaining test accounts and configure the rules you want to test. A staging team with no production match stays independent.
+4. Send a test message and check that only staging handles it. When finished, choose **Switch to production** on either site.
 
 ### How a switch works
 
-Production's database is the only record of who is live. `gmailLive` stores the current environment for each Google account and a number that increases with each switch. `gmailLivePermit` records work in progress. An environment takes a permit before live Gmail work and releases it afterwards. The new environment waits for permits from before the switch.
+Production stores the active site in `teamEnvironment`. Teams start in production, including teams that previously had individual mailboxes live on staging. To continue testing, switch the team to staging once after rollout.
 
-Staging asks production through `POST https://dispatch.quieter.email/gmail/live`. Each request is signed with `QuieterGmailLiveSecret` and expires within 30 seconds. Production applies the rules in the table above to every request.
+Staging checks production through `POST https://dispatch.quieter.email/gmail/live`. Each request is signed with `QuieterGmailLiveSecret` and expires within 30 seconds. A switch updates the team and its Gmail accounts in one production database transaction. Disconnecting a single mailbox does not switch the team.
 
-The newly live environment starts from the mailbox's current Gmail position. It stores that position in `liveAfterHistoryId` and the time in `liveSince`, then closes unfinished automatic work from its earlier turn. Mail that arrived before that point still appears in the inbox, but is not labeled or automated again. This includes mail that arrives while a switch is waiting. Check those messages by hand if they matter.
+Access changes immediately on the server. Open clients periodically refresh their mailbox lists. Gmail work already in progress can finish before the new environment processes that mailbox. A permit expires after at most 16 minutes. The same wait can apply after granting Operations access.
+
+The newly active environment starts from the mailbox's current Gmail position. It stores that position in `liveAfterHistoryId` and the time in `liveSince`, then closes unfinished automatic work from its earlier turn. Mail that arrived before that point still appears in the inbox, but is not labeled or automated again. This includes mail that arrives while a switch is waiting. Check those messages by hand if they matter.
 
 ### Return to production
 
-Use **Switch to production** in production settings. This changes only production's database, so it works while the staging site, Workers or database are down. If staging stopped partway through a job, production starts once that permit expires.
+Choose **Switch to production** in production even if staging is down. Production handles this request locally. If a team loses eligibility, production reclaims it on the next team status check.
 
-Disconnecting the mailbox on staging also returns it to production. Removing the owner's Operations access returns it the next time either environment checks.
-
-If staging cannot reach production, its settings show **Live updates unavailable** and live Gmail work waits and retries. Reading and sending still work. Check that production's `MailDispatchWorker` is healthy and that `QuieterGmailLiveSecret` matches in both stages. For the first release, deploy the migration, secret and endpoint to production before expecting staging to process live Gmail.
+Staging blocks access when it cannot verify the active site. Check that production's `MailDispatchWorker` is healthy and that `QuieterGmailLiveSecret` matches on both sites. The production migration and updated endpoint must be in place for staging to verify team access.

@@ -543,7 +543,7 @@ const assertManagedMailboxConfigurator = async (
     );
     return selectedMailbox;
   } catch (error) {
-    if (!(error instanceof ORPCError)) {
+    if (!(error instanceof ORPCError) || error.code !== "NOT_FOUND") {
       throw error;
     }
   }

@@ -14,6 +14,7 @@ import {
   decryptGmailCredentialSecret,
   encryptGmailCredentialSecret,
 } from "./gmail-credential-crypto";
+import { assertTeamActive } from "./gmail-live/team";
 
 export const CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
@@ -169,6 +170,7 @@ const getOwnedGmailCredential = async (mailboxId: string, userId: string) => {
       encryptedAccessToken: gmailCredential.encryptedAccessToken,
       encryptedRefreshToken: gmailCredential.encryptedRefreshToken,
       id: mailbox.id,
+      organizationId: mailbox.organizationId,
       scopes: gmailCredential.scopes,
       status: mailbox.status,
     })
@@ -187,6 +189,7 @@ const getOwnedGmailCredential = async (mailboxId: string, userId: string) => {
     throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
   }
   await assertGmailAccessAllowed(userId);
+  await assertTeamActive(record.organizationId);
   const rotated = await rotateGmailCredentialSecrets(record);
   return rotated.record;
 };

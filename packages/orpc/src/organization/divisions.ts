@@ -13,6 +13,7 @@ import {
 } from "@quieter/database/schema";
 import { and, asc, count, eq, max, ne } from "drizzle-orm";
 
+import { assertTeamActive } from "../gmail-live/team";
 import { revokeLostManagedImapCredentialsForUsers } from "../managed-mail/imap/revocation";
 
 const normalizeDivisionName = (name: string) =>
@@ -73,6 +74,7 @@ const assertOrganizationMember = async (
     });
   }
 
+  await assertTeamActive(input.organizationId, database);
   return membership;
 };
 
