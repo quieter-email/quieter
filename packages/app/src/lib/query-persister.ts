@@ -74,7 +74,7 @@ const isSidebarMailCountQueryKey = (queryKey: readonly unknown[]) =>
   typeof queryKey[2] === "string" &&
   SIDEBAR_COUNT_CATEGORIES.has(queryKey[2]) &&
   queryKey[3] === "" &&
-  queryKey[4] === "sidebar-count" &&
+  queryKey[4] === "counted-rows" &&
   typeof queryKey[5] === "string" &&
   queryKey[5].length > 0;
 
@@ -595,10 +595,7 @@ export const clearQueryPersistence = async () => {
 };
 
 export const shouldPersistQueryKey = (queryKey: readonly unknown[]) => {
-  if (
-    queryKey.length === 1 &&
-    (queryKey[0] === "mailboxes" || queryKey[0] === "gmail-unread-counts")
-  ) {
+  if (queryKey.length === 1 && queryKey[0] === "mailboxes") {
     return true;
   }
   if (
@@ -642,7 +639,8 @@ export const shouldPersistQueryKey = (queryKey: readonly unknown[]) => {
     return (
       (queryKey[0] === "gmail-labels" ||
         queryKey[0] === "label-organization" ||
-        queryKey[0] === "managed-label-counts") &&
+        queryKey[0] === "managed-label-counts" ||
+        queryKey[0] === "unread-inbox") &&
       typeof queryKey[1] === "string" &&
       queryKey[1].length > 0 &&
       !isSandboxMailboxId(queryKey[1])
@@ -744,6 +742,7 @@ const hydrateWarmBatch = (
             "gmail-labels",
             "label-organization",
             "managed-label-counts",
+            "unread-inbox",
           ].includes(String(stored.queryKey[0])) &&
           (!authorized.has(stored.queryKey[1]) ||
             revoked.has(stored.queryKey[1]))) ||
@@ -800,7 +799,7 @@ const collectMailboxWarmQueryKeys = ({
     if (provider === "api" && entry !== "sent") {
       continue;
     }
-    keys.push(["messages", mailboxId, entry, "", "sidebar-count", userId]);
+    keys.push(["messages", mailboxId, entry, "", "counted-rows", userId]);
   }
   return keys;
 };
@@ -853,7 +852,6 @@ export const restoreWarmWorkspaceQueries = async (
 
   const initialQueryKeys: (readonly unknown[])[] = [
     ["mailboxes"],
-    ["gmail-unread-counts"],
     ACCOUNT_PREFERENCES_QUERY_KEY,
     ["calendar", userId, "accounts"],
   ];
@@ -924,16 +922,21 @@ export const restoreWarmWorkspaceQueries = async (
         .slice(0, WARM_MAILBOX_LIMIT)
     : singleMailboxTargets;
 
-  const secondaryQueryKeys = targets.flatMap((mailbox) =>
-    collectMailboxWarmQueryKeys({
-      countEntries,
-      hotCategory,
-      includeHotList: urlQuery === "" && urlWorkspace !== "calendar",
-      mailboxId: mailbox.id,
-      provider: mailbox.provider,
-      userId,
-    })
-  );
+  const secondaryQueryKeys = [
+    ...mailboxes.flatMap((mailbox) =>
+      mailbox.provider === "api" ? [] : [["unread-inbox", mailbox.id]]
+    ),
+    ...targets.flatMap((mailbox) =>
+      collectMailboxWarmQueryKeys({
+        countEntries,
+        hotCategory,
+        includeHotList: urlQuery === "" && urlWorkspace !== "calendar",
+        mailboxId: mailbox.id,
+        provider: mailbox.provider,
+        userId,
+      })
+    ),
+  ];
   const secondaryStorageKeys = toStorageKeys(secondaryQueryKeys);
   if (secondaryStorageKeys.length > 0) {
     const secondBatch = await mailCache.getItems(secondaryStorageKeys);

@@ -306,6 +306,7 @@ export const orpcActions = {
       "read",
       'Browse or search a mailbox with optional query and pageToken. Category defaults to inbox. Use category "all" for broader searches, "trash" for Trash or "spam" for Spam.',
     ],
+    listUnreadInboxThreads: "internal",
     listVerificationCodes: [
       "read",
       "Find verification codes received in a mailbox.",

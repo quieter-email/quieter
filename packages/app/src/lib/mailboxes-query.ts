@@ -68,8 +68,6 @@ export const getMailboxSelectionQueryKey = ({
   }
   return getMailboxesQueryKey();
 };
-export const getGmailUnreadCountsQueryKey = () =>
-  ["gmail-unread-counts"] as const;
 
 const MAILBOX_ACCOUNT_HEALTH_CHECK_INTERVAL_MS = 1000 * 60 * 30;
 const MAILBOX_METADATA_STALE_MS = 1000 * 60;
@@ -100,43 +98,6 @@ export const mailboxesQueryOptions = (enabled = true) =>
     refetchIntervalInBackground: false,
     refetchOnMount: "always",
     refetchOnReconnect: "always",
-    refetchOnWindowFocus: true,
-    staleTime: MAILBOX_METADATA_STALE_MS,
-  });
-
-export const gmailUnreadCountsQueryOptions = (enabled = true) =>
-  queryOptions<RouterOutputs["mail"]["listGmailUnreadCounts"]>({
-    enabled,
-    networkMode: "offlineFirst",
-    persister: queryPersister.persisterFn,
-    queryFn: async ({ client, signal }) => {
-      const counts = await rpc.mail.listGmailUnreadCounts(undefined, {
-        signal,
-      });
-      if (counts.every((record) => record.unreadNonSpamCount !== null)) {
-        return counts;
-      }
-      const previous = client.getQueryData<
-        RouterOutputs["mail"]["listGmailUnreadCounts"]
-      >(getGmailUnreadCountsQueryKey());
-      const previousCounts = new Map(
-        previous?.map(({ mailboxId, unreadNonSpamCount }) => [
-          mailboxId,
-          unreadNonSpamCount,
-        ])
-      );
-      return counts.map((record) => ({
-        ...record,
-        unreadNonSpamCount:
-          record.unreadNonSpamCount ??
-          previousCounts.get(record.mailboxId) ??
-          null,
-      }));
-    },
-    queryKey: getGmailUnreadCountsQueryKey(),
-    refetchInterval: MAILBOX_ACCOUNT_HEALTH_CHECK_INTERVAL_MS,
-    refetchIntervalInBackground: false,
-    refetchOnReconnect: true,
     refetchOnWindowFocus: true,
     staleTime: MAILBOX_METADATA_STALE_MS,
   });

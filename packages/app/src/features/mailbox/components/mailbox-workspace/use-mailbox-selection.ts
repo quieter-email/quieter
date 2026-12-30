@@ -3,10 +3,11 @@
 import type { MailboxSwitcherOrder } from "@quieter/app/features/navigation/components/mailbox-switcher";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getDemoMailboxes } from "@quieter/app/lib/gmail/demo-mail";
+import { getRowCount } from "@quieter/app/lib/mail/inbox-query/counted-rows";
+import { unreadInboxQueryOptions } from "@quieter/app/lib/mail/unread-inbox-query";
 import {
   getMailboxesQueryKey,
   getMailboxSelectionQueryKey,
-  gmailUnreadCountsQueryOptions,
   mailboxesQueryOptions,
   optimisticallyUpdateMailbox,
 } from "@quieter/app/lib/mailboxes-query";
@@ -14,7 +15,7 @@ import { getManagedDemoMailboxes } from "@quieter/app/lib/managed-mail/demo-mana
 import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 import type { QueryClient } from "@tanstack/react-query";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 
 type MailboxesQueryData = RouterOutputs["mail"]["listMailboxes"];
 
@@ -51,6 +52,20 @@ type MailboxGroup =
   | MailboxesQueryData["groups"][number]
   | SandboxMailboxesData["groups"][number];
 
+const getUnreadCountMailboxIds = (groups: readonly MailboxGroup[]) => [
+  ...new Set(
+    groups.flatMap((group) =>
+      group.mailboxes.flatMap((mailbox) =>
+        mailbox.provider === "api" ||
+        mailbox.connectionStatus !== "connected" ||
+        ("archived" in mailbox && mailbox.archived)
+          ? []
+          : [mailbox.id]
+      )
+    )
+  ),
+];
+
 const toMailboxGroup = (
   group: MailboxGroup,
   unreadCounts: ReadonlyMap<string, number>
@@ -73,10 +88,7 @@ const toMailboxGroup = (
     pictureId: "pictureId" in mailbox ? mailbox.pictureId : undefined,
     provider: mailbox.provider,
     senderDomain: "senderDomain" in mailbox ? mailbox.senderDomain : null,
-    unreadNonSpamCount:
-      mailbox.provider === "gmail"
-        ? (unreadCounts.get(mailbox.id) ?? mailbox.unreadNonSpamCount)
-        : mailbox.unreadNonSpamCount,
+    unreadNonSpamCount: unreadCounts.get(mailbox.id) ?? 0,
   })),
   name: group.name,
 });
@@ -178,22 +190,21 @@ export const useMailboxSelection = ({
   const mailboxesData = isSandboxMode
     ? sandboxMailboxesData
     : queriedMailboxesData;
-  const hasGmailMailbox =
-    mailboxesData?.groups.some((group) =>
-      group.mailboxes.some((mailbox) => mailbox.provider === "gmail")
-    ) ?? false;
-  const { data: gmailUnreadCounts = [] } = useQuery(
-    gmailUnreadCountsQueryOptions(!isSandboxMode && hasGmailMailbox)
+  const unreadMailboxIds = getUnreadCountMailboxIds(
+    mailboxesData?.groups ?? []
   );
-  const gmailUnreadCountsByMailboxId = new Map(
-    gmailUnreadCounts.map((record) => [
-      record.mailboxId,
-      record.unreadNonSpamCount ?? 0,
-    ])
+  const unreadResults = useQueries({
+    queries: unreadMailboxIds.map((id) => unreadInboxQueryOptions(id)),
+  });
+  const unreadCounts = new Map(
+    unreadMailboxIds.map((id, index) => {
+      const rows = unreadResults[index]?.data;
+      return [id, rows === undefined ? 0 : getRowCount(rows)];
+    })
   );
   const defaultMailboxId = mailboxesData?.defaultMailboxId ?? null;
   const mailboxGroups = (mailboxesData?.groups ?? []).map((group) =>
-    toMailboxGroup(group, gmailUnreadCountsByMailboxId)
+    toMailboxGroup(group, unreadCounts)
   );
   const mailboxes = mailboxGroups.flatMap((group) =>
     group.mailboxes.filter(

@@ -13,10 +13,16 @@ import {
   updateMessageInMailbox,
   updateThreadInMailbox,
 } from "@quieter/app/lib/mail/inbox-query/actions";
+import type { MailPlacementUndo } from "@quieter/app/lib/mail/inbox-query/actions";
+import type { CountedRows } from "@quieter/app/lib/mail/inbox-query/counted-rows";
 import type { MessagesQueryData } from "@quieter/app/lib/mail/inbox-query/data";
-import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
+import {
+  getMessagesQueryKey,
+  getRetainedConversationQueryKey,
+  getSidebarMailCountQueryKey,
+  getUnreadInboxQueryKey,
+} from "@quieter/app/lib/mail/inbox-query/keys";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
-import { getGmailUnreadCountsQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
 import type { MailCommand } from "@quieter/mail/data-plane";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
@@ -34,6 +40,7 @@ vi.mock("@quieter/app/lib/orpc", () => ({
       markThreadAsUnread: vi.fn<typeof rpc.mail.markThreadAsUnread>(),
       moveMessageToTrash: vi.fn<typeof rpc.mail.moveMessageToTrash>(),
       moveThreadToTrash: vi.fn<typeof rpc.mail.moveThreadToTrash>(),
+      undoChanges: vi.fn<typeof rpc.mail.undoChanges>(),
       untrashMessage: vi.fn<typeof rpc.mail.untrashMessage>(),
       untrashThread: vi.fn<typeof rpc.mail.untrashThread>(),
       updateMessageLabels: vi.fn<typeof rpc.mail.updateMessageLabels>(),
@@ -74,6 +81,387 @@ const setup = () => {
     unreadKey,
   };
 };
+
+const activeThread = (threadId: string) => ({
+  conversationFolder: "active" as const,
+  messageIds: [],
+  threadId,
+});
+
+describe("counts beside the list", () => {
+  const mailboxId = "mailbox";
+  const countKey = (entry: MailboxCategory) => [
+    ...getSidebarMailCountQueryKey(mailboxId, entry),
+    "user",
+  ];
+  const unreadInboxKey = getUnreadInboxQueryKey(mailboxId);
+  const setupCounts = () => {
+    const queryClient = new QueryClient();
+    const messages: MessageListItem[] = ["one", "two"].map((id) => ({
+      id: `${id}-latest`,
+      isUnread: true,
+      labelIds: ["INBOX", "UNREAD"],
+      threadId: id,
+      threadInboxIncomingMessageIds: [`${id}-latest`, `${id}-earlier`],
+      threadLabelIds: ["INBOX", "UNREAD"],
+      threadUnreadMessageIds: [`${id}-latest`, `${id}-earlier`],
+    }));
+    queryClient.setQueryData<MessagesQueryData>(
+      getMessagesQueryKey(mailboxId, "inbox"),
+      { pageParams: [undefined], pages: [{ messages }] }
+    );
+    const unloaded = "not-loaded";
+    for (const [key, ids] of [
+      [countKey("inbox"), ["one", "two", unloaded]],
+      [countKey("unread"), ["one", "two", unloaded]],
+      [countKey("trash"), []],
+      [unreadInboxKey, ["one", "two", unloaded]],
+      [getUnreadInboxQueryKey("other-mailbox"), ["one"]],
+    ] as const) {
+      queryClient.setQueryData<CountedRows>(key, {
+        ids: [...ids],
+        more: false,
+      });
+    }
+    const count = (key: readonly unknown[]) =>
+      queryClient.getQueryData<CountedRows>(key)?.ids.length;
+    return { count, queryClient };
+  };
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  test("move in the same tick as the list and only roll back the failed conversation", async () => {
+    const { count, queryClient } = setupCounts();
+    const response =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof rpc.mail.applyChanges>>
+      >();
+    vi.mocked(rpc.mail.applyChanges).mockReturnValue(response.promise);
+    const trash = applyBulkChangesInMailbox(
+      queryClient,
+      mailboxId,
+      [activeThread("one"), activeThread("two")],
+      { destination: "trash", kind: "move" },
+      { returnUnconfirmed: true }
+    );
+    expect(count(countKey("inbox"))).toBe(1);
+    expect(count(countKey("unread"))).toBe(1);
+    expect(count(countKey("trash"))).toBe(2);
+    expect(count(unreadInboxKey)).toBe(1);
+    response.resolve({
+      targets: [
+        {
+          messageIds: ["one-latest"],
+          status: "applied",
+          threadId: "one",
+        },
+        { status: "failed", threadId: "two" },
+      ],
+    });
+    await trash;
+    expect(count(countKey("inbox"))).toBe(2);
+    expect(count(countKey("trash"))).toBe(1);
+    expect(count(unreadInboxKey)).toBe(2);
+    expect(count(getUnreadInboxQueryKey("other-mailbox"))).toBe(1);
+    disposeMailMutations(queryClient);
+  });
+
+  test("marking a conversation read counts it once when a refetch lands first", async () => {
+    const { count, queryClient } = setupCounts();
+    const response =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof rpc.mail.applyChanges>>
+      >();
+    vi.mocked(rpc.mail.applyChanges).mockReturnValue(response.promise);
+    const read = applyBulkChangesInMailbox(
+      queryClient,
+      mailboxId,
+      [activeThread("one")],
+      { kind: "set-read", read: true },
+      { returnUnconfirmed: true }
+    );
+    expect(count(unreadInboxKey)).toBe(2);
+    expect(count(countKey("inbox"))).toBe(3);
+    queryClient.setQueryData<CountedRows>(unreadInboxKey, {
+      ids: ["two", "not-loaded"],
+      more: false,
+    });
+    expect(count(unreadInboxKey)).toBe(2);
+    queryClient.setQueryData<CountedRows>(unreadInboxKey, {
+      ids: ["one", "two", "not-loaded", "arrived"],
+      more: false,
+    });
+    expect(count(unreadInboxKey)).toBe(3);
+    response.resolve({
+      targets: [
+        {
+          messageIds: ["one-latest", "one-earlier"],
+          status: "applied",
+          threadId: "one",
+        },
+      ],
+    });
+    await read;
+    expect(count(unreadInboxKey)).toBe(3);
+    disposeMailMutations(queryClient);
+  });
+
+  test("reading one of several unread messages keeps the conversation counted", async () => {
+    const { count, queryClient } = setupCounts();
+    const response =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof rpc.mail.markMessageAsRead>>
+      >();
+    vi.mocked(rpc.mail.markMessageAsRead).mockReturnValue(response.promise);
+    const read = updateMessageInMailbox(
+      {
+        mailbox: "inbox",
+        mailboxId,
+        messageId: "one-latest",
+        queryClient,
+        searchQuery: null,
+      },
+      "read"
+    );
+    expect(count(unreadInboxKey)).toBe(3);
+    response.resolve({
+      id: "one-latest",
+      isUnread: false,
+      labelIds: ["INBOX"],
+    });
+    await read;
+    disposeMailMutations(queryClient);
+  });
+});
+
+describe("undoing a placement action", () => {
+  const mailboxId = "mailbox";
+  const inboxKey = getMessagesQueryKey(mailboxId, "inbox");
+  const searchKey = getMessagesQueryKey(mailboxId, "inbox", "invoice");
+  const unreadInboxKey = getUnreadInboxQueryKey(mailboxId);
+  const setupUndo = () => {
+    const queryClient = new QueryClient();
+    const messages: MessageListItem[] = ["new", "middle", "old"].map(
+      (id, index) => ({
+        id: `${id}-message`,
+        internalDate: String(3000 - index * 1000),
+        isUnread: true,
+        labelIds: ["INBOX", "UNREAD"],
+        threadId: id,
+        threadInboxIncomingMessageIds: [`${id}-message`],
+        threadLabelIds: ["INBOX", "UNREAD"],
+        threadUnreadMessageIds: [`${id}-message`],
+      })
+    );
+    for (const key of [inboxKey, searchKey]) {
+      queryClient.setQueryData<MessagesQueryData>(key, {
+        pageParams: [undefined],
+        pages: [{ messages, nextPageToken: "more" }],
+      });
+    }
+    queryClient.setQueryData<CountedRows>(unreadInboxKey, {
+      ids: ["new", "middle", "old"],
+      more: false,
+    });
+    const action =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof rpc.mail.applyChanges>>
+      >();
+    const reversal =
+      Promise.withResolvers<Awaited<ReturnType<typeof rpc.mail.undoChanges>>>();
+    vi.mocked(rpc.mail.applyChanges).mockReturnValue(action.promise);
+    vi.mocked(rpc.mail.undoChanges).mockReturnValue(reversal.promise);
+    const undo: MailPlacementUndo[] = [];
+    const done = applyBulkChangesInMailbox(
+      queryClient,
+      mailboxId,
+      [{ messageIds: ["old-message"], threadId: "old" }],
+      { kind: "set-placement", placement: "done" },
+      { returnUnconfirmed: true, undo }
+    );
+    const rows = (key: readonly unknown[]) =>
+      queryClient
+        .getQueryData<MessagesQueryData>(key)
+        ?.pages.flatMap((page) =>
+          page.messages.map(({ threadId }) => threadId)
+        );
+    const unreadCount = () =>
+      queryClient.getQueryData<CountedRows>(unreadInboxKey)?.ids.length;
+    const confirmAction = async () => {
+      action.resolve({
+        targets: [
+          { messageIds: ["old-message"], status: "applied", threadId: "old" },
+        ],
+        undo: { expiresAt: "2027-01-01T00:00:00.000Z", requestId: "request" },
+      });
+      await done;
+    };
+    return {
+      action,
+      confirmAction,
+      done,
+      queryClient,
+      reversal,
+      rows,
+      undo,
+      unreadCount,
+    };
+  };
+  const all = ["new", "middle", "old"];
+  const withoutOld = ["new", "middle"];
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  test("puts the row back in every list and count before the server answers", async () => {
+    const { confirmAction, queryClient, reversal, rows, undo, unreadCount } =
+      setupUndo();
+    expect(rows(inboxKey)).toStrictEqual(withoutOld);
+    expect(rows(searchKey)).toStrictEqual(withoutOld);
+    expect(unreadCount()).toBe(2);
+    await confirmAction();
+    const restored = undo[0].restore();
+    expect(rows(inboxKey)).toStrictEqual(all);
+    expect(rows(searchKey)).toStrictEqual(all);
+    expect(unreadCount()).toBe(3);
+    reversal.resolve({ restored: 1, skipped: 0 });
+    await expect(restored).resolves.toStrictEqual({ restored: 1, skipped: 0 });
+    expect(rows(inboxKey)).toStrictEqual(all);
+    expect(unreadCount()).toBe(3);
+    disposeMailMutations(queryClient);
+  });
+
+  test("waits for an unfinished action before asking the server to reverse it", async () => {
+    const { confirmAction, queryClient, reversal, rows, undo, unreadCount } =
+      setupUndo();
+    const restored = undo[0].restore();
+    expect(rows(inboxKey)).toStrictEqual(all);
+    expect(unreadCount()).toBe(3);
+    expect(rpc.mail.undoChanges).not.toHaveBeenCalled();
+    await confirmAction();
+    expect(rows(inboxKey)).toStrictEqual(all);
+    reversal.resolve({ restored: 1, skipped: 0 });
+    await restored;
+    expect(rpc.mail.undoChanges).toHaveBeenCalledExactlyOnceWith({
+      mailboxId,
+      requestId: "request",
+    });
+    expect(rows(inboxKey)).toStrictEqual(all);
+    disposeMailMutations(queryClient);
+  });
+
+  test("takes the row away again when the server refuses", async () => {
+    const { confirmAction, queryClient, reversal, rows, undo, unreadCount } =
+      setupUndo();
+    await confirmAction();
+    const restored = undo[0].restore();
+    expect(rows(inboxKey)).toStrictEqual(all);
+    reversal.reject(new Error("Too late"));
+    await expect(restored).rejects.toThrow("Too late");
+    expect(rows(inboxKey)).toStrictEqual(withoutOld);
+    expect(rows(searchKey)).toStrictEqual(withoutOld);
+    expect(unreadCount()).toBe(2);
+    disposeMailMutations(queryClient);
+  });
+
+  test("restores conversations shown by a sent reply or kept only by a filter", async () => {
+    const queryClient = new QueryClient();
+    const reply: MessageListItem = {
+      id: "reply",
+      internalDate: "2000",
+      labelIds: ["SENT"],
+      threadId: "answered",
+      threadInboxIncomingMessageIds: ["question"],
+      threadLabelIds: ["INBOX", "SENT"],
+    };
+    const kept: MessageListItem = {
+      id: "kept",
+      internalDate: "1000",
+      labelIds: ["INBOX"],
+      threadId: "kept",
+      threadInboxIncomingMessageIds: ["kept"],
+      threadLabelIds: ["INBOX"],
+    };
+    const keptKey = getRetainedConversationQueryKey(mailboxId, "kept");
+    const inboxCountKey = [
+      ...getSidebarMailCountQueryKey(mailboxId, "inbox"),
+      "user",
+    ];
+    queryClient.setQueryData<MessagesQueryData>(inboxKey, {
+      pageParams: [undefined],
+      pages: [{ messages: [reply] }],
+    });
+    queryClient.setQueryData<MessageListItem>(keptKey, kept);
+    // An open conversation has no thread-level placement on its messages.
+    queryClient.setQueryData<ThreadMessagesResult>(
+      getThreadQueryKey(mailboxId, "answered"),
+      {
+        messages: [
+          { id: "question", labelIds: ["INBOX"], threadId: "answered" },
+          { id: "reply", labelIds: ["SENT"], threadId: "answered" },
+        ],
+        threadId: "answered",
+      }
+    );
+    queryClient.setQueryData<CountedRows>(inboxCountKey, {
+      ids: ["answered", "kept"],
+      more: false,
+    });
+    vi.mocked(rpc.mail.applyChanges).mockResolvedValue({
+      targets: [
+        {
+          messageIds: ["question", "reply"],
+          status: "applied",
+          threadId: "answered",
+        },
+        { messageIds: ["kept"], status: "applied", threadId: "kept" },
+      ],
+      undo: { expiresAt: "2027-01-01T00:00:00.000Z", requestId: "request" },
+    });
+    vi.mocked(rpc.mail.undoChanges).mockResolvedValue({
+      restored: 2,
+      skipped: 0,
+    });
+    const undo: MailPlacementUndo[] = [];
+    const inboxCount = () =>
+      queryClient.getQueryData<CountedRows>(inboxCountKey)?.ids.length;
+    await applyBulkChangesInMailbox(
+      queryClient,
+      mailboxId,
+      [
+        { messageIds: ["question", "reply"], threadId: "answered" },
+        { messageIds: ["kept"], threadId: "kept" },
+      ],
+      { kind: "set-placement", placement: "done" },
+      { returnUnconfirmed: true, undo }
+    );
+    expect(inboxCount()).toBe(0);
+    const restored = undo[0].restore();
+    expect(inboxCount()).toBe(2);
+    expect(
+      queryClient
+        .getQueryData<MessagesQueryData>(inboxKey)
+        ?.pages.flatMap(({ messages }) => messages)
+    ).toMatchObject([reply, kept]);
+    expect(queryClient.getQueryData(keptKey)).toMatchObject(kept);
+    await restored;
+    disposeMailMutations(queryClient);
+  });
+
+  test("has nothing to reverse when the action itself failed", async () => {
+    const { action, done, queryClient, rows, undo, unreadCount } = setupUndo();
+    const restored = undo[0].restore();
+    action.reject(new Error("Rejected"));
+    await expect(done).rejects.toThrow("Rejected");
+    await expect(restored).resolves.toBeNull();
+    expect(undo).toHaveLength(0);
+    expect(rpc.mail.undoChanges).not.toHaveBeenCalled();
+    expect(rows(inboxKey)).toStrictEqual(all);
+    expect(unreadCount()).toBe(3);
+    disposeMailMutations(queryClient);
+  });
+});
 
 describe("mail metadata cache updates", () => {
   afterEach(() => {
@@ -453,7 +841,11 @@ describe("mail metadata cache updates", () => {
         pages: [{ messages }],
       });
     }
-    queryClient.setQueryData(getGmailUnreadCountsQueryKey(), {});
+    const unreadInboxKey = getUnreadInboxQueryKey("mailbox");
+    queryClient.setQueryData<CountedRows>(unreadInboxKey, {
+      ids: ["kept", "snoozed"],
+      more: false,
+    });
     const response =
       Promise.withResolvers<Awaited<ReturnType<typeof rpc.mail.applySnooze>>>();
     vi.mocked(rpc.mail.applySnooze).mockReturnValue(response.promise);
@@ -478,6 +870,9 @@ describe("mail metadata cache updates", () => {
     await vi.waitFor(() => {
       expect(inboxIds()).toHaveLength(0);
     });
+    expect(
+      queryClient.getQueryData<CountedRows>(unreadInboxKey)?.ids
+    ).toHaveLength(0);
     response.resolve({
       targets: [
         { status: "failed", threadId: "kept" },
@@ -492,7 +887,10 @@ describe("mail metadata cache updates", () => {
       ).toHaveLength(2);
     }
     expect(
-      queryClient.getQueryState(getGmailUnreadCountsQueryKey())?.isInvalidated
+      queryClient.getQueryData<CountedRows>(unreadInboxKey)?.ids
+    ).toStrictEqual(["kept"]);
+    expect(
+      queryClient.getQueryState(unreadInboxKey)?.isInvalidated
     ).toBeTruthy();
     queryClient.clear();
   });

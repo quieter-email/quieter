@@ -2,15 +2,12 @@ import { managedMailboxSettingsQueryKeyRoot } from "@quieter/app/features/settin
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import type { ListMessagesPageResult } from "@quieter/app/lib/mail";
 import { subscribeToMailMutationCatchUp } from "@quieter/app/lib/mail-mutations";
+import { getCountedRowsEntry } from "@quieter/app/lib/mail/inbox-query/keys";
 import {
   liveMailboxChangeVersions,
   syncCachedMailboxWindows,
 } from "@quieter/app/lib/mail/inbox-query/sync";
-import {
-  getGmailUnreadCountsQueryKey,
-  getMailboxesQueryKey,
-  mailboxesQueryOptions,
-} from "@quieter/app/lib/mailboxes-query";
+import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import { appRuntime } from "@quieter/app/runtime";
 import type { ReminderNotificationEvent } from "@quieter/app/runtime";
@@ -321,9 +318,6 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   const mailboxListRefresher = createMailboxSummaryRefresher(
     getMailboxesQueryKey()
   );
-  const gmailUnreadRefresher = createMailboxSummaryRefresher(
-    getGmailUnreadCountsQueryKey()
-  );
 
   const isRevisionSynced = (mailboxId: string, revision: string) => {
     const queries = queryClient.getQueryCache().findAll({
@@ -558,7 +552,7 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
             ) {
               return false;
             }
-            if (root === "messages" && queryKey[4] === "sidebar-count") {
+            if (getCountedRowsEntry(queryKey) !== null) {
               return changes.has("*") || types.has("mailbox.changed");
             }
             if (root === "gmail-labels" || root === "label-organization") {
@@ -639,26 +633,8 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
     }
     if (type === "mailbox.changed") {
       const reason = mailboxId === "*" ? "recovery" : "event";
-      if (
-        (typedChange === undefined && !localCommand) ||
-        queryClient
-          .getQueryData(mailboxesQueryOptions().queryKey)
-          ?.groups.some(({ mailboxes }) =>
-            mailboxes.some(
-              (mailbox) =>
-                mailbox.id === mailboxId && mailbox.provider === "managed"
-            )
-          ) === true
-      ) {
+      if (typedChange === undefined && !localCommand) {
         mailboxListRefresher.request(reason);
-      }
-      if (
-        typedChange === undefined ||
-        typedChange.kinds.some(
-          (kind) => kind.startsWith("message.") || kind === "mailbox.reconcile"
-        )
-      ) {
-        gmailUnreadRefresher.request(reason);
       }
     }
     const change = pending.get(mailboxId);
@@ -891,7 +867,6 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
     clearTimeout(codeRefreshTimer);
     codeRefreshTimer = undefined;
     mailboxListRefresher.cancelScheduled();
-    gmailUnreadRefresher.cancelScheduled();
     disconnect();
   };
   let wasVisible = document.visibilityState === "visible";
@@ -961,7 +936,6 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
     clearTimeout(refreshTimer);
     clearTimeout(codeRefreshTimer);
     mailboxListRefresher.cancelScheduled();
-    gmailUnreadRefresher.cancelScheduled();
     clearInterval(recoveryTimer);
     window.removeEventListener("online", resume);
     window.removeEventListener("offline", suspend);

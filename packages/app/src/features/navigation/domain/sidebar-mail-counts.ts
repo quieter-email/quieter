@@ -6,6 +6,11 @@ import type { UnifiedInboxMailbox } from "@quieter/app/features/mailbox/domain/u
 import { GMAIL_QUERY_STALE_TIME_MS } from "@quieter/app/lib/mail";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import {
+  COUNT_CAP,
+  getRowCount,
+} from "@quieter/app/lib/mail/inbox-query/counted-rows";
+import type { CountedRows } from "@quieter/app/lib/mail/inbox-query/counted-rows";
+import {
   getSidebarMailCountQueryKey,
   parsePageToken,
 } from "@quieter/app/lib/mail/inbox-query/keys";
@@ -17,7 +22,6 @@ import { queryOptions, useQueries } from "@tanstack/react-query";
 
 import { getDemoScheduledMessages } from "../../scheduled-send/domain/demo-scheduled-messages";
 
-const COUNT_CAP = 100;
 const SCHEDULED_COUNT_REFETCH_INTERVAL_MS = 5 * 60_000;
 
 const mailboxCountOptions = ({
@@ -29,7 +33,7 @@ const mailboxCountOptions = ({
   mailboxId: string;
   userId: string;
 }) =>
-  queryOptions<number | null>({
+  queryOptions<CountedRows | null>({
     persister: isSandboxMailboxId(mailboxId)
       ? undefined
       : queryPersister.persisterFn,
@@ -59,12 +63,9 @@ const mailboxCountOptions = ({
         for (const id of result.ids) {
           rows.add(id);
         }
-        if (rows.size >= COUNT_CAP) {
-          return COUNT_CAP;
-        }
         pageToken = parsePageToken(result.nextPageToken);
-        if (pageToken === undefined) {
-          return rows.size;
+        if (pageToken === undefined || rows.size >= COUNT_CAP) {
+          return { ids: [...rows], more: pageToken !== undefined };
         }
         if (seenTokens.has(pageToken)) {
           return null;
@@ -151,7 +152,10 @@ export const useSidebarMailCounts = ({
     }
     counts.set(
       entry,
-      Math.min(COUNT_CAP, (counts.get(entry) ?? 0) + (data ?? 0))
+      Math.min(
+        COUNT_CAP,
+        (counts.get(entry) ?? 0) + (data ? getRowCount(data) : 0)
+      )
     );
   }
   for (const [index, { id }] of scheduledSources.entries()) {

@@ -197,26 +197,25 @@ export const warmInboxDestination = async ({
     return;
   }
   const [
-    { gmailUnreadCountsQueryOptions: unreadCountsOptions, mailboxesData },
+    mailboxesData,
+    { unreadInboxQueryOptions },
     { labelsQueryOptions },
     { labelOrganizationQueryOptions },
     { managedLabelCountsQueryOptions },
     { messagesQueryOptions },
   ] = await Promise.all([
     (async () => {
-      const { gmailUnreadCountsQueryOptions, mailboxesQueryOptions } =
+      const { mailboxesQueryOptions } =
         await import("@quieter/app/lib/mailboxes-query");
       const options = mailboxesQueryOptions();
       const cached = queryClient.getQueryData(options.queryKey);
       if (cached !== undefined || signal?.aborted === true) {
-        return { gmailUnreadCountsQueryOptions, mailboxesData: cached };
+        return cached;
       }
       const [result] = await Promise.allSettled([queryClient.query(options)]);
-      return {
-        gmailUnreadCountsQueryOptions,
-        mailboxesData: result.status === "fulfilled" ? result.value : undefined,
-      };
+      return result.status === "fulfilled" ? result.value : undefined;
     })(),
+    import("@quieter/app/lib/mail/unread-inbox-query"),
     import("@quieter/app/lib/mail/labels-query"),
     import("@quieter/app/lib/mail/label-organization-query"),
     import("@quieter/app/lib/managed-mailbox-organization-query"),
@@ -231,7 +230,6 @@ export const warmInboxDestination = async ({
       (mailbox) => mailbox.provider !== "api" || mailbox.id === route.mailboxId
     )
   );
-  const hasGmail = mailboxes.some((mailbox) => mailbox.provider === "gmail");
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === route.mailboxId) ??
     mailboxes.find(
@@ -274,8 +272,14 @@ export const warmInboxDestination = async ({
       ? "inbox"
       : route.mailbox;
   const tasks: Promise<unknown>[] = [chunkPromise];
-  if (hasGmail) {
-    tasks.push(queryClient.query(unreadCountsOptions()));
+  for (const mailbox of mailboxes) {
+    if (
+      mailbox.provider !== "api" &&
+      mailbox.connectionStatus === "connected" &&
+      !mailbox.archived
+    ) {
+      tasks.push(queryClient.query(unreadInboxQueryOptions(mailbox.id)));
+    }
   }
   for (const mailbox of targets) {
     if (mailbox.provider !== "api") {

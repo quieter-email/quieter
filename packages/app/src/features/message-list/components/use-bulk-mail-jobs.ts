@@ -3,12 +3,9 @@
 import { ORPCError } from "@orpc/client";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { syncBulkMailJobCache } from "@quieter/app/lib/mail/bulk-job-cache";
+import { getUnreadInboxQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
-import {
-  getGmailUnreadCountsQueryKey,
-  getMailboxesQueryKey,
-} from "@quieter/app/lib/mailboxes-query";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import { shouldRetryOrpcError } from "@quieter/app/lib/orpc-errors";
 import { bulkMailJobKeySchema } from "@quieter/mail/bulk-jobs";
@@ -218,9 +215,8 @@ export const useBulkMailJobs = ({
         queryClient.invalidateQueries({
           queryKey: ["managed-label-counts", mailboxId],
         }),
-        queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
         queryClient.invalidateQueries({
-          queryKey: getGmailUnreadCountsQueryKey(),
+          queryKey: getUnreadInboxQueryKey(mailboxId),
         }),
       ]);
     }

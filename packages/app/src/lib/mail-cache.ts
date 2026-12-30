@@ -1330,8 +1330,7 @@ export const createMailCache = (
           }
           if (
             entryMailbox === mailboxId ||
-            (prefix === "quieter-cache-" &&
-              (root === "mailboxes" || root === "gmail-unread-counts"))
+            (prefix === "quieter-cache-" && root === "mailboxes")
           ) {
             await tx.objectStore("entries").delete(entry.key);
             await tx.objectStore("values").delete(entry.key);

@@ -1029,11 +1029,15 @@ const useMessageListInteractions = ({
     }
 
     const submittedSelection = selection.selectionIdentity;
+    const undo: MailUndoTicket[] = [];
     const finish =
       typeof feedback === "string"
-        ? beginMailActionFeedback({ count: threads.length, kind: feedback })
+        ? beginMailActionFeedback({
+            count: threads.length,
+            kind: feedback,
+            undo,
+          })
         : null;
-    const undo: MailUndoTicket[] = [];
     try {
       const pending = action(threads, undo);
       if (
@@ -1072,7 +1076,6 @@ const useMessageListInteractions = ({
           applied: applied.length,
           failed: result?.failed,
           uncertain: result?.uncertain,
-          undo,
         });
         return;
       }
@@ -1097,7 +1100,7 @@ const useMessageListInteractions = ({
       if (finish === null) {
         toastError(error, copy);
       } else {
-        finish({ error: { ...copy, cause: error }, undo });
+        finish({ error: { ...copy, cause: error } });
       }
     }
   };
