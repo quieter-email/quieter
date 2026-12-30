@@ -1,0 +1,111 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d2b5bbed-4ce7-45f7-848b-db1f559283ea",
+  "prevIds": ["2db38104-3828-4a49-b6bc-90bbd69d0928"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mailboxStorage"],
+      "writes": [
+        "s|tbl|public.mailboxStorage",
+        "n|tbl|public.mailboxStorage",
+        "e|tbl|public.mailboxStorage",
+        "n|rel|public.mailboxStorage",
+        "n|type|public.mailboxStorage",
+        "n|rel|public.mailboxStorage_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mailboxStorage"],
+      "writes": [
+        "s|fk|public.mailboxStorage.mailboxStorage_mailboxId_mailbox_id_fkey",
+        "n|fk|public.mailboxStorage.mailboxStorage_mailboxId_mailbox_id_fkey",
+        "e|fk|public.mailboxStorage.mailboxStorage_mailboxId_mailbox_id_fkey",
+        "n|con|public.mailboxStorage.mailboxStorage_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxStorage",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.mailboxStorage.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mailboxStorage",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxStorage",
+        "name": "bytes",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxStorage",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxStorage",
+        "name": "mailboxStorage_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxStorage",
+        "name": "mailboxStorage_pkey",
+        "columns": ["mailboxId"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

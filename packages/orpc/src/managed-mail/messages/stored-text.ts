@@ -1,7 +1,4 @@
-import {
-  managedMailMessage,
-  organizationApiMailMessage,
-} from "@quieter/database/schema";
+import { managedMailMessage } from "@quieter/database/schema";
 import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
@@ -18,12 +15,4 @@ export const storedTextBytes = sumColumnBytes([
   managedMailMessage.headers,
   managedMailMessage.renderedBodyText,
   managedMailMessage.searchText,
-]);
-
-/** The same for an email sent through the API. */
-export const storedApiTextBytes = sumColumnBytes([
-  organizationApiMailMessage.bodyHtml,
-  organizationApiMailMessage.bodyText,
-  organizationApiMailMessage.headers,
-  organizationApiMailMessage.searchText,
 ]);

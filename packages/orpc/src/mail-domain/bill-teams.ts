@@ -70,6 +70,7 @@ export const listReceivingTeams = async (
       finalNoticeSentAt: inboundMailPause.finalNoticeSentAt,
       id: organization.id,
       name: organization.name,
+      noticeOnly: inboundMailPause.noticeOnly,
       noticeSentAt: inboundMailPause.noticeSentAt,
       pausedAt: inboundMailPause.pausedAt,
     })

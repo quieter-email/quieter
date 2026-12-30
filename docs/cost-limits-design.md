@@ -29,7 +29,7 @@ The provider allows 200 rules in a set. Each rule therefore carries up to 100 do
 
 ## Storage and copies
 
-- Each mailbox keeps its stored bytes, changed in the transaction that adds or removes mail. A payer's total adds up those rows, at most about 100.
+- Each mailbox keeps its stored bytes, changed in the transaction that adds or removes mail. A payer's total adds up those rows, at most about 100. Email sent through the API does not count, because it cannot be deleted.
 - A full account cannot add uploads or large drafts. Incoming mail continues until three times the limit, then follows the same notices and stop as an ended plan.
 - Old Gmail copies are removed per mailbox, by that mailbox's own scheduler.
 

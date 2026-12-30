@@ -384,14 +384,10 @@ export const syncBillingSubscription = async (
         existing.status !== values.status)
     ) {
       // A new period or another plan starts with another allowance.
-      await scheduleAccountDeadline(transaction, {
-        kind: "incomingMail",
-        subjectId: userId,
-      });
-      await scheduleAccountDeadline(transaction, {
-        kind: "plan",
-        subjectId: userId,
-      });
+      for (const kind of ["incomingMail", "plan", "storage"] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- One transaction runs one query at a time.
+        await scheduleAccountDeadline(transaction, { kind, subjectId: userId });
+      }
     }
 
     if (scope === "account") {

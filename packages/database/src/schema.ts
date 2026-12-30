@@ -3404,6 +3404,17 @@ export const managedImapAuditEvent = pgTable(
   ]
 );
 
+/**
+ * The size of all mail in a mailbox. A trigger on `managedMailMessage` keeps it,
+ * and asks for a look at the bill each time it passes another 100 MB.
+ */
+export const mailboxStorage = pgTable("mailboxStorage", {
+  bytes: bigint("bytes", { mode: "number" }).notNull(),
+  mailboxId: text("mailboxId")
+    .primaryKey()
+    .references(() => mailbox.id, { onDelete: "cascade" }),
+});
+
 export const organizationApiMailMessage = pgTable(
   "organizationApiMailMessage",
   {
@@ -4039,6 +4050,8 @@ export type AccountDeadlineKind =
   | "incomingMailNotice"
   | "plan"
   | "planNotice"
+  | "storage"
+  | "storageNotice"
   | "topUpCheck";
 
 /**
