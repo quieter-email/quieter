@@ -4027,7 +4027,12 @@ export const mailDomainCleanup = pgTable("mailDomainCleanup", {
   removedOwner: boolean("removedOwner").notNull(),
 });
 
-export type AccountDeadlineKind = "incomingMail" | "incomingMailNotice";
+export type AccountDeadlineKind =
+  | "autoTopUp"
+  | "autoTopUpNotice"
+  | "incomingMail"
+  | "incomingMailNotice"
+  | "topUpCheck";
 
 /**
  * When something about an account has to be looked at again. Written in the
@@ -4213,7 +4218,7 @@ export const billingTopUp = pgTable(
     checkoutId: text("checkoutId"),
     createdAt: timestamp("createdAt").notNull(),
     disputedAt: timestamp("disputedAt"),
-    /** Set while the customer still has to be told that the charge was refused. */
+    /** No longer written. `accountDeadline` holds these notices. */
     failureNoticeDueAt: timestamp("failureNoticeDueAt"),
     id: text("id").primaryKey(),
     kind: text("kind").$type<BillingTopUpKind>().notNull(),

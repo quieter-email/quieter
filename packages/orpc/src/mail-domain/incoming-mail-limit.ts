@@ -1,7 +1,4 @@
-import {
-  sendInboundMailNotice,
-  UndeliverableAuthMailError,
-} from "@quieter/auth/email";
+import { sendInboundMailNotice } from "@quieter/auth/email";
 import { getBillingBudget } from "@quieter/billing/budget";
 import { scheduleAccountDeadline } from "@quieter/billing/deadlines";
 import { getAccountBillingEntitlement } from "@quieter/billing/entitlements";
@@ -21,7 +18,6 @@ import {
   organization,
   user,
 } from "@quieter/database/schema";
-import { reportError } from "@quieter/observability";
 import {
   and,
   asc,
@@ -248,21 +244,12 @@ export const sendIncomingMailNotice = async (payerUserId: string) => {
   const told = stopped.length > 0 ? stopped : teams;
   const [first] = told;
   if (first === undefined) {
-    return null;
+    return;
   }
-  try {
-    await sendInboundMailNotice({
-      email: first.email,
-      reason: "usage",
-      stopsAt: stopped.length > 0 ? null : "soon",
-      teamNames: told.map(({ name }) => name),
-    });
-  } catch (error) {
-    // Another attempt cannot reach this address either.
-    if (!(error instanceof UndeliverableAuthMailError)) {
-      throw error;
-    }
-    reportError(error, { operation: "mail-domain:incoming-mail-notice" });
-  }
-  return null;
+  await sendInboundMailNotice({
+    email: first.email,
+    reason: "usage",
+    stopsAt: stopped.length > 0 ? null : "soon",
+    teamNames: told.map(({ name }) => name),
+  });
 };

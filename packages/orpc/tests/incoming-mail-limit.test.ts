@@ -63,6 +63,7 @@ vi.mock("@quieter/auth/email", () => ({
   UndeliverableAuthMailError: class UndeliverableAuthMailError extends Error {
     override name = "UndeliverableAuthMailError";
   },
+  sendAutoTopUpFailedEmail: vi.fn<() => Promise<void>>(),
   sendInboundMailNotice: fixture.send,
 }));
 

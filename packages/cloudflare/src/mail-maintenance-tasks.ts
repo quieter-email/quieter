@@ -1,7 +1,5 @@
-import { sendAutoTopUpFailedEmail } from "@quieter/auth/email";
 import { reconcileAiCreditReservations } from "@quieter/billing/ai-reservation";
 import { syncUnreportedBillingCreditUsage } from "@quieter/billing/credits";
-import { reconcileTopUps, runAutoTopUps } from "@quieter/billing/top-ups";
 import { db } from "@quieter/database/client";
 import {
   agentWebhookDelivery,
@@ -317,8 +315,6 @@ export const runMailMaintenance = async (
       const results = await Promise.allSettled([
         reconcileAiCreditReservations({ limit: 5 }),
         syncUnreportedBillingCreditUsage({ limit: 5 }),
-        runAutoTopUps({ notifyFailure: sendAutoTopUpFailedEmail }),
-        reconcileTopUps(),
       ]);
       const failed = results.find(({ status }) => status === "rejected");
       if (failed?.status === "rejected") {

@@ -811,6 +811,29 @@ export const recordBillingCreditUsage = async (
         subjectId: account.billingOwnerUserId,
       });
     }
+    // Mail from strangers never charges a card.
+    if (incoming === null && chargeableCostMicroCents > 0) {
+      const [low] = await transaction
+        .select({ userId: billingAccountSettings.userId })
+        .from(billingAccountSettings)
+        .where(
+          and(
+            eq(billingAccountSettings.userId, account.billingOwnerUserId ?? ""),
+            eq(billingAccountSettings.autoTopUpEnabled, true),
+            sql`least(${billingAccountSettings.autoTopUpThresholdCents}, ${billingAccountSettings.autoTopUpAmountCents}) * 1000000::bigint > ${
+              budget.settledIncludedRemainingMicroCents +
+              budget.unheldTopUpMicroCents -
+              chargeableCostMicroCents
+            }`
+          )
+        );
+      if (low !== undefined) {
+        await scheduleAccountDeadline(transaction, {
+          kind: "autoTopUp",
+          subjectId: low.userId,
+        });
+      }
+    }
 
     return {
       billableCostMicroCents: 0,
