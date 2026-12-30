@@ -380,6 +380,7 @@ export const createMailResources = async (
     resources: mailSendResources,
   };
   const mailProcessingEnvironment = {
+    ...context.gmailLiveEnvironment,
     ...context.billingEnvironment,
     ...context.releaseEnvironment,
     ...context.sentryEnvironment,

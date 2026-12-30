@@ -49,7 +49,7 @@ Set runtime credentials in the staging SST secret store using the [secret catalo
 | `QuieterStagingDatabaseHost` | Staging database hostname |
 | `QuieterGmailLiveSecret` | Random secret of at least 32 bytes, identical in production and staging. It signs staging's requests to [switch a team](#switch-a-team). |
 
-Generate the shared secret once with `openssl rand -base64 32` and set it in both SST stages. Production binds it only to `MailDispatchWorker`. Staging binds it to the web app, Gmail processing and mail maintenance. This is the only secret the two environments share. Keep every other key, OAuth client and token separate. To rotate it, update both stages and redeploy both. Staging pauses live Gmail work while the values differ.
+Generate the shared secret once with `openssl rand -base64 32` and set it in both SST stages. Production binds it only to `MailDispatchWorker`. Staging binds it to the web app, the mail and MCP APIs, mail processing, updates, dispatch and maintenance so each can check team access. This is the only secret the two environments share. Keep every other key, OAuth client and token separate. To rotate it, update both stages and redeploy both. Staging pauses live Gmail work while the values differ.
 
 ## Recover stalled mail delivery
 
@@ -143,4 +143,4 @@ The newly active environment starts from the mailbox's current Gmail position. I
 
 Choose **Switch to production** in production even if staging is down. Production handles this request locally. If a team loses eligibility, production reclaims it on the next team status check.
 
-Staging blocks access when it cannot verify the active site. Check that production's `MailDispatchWorker` is healthy and that `QuieterGmailLiveSecret` matches on both sites. The production migration and updated endpoint must be in place for staging to verify team access.
+Staging blocks access when it cannot verify the active site. Check that production's `MailDispatchWorker` is healthy and that `QuieterGmailLiveSecret` matches on both sites. During the first rollout, the previous production endpoint can confirm existing staging access only if every connected Gmail account is live there. Switching stays disabled until production has the migration and updated endpoint.

@@ -63,6 +63,7 @@ const teamStatus = wireStatus
   })
   .nullable();
 const TEAM_BODY_LIMIT = 64 * 1024;
+const LEGACY_PROBE = "quieter:team-environment:probe";
 
 export const answerGmailLiveCall = async (
   request: Request,
@@ -124,6 +125,9 @@ export const answerGmailLiveCall = async (
           );
         }
         case "read": {
+          if (input.subject === LEGACY_PROBE) {
+            return new Response(null, { status: 409 });
+          }
           return Response.json(wireStatus.parse(await authority.read(input)));
         }
         case "move": {
@@ -207,7 +211,39 @@ export const productionAuthority = ({
       return wireStatus.parse(await send({ call: "read", ...input }));
     },
     async team(input) {
-      return teamStatus.parse(await send({ call: "team", ...input }));
+      try {
+        return teamStatus.parse(await send({ call: "team", ...input }));
+      } catch (error) {
+        if (
+          input.to ||
+          !(error instanceof ORPCError && error.code === "BAD_REQUEST")
+        ) {
+          throw error;
+        }
+        // During the first rollout only the old dispatch Worker accepts this
+        // reserved subject. Require it to confirm every account before access.
+        const probe = wireStatus.parse(
+          await send({ call: "read", subject: LEGACY_PROBE })
+        );
+        if (probe.holder !== "staging" || probe.canMove) {
+          throw error;
+        }
+        const states = await Promise.all(
+          input.subjects.map(async (googleSubject) =>
+            wireStatus.parse(
+              await send({ call: "read", subject: googleSubject })
+            )
+          )
+        );
+        return {
+          canMove: false,
+          epochs: [],
+          finishingBy: null,
+          holder: states.every((row) => row.holder === "staging")
+            ? "staging"
+            : "production",
+        };
+      }
     },
   };
 };
