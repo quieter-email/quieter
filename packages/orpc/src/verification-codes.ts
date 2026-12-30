@@ -326,6 +326,7 @@ export const listVerificationCodes = async ({
 
 export const processMailVerificationCode = async ({
   assertWorkActive,
+  getBudgetStatus,
   loadMessage,
   mailboxId,
   messageId,
@@ -333,6 +334,7 @@ export const processMailVerificationCode = async ({
   userId,
 }: {
   assertWorkActive?: () => Promise<void>;
+  getBudgetStatus?: () => ReturnType<typeof getMailAutomationAiBudgetStatus>;
   loadMessage: () => Promise<AutomationMailMessage | null>;
   mailboxId: string;
   messageId: string;
@@ -477,7 +479,8 @@ export const processMailVerificationCode = async ({
     } else if (isVerificationCodeExtractionRelevant(message)) {
       const { enabled } = await getMailboxVerificationCodeExtraction(mailboxId);
       const budget = enabled
-        ? await getMailAutomationAiBudgetStatus({ organizationId, userId })
+        ? await (getBudgetStatus?.() ??
+            getMailAutomationAiBudgetStatus({ organizationId, userId }))
         : undefined;
       if (budget && !budget.allowed && budget.reason !== "plan_ineligible") {
         const deferredAt = new Date();
@@ -500,14 +503,17 @@ export const processMailVerificationCode = async ({
       }
 
       if (budget?.allowed === true) {
-        await assertWorkActive?.();
-        const candidate = await extractMailVerificationCode({
-          billing: await createMailboxAiBillingContext({
+        const [billing] = await Promise.all([
+          createMailboxAiBillingContext({
             externalId: claimed.id,
             mailboxId,
             usageKind: "verificationCode",
             userId,
           }),
+          assertWorkActive?.(),
+        ]);
+        const candidate = await extractMailVerificationCode({
+          billing,
           message,
           onUsage: (reported) => {
             extractionUsage = reported;
@@ -557,7 +563,7 @@ export const processMailVerificationCode = async ({
             eq(mailboxVerificationCode.leaseToken, leaseToken)
           )
         )
-        .returning({ id: mailboxVerificationCode.id });
+        .returning();
       if (saved === undefined) {
         return null;
       }
@@ -572,7 +578,7 @@ export const processMailVerificationCode = async ({
             mailboxId,
           })
         : undefined;
-      return { change };
+      return { change, saved };
     });
     if (result === null) {
       return {
@@ -581,17 +587,10 @@ export const processMailVerificationCode = async ({
         status: "retry",
       };
     }
-    await publishMailboxChange(result.change);
-    if (usage.costUsd !== null) {
-      const [event] = await db
-        .select()
-        .from(mailboxVerificationCode)
-        .where(eq(mailboxVerificationCode.id, claimed.id))
-        .limit(1);
-      if (event !== undefined) {
-        await reportVerificationCodeUsage(event, userId);
-      }
-    }
+    await Promise.all([
+      publishMailboxChange(result.change, "immediate"),
+      reportVerificationCodeUsage(result.saved, userId),
+    ]);
     return { status: "complete" };
   } catch (error) {
     if (

@@ -113,9 +113,7 @@ const processManagedVerificationCode = async (input: {
           await loadManagedAutomationMessage(
             identity.mailboxId,
             identity.messageId,
-            {
-              includeNonInbox: true,
-            }
+            "verification_code"
           ),
         mailboxId: identity.mailboxId,
         messageId: identity.messageId,
@@ -547,19 +545,22 @@ const ingestManagedMessageForMailbox = async (input: {
     return null;
   });
 
-  await publishMailboxChange(result?.committed);
-  const inserted = result?.message;
-  if (inserted !== undefined) {
-    await finishIngestion({
-      agentInboxId: input.agentInboxId,
-      mailboxId: inserted.mailboxId,
-      messageId: inserted.id,
-      providerMessageId: input.providerMessageId,
-      receivedAt: input.receivedAt,
-      threadId: inserted.threadId,
-    });
+  if (result?.message !== undefined) {
+    const inserted = result.message;
+    await Promise.all([
+      publishMailboxChange(result.committed, "immediate"),
+      finishIngestion({
+        agentInboxId: input.agentInboxId,
+        mailboxId: inserted.mailboxId,
+        messageId: inserted.id,
+        providerMessageId: input.providerMessageId,
+        receivedAt: input.receivedAt,
+        threadId: inserted.threadId,
+      }),
+    ]);
     return inserted.mailboxId;
   }
+  await publishMailboxChange(result?.committed);
 
   const [existing] = await db
     .select({
