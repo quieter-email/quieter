@@ -41,6 +41,7 @@ import {
 } from "../src/gmail-sync/free-usage";
 import { enforceInboundMailLimits } from "../src/mail-domain/inbound-pause";
 import { assertRoomForHeldSend } from "../src/scheduled-send/storage";
+import { getBillingTotalsMigration } from "./billing-totals";
 import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
@@ -215,7 +216,8 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
   beforeAll(async () => {
     database = await createTestPostgres(
       "held_send_test",
-      createTableStatements(tables)
+      `${createTableStatements(tables)}
+${getBillingTotalsMigration()}`
     );
     fixture.database.mockReturnValue(database.database);
   }, 60_000);

@@ -91,11 +91,22 @@ $$;
 -- Writers wait until the triggers exist, so every row is counted exactly once.
 LOCK TABLE "billingTopUp", "billingCreditUsageEvent" IN SHARE ROW EXCLUSIVE MODE;
 --> statement-breakpoint
-SELECT add_billing_usage(event, 1) FROM "billingCreditUsageEvent" AS event;
+INSERT INTO "billingPeriodUsage" (
+  "userId", "providerSubscriptionId", "billingPeriodStart", "organizationId", "category", "kind",
+  "beyondPlanMicroCents", "chargeableCostMicroCents", "costMicroCents"
+)
+SELECT
+  "userId", "providerSubscriptionId", "billingPeriodStart", "sourceOrganizationId", category,
+  coalesce(metadata->>'usageKind', metadata->>'direction', ''),
+  sum("billableCostMicroCents" + coalesce("topUpCostMicroCents", 0)), sum("chargeableCostMicroCents"), sum("costMicroCents")
+FROM "billingCreditUsageEvent" WHERE scope = 'account' GROUP BY 1, 2, 3, 4, 5, 6;
 --> statement-breakpoint
-INSERT INTO "billingCreditBalance" AS balance ("userId", "microCents")
-SELECT purchase."userId", sum(get_top_up_micro_cents(purchase)) FROM "billingTopUp" AS purchase GROUP BY purchase."userId"
-ON CONFLICT ("userId") DO UPDATE SET "microCents" = balance."microCents" + excluded."microCents";
+INSERT INTO "billingCreditBalance" ("userId", "microCents")
+SELECT "userId", sum(change) FROM (
+  SELECT purchase."userId", get_top_up_micro_cents(purchase) AS change FROM "billingTopUp" AS purchase
+  UNION ALL
+  SELECT "userId", -"topUpCostMicroCents" FROM "billingCreditUsageEvent" WHERE "userId" IS NOT NULL AND "topUpCostMicroCents" > 0
+) AS changes GROUP BY "userId";
 --> statement-breakpoint
 CREATE TRIGGER billing_usage_totals AFTER INSERT OR DELETE OR UPDATE OF
   "billableCostMicroCents", "billingPeriodStart", "category", "chargeableCostMicroCents", "costMicroCents",
