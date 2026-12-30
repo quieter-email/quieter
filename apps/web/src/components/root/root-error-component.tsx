@@ -17,7 +17,7 @@ export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
   useEffect(() => {
     // react-doctor-disable-next-line react-doctor/no-event-handler
     if (!import.meta.env.DEV && error !== null) {
-      Sentry.captureException(error);
+      Sentry.captureException(error, { tags: { boundary: "router" } });
     }
   }, [error]);
 

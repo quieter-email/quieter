@@ -1,6 +1,11 @@
 import { PublicCatalog } from "@quieter/app/features/design-system/components/public-catalog";
 import { UiShowcase } from "@quieter/app/features/design-system/components/ui-showcase";
 import { resolveCatalogAnchor } from "@quieter/app/features/design-system/domain/showcase-catalog";
+import {
+  initBrowserReporting,
+  reactErrorHandlers,
+} from "@quieter/app/lib/browser-error-reporting";
+import { createReportedQueryCaches } from "@quieter/app/lib/query-errors";
 import { ColorModeProvider } from "@quieter/ui/color-mode";
 import { FocusIndicators } from "@quieter/ui/focus-indicators";
 import { Toaster } from "@quieter/ui/toaster";
@@ -51,13 +56,14 @@ const router = createRouter({
   defaultHashScrollIntoView: false,
   routeTree: rootRoute.addChildren([showcaseRoute, catalogRoute]),
 });
-const queryClient = new QueryClient();
+const queryClient = new QueryClient(createReportedQueryCaches());
+initBrowserReporting({ runtime: "ui" });
 const root = document.querySelector("#root");
 if (root === null) {
   throw new Error("Missing catalog root element.");
 }
 
-createRoot(root).render(
+createRoot(root, reactErrorHandlers).render(
   <ColorModeProvider initialColorMode="system">
     <FocusIndicators />
     <MotionConfig reducedMotion="user">
