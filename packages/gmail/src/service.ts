@@ -336,6 +336,7 @@ export class GmailApiError extends Error implements GmailServiceError {
 }
 
 export type GmailMessageIdPage = {
+  resultSizeEstimate?: number;
   messageIds: string[];
   nextPageToken?: string;
 };
@@ -1271,6 +1272,7 @@ export const listGmailMessageIds = async (
   return {
     messageIds: response.messages.map((message) => message.id),
     nextPageToken: response.nextPageToken,
+    resultSizeEstimate: response.resultSizeEstimate,
   };
 };
 

@@ -15,6 +15,7 @@ import {
   searchSemanticHistory,
 } from "../semantic-search";
 import { mailboxIdSchema, protectedProcedure } from "./base";
+import { olderMailProcedures } from "./older-mail";
 
 const readPreparation = async (input: {
   mailboxId: string;
@@ -65,6 +66,7 @@ const readPreparation = async (input: {
 const searchPayerSchema = z.enum(["account", "team", "unlimited"]);
 
 export const searchRouter = {
+  ...olderMailProcedures,
   history: protectedProcedure
     .input(
       z.object({
@@ -101,6 +103,9 @@ export const searchRouter = {
           set: {
             leaseExpiresAt: null,
             leaseToken: null,
+            mailImportPageToken: null,
+            mailImportPendingIds: [],
+            mailImportRequestedAt: null,
             preparationPayer: null,
           },
           target: [

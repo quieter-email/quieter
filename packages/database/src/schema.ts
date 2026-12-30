@@ -26,6 +26,7 @@ import type {
   ReminderTarget,
 } from "@quieter/mail/reminders";
 import type { ScheduledSendStatus } from "@quieter/mail/scheduled-send";
+import type { OlderMailRange } from "@quieter/mail/search";
 import type { MailboxChange } from "@quieter/mail/updates";
 import { sql } from "drizzle-orm";
 import {
@@ -1915,6 +1916,7 @@ export const gmailAutoLabelEvent = pgTable(
     id: text("id").primaryKey(),
     labelIds: jsonb("labelIds").$type<string[]>(),
     lastError: text("lastError"),
+    mailHistoryRunId: text("mailHistoryRunId"),
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),
@@ -4027,6 +4029,31 @@ export const mailDomainCleanup = pgTable("mailDomainCleanup", {
   removedOwner: boolean("removedOwner").notNull(),
 });
 
+export type AccountDeadlineKind =
+  | "autoTopUp"
+  | "autoTopUpNotice"
+  | "incomingMail"
+  | "incomingMailNotice"
+  | "topUpCheck";
+
+/**
+ * When something about an account has to be looked at again. Written in the
+ * transaction that creates the reason, and claimed once it is due.
+ */
+export const accountDeadline = pgTable(
+  "accountDeadline",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    dueAt: timestamp("dueAt").notNull(),
+    kind: text("kind").$type<AccountDeadlineKind>().notNull(),
+    subjectId: text("subjectId").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.kind, table.subjectId] }),
+    index("account_deadline_due_at_idx").on(table.dueAt),
+  ]
+);
+
 export type InboundMailPauseReason = "plan" | "storage" | "usage";
 
 /** Why a team's incoming mail is about to stop, or has stopped. */
@@ -4158,6 +4185,8 @@ export const billingAccountSettings = pgTable(
     checkoutUrl: text("checkoutUrl"),
     deletionCleanupStartedAt: timestamp("deletionCleanupStartedAt"),
     deletionRequestedAt: timestamp("deletionRequestedAt"),
+    /** What incoming mail may use of the balance each period. Nothing when null. */
+    incomingMailLimitCents: integer("incomingMailLimitCents"),
     monthlyOverageLimitMicroCents: bigint("monthlyOverageLimitMicroCents", {
       mode: "number",
     }),
@@ -4191,7 +4220,7 @@ export const billingTopUp = pgTable(
     checkoutId: text("checkoutId"),
     createdAt: timestamp("createdAt").notNull(),
     disputedAt: timestamp("disputedAt"),
-    /** Set while the customer still has to be told that the charge was refused. */
+    /** No longer written. `accountDeadline` holds these notices. */
     failureNoticeDueAt: timestamp("failureNoticeDueAt"),
     id: text("id").primaryKey(),
     kind: text("kind").$type<BillingTopUpKind>().notNull(),
@@ -4369,14 +4398,19 @@ export const billingCreditBalance = pgTable("billingCreditBalance", {
 export const aiCreditReservation = pgTable(
   "aiCreditReservation",
   {
-    account:
-      jsonb("account").$type<NonNullable<MailSendSnapshot["billingAccount"]>>(),
+    account: jsonb("account").$type<
+      NonNullable<MailSendSnapshot["billingAccount"]> & {
+        mailHistoryChunks?: string[];
+      }
+    >(),
     actualCostMicroCents: bigint("actualCostMicroCents", { mode: "number" }),
     billingUserId: text("billingUserId"),
     createdAt: timestamp("createdAt").notNull(),
     groupId: text("groupId").notNull(),
     id: text("id").primaryKey(),
     lastReconciledAt: timestamp("lastReconciledAt"),
+    mailHistoryRunId: text("mailHistoryRunId"),
+    mailboxId: text("mailboxId"),
     organizationId: text("organizationId")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
@@ -4391,6 +4425,9 @@ export const aiCreditReservation = pgTable(
     usageKind: text("usageKind").notNull(),
   },
   (table) => [
+    index("ai_credit_history_usage_idx")
+      .on(table.organizationId, table.createdAt)
+      .where(sql`${table.mailHistoryRunId} is not null`),
     index("ai_credit_reservation_group_idx").on(table.groupId),
     index("ai_credit_reservation_billing_user_idx").on(
       table.billingUserId,
@@ -5376,6 +5413,66 @@ export const semanticSearchLease = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.mailboxId] })]
 );
 
+export type MailHistoryFeature = "search" | "importance" | "autoLabel";
+
+export type MailHistoryCursor =
+  | { provider: "managed"; sentAt: string; id: string }
+  | { provider: "gmail"; beforeSeconds: number; seen: string[] };
+
+export const mailHistoryRun = pgTable(
+  "mailHistoryRun",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    billingUserId: text("billingUserId"),
+    count: integer("count").notNull(),
+    cutoff: timestamp("cutoff").notNull(),
+    days: integer("days").$type<7 | 30 | 90>().notNull(),
+    features: jsonb("features").$type<MailHistoryFeature[]>().notNull(),
+    id: text("id").primaryKey(),
+    items: jsonb("items")
+      .$type<{ id: string; features: MailHistoryFeature[] }[]>()
+      .notNull(),
+    leaseExpiresAt: timestamp("leaseExpiresAt"),
+    leaseToken: text("leaseToken"),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    maxMicroCents: bigint("maxMicroCents", { mode: "number" }).notNull(),
+    maxTopUpMicroCents: bigint("maxTopUpMicroCents", { mode: "number" }),
+    organizationId: text("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    page: jsonb("page").$type<{
+      range: OlderMailRange;
+      estimatedHigh?: number;
+      next: MailHistoryCursor | null;
+      scanned: number;
+      completed: number;
+      pending: number;
+    }>(),
+    periodStart: timestamp("periodStart"),
+    processed: integer("processed").notNull().default(0),
+    startedAt: timestamp("startedAt").notNull(),
+    state: text("state")
+      .$type<"running" | "paused" | "limit" | "done" | "stopped" | "failed">()
+      .notNull(),
+    truncated: boolean("truncated").notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    index("mail_history_mailbox_idx").on(table.mailboxId, table.startedAt),
+    uniqueIndex("mail_history_active_idx")
+      .on(table.mailboxId)
+      .where(sql`${table.state} not in ('done','stopped')`),
+    check(
+      "mail_history_limits_check",
+      sql`${table.days} in (7,30,90) and ${table.maxMicroCents} > 0 and ${table.count} between 1 and 10000 and ${table.processed} between 0 and ${table.count}`
+    ),
+  ]
+);
+
 export const semanticIndexRequest = pgTable(
   "semanticIndexRequest",
   {
@@ -5396,6 +5493,7 @@ export const semanticIndexRequest = pgTable(
       .default([]),
     mailImportRequestedAt: timestamp("mailImportRequestedAt"),
     mailImportedAt: timestamp("mailImportedAt"),
+    mailLiveSince: timestamp("mailLiveSince"),
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),

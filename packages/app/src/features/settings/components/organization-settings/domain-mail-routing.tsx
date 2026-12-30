@@ -492,9 +492,9 @@ export const DomainCatchAllSection = ({
               {dialog?.action === "disable" ? null : (
                 <>
                   <Text tone="muted">
-                    Each incoming message adds to metered usage. Incoming
-                    delivery continues if sending access ends, and team admins
-                    can disable whole-domain delivery at any time.
+                    Every message counts toward the allowance for incoming mail.
+                    Incoming delivery continues if sending access ends, and team
+                    admins can disable whole-domain delivery at any time.
                   </Text>
                   <Button
                     nativeButton={false}

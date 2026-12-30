@@ -26,7 +26,7 @@ import { LinkButton } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import type { ReactNode } from "react";
 
-import { MailboxSearchSettings } from "./mailbox-search-settings";
+import { MailboxIntelligenceSection } from "./mailbox-intelligence-section";
 import { MailboxWebhookSettings } from "./mailbox-webhook-settings";
 
 type Mailbox =
@@ -113,6 +113,7 @@ export const MailboxDetailSettingsContent = ({
           emailAddress={mailbox.emailAddress}
           hasAutomationAccess={hasAutomationAccess}
           mailboxId={mailbox.id}
+          shared={mailbox.hasOtherAccess}
           onDisconnect={() => {
             disconnectMailboxMutation.mutate(
               { mailboxId: mailbox.id },
@@ -146,6 +147,17 @@ export const MailboxDetailSettingsContent = ({
 
       {managedSettings}
 
+      {mailFeatures.assistant &&
+        isManagedNonManager &&
+        mailbox.connectionStatus === "connected" && (
+          <MailboxIntelligenceSection
+            connected
+            hasAutomationAccess={hasAutomationAccess}
+            mailboxId={mailbox.id}
+            shared={mailbox.hasOtherAccess}
+          />
+        )}
+
       {mailFeatures.managed &&
         !isSandboxMailboxId(mailbox.id) &&
         (isGmail || isManagedManager) && (
@@ -162,15 +174,6 @@ export const MailboxDetailSettingsContent = ({
           mailboxId={mailbox.id}
         />
       )}
-
-      {mailFeatures.assistant &&
-        !isApi &&
-        mailbox.connectionStatus === "connected" && (
-          <MailboxSearchSettings
-            mailboxId={mailbox.id}
-            shared={mailbox.hasOtherAccess}
-          />
-        )}
 
       {isManagedManager && (
         <MailboxRemovalSettings

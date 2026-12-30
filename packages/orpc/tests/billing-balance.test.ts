@@ -4,8 +4,17 @@ import {
   settleAiCreditUsage,
 } from "@quieter/billing/ai-reservation";
 import { getBillingBudget } from "@quieter/billing/budget";
-import { getBillingCreditUsage } from "@quieter/billing/credits";
 import {
+  getBillingCreditUsage,
+  recordBillingCreditUsage,
+} from "@quieter/billing/credits";
+import {
+  getIncomingMailBudget,
+  updateIncomingMailLimit,
+} from "@quieter/billing/incoming-mail";
+import { updateOrganizationMailUsageSettings } from "@quieter/billing/organization-mail-usage";
+import {
+  accountDeadline,
   aiCreditReservation,
   billingAccountSettings,
   billingCreditUsageEvent,
@@ -46,6 +55,7 @@ vi.mock("@quieter/database/client", () => ({
 }));
 
 const tables = [
+  accountDeadline,
   aiCreditReservation,
   billingAccountSettings,
   billingCreditUsageEvent,
@@ -102,10 +112,40 @@ const buy = async (dollars: number) => {
     INSERT INTO "billingTopUp" ("id", "userId", "kind", "status", "amountCents", "reversedCents", "createdAt")
     VALUES (${crypto.randomUUID()}, 'payer', 'manual', 'paid', ${dollars * 100}, 0, now())`;
 };
+/** Pro includes $20 of incoming mail at customer prices. */
+const receive = async (organizationId: string, dollars: number) => {
+  await recordBillingCreditUsage({
+    account: accountOf(organizationId),
+    category: "mail",
+    costMicroCents: dollars * DOLLAR,
+    dedupeKey: crypto.randomUUID(),
+    metadata: { direction: "inbound" },
+  });
+};
 const limitTeam = async (organizationId: string, dollars: number) => {
   await database.client`
     INSERT INTO "organizationMailUsageSettings" ("organizationId", "overageEnabled", "monthlyOverageLimitMicroCents")
     VALUES (${organizationId}, true, ${dollars * DOLLAR})`;
+};
+const changeTeamLimit = async (
+  actorUserId: string,
+  spending: { dollars?: number | null; enabled?: boolean }
+) => {
+  const [current] = await database.client<{ at: Date }[]>`
+    SELECT "updatedAt" AS at FROM "organizationMailUsageSettings" WHERE "organizationId" = 'one'`;
+  await updateOrganizationMailUsageSettings({
+    actorUserId,
+    organizationId: "one",
+    spending: {
+      expectedRevision:
+        current === undefined ? null : new Date(current.at).toISOString(),
+      monthlyOverageLimitMicroCents:
+        typeof spending.dollars === "number"
+          ? spending.dollars * DOLLAR
+          : spending.dollars,
+      overageEnabled: spending.enabled,
+    },
+  });
 };
 type Totals = { charged: number; cost: number; topUp: number };
 /** What the ledger itself says, which the totals must always match. */
@@ -265,6 +305,68 @@ describe.skipIf(!canRunTestPostgres())("the balance of a payer", () => {
     await settle("one", reservation, 2);
     await settle("one", reservation, 2);
     await expect(readTotals()).resolves.toMatchObject({ cost: 3 * DOLLAR });
+  });
+
+  test("incoming mail uses its own allowance and never the credits", async () => {
+    await buy(10);
+    await receive("one", 15);
+    await receive("two", 40);
+    await expect(readLedger()).resolves.toMatchObject({
+      charged: 0,
+      cost: 55 * DOLLAR,
+    });
+    await expect(readCredits()).resolves.toBe(10);
+    await expect(
+      getBillingBudget(accountOf("one"), database.database)
+    ).resolves.toMatchObject({
+      authorizedCostMicroCents: (PLAN_DOLLARS + 10) * DOLLAR,
+    });
+  });
+
+  test("incoming mail uses credits only up to the payer's limit", async () => {
+    await buy(10);
+    await updateIncomingMailLimit({ limitCents: 2500, userId: "payer" });
+    await receive("one", 18);
+    await receive("two", 5);
+    // $20 are included, so $3 come from the plan balance.
+    await expect(readLedger()).resolves.toMatchObject({ charged: 3 * DOLLAR });
+    await Promise.all(
+      Array.from({ length: 10 }, async () => {
+        await receive("one", 5);
+      })
+    );
+    await expect(readLedger()).resolves.toMatchObject({ charged: 25 * DOLLAR });
+    await expect(readCredits()).resolves.toBe(5);
+    await expect(
+      getIncomingMailBudget(accountOf("one"), database.database)
+    ).resolves.toMatchObject({
+      allowanceRemainingMicroCents: 0,
+      limitRemainingMicroCents: 0,
+    });
+  });
+
+  test("a higher limit does not charge for mail that already arrived", async () => {
+    await receive("one", 50);
+    await updateIncomingMailLimit({ limitCents: 1000, userId: "payer" });
+    await receive("one", 4);
+    await expect(readLedger()).resolves.toMatchObject({ charged: 4 * DOLLAR });
+  });
+
+  test("only the payer can let a team use more added credits", async () => {
+    const refused = { code: "FORBIDDEN" };
+    await changeTeamLimit("admin", { dollars: 20 });
+    await expect(
+      changeTeamLimit("admin", { dollars: 21 })
+    ).rejects.toMatchObject(refused);
+    await expect(
+      changeTeamLimit("admin", { dollars: null })
+    ).rejects.toMatchObject(refused);
+    await changeTeamLimit("admin", { enabled: false });
+    await expect(
+      changeTeamLimit("admin", { enabled: true })
+    ).rejects.toMatchObject(refused);
+    await changeTeamLimit("payer", { dollars: null, enabled: true });
+    await changeTeamLimit("admin", { dollars: 5 });
   });
 
   test("refunds, disputes and corrections change the totals", async () => {

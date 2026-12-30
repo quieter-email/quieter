@@ -18,6 +18,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   not,
   notExists,
@@ -28,7 +29,11 @@ import {
   getAiUsageCostMicroCents,
   PREVIOUS_AI_COST_RECOVERY_BASIS_POINTS,
 } from "./ai-pricing.ts";
-import { BILLING_USAGE_KINDS, billingCreditUsageKind } from "./credits.ts";
+import {
+  BILLING_USAGE_KINDS,
+  billingCreditUsageKind,
+  customerUsageTotal,
+} from "./credits.ts";
 import type { BillingUsageKind, getBillingCreditUsage } from "./credits.ts";
 import { isPersonalGmailUsage } from "./personal-gmail.ts";
 
@@ -86,10 +91,7 @@ export const getRecordedUsageOverview = async (
           sql`coalesce(sum(${billingCreditUsageEvent.billableCostMicroCents} + coalesce(${billingCreditUsageEvent.topUpCostMicroCents}, 0)), 0)`.mapWith(
             Number
           ),
-        costMicroCents:
-          sql`coalesce(sum(${billingCreditUsageEvent.costMicroCents}), 0)`.mapWith(
-            Number
-          ),
+        costMicroCents: customerUsageTotal,
         kind: billingCreditUsageKind.as("usage_kind"),
         organizationId: sourceOrganizationId,
       })
@@ -152,6 +154,8 @@ export const getRecordedUsageOverview = async (
           inArray(aiCreditReservation.organizationId, organizationIds),
           eq(aiCreditReservation.status, "settled"),
           not(isPersonalGmailUsage),
+          isNull(aiCreditReservation.mailHistoryRunId),
+          sql`not starts_with(${aiCreditReservation.id}, 'mail-starter:')`,
           isNotNull(aiCreditReservation.actualCostMicroCents),
           "billingOwnerUserId" in target
             ? sql`(${aiCreditReservation.billingUserId} is null or ${aiCreditReservation.billingUserId} = ${target.billingOwnerUserId})`

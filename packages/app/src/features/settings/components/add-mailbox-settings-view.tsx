@@ -386,8 +386,8 @@ const AddMailboxTeamForm = ({
                     <FieldDescription>
                       Mail to any address at the domain lands here unless
                       another mailbox uses that address. You choose the sending
-                      address when you write. Each incoming message adds to
-                      metered usage.
+                      address when you write. It all counts toward the allowance
+                      for incoming mail.
                     </FieldDescription>
                   ) : null}
                 </Field>
@@ -527,7 +527,8 @@ const AddMailboxTeamForm = ({
                     </Checkbox>
                     <span className="text-body-sm text-fg">
                       Also receive mail for every other address at{" "}
-                      {selectedDomain}. Incoming mail adds to metered usage.
+                      {selectedDomain}. It all counts toward the allowance for
+                      incoming mail.
                     </span>
                   </label>
                 )}

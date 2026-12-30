@@ -4,6 +4,7 @@ import {
 } from "@quieter/billing/lifecycle";
 import type { syncBillingSubscription } from "@quieter/billing/subscription-sync";
 import {
+  accountDeadline,
   agentCredential,
   agentInbox,
   aiCreditReservation,
@@ -104,6 +105,7 @@ vi.mock("../../billing/src/polar.ts", () => ({
 }));
 
 const tables = [
+  accountDeadline,
   agentCredential,
   agentInbox,
   aiCreditReservation,

@@ -42,6 +42,11 @@ const nextRequestedAt = sql`date_trunc('milliseconds', greatest(excluded."reques
 
 export const effectiveMailBackfillStart = sql`coalesce(${semanticIndexRequest.mailBackfillStartedAt}, date_trunc('milliseconds', least(${semanticIndexRequest.requestedAt}, ${semanticIndexRequest.mailImportRequestedAt})))`;
 
+export const initialMailRegistration = eq(
+  semanticIndexRequest.mailLiveSince,
+  semanticIndexRequest.mailBackfillStartedAt
+);
+
 export const reserveMailBackfillMessages = async (
   input: Omit<SemanticIndexScope, "kind"> & {
     messageIds: readonly string[];
@@ -56,6 +61,7 @@ export const reserveMailBackfillMessages = async (
       eq(semanticIndexRequest.kind, "mail"),
       eq(semanticIndexRequest.mailboxId, input.mailboxId),
       eq(semanticIndexRequest.userId, input.userId),
+      initialMailRegistration,
       operation.kind === "index"
         ? and(
             sql`${effectiveMailBackfillStart} = ${operation.startedAt.toISOString()}::timestamp`,
@@ -238,6 +244,7 @@ export const requestSearchPreparation = async (
     kind: input.kind,
     mailBackfillStartedAt: input.kind === "mail" ? now : null,
     mailImportRequestedAt: input.importRecent ? now : null,
+    mailLiveSince: input.kind === "mail" ? now : null,
     mailboxId: input.mailboxId,
     preparationPayer: payer,
     requestedAt: now,
@@ -259,9 +266,12 @@ export const requestSearchPreparation = async (
         lastError: null,
         mailBackfillStartedAt:
           input.kind === "mail" ? effectiveMailBackfillStart : undefined,
-        mailImportRequestedAt: input.importRecent
-          ? sql`coalesce(${semanticIndexRequest.mailImportRequestedAt}, ${now.toISOString()}::timestamp)`
-          : undefined,
+        mailLiveSince:
+          input.kind === "mail"
+            ? sql`case when ${semanticIndexRequest.preparationPayer} is null
+                then excluded."mailLiveSince"
+                else coalesce(${semanticIndexRequest.mailLiveSince}, excluded."mailLiveSince") end`
+            : undefined,
         preparationPayer: payer,
         requestedAt: nextRequestedAt,
       },

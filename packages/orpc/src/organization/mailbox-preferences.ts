@@ -9,7 +9,7 @@ import {
   assertUserCanManageOrganizationSettings,
   assertUserOrganizationMember,
 } from "../mail-domain/service";
-import { enqueueImportanceBackfill } from "../mailbox/importance-preference";
+import { resumePendingImportance } from "../mailbox/importance-preference";
 import type { MailboxPreferenceKey } from "../mailbox/preference-values";
 import { organizationMailboxPreferenceDefaults } from "../mailbox/preference-values";
 
@@ -60,7 +60,7 @@ export const setOrganizationMailboxPreference = async (input: {
       });
 
     if (input.key === "importantMailEnabled" && input.enabled) {
-      await enqueueImportanceBackfill(tx, {
+      await resumePendingImportance(tx, {
         organizationId: input.organizationId,
       });
     }

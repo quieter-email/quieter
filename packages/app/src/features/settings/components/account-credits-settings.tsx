@@ -43,7 +43,7 @@ const wholeMoneyFormatter = new Intl.NumberFormat("en-US", {
 });
 const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
-const AmountRow = ({ children }: { children: ReactNode }) => (
+export const AmountRow = ({ children }: { children: ReactNode }) => (
   <SettingsInsetRow className="flex-col items-start justify-between sm:flex-row sm:items-center">
     {children}
   </SettingsInsetRow>
@@ -80,7 +80,7 @@ const AmountOptions = ({
   </Fieldset>
 );
 
-const DollarField = ({
+export const DollarField = ({
   label,
   maximum,
   minimum,
@@ -207,6 +207,7 @@ const AutoTopUp = ({
     },
   });
   const isLimitTooLow = limit !== null && limit * 100 < amountCents;
+  const isAmountTooLow = threshold !== null && threshold * 100 > amountCents;
   const hasChanges =
     enabled !== saved.enabled ||
     (enabled &&
@@ -250,7 +251,13 @@ const AutoTopUp = ({
                 />
               </AmountRow>
               <AmountRow>
-                <SettingsRowText title="Add this much" />
+                <SettingsRowText title="Add this much">
+                  {isAmountTooLow && (
+                    <span className="text-destructive" role="alert">
+                      Add at least as much as the amount above.
+                    </span>
+                  )}
+                </SettingsRowText>
                 <AmountOptions
                   label="Amount to add automatically"
                   maximumCents={topUps.monthlyLimitCents}
@@ -285,7 +292,10 @@ const AutoTopUp = ({
                   disabled={
                     !hasChanges ||
                     (enabled &&
-                      (threshold === null || limit === null || isLimitTooLow))
+                      (threshold === null ||
+                        limit === null ||
+                        isAmountTooLow ||
+                        isLimitTooLow))
                   }
                   onClick={() => {
                     mutation.mutate({

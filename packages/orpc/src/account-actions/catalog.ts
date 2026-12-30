@@ -109,6 +109,7 @@ export const orpcActions = {
     syncCheckout: ["write", "Refresh the status of a completed checkout."],
     takeOverBilling: "internal",
     updateAutoTopUp: "internal",
+    updateIncomingMailLimit: "internal",
   },
   calendar: {
     accounts: ["read", "List connected calendar accounts."],
@@ -618,10 +619,15 @@ export const orpcActions = {
     reschedule: ["write", "Change the time of an already scheduled message."],
   },
   search: {
+    changeOlderMail: "internal",
     history: ["read", "Search available mail history across a mailbox."],
+    olderMail: "internal",
+    olderMailFunding: "internal",
     pause: ["write", "Pause mail history indexing."],
     payer: "internal",
     prepare: ["write", "Prepare a mailbox for history search."],
+    previewOlderMail: "internal",
+    startOlderMail: "internal",
     status: ["read", "Check readiness for mail history search."],
   },
   session: { operationsAccess: "internal", user: "internal" },

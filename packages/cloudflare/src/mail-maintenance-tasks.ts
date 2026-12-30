@@ -1,7 +1,5 @@
-import { sendAutoTopUpFailedEmail } from "@quieter/auth/email";
 import { reconcileAiCreditReservations } from "@quieter/billing/ai-reservation";
 import { syncUnreportedBillingCreditUsage } from "@quieter/billing/credits";
-import { reconcileTopUps, runAutoTopUps } from "@quieter/billing/top-ups";
 import { db } from "@quieter/database/client";
 import {
   agentWebhookDelivery,
@@ -13,6 +11,7 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { mailMaintenanceScopeKeySchema } from "@quieter/mail/dispatch";
 import { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
+import { runDueAccountDeadlines } from "@quieter/orpc/account-deadlines";
 import {
   deliverAgentWebhooks,
   removeExpiredAgentWebhooks,
@@ -32,8 +31,8 @@ import {
 } from "@quieter/orpc/mail-agent";
 import { runBulkMailJobPage } from "@quieter/orpc/mail-bulk-jobs";
 import { cleanupMailCommandReceipts } from "@quieter/orpc/mail-command-retention";
+import { processOlderMail } from "@quieter/orpc/mail-history-worker";
 import {
-  backfillMissingMailImportanceWork,
   processPendingMailImportance,
   readNextMailImportanceWake,
   reportPendingMailImportanceUsage,
@@ -80,6 +79,7 @@ import { retryDurableObject } from "./retry-durable-object";
 const globalTasks = [
   "send-recovery",
   "billing-recovery",
+  "account-deadlines",
   "raw-object-cleanup",
   "rate-limit-retention",
   "imap-session-retention",
@@ -103,7 +103,6 @@ const globalTasks = [
   "gmail-body-backfill",
   "bootstrap-scheduled-sends",
   "bootstrap-reminders",
-  "bootstrap-importance",
   "bootstrap-memory",
   "bootstrap-managed-search",
 ] as const;
@@ -119,11 +118,15 @@ export const mailMaintenanceDispatchSchema = z
       "reminder-clock",
       "memory-enroll",
       "importance-backfill",
+      "bootstrap-importance",
       "bulk-mail-jobs",
+      "older-mail",
     ]),
   })
   .refine(({ scopeKey, task }) =>
-    task === "bulk-mail-jobs" || task === "importance-backfill"
+    task === "older-mail" ||
+    task === "bulk-mail-jobs" ||
+    task === "importance-backfill"
       ? scopeKey !== "global"
       : task === "scheduled-send" ||
         task === "agent-webhooks" ||
@@ -174,17 +177,16 @@ export const runMailMaintenance = async (
     }
     const nextWakeAt = result.kind === "waiting" ? result.retryAt : null;
     if (nextWakeAt === null) {
-      return task === "bootstrap-memory" || task === "bootstrap-importance"
+      return task === "bootstrap-memory"
         ? { cursor: mailboxId, nextWakeAt: Date.now() }
         : { nextWakeAt };
     }
-    if (task === "bootstrap-memory" || task === "bootstrap-importance") {
+    if (task === "bootstrap-memory") {
       // A paused account must not hold up the remaining bootstrap page.
       await wakeMaintenance(env, {
         dueAt: nextWakeAt,
         scopeKey: mailboxId,
-        task:
-          task === "bootstrap-memory" ? "memory-enroll" : "importance-backfill",
+        task: "memory-enroll",
       });
       return { cursor: mailboxId, nextWakeAt: Date.now() };
     }
@@ -192,6 +194,20 @@ export const runMailMaintenance = async (
   };
   let commandReceiptWake: number | null = null;
   switch (task) {
+    case "older-mail": {
+      return await runMailbox(
+        scopeKey,
+        async () =>
+          await withProjectGmailQuota(
+            env,
+            {
+              mailboxId: scopeKey,
+              task,
+            },
+            async () => await processOlderMail(scopeKey)
+          )
+      );
+    }
     case "bulk-mail-jobs": {
       return await runBulkMailJobPage({
         mailboxId: scopeKey,
@@ -281,8 +297,10 @@ export const runMailMaintenance = async (
         ? { nextWakeAt: null }
         : { cursor: nextCursor, nextWakeAt: Date.now() + 1000 };
     }
-    case "bootstrap-memory":
     case "bootstrap-importance": {
+      return { nextWakeAt: null };
+    }
+    case "bootstrap-memory": {
       const [box] = await db
         .select({ id: mailbox.id })
         .from(mailbox)
@@ -293,17 +311,7 @@ export const runMailMaintenance = async (
         return { nextWakeAt: null };
       }
       return await runMailbox(box.id, async () => {
-        if (task === "bootstrap-memory") {
-          await seedMissingMailMemoryBootstrap({ mailboxId: box.id });
-        } else {
-          const created = await backfillMissingMailImportanceWork({
-            limit: 12,
-            mailboxId: box.id,
-          });
-          if (created > 0) {
-            return { nextWakeAt: Date.now() };
-          }
-        }
+        await seedMissingMailMemoryBootstrap({ mailboxId: box.id });
         return { cursor: box.id, nextWakeAt: Date.now() };
       });
     }
@@ -315,14 +323,20 @@ export const runMailMaintenance = async (
       const results = await Promise.allSettled([
         reconcileAiCreditReservations({ limit: 5 }),
         syncUnreportedBillingCreditUsage({ limit: 5 }),
-        runAutoTopUps({ notifyFailure: sendAutoTopUpFailedEmail }),
-        reconcileTopUps(),
       ]);
       const failed = results.find(({ status }) => status === "rejected");
       if (failed?.status === "rejected") {
         throw failed.reason;
       }
       return { nextWakeAt: Date.now() + 5 * 60_000 };
+    }
+    case "account-deadlines": {
+      if (local) {
+        return { nextWakeAt: null };
+      }
+      // One indexed read when nothing is due, however many accounts there are.
+      const hasMore = await runDueAccountDeadlines();
+      return { nextWakeAt: Date.now() + (hasMore ? 1000 : 60_000) };
     }
     case "send-recovery": {
       await recoverMailSends();
@@ -447,7 +461,6 @@ export const runMailMaintenance = async (
     }
     case "importance": {
       await processPendingMailImportance({
-        backfill: false,
         limit: 10,
         ...scope,
       });
