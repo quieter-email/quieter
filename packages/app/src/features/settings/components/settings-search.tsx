@@ -1,6 +1,6 @@
 "use client";
 
-import { mailFeatures } from "@quieter/app/env";
+import { mailFeatures, selfHosted } from "@quieter/app/env";
 import {
   canUpdateSettingsTeam,
   fullOrganizationQueryOptions,
@@ -87,6 +87,8 @@ export const SettingsSearch = ({
         if (entry.scope === "personal") {
           if (
             !supportsSettingsTab(entry.tab) ||
+            (selfHosted &&
+              entry.control === "cookie-and-analytics-preferences") ||
             (!mailFeatures.deferredDelivery && entry.control === "undo-send") ||
             (!mailFeatures.managed &&
               (entry.control === "workspace" ||

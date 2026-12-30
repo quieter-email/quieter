@@ -2,7 +2,7 @@
 
 import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { AuthLayout } from "@quieter/app/components/auth-layout";
-import { mailFeatures } from "@quieter/app/env";
+import { mailFeatures, appName } from "@quieter/app/env";
 import {
   isOnboardingIntentId,
   loadStoredOnboardingIntents,
@@ -67,7 +67,7 @@ const onboardingStepNumbers = { about: 1, actions: 3, setup: 2 } as const;
 const footerRevealIndexes = { about: 9, actions: 6, setup: 4 } as const;
 
 const onboardingStepTitles = {
-  about: "Welcome to quieter",
+  about: `Welcome to ${appName}`,
   actions: "Automate new mail",
   setup: "Set up your mail",
 } as const;
@@ -663,7 +663,7 @@ export const OnboardingScreen = () => {
       return <AuthLayout pending />;
     }
     return (
-      <AuthLayout title="Welcome to quieter">
+      <AuthLayout title={onboardingStepTitles.about}>
         <div className="mt-6 space-y-3 text-center">
           <p className="text-body-sm text-destructive" role="alert">
             Could not load your setup.

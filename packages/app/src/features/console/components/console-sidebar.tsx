@@ -28,7 +28,6 @@ import type { OrganizationSummary } from "@quieter/app/features/settings/compone
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { ConsoleView } from "@quieter/app/route-search";
-import { DOCS_ORIGIN } from "@quieter/env/public";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
@@ -58,6 +57,7 @@ import { useRef, useState } from "react";
 import { ProfileAvatar } from "../../../components/profile-avatar";
 import { useSidebarPreferences } from "../../navigation/domain/sidebar-preferences";
 import { consoleAccess } from "../domain/console-access";
+import { consoleDocsUrl } from "../domain/documentation";
 import { useWorkspacePreference } from "../domain/workspace-preference";
 import { ConsoleTestEmail } from "./console-setup";
 
@@ -387,7 +387,7 @@ export const ConsoleSidebar = ({
                               </SidebarNavItem>
                             );
                           })}
-                          {group.title === "Developers" && (
+                          {group.title === "Developers" && consoleDocsUrl && (
                             <SidebarNavItem
                               entry={{
                                 icon: BookOpen01Icon,
@@ -399,7 +399,7 @@ export const ConsoleSidebar = ({
                               render={
                                 <a
                                   aria-label="Documentation"
-                                  href={DOCS_ORIGIN}
+                                  href={consoleDocsUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                 />

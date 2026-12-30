@@ -7,7 +7,7 @@ import {
   Key02Icon,
   Logout03Icon,
 } from "@hugeicons/core-free-icons";
-import { mailFeatures } from "@quieter/app/env";
+import { mailFeatures, privacyUrl } from "@quieter/app/env";
 import { setDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { setManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
 import {
@@ -786,18 +786,20 @@ const DeleteAccountDialog = () => {
                 Deleting your account permanently removes its data. Billing and
                 paid services for the teams you fund stop when deletion begins.
               </Text>
-              <Text tone="muted">
-                To request a copy of your data before deleting your account, see
-                our{" "}
-                <PublicSiteLink
-                  className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-                  href="/privacy"
-                  target="_blank"
-                >
-                  Privacy Policy
-                </PublicSiteLink>
-                .
-              </Text>
+              {privacyUrl && (
+                <Text tone="muted">
+                  To request a copy of your data before deleting your account,
+                  see our{" "}
+                  <PublicSiteLink
+                    className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+                    href="/privacy"
+                    target="_blank"
+                  >
+                    Privacy Policy
+                  </PublicSiteLink>
+                  .
+                </Text>
+              )}
               {preflight.isFetching && (
                 <Text tone="muted">Checking whether deletion can proceed…</Text>
               )}
@@ -1042,7 +1044,7 @@ export const AccountSettingsPanel = ({
         )}
       </SettingsSection>
 
-      {sessionUser === undefined ? null : (
+      {sessionUser === undefined || !mailFeatures.mcp ? null : (
         <ConnectedAppsSettings userId={sessionUser.id} />
       )}
 

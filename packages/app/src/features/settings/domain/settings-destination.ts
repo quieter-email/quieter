@@ -78,7 +78,8 @@ export const supportsTeamSettingsView = (
   view: OrganizationSettingsView | undefined
 ) =>
   (mailFeatures.managed && view !== "billing" && view !== "agent-inboxes") ||
-  mailFeatures.billing ||
+  (view === "billing" && mailFeatures.billing) ||
+  (view === "agent-inboxes" && mailFeatures.assistant) ||
   view === undefined ||
   view === "overview" ||
   view === "members" ||

@@ -8,6 +8,12 @@ import {
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import { PublicSiteLink } from "@quieter/app/components/public-site-link";
+import {
+  selfHosted,
+  privacyUrl,
+  termsUrl,
+  supportEmail,
+} from "@quieter/app/env";
 import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import {
@@ -102,47 +108,71 @@ const SidebarHelpMenu = ({
               shortcutId="show-keyboard-shortcuts"
             />
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={onRequestClose}
-            render={<PublicSiteLink href="/privacy" />}
-            variant="subtle-link"
-          >
-            Privacy
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={onRequestClose}
-            render={<PublicSiteLink href="/cookies" />}
-            variant="subtle-link"
-          >
-            Cookies
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={onRequestClose}
-            render={<PublicSiteLink href="/terms" />}
-            variant="subtle-link"
-          >
-            Terms
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={onRequestClose}
-            render={<PublicSiteLink href="/imprint" />}
-            variant="subtle-link"
-          >
-            Imprint
-          </DropdownMenuItem>
-          {appRuntime.platform === "desktop" ? null : (
-            <BrowserPrivacyPreferencesItem onRequestClose={onRequestClose} />
+          {(privacyUrl || termsUrl || supportEmail) && (
+            <DropdownMenuSeparator />
           )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            variant="subtle-link"
-            render={
-              <a href="https://logo.dev" rel="noreferrer" target="_blank">
-                Logos by logo.dev
-              </a>
-            }
-          />
+          {selfHosted && supportEmail && (
+            <DropdownMenuItem
+              onSelect={onRequestClose}
+              render={<PublicSiteLink href="/contact" />}
+              variant="subtle-link"
+            >
+              Contact support
+            </DropdownMenuItem>
+          )}
+          {privacyUrl && (
+            <DropdownMenuItem
+              onSelect={onRequestClose}
+              render={<PublicSiteLink href="/privacy" />}
+              variant="subtle-link"
+            >
+              Privacy
+            </DropdownMenuItem>
+          )}
+          {!selfHosted && (
+            <DropdownMenuItem
+              onSelect={onRequestClose}
+              render={<PublicSiteLink href="/cookies" />}
+              variant="subtle-link"
+            >
+              Cookies
+            </DropdownMenuItem>
+          )}
+          {termsUrl && (
+            <DropdownMenuItem
+              onSelect={onRequestClose}
+              render={<PublicSiteLink href="/terms" />}
+              variant="subtle-link"
+            >
+              Terms
+            </DropdownMenuItem>
+          )}
+          {!selfHosted && (
+            <>
+              {" "}
+              <DropdownMenuItem
+                onSelect={onRequestClose}
+                render={<PublicSiteLink href="/imprint" />}
+                variant="subtle-link"
+              >
+                Imprint
+              </DropdownMenuItem>
+              {appRuntime.platform === "desktop" ? null : (
+                <BrowserPrivacyPreferencesItem
+                  onRequestClose={onRequestClose}
+                />
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="subtle-link"
+                render={
+                  <a href="https://logo.dev" rel="noreferrer" target="_blank">
+                    Logos by logo.dev
+                  </a>
+                }
+              />
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </SidebarContextMenu>

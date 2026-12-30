@@ -208,11 +208,13 @@ const memberRole = organizationAccessControl.newRole({
 });
 
 const baseURL = serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000";
+const desktopEnabled =
+  serverEnv.QUIETER_SELF_HOSTED !== true ||
+  (serverEnv.QUIETER_SELF_HOST_BUSINESS === true &&
+    serverEnv.QUIETER_SELF_HOST_DESKTOP === true);
 const trustedOrigins = [
   baseURL,
-  ...(serverEnv.QUIETER_SELF_HOSTED === true
-    ? []
-    : [`${DESKTOP_AUTH_PROTOCOL_SCHEME}:/`]),
+  ...(desktopEnabled ? [`${DESKTOP_AUTH_PROTOCOL_SCHEME}:/`] : []),
   ...(serverEnv.BETTER_AUTH_TRUSTED_ORIGINS?.split(",")
     .map((origin) => origin.trim())
     .filter(Boolean) ?? []),
@@ -275,7 +277,7 @@ export const auth = lazyAuth(
               if (existingGoogleAccount !== undefined) {
                 throw new APIError("CONFLICT", {
                   code: "GOOGLE_ACCOUNT_MISMATCH",
-                  message: "Use the Google account already linked to quieter.",
+                  message: `Use the Google account already linked to ${appName}.`,
                 });
               }
             },
@@ -457,7 +459,7 @@ export const auth = lazyAuth(
             !(await findExpectedSessionToken(ctx, expectedSessionId))
           ) {
             throw new APIError("UNAUTHORIZED", {
-              message: "Sign in again before opening quieter desktop.",
+              message: `Sign in again before opening ${appName} desktop.`,
             });
           }
           if (ctx.path === "/sign-in/magic-link") {
@@ -596,10 +598,14 @@ export const auth = lazyAuth(
               },
             },
       plugins: [
-        electron({
-          clientID: DESKTOP_AUTH_CLIENT_ID,
-          codeExpiresIn: DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
-        }),
+        ...(desktopEnabled
+          ? [
+              electron({
+                clientID: DESKTOP_AUTH_CLIENT_ID,
+                codeExpiresIn: DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
+              }),
+            ]
+          : []),
         passkey(),
         sessionRetirement,
         organization({
