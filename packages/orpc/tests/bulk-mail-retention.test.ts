@@ -13,7 +13,10 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { runBulkMailJobPage } from "../src/mail/bulk-job-worker";
+import {
+  listDueBulkMailboxes,
+  runBulkMailJobPage,
+} from "../src/mail/bulk-job-worker";
 import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
@@ -61,6 +64,7 @@ describe.skipIf(!canRunTestPostgres())("bulk mail retention", () => {
       await database.client`
         INSERT INTO "bulkMailBatch" ("jobId", "sequence", "targets") VALUES (${id}, 0, '{}')`;
     }
+    await expect(listDueBulkMailboxes()).resolves.toStrictEqual(["inbox"]);
     for (let run = 0; run < 5; run += 1) {
       // oxlint-disable-next-line no-await-in-loop -- Each run cleans up one job.
       await runBulkMailJobPage({
@@ -68,6 +72,7 @@ describe.skipIf(!canRunTestPostgres())("bulk mail retention", () => {
         runGmail: async (_context, execute) => await execute(),
       });
     }
+    await expect(listDueBulkMailboxes()).resolves.toStrictEqual([]);
     const kept = await database.client`
       SELECT "jobId" FROM "bulkMailBatch" ORDER BY "jobId"`;
     expect(kept).toMatchObject([

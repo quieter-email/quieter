@@ -28,7 +28,7 @@ import { assertRawMailSender } from "@quieter/mail/raw-message";
 import { getFollowUpReminderTitle } from "@quieter/mail/reminders";
 import type { SendMessageResult } from "@quieter/mail/send";
 import { isMailRegionAllowed } from "@quieter/mail/staging-recipients";
-import { and, asc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 
 import { captureManagedMessageMemory } from "./ai-memory-capture";
 import { resolveLocalMailTransport } from "./local-managed-mail";
@@ -337,6 +337,9 @@ const RELEASED_RAW_OBJECT = {
   rawObjectKey: null,
   rawObjectProvider: null,
 };
+/** Fences an update against another attempt that stored the message again. */
+const hasRawObject = (send: Pick<MailSend, "rawObjectKey">) =>
+  sql`${organizationMailSendIdempotency.rawObjectKey} is not distinct from ${send.rawObjectKey}`;
 const discardRejectedObject = async (
   send: typeof organizationMailSendIdempotency.$inferSelect
 ) => {
@@ -457,7 +460,8 @@ const submitPreparedMail = async (
               eq(
                 organizationMailSendIdempotency.requestHash,
                 operation.requestHash
-              )
+              ),
+              hasRawObject(operation)
             )
           )
           .returning();
@@ -469,7 +473,11 @@ const submitPreparedMail = async (
         }
         ownsRawObject = false;
       }
-      operation = await reserveOrganizationMailSend({ ...input, rawObject });
+      operation = await reserveOrganizationMailSend({
+        ...input,
+        isReusedObject: !ownsRawObject,
+        rawObject,
+      });
       ownsRawObject = false;
     } catch (error) {
       if (error instanceof ORPCError && error.code === "FORBIDDEN") {
@@ -590,7 +598,8 @@ const submitPreparedMail = async (
                 organizationMailSendIdempotency.requestHash,
                 input.requestHash
               ),
-              eq(organizationMailSendIdempotency.status, "prepared")
+              eq(organizationMailSendIdempotency.status, "prepared"),
+              hasRawObject(prepared)
             )
           )
           .returning({ id: organizationMailSendIdempotency.id });
@@ -616,7 +625,8 @@ const submitPreparedMail = async (
           and(
             eq(organizationMailSendIdempotency.id, prepared.id),
             eq(organizationMailSendIdempotency.requestHash, input.requestHash),
-            eq(organizationMailSendIdempotency.status, "prepared")
+            eq(organizationMailSendIdempotency.status, "prepared"),
+            hasRawObject(prepared)
           )
         )
         .returning();

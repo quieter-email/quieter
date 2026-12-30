@@ -75,6 +75,13 @@ const isRestingJob = () =>
     and(eq(bulkMailJob.status, "paused"), eq(bulkMailJob.inFlight, false))
   );
 
+const hasExpiredTargets = () =>
+  and(
+    isRestingJob(),
+    gt(bulkMailJob.batchCount, 0),
+    lte(bulkMailJob.updatedAt, new Date(Date.now() - manifestRetentionMs))
+  );
+
 const ownedLease = (job: JobLease) =>
   and(
     eq(bulkMailJob.id, job.id),
@@ -171,14 +178,7 @@ const pruneBulkMailManifest = async (mailboxId: string) => {
     const [expired] = await tx
       .select({ id: bulkMailJob.id })
       .from(bulkMailJob)
-      .where(
-        and(
-          eq(bulkMailJob.mailboxId, mailboxId),
-          isRestingJob(),
-          gt(bulkMailJob.batchCount, 0),
-          lte(bulkMailJob.updatedAt, new Date(Date.now() - manifestRetentionMs))
-        )
-      )
+      .where(and(eq(bulkMailJob.mailboxId, mailboxId), hasExpiredTargets()))
       .orderBy(asc(bulkMailJob.updatedAt))
       .limit(1)
       .for("update", { skipLocked: true });
@@ -221,7 +221,7 @@ const pruneBulkMailManifest = async (mailboxId: string) => {
 
 export const listDueBulkMailboxes = async () => {
   const now = new Date();
-  const [jobs, refreshes] = await Promise.all([
+  const [jobs, expired, refreshes] = await Promise.all([
     retryIdempotentDatabaseQuery(
       async () =>
         await db
@@ -238,6 +238,16 @@ export const listDueBulkMailboxes = async () => {
           .orderBy(sql`min(${bulkMailJob.nextRunAt})`)
           .limit(32)
     ),
+    // A mailbox where nothing else happens has no alarm for its cleanup.
+    retryIdempotentDatabaseQuery(
+      async () =>
+        await db
+          .select({ mailboxId: bulkMailJob.mailboxId })
+          .from(bulkMailJob)
+          .where(hasExpiredTargets())
+          .groupBy(bulkMailJob.mailboxId)
+          .limit(32)
+    ),
     retryIdempotentDatabaseQuery(
       async () =>
         await db
@@ -249,7 +259,9 @@ export const listDueBulkMailboxes = async () => {
     ),
   ]);
   return [
-    ...new Set([...jobs, ...refreshes].map(({ mailboxId }) => mailboxId)),
+    ...new Set(
+      [...jobs, ...expired, ...refreshes].map(({ mailboxId }) => mailboxId)
+    ),
   ];
 };
 
