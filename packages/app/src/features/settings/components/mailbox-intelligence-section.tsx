@@ -27,13 +27,24 @@ export const useFeatureCoverageLabel = (
   mailboxId: string,
   enabled: boolean
 ) => {
-  const coverage = useOlderMailCoverage(mailboxId, enabled);
+  const status = useOlderMailCoverage(mailboxId, enabled);
   return (feature: OlderMailFeature) => {
-    const since = coverage?.[feature];
+    const since = status?.coverage[feature];
+    if (status?.partialCoverage.includes(feature) === true && since === null) {
+      return "Some older mail";
+    }
     if (since === null) {
       return "New mail only";
     }
-    return since === undefined ? undefined : `Since ${formatDay(since)}`;
+    if (since === undefined) {
+      return since;
+    }
+    if (feature === "search") {
+      return `Oldest email from ${formatDay(since)}`;
+    }
+    return feature === "autoLabel"
+      ? `Inbox since ${formatDay(since)}`
+      : `Since ${formatDay(since)}`;
   };
 };
 
@@ -135,13 +146,7 @@ const RelatedSearchRow = ({
   );
 };
 
-const MailboxOlderMail = ({
-  hasAutomationAccess,
-  mailboxId,
-}: {
-  hasAutomationAccess: boolean;
-  mailboxId: string;
-}) => {
+const MailboxOlderMail = ({ mailboxId }: { mailboxId: string }) => {
   const {
     change,
     error,
@@ -193,14 +198,14 @@ const MailboxOlderMail = ({
   return (
     <OlderMailSettings
       data={data}
-      hasAutomationAccess={hasAutomationAccess}
       now={new Date(olderMail.dataUpdatedAt)}
-      onChange={({ action, additional }) => {
+      onChange={({ action, additional, funding }) => {
         if (data.run !== null) {
           change.mutate({
             action,
             additional:
               additional === undefined ? undefined : floorToCents(additional),
+            funding,
             mailboxId,
             reviewedMax: data.run.max,
             runId: data.run.id,
@@ -208,10 +213,11 @@ const MailboxOlderMail = ({
         }
       }}
       onReviewChange={setReview}
-      onStart={(max) => {
+      onStart={(max, funding) => {
         if (review !== null && preview.data !== undefined) {
           start.mutate({
             ...review,
+            funding,
             mailboxId,
             max: floorToCents(max),
             previewToken: preview.data.previewToken,
@@ -266,11 +272,7 @@ export const MailboxIntelligenceSection = ({
       </SettingsCard>
     </SettingsSection>
     {connected && hasAutomationAccess && (
-      <MailboxOlderMail
-        hasAutomationAccess={hasAutomationAccess}
-        key={`older-mail-${mailboxId}`}
-        mailboxId={mailboxId}
-      />
+      <MailboxOlderMail key={`older-mail-${mailboxId}`} mailboxId={mailboxId} />
     )}
   </>
 );

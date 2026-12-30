@@ -932,6 +932,11 @@ export const processOlderMailImportance = async (input: {
   userId: string;
 }) => {
   const { mailboxId, messageId } = input;
+  if (!(await isMailboxImportanceEnabled(db, mailboxId))) {
+    throw new ORPCError("CONFLICT", {
+      message: "Turn on Important mail before resuming.",
+    });
+  }
   const [existing] = await db
     .select({
       manualImportant: mailMessageImportance.manualImportant,
@@ -996,7 +1001,7 @@ export const processOlderMailImportance = async (input: {
         ],
       })
       .returning({ messageId: mailMessageImportance.messageId });
-    return saved === undefined
+    return saved === undefined || !decision.important
       ? null
       : await recordImportanceChange(tx, mailboxId, values.threadId);
   });

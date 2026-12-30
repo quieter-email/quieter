@@ -184,7 +184,10 @@ export const writeGmailCapturedMessage = async (input: {
           deletedAt: null,
           providerRevision: snapshot.providerRevision,
           snapshot: sql`excluded.snapshot`,
-          source: input.source,
+          source:
+            input.source === "search"
+              ? gmailCapturedMessage.source
+              : input.source,
           updatedAt: now,
         },
         setWhere: sql`${gmailCapturedMessage.providerRevision}::numeric < excluded."providerRevision"::numeric
@@ -233,7 +236,11 @@ export const writeGmailCapturedMessage = async (input: {
         });
       }
     }
-    if (accepted[0]?.allowImportance && !snapshot.labelIds.includes("SENT")) {
+    if (
+      input.source !== "search" &&
+      accepted[0]?.allowImportance &&
+      !snapshot.labelIds.includes("SENT")
+    ) {
       await ensureMailImportanceWork(tx, {
         mailboxId: input.mailboxId,
         message: snapshot,

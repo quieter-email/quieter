@@ -35,7 +35,6 @@ export const starterMessageIds = (mailboxId: string) => sql`
   from ${semanticIndexRequest}
   where ${semanticIndexRequest.mailboxId} = ${mailboxId}
     and ${semanticIndexRequest.kind} = 'mail'
-    and ${semanticIndexRequest.preparationPayer} is not null
     and ${semanticIndexRequest.mailLiveSince} = ${semanticIndexRequest.mailBackfillStartedAt}`;
 
 export const semanticSourceQuery = (

@@ -50,9 +50,10 @@ export const priceOlderMail = (
 export type OlderMailRun = NonNullable<OlderMail["run"]>;
 export type OlderMailFeature = keyof OlderMail["coverage"];
 export type OlderMailDays = RouterInputs["search"]["startOlderMail"]["days"];
+export type OlderMailFunding = RouterOutputs["search"]["olderMailFunding"];
 export type OlderMailChange = Pick<
   RouterInputs["search"]["changeOlderMail"],
-  "action" | "additional"
+  "action" | "additional" | "funding"
 >;
 export type OlderMailReview = {
   days: OlderMailDays;
@@ -68,15 +69,13 @@ export const OLDER_MAIL_FEATURES = [
   { key: "search", title: "Related email search" },
   { key: "importance", title: "Important mail" },
   {
-    description: "Adds labels to past emails",
+    description: "Labels past inbox emails. Stopping won’t remove labels.",
     key: "autoLabel",
-    requiresAutomationAccess: true,
     title: "Auto-label",
   },
 ] as const satisfies readonly {
   description?: string;
   key: OlderMailFeature;
-  requiresAutomationAccess?: boolean;
   title: string;
 }[];
 
@@ -136,13 +135,6 @@ export const floorToCents = (dollars: number) =>
 
 export const ceilToCents = (dollars: number) =>
   Math.ceil(dollars * 100 - 1e-6) / 100;
-
-/** The most a run can spend without passing the team limit or the balance. */
-export const getOlderMailBudget = ({
-  remaining,
-  teamRemaining,
-}: Pick<OlderMail, "remaining" | "teamRemaining">) =>
-  floorToCents(Math.min(teamRemaining, remaining ?? teamRemaining));
 
 const moneyFormatter = new Intl.NumberFormat("en-US", {
   currency: "USD",

@@ -165,7 +165,11 @@ After that repair, reconcile the local ledger against Polar events by external I
 
 Search setup covers up to 200 messages from the previous seven days at Quieter’s expense. A mailbox manager can separately request related email search, importance detection, or automatic labeling for the past 7, 30, or 90 days. The preview considers the newest 10,000 messages in the selected scope and skips work already recorded. Its cost range uses planning rates per message and the number of enabled labels. Actual usage varies with message length and provider cost.
 
-On metered accounts, older mail can use only the included balance. The default maximum is $1 per run, subject to a shared $2 limit per team per billing period. Outstanding reservations count toward both limits. Each provider call can charge at most one cent, or less if the remaining authorization is smaller. A paused or stopped run can still settle work already admitted. Raising the maximum requires a new approval for the additional amount. A change of payer or billing period requires a fresh review.
+On metered accounts the editable maximum defaults to $1. The included balance pays first. The team’s **Use added credits** setting and monthly spending limit apply to the rest. There is no separate monthly limit for older mail. Only the payer sees the available account balance. Managers see the amounts for this run and a warning if it could trigger an automatic purchase. The purchase is separate from the run maximum.
+
+A run records both the total maximum and how much of it may come from added credits. Existing runs without an added-credit authorization default to zero. Each request reserves against both amounts. Settlement can use only the added credits reserved for that request, even if another task has since used the included balance. Calls with a known price bound use it. Other calls hold at most one cent at a time to leave room for live mail. Quieter absorbs costs above the reservation.
+
+Pausing or stopping keeps completed work. Calls already underway can settle. A change in the available balance can pause a run before it reaches its maximum. The initiator can review the remaining funding and resume at the same maximum. Once the maximum is spent, continuing requires a new approval for the increase. A change of payer or billing period requires a fresh run.
 
 ## AI admission and interrupted requests
 

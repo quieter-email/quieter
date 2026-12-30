@@ -621,6 +621,7 @@ export const orpcActions = {
     changeOlderMail: "internal",
     history: ["read", "Search available mail history across a mailbox."],
     olderMail: "internal",
+    olderMailFunding: "internal",
     pause: ["write", "Pause mail history indexing."],
     payer: "internal",
     prepare: ["write", "Prepare a mailbox for history search."],

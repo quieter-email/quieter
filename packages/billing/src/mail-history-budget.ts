@@ -1,22 +1,20 @@
 import { ORPCError } from "@orpc/server";
-import { db } from "@quieter/database/client";
-import type { DatabaseTransaction } from "@quieter/database/client";
+import type { db, DatabaseTransaction } from "@quieter/database/client";
 import {
   aiCreditReservation,
   billingCreditUsageEvent,
   mailbox,
   mailHistoryRun,
 } from "@quieter/database/schema";
-import { and, eq, gte, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { AiBillingContext } from "./ai-reservation.ts";
-import { assertBillingMoney, getBillingBudget } from "./budget.ts";
+import { assertBillingMoney } from "./budget.ts";
 
 type TeamContext = Extract<AiBillingContext, { kind: "team" }>;
 
-export const MAIL_HISTORY_TEAM_LIMIT_MICRO_CENTS = 200_000_000;
 export const MAIL_HISTORY_LIMIT_MESSAGE =
-  "Older mail is paused because the spending limit or included balance has been reached.";
+  "Older mail is paused because the approved maximum or available balance has been reached.";
 
 export const lockMailHistoryRun = async (
   tx: DatabaseTransaction,
@@ -28,6 +26,7 @@ export const lockMailHistoryRun = async (
       billingUserId: mailHistoryRun.billingUserId,
       mailboxId: mailHistoryRun.mailboxId,
       maxMicroCents: mailHistoryRun.maxMicroCents,
+      maxTopUpMicroCents: mailHistoryRun.maxTopUpMicroCents,
       periodStart: mailHistoryRun.periodStart,
       userId: mailHistoryRun.userId,
     })
@@ -62,7 +61,7 @@ export const lockMailHistoryRun = async (
     });
   }
   assertBillingMoney(run.maxMicroCents);
-  return run.maxMicroCents;
+  return { added: run.maxTopUpMicroCents ?? 0, max: run.maxMicroCents };
 };
 
 export const readMailHistoryUsage = async (
@@ -70,34 +69,24 @@ export const readMailHistoryUsage = async (
   context: TeamContext,
   runId?: string
 ) => {
-  const { account, mailboxId, organizationId } = context;
+  if (runId === undefined || context.mailboxId === undefined) {
+    return { added: 0, addedSpent: 0, held: 0, spent: 0 };
+  }
   const reservation = aiCreditReservation;
   const event = billingCreditUsageEvent;
-  const inPeriod =
-    account === null
-      ? sql`false`
-      : and(
-          gte(reservation.createdAt, account.currentPeriodStart),
-          lt(reservation.createdAt, account.currentPeriodEnd)
-        );
-  const inRun =
-    runId !== undefined && mailboxId !== undefined
-      ? and(
-          eq(reservation.mailboxId, mailboxId),
-          eq(reservation.mailHistoryRunId, runId)
-        )
-      : sql`false`;
-  const held = sql`case when ${reservation.status} = 'reserved' then ${reservation.reservedCostMicroCents} else 0 end`;
-  const spent = sql`coalesce(${event.chargeableCostMicroCents}, 0)`;
   const [usage] = await client
     .select({
-      held: sql`coalesce(sum(${held}) filter (where ${inRun}), 0)`.mapWith(
+      added:
+        sql`coalesce(sum(case when ${reservation.status} = 'reserved' then (${reservation.account}->>'topUpReservedMicroCents')::bigint else ${event.topUpCostMicroCents} end), 0)`.mapWith(
+          Number
+        ),
+      addedSpent: sql`coalesce(sum(${event.topUpCostMicroCents}),0)`.mapWith(
         Number
       ),
-      spent: sql`coalesce(sum(${spent}) filter (where ${inRun}), 0)`.mapWith(
+      held: sql`coalesce(sum(${reservation.reservedCostMicroCents}) filter (where ${reservation.status} = 'reserved'), 0)`.mapWith(
         Number
       ),
-      team: sql`coalesce(sum(${held} + ${spent}) filter (where ${inPeriod}), 0)`.mapWith(
+      spent: sql`coalesce(sum(${event.chargeableCostMicroCents}), 0)`.mapWith(
         Number
       ),
     })
@@ -108,36 +97,14 @@ export const readMailHistoryUsage = async (
     )
     .where(
       and(
-        eq(reservation.organizationId, organizationId),
-        isNotNull(reservation.mailHistoryRunId),
-        or(inRun, inPeriod)
+        eq(reservation.organizationId, context.organizationId),
+        eq(reservation.mailboxId, context.mailboxId),
+        eq(reservation.mailHistoryRunId, runId)
       )
     );
   if (usage === undefined) {
     throw new Error("Older mail usage is unavailable.");
   }
-  assertBillingMoney(usage.held, usage.spent, usage.team);
-  return {
-    heldMicroCents: usage.held,
-    spentMicroCents: usage.spent,
-    teamRemainingMicroCents: Math.max(
-      0,
-      MAIL_HISTORY_TEAM_LIMIT_MICRO_CENTS - usage.team
-    ),
-  };
-};
-
-export const getMailHistoryBudget = async (
-  context: TeamContext,
-  runId?: string
-) => {
-  const { account } = context;
-  const [budget, usage] = await Promise.all([
-    account === null ? null : getBillingBudget(account, db),
-    readMailHistoryUsage(db, context, runId),
-  ]);
-  return {
-    ...usage,
-    remainingMicroCents: budget?.includedRemainingMicroCents ?? null,
-  };
+  assertBillingMoney(usage.held, usage.spent, usage.added);
+  return usage;
 };

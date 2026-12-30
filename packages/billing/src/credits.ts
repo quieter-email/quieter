@@ -607,6 +607,7 @@ export const recordBillingCreditUsage = async (
     let { account } = input;
     const metadata = { ...input.metadata };
     let historyLimitMicroCents: number | undefined;
+    let historyTopUpMicroCents = 0;
     if (
       input.aiReservationId !== undefined &&
       account.billingOwnerUserId === undefined
@@ -666,6 +667,8 @@ export const recordBillingCreditUsage = async (
           throw new Error("The older mail reservation is unavailable.");
         }
         historyLimitMicroCents = reservation.reservedCostMicroCents;
+        historyTopUpMicroCents =
+          reservation.account.topUpReservedMicroCents ?? 0;
         metadata.mailHistoryRunId = reservation.mailHistoryRunId;
       }
       if (reservation.account !== null) {
@@ -781,7 +784,13 @@ export const recordBillingCreditUsage = async (
     let topUpRemainingMicroCents = isAdmitted
       ? budget.settledTopUpBalanceMicroCents
       : budget.settledTopUpRemainingMicroCents;
-    if (isIncludedOnly || historyLimitMicroCents !== undefined) {
+    if (historyLimitMicroCents !== undefined) {
+      topUpRemainingMicroCents = Math.min(
+        historyTopUpMicroCents,
+        budget.settledTopUpRemainingMicroCents
+      );
+    }
+    if (isIncludedOnly) {
       topUpRemainingMicroCents = 0;
     }
     const { chargeableCostMicroCents, topUpCostMicroCents } =

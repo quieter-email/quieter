@@ -3,13 +3,15 @@ import { SEARCH_EMBEDDING_MODEL_KEY } from "@quieter/ai/search-embeddings";
 import { getAiUsageCostMicroCents } from "@quieter/billing/ai-pricing";
 import {
   createMailboxAiBillingContext,
-  getMailHistoryBudget,
-  MAIL_HISTORY_TEAM_LIMIT_MICRO_CENTS,
+  readMailHistoryUsage,
 } from "@quieter/billing/ai-reservation";
+import { getBillingBudget } from "@quieter/billing/budget";
+import { areAutoTopUpsConfigured } from "@quieter/billing/top-ups";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { agentMailbox } from "@quieter/database/mailbox-ownership";
 import {
+  billingAccountSettings,
   billingCreditUsageEvent,
   gmailCapturedMessage,
   gmailLabel,
@@ -19,13 +21,28 @@ import {
   managedMailMessage,
   organization,
   semanticEmbedding,
+  semanticIndexRequest,
 } from "@quieter/database/schema";
 import type { MailHistoryFeature } from "@quieter/database/schema";
-import { OLDER_MAIL_PREVIEW_TTL_MS } from "@quieter/mail/search";
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import {
+  OLDER_MAIL_PREVIEW_TTL_MS,
+  SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
+} from "@quieter/mail/search";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  sql,
+} from "drizzle-orm";
 
 import { enqueueMailDispatch } from "./mail-dispatch";
 import { readOlderMailVolume, selectOlderMail } from "./mail-history-selection";
+import { isMailboxImportanceEnabled } from "./mailbox/importance-preference";
 import { assertAccessibleMailbox } from "./mailbox/service";
 import { semanticGmailMessageTimeMs } from "./semantic-search-sources";
 
@@ -60,7 +77,6 @@ export const historyAccess = async (input: Scope) => {
   }
   const billing = await createMailboxAiBillingContext({
     externalId: "older-mail",
-    includedOnly: true,
     mailboxId: input.mailboxId,
     usageKind: "searchPreparation",
     userId: input.userId,
@@ -106,6 +122,7 @@ const latestRun = async (
       features: mailHistoryRun.features,
       id: mailHistoryRun.id,
       maxMicroCents: mailHistoryRun.maxMicroCents,
+      maxTopUpMicroCents: mailHistoryRun.maxTopUpMicroCents,
       organizationId: mailHistoryRun.organizationId,
       periodStart: mailHistoryRun.periodStart,
       processed: mailHistoryRun.processed,
@@ -174,7 +191,7 @@ const readCoverage = async (
     importance: null,
     search: null,
   };
-  const [search, completed] = await Promise.all([
+  const [search, runs] = await Promise.all([
     provider === "gmail"
       ? db
           .select({
@@ -222,21 +239,26 @@ const readCoverage = async (
         cutoff: mailHistoryRun.cutoff,
         days: mailHistoryRun.days,
         features: mailHistoryRun.features,
+        state: mailHistoryRun.state,
         truncated: mailHistoryRun.truncated,
       })
       .from(mailHistoryRun)
       .where(
         and(
           eq(mailHistoryRun.mailboxId, mailboxId),
-          eq(mailHistoryRun.state, "done")
+          gt(mailHistoryRun.processed, 0)
         )
       ),
   ]);
   if (search[0]?.ms) {
     coverage.search = new Date(search[0].ms);
   }
-  for (const run of completed) {
-    if (run.truncated) {
+  const partial = new Set<MailHistoryFeature>();
+  for (const run of runs) {
+    if (run.truncated || run.state !== "done") {
+      for (const feature of run.features) {
+        partial.add(feature);
+      }
       continue;
     }
     const since = new Date(run.cutoff.getTime() - run.days * 86_400_000);
@@ -246,7 +268,7 @@ const readCoverage = async (
       }
     }
   }
-  return coverage;
+  return { coverage, partialCoverage: [...partial] };
 };
 
 export const olderMailStatus = async (input: Scope) => {
@@ -255,43 +277,41 @@ export const olderMailStatus = async (input: Scope) => {
   const current = await latestRun(input.mailboxId);
   const run =
     current?.organizationId === billing.organizationId ? current : undefined;
-  const [budget, usage, coverage, volume] = await Promise.all([
-    getMailHistoryBudget(billing, run?.id),
-    readUsage(input, billing),
-    readCoverage(input, provider),
-    readOlderMailVolume({ ...input, before: new Date(), provider }),
-  ]);
+  const [cost, usage, { coverage, partialCoverage }, volume] =
+    await Promise.all([
+      readMailHistoryUsage(db, billing, run?.id),
+      readUsage(input, billing),
+      readCoverage(input, provider),
+      readOlderMailVolume({ ...input, before: new Date(), provider }),
+    ]);
   return {
     canManage,
     coverage,
-    periodEnd: billing.account?.currentPeriodEnd ?? null,
+    mailboxId: input.mailboxId,
+    partialCoverage,
     periodStart: billing.account?.currentPeriodStart ?? null,
-    remaining:
-      budget.remainingMicroCents === null
-        ? null
-        : Math.min(
-            budget.remainingMicroCents,
-            billing.account?.billingOwnerUserId === input.userId
-              ? Infinity
-              : budget.teamRemainingMicroCents
-          ) / perDollar,
     run: run
       ? {
+          added: cost.addedSpent / perDollar,
+          canResume:
+            canManage &&
+            run.userId === input.userId &&
+            sameHistoryPayer(run, access),
           count: run.count,
           days: run.days,
           features: run.features,
           id: run.id,
           max: run.maxMicroCents / perDollar,
+          needsReview: !sameHistoryPayer(run, access),
           processed: run.processed,
-          spent: budget.spentMicroCents / perDollar,
+          spent: cost.spent / perDollar,
           startedAt: run.startedAt,
           state: run.state,
           truncated: run.truncated,
         }
       : null,
-    teamLimit: MAIL_HISTORY_TEAM_LIMIT_MICRO_CENTS / perDollar,
     teamName,
-    teamRemaining: budget.teamRemainingMicroCents / perDollar,
+    unlimited: billing.account === null,
     usage,
     volume,
   };
@@ -338,6 +358,33 @@ export const prepareOlderMail = async (
       message: "Finish or stop the current older mail run first.",
     });
   }
+  // Give the free setup first choice of messages before quoting paid search.
+  const [pending] = await db
+    .select({ id: semanticIndexRequest.userId })
+    .from(semanticIndexRequest)
+    .where(
+      and(
+        eq(semanticIndexRequest.mailboxId, input.mailboxId),
+        eq(semanticIndexRequest.kind, "mail"),
+        eq(
+          semanticIndexRequest.mailLiveSince,
+          semanticIndexRequest.mailBackfillStartedAt
+        ),
+        gte(
+          semanticIndexRequest.mailBackfillStartedAt,
+          new Date(before.getTime() - input.days * 86_400_000)
+        ),
+        isNotNull(semanticIndexRequest.preparationPayer),
+        isNull(semanticIndexRequest.completedAt),
+        sql`coalesce(cardinality(${semanticIndexRequest.mailBackfillMessageIds}),0)<${SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES}`
+      )
+    )
+    .limit(1);
+  const searchSetupPending = pending !== undefined;
+  const importanceEnabled = await isMailboxImportanceEnabled(
+    db,
+    input.mailboxId
+  );
   const label = provider === "gmail" ? gmailLabel : managedMailLabel;
   const labels = await db.$count(
     label,
@@ -350,7 +397,10 @@ export const prepareOlderMail = async (
     ...input,
     before,
     features: features.filter(
-      (feature) => feature !== "autoLabel" || labels > 0
+      (feature) =>
+        (feature !== "search" || !searchSetupPending) &&
+        (feature !== "autoLabel" || labels > 0) &&
+        (feature !== "importance" || importanceEnabled)
     ),
     provider,
   });
@@ -387,7 +437,15 @@ export const prepareOlderMail = async (
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(
-      JSON.stringify([scope, before, previous?.id, items, choices])
+      JSON.stringify([
+        scope,
+        before,
+        previous?.id,
+        items,
+        choices,
+        labels,
+        importanceEnabled,
+      ])
     )
   );
   const previewToken = `${before.getTime()}.${Array.from(
@@ -401,7 +459,10 @@ export const prepareOlderMail = async (
       choices,
       estimatedVolume: volumeEstimated,
       estimates,
+      hasLabels: labels > 0,
+      importanceEnabled,
       previewToken,
+      searchSetupPending,
       volume,
     },
     previousId: previous?.id,
@@ -416,26 +477,99 @@ const wake = async (tx: DatabaseTransaction, mailboxId: string) =>
     task: "older-mail",
   });
 
-const checkBudget = async (
-  billing: Awaited<ReturnType<typeof historyAccess>>["billing"],
-  amount: number
+type Billing = Awaited<ReturnType<typeof historyAccess>>["billing"];
+
+const fundingFor = async (billing: Billing, amount: number) => {
+  const { account, actorUserId } = billing;
+  if (!account) {
+    return { added: 0, approved: true, auto: null, available: null };
+  }
+  const payer = account.billingOwnerUserId;
+  const owner = payer !== undefined && payer === actorUserId;
+  const [budget, [settings]] = await Promise.all([
+    getBillingBudget(account, db),
+    payer && areAutoTopUpsConfigured()
+      ? db
+          .select({
+            amount: billingAccountSettings.autoTopUpAmountCents,
+            threshold: billingAccountSettings.autoTopUpThresholdCents,
+          })
+          .from(billingAccountSettings)
+          .where(
+            and(
+              eq(billingAccountSettings.userId, payer),
+              eq(billingAccountSettings.autoTopUpEnabled, true),
+              sql`${billingAccountSettings.topUpsBlockedAt} is null`
+            )
+          )
+          .limit(1)
+      : [],
+  ]);
+  const approved = amount <= budget.authorizedCostMicroCents;
+  const threshold = settings?.threshold ?? 0;
+  const purchase = settings?.amount ?? 0;
+  // Automatic purchases use the whole settled account, independent of this team's cap.
+  const mayTopUp =
+    threshold > 0 &&
+    purchase > 0 &&
+    budget.settledIncludedRemainingMicroCents +
+      budget.settledTopUpBalanceMicroCents -
+      amount <
+      threshold * 1_000_000;
+  return {
+    added: approved
+      ? Math.max(0, amount - budget.includedRemainingMicroCents)
+      : 0,
+    approved,
+    auto:
+      approved && mayTopUp
+        ? {
+            amount: owner ? purchase / 100 : null,
+            threshold: owner ? threshold / 100 : null,
+          }
+        : null,
+    available: owner ? budget.authorizedCostMicroCents / perDollar : null,
+  };
+};
+
+export const olderMailFunding = async (
+  input: Scope & { amountMicroCents: number }
 ) => {
-  const budget = await getMailHistoryBudget(billing);
-  if (
-    amount >
-    Math.min(
-      budget.remainingMicroCents ?? Infinity,
-      budget.teamRemainingMicroCents
-    )
-  ) {
+  const access = await historyAccess(input);
+  requireHistoryManager(access);
+  return await fundingFor(access.billing, input.amountMicroCents);
+};
+
+type Approval = Pick<Awaited<ReturnType<typeof fundingFor>>, "added" | "auto">;
+
+const checkBudget = async (
+  billing: Billing,
+  amount: number,
+  reviewed: Approval | undefined
+) => {
+  if (!Number.isSafeInteger(amount) || amount <= 0 || !reviewed) {
+    throw stale();
+  }
+  const quote = await fundingFor(billing, amount);
+  if (!quote.approved) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "Choose a maximum within the remaining balance and team limit.",
+      message:
+        "Choose a maximum within the available balance and team spending limit.",
     });
   }
+  if (
+    quote.added > reviewed.added ||
+    (quote.auto &&
+      (quote.auto.amount !== reviewed.auto?.amount ||
+        quote.auto.threshold !== reviewed.auto?.threshold))
+  ) {
+    throw stale();
+  }
+  return quote.added;
 };
 
 export const startOlderMail = async (
-  input: Selection & { max: number; previewToken: string }
+  input: Selection & { max: number; previewToken: string; funding: Approval }
 ) => {
   const before = Number(input.previewToken.split(".")[0]);
   if (
@@ -474,7 +608,11 @@ export const startOlderMail = async (
     throw stale();
   }
   const maxMicroCents = Math.round(input.max * perDollar);
-  await checkBudget(billing, maxMicroCents);
+  const maxTopUpMicroCents = await checkBudget(
+    billing,
+    maxMicroCents,
+    input.funding
+  );
   await db.transaction(async (tx) => {
     const [box] = await tx
       .select({ id: mailbox.id })
@@ -499,6 +637,7 @@ export const startOlderMail = async (
       id: crypto.randomUUID(),
       items,
       maxMicroCents,
+      maxTopUpMicroCents,
       startedAt: new Date(),
       state: "running",
       truncated: choice.truncated,
@@ -512,6 +651,7 @@ export const changeOlderMail = async (
     action: "pause" | "resume" | "extend" | "stop";
     runId: string;
     additional?: number;
+    funding?: Approval;
     reviewedMax: number;
   }
 ) => {
@@ -528,7 +668,7 @@ export const changeOlderMail = async (
     throw stale();
   }
   let state: Run["state"];
-  let { maxMicroCents } = run;
+  let { maxMicroCents, maxTopUpMicroCents } = run;
   switch (input.action) {
     case "stop": {
       state = "stopped";
@@ -548,14 +688,34 @@ export const changeOlderMail = async (
           message: "Stop this run and review a new one with the current payer.",
         });
       }
-      if (input.action === "extend") {
-        if (run.state !== "limit" || input.additional === undefined) {
+      if (run.state === "limit") {
+        const usage = await readMailHistoryUsage(db, access.billing, run.id);
+        const remaining = maxMicroCents - usage.spent;
+        if (
+          usage.held !== 0 ||
+          (remaining > 0 && input.action !== "resume") ||
+          (remaining <= 0 && input.action !== "extend")
+        ) {
           throw stale();
         }
-        const extra = Math.round(input.additional * perDollar);
-        await checkBudget(access.billing, extra);
+        const extra =
+          input.action === "extend"
+            ? Math.round((input.additional ?? 0) * perDollar)
+            : 0;
+        if (!Number.isSafeInteger(maxMicroCents + extra)) {
+          throw stale();
+        }
+        const added = await checkBudget(
+          access.billing,
+          remaining + extra,
+          input.funding
+        );
+        maxTopUpMicroCents = usage.added + added;
         maxMicroCents += extra;
-      } else if (run.state !== "paused" && run.state !== "failed") {
+      } else if (
+        input.action !== "resume" ||
+        (run.state !== "paused" && run.state !== "failed")
+      ) {
         throw stale();
       }
       state = "running";
@@ -572,6 +732,7 @@ export const changeOlderMail = async (
         attempts: 0,
         items: state === "stopped" ? [] : undefined,
         maxMicroCents,
+        maxTopUpMicroCents,
         state,
       })
       .where(

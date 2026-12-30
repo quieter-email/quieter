@@ -5354,6 +5354,7 @@ export const mailHistoryRun = pgTable(
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),
     maxMicroCents: bigint("maxMicroCents", { mode: "number" }).notNull(),
+    maxTopUpMicroCents: bigint("maxTopUpMicroCents", { mode: "number" }),
     organizationId: text("organizationId")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),

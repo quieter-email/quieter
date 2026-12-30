@@ -40,7 +40,6 @@ import {
   formatMoney,
   formatMoneyRange,
   getDateDaysAgo,
-  getOlderMailBudget,
   getVolumeIndex,
   OLDER_MAIL_DAYS,
   OLDER_MAIL_FEATURES,
@@ -49,12 +48,14 @@ import {
 import type {
   OlderMail,
   OlderMailChange,
+  OlderMailFunding,
   OlderMailPreview,
   OlderMailReview,
   OlderMailRun,
 } from "../domain/older-mail";
 import { OlderMailChart } from "./older-mail-chart";
 import type { OlderMailChartParts } from "./older-mail-chart";
+import { useOlderMailFunding } from "./use-older-mail";
 
 const DEFAULT_REVIEW: OlderMailReview = { days: 30, features: ["search"] };
 const DEFAULT_MAX = 1;
@@ -73,41 +74,29 @@ export type OlderMailPreviewState = {
 
 export type OlderMailSettingsProps = {
   data: OlderMail;
-  hasAutomationAccess: boolean;
   now: Date;
   onChange: (change: OlderMailChange) => void;
   onReviewChange: (review: OlderMailReview | null) => void;
-  onStart: (max: number) => void;
+  onStart: (max: number, funding: OlderMailFunding) => void;
   pendingAction: OlderMailChange["action"] | "start" | null;
   preview: OlderMailPreviewState;
   /** The choices being reviewed, or null while the review is closed. */
   review: OlderMailReview | null;
 };
 
-const getBudgetNotice = (data: OlderMail) => {
-  if (getOlderMailBudget(data) >= MIN_SPEND) {
-    return null;
-  }
-  return data.teamRemaining < MIN_SPEND
-    ? "Your team has reached its monthly limit for older mail."
-    : "Your team has no included balance left. Older mail can’t use added credits.";
-};
-
 const MoneyField = ({
   disabled,
   label,
-  max,
   onChange,
   value,
 }: {
   disabled: boolean;
   label: string;
-  max: number;
   onChange: (value: number | null) => void;
   value: number | null;
 }) => (
   <NumberField
-    className="w-35 shrink-0 @md:w-37"
+    className="w-40 shrink-0 @max-sm:w-full @md:w-44"
     disabled={disabled}
     format={{
       currency: "USD",
@@ -115,7 +104,6 @@ const MoneyField = ({
       minimumFractionDigits: 2,
       style: "currency",
     }}
-    max={Math.max(max, MIN_SPEND)}
     min={MIN_SPEND}
     onValueChange={onChange}
     step={MONEY_STEP}
@@ -142,22 +130,137 @@ const DetailLine = ({
   </div>
 );
 
-const TeamLimit = ({ data, label }: { data: OlderMail; label: string }) => (
-  <DetailLine label={label}>
-    {formatMoney(floorToCents(data.teamRemaining))} of{" "}
-    {formatMoney(data.teamLimit)} left
-  </DetailLine>
-);
+const FundingDetails = ({
+  data,
+  amount,
+  quote,
+  estimate,
+}: {
+  data: OlderMail;
+  amount: number | null;
+  quote: ReturnType<typeof useOlderMailFunding>;
+  estimate?: { high: number; low: number };
+}) => {
+  const funding = quote.data;
+  if (amount === null || amount <= 0) {
+    return null;
+  }
+  if (quote.error) {
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <p role="alert" className="text-caption text-destructive">
+          {quote.error}
+        </p>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            void quote.retry();
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  if (!funding) {
+    return <Skeleton className="h-5 w-full" />;
+  }
+  if (
+    !funding.approved &&
+    data.run?.state === "limit" &&
+    data.run.spent < data.run.max
+  ) {
+    return (
+      <output className="text-caption/5 text-muted-fg">
+        There aren’t enough credits to resume. Check the team’s spending
+        settings or try again after a refill.
+      </output>
+    );
+  }
+  if (!funding.approved) {
+    return (
+      <output className="text-caption/5 text-muted-fg">
+        {funding.available === null
+          ? "This exceeds the team’s available credits. Try a lower amount."
+          : `${formatMoney(floorToCents(funding.available))} available for this team. Choose a lower maximum or check your credit settings.`}
+      </output>
+    );
+  }
+  const { auto } = funding;
+  const added = funding.added / 100_000_000;
+  const included = amount - added;
+  const range = (limit: number, offset: number) => {
+    if (!estimate) {
+      return formatMoney(limit);
+    }
+    const bound = (value: number) =>
+      Math.min(limit, Math.max(0, value - offset));
+    return formatMoneyRange({
+      high: bound(estimate.high),
+      low: bound(estimate.low),
+    });
+  };
+  let available = "Team credits";
+  if (data.unlimited) {
+    available = "Unlimited plan";
+  } else if (funding.available !== null) {
+    available = `${formatMoney(floorToCents(funding.available))} available`;
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <DetailLine label={`Paid by ${data.teamName}`}>{available}</DetailLine>
+      {!data.unlimited &&
+        (added > 0 ? (
+          <>
+            {included > 0 && (
+              <DetailLine
+                label={
+                  estimate
+                    ? "Estimated from included balance"
+                    : "From included balance"
+                }
+              >
+                {range(included, 0)}
+              </DetailLine>
+            )}
+            <DetailLine
+              label={
+                estimate ? "Estimated from added credits" : "From added credits"
+              }
+            >
+              {range(added, included)}
+            </DetailLine>
+            {estimate && estimate.high < amount && (
+              <p className="text-caption/5 text-muted-fg">
+                At your maximum, up to {formatMoney(ceilToCents(added))} can
+                come from added credits.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-caption/5 text-muted-fg">
+            Covered by the included balance.
+          </p>
+        ))}
+      {auto && (
+        <p className="text-caption/5 text-muted-fg">
+          {auto.amount !== null && auto.threshold !== null
+            ? `Below ${formatMoney(auto.threshold)}, your account may automatically buy ${formatMoney(auto.amount)} in credits. This charge is separate from the run maximum.`
+            : "This may trigger a separate automatic top-up charge for the billing owner."}
+        </p>
+      )}
+    </div>
+  );
+};
 
 const FeatureChoices = ({
-  hasAutomationAccess,
   onReviewChange,
-  prices,
+  preview,
   review,
 }: {
-  hasAutomationAccess: boolean;
   onReviewChange: (review: OlderMailReview) => void;
-  prices: OlderMailPreview["estimates"] | undefined;
+  preview: OlderMailPreview | undefined;
   review: OlderMailReview;
 }) => {
   const id = useId();
@@ -165,15 +268,23 @@ const FeatureChoices = ({
     <div className="flex flex-col gap-3">
       {OLDER_MAIL_FEATURES.map((feature) => {
         const inputId = `${id}-${feature.key}`;
-        const checked = review.features.includes(feature.key);
         const unavailable =
-          "requiresAutomationAccess" in feature && !hasAutomationAccess;
-        const estimate = prices?.[feature.key];
+          (feature.key === "search" && preview?.searchSetupPending === true) ||
+          (feature.key === "importance" &&
+            preview?.importanceEnabled === false) ||
+          (feature.key === "autoLabel" && preview?.hasLabels === false);
+        const checked = !unavailable && review.features.includes(feature.key);
+        const estimate = preview?.estimates[feature.key];
         let detail: string | undefined =
           "description" in feature ? feature.description : undefined;
         let price = <Skeleton className="my-1 h-3 w-20" />;
         if (unavailable) {
-          detail = "Requires Pro access for this team.";
+          detail = {
+            autoLabel: "Enable a label for automatic labeling first.",
+            importance: "Turn on Important mail first.",
+            search:
+              "Free search setup is in progress. This option will be available when it finishes.",
+          }[feature.key];
           price = <span />;
         } else if (estimate !== undefined) {
           price = (
@@ -232,7 +343,6 @@ const FeatureChoices = ({
 
 const ReviewForm = ({
   data,
-  hasAutomationAccess,
   max,
   onMaxChange,
   onReviewChange,
@@ -243,12 +353,7 @@ const ReviewForm = ({
   review,
 }: Pick<
   OlderMailSettingsProps,
-  | "data"
-  | "hasAutomationAccess"
-  | "onReviewChange"
-  | "onStart"
-  | "pendingAction"
-  | "preview"
+  "data" | "onReviewChange" | "onStart" | "pendingAction" | "preview"
 > & {
   max: number | null;
   onMaxChange: (max: number | null) => void;
@@ -257,28 +362,21 @@ const ReviewForm = ({
 }) => {
   const estimate = preview.data;
   const empty = review.features.length === 0;
-  const budget = getOlderMailBudget(data);
-  const budgetNotice = getBudgetNotice(data);
-  let maxDescription =
-    "Pauses here, even if unfinished. Uses only your included balance.";
-  if (budgetNotice !== null) {
-    maxDescription = budgetNotice;
-  } else if (max === null) {
+  const quote = useOlderMailFunding(data.mailboxId, max);
+  let maxDescription = "Pauses at this amount, even if unfinished.";
+  if (max === null) {
     maxDescription = "Enter the most you want to spend.";
   } else if (!empty && estimate !== undefined && reachDate !== null) {
     const day = formatDay(reachDate);
     maxDescription =
       max < estimate.low
         ? `Estimated to reach about ${day}, then pauses for you to decide.`
-        : `May pause around ${day} for you to decide. Uses only your included balance.`;
+        : `May pause around ${day} for you to decide.`;
   }
-  let startLabel = "Include older mail";
-  if (!empty && estimate !== undefined && estimate.count > 0) {
-    startLabel =
-      max !== null && max < estimate.high
-        ? `Start with ${formatMoney(max)} max`
-        : `Include ${formatEmails(estimate.count)}`;
-  }
+  const startLabel =
+    data.unlimited || max === null
+      ? "Include older mail"
+      : `Start with ${formatMoney(max)} max`;
   let cost: ReactNode = <Skeleton className="h-5 w-28" />;
   if (empty) {
     cost = formatMoney(0);
@@ -289,9 +387,8 @@ const ReviewForm = ({
   return (
     <div className={formClassName}>
       <FeatureChoices
-        hasAutomationAccess={hasAutomationAccess}
         onReviewChange={onReviewChange}
-        prices={preview.data?.estimates}
+        preview={preview.data}
         review={review}
       />
       <Separator />
@@ -326,26 +423,25 @@ const ReviewForm = ({
             </Button>
           </div>
         )}
-        <div className="flex items-center justify-between gap-4">
-          <SettingsRowText className="flex-1" title="Max to spend">
-            {maxDescription}
-          </SettingsRowText>
-          <MoneyField
-            disabled={budgetNotice !== null || pendingAction !== null}
-            label="Max to spend"
-            max={budget}
-            onChange={onMaxChange}
-            value={max}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <DetailLine label={`Paid by ${data.teamName}`}>
-            {data.remaining === null
-              ? "Unlimited balance"
-              : `${formatMoney(floorToCents(data.remaining))} available`}
-          </DetailLine>
-          <TeamLimit data={data} label="Team limit for older mail this month" />
-        </div>
+        {!data.unlimited && (
+          <div className="flex items-center justify-between gap-4 @max-sm:flex-col @max-sm:items-stretch @max-sm:gap-2">
+            <SettingsRowText className="flex-1" title="Max to spend">
+              {maxDescription}
+            </SettingsRowText>
+            <MoneyField
+              disabled={pendingAction !== null}
+              label="Max to spend"
+              onChange={onMaxChange}
+              value={max}
+            />
+          </div>
+        )}
+        <FundingDetails
+          data={data}
+          quote={quote}
+          amount={max}
+          estimate={estimate}
+        />
       </div>
       <ActionFooter className="@max-sm:*:basis-full">
         <Button
@@ -363,14 +459,14 @@ const ReviewForm = ({
             estimate === undefined ||
             estimate.count === 0 ||
             preview.isUpdating ||
-            budgetNotice !== null ||
+            quote.data?.approved !== true ||
             max === null ||
             max < MIN_SPEND ||
             pendingAction !== null
           }
           onClick={() => {
-            if (max !== null) {
-              onStart(max);
+            if (max !== null && quote.data?.approved === true) {
+              onStart(max, quote.data);
             }
           }}
           pending={pendingAction === "start"}
@@ -390,73 +486,73 @@ const ExtendForm = ({
 }: Pick<OlderMailSettingsProps, "data" | "onChange" | "pendingAction"> & {
   run: OlderMailRun;
 }) => {
-  const budget = getOlderMailBudget(data);
-  const budgetNotice = getBudgetNotice(data);
+  const remaining =
+    Math.round((run.max - run.spent) * 100_000_000) / 100_000_000;
+  const extend = remaining <= 0;
   const toFinish =
     run.processed > 0
       ? ceilToCents((run.spent / run.processed) * (run.count - run.processed))
       : 0;
   const [draft, setDraft] = useState<number | null>(
-    Math.max(MONEY_STEP, Math.ceil(toFinish / MONEY_STEP) * MONEY_STEP)
+    Math.min(DEFAULT_MAX, toFinish || MONEY_STEP)
   );
-  const amount = draft === null ? null : Math.min(draft, budget);
-  const resetsOn =
-    data.periodEnd === null ? "" : `, resets ${formatDay(data.periodEnd)}`;
-  let description = "Choose how much more this can spend.";
-  if (budgetNotice !== null) {
-    description = `${budgetNotice} Stop here, then include older mail again ${data.periodEnd === null ? "later" : `after ${formatDay(data.periodEnd)}`}.`;
-  } else if (toFinish > 0) {
-    description = `About ${formatMoney(toFinish)} more to finish these emails, based on the cost so far.`;
-  }
-
+  const amount = extend ? draft : remaining;
+  const quote = useOlderMailFunding(data.mailboxId, amount);
+  const action = extend ? "extend" : "resume";
   return (
     <div className={formClassName}>
       <Separator />
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-4">
+      {extend ? (
+        <div className="flex items-center justify-between gap-4 @max-sm:flex-col @max-sm:items-stretch @max-sm:gap-2">
           <SettingsRowText className="flex-1" title="Add to your max">
-            {description}
+            {toFinish > 0
+              ? `About ${formatMoney(toFinish)} more to finish, based on the cost so far.`
+              : "Choose how much more this can spend."}
           </SettingsRowText>
-          {budgetNotice === null && (
-            <MoneyField
-              disabled={pendingAction !== null}
-              label="Add to your max"
-              max={budget}
-              onChange={setDraft}
-              value={amount}
-            />
-          )}
+          <MoneyField
+            disabled={pendingAction !== null}
+            label="Add to your max"
+            onChange={setDraft}
+            value={draft}
+          />
         </div>
-        <TeamLimit data={data} label={`Team limit for older mail${resetsOn}`} />
-      </div>
+      ) : (
+        <SettingsRowText title="Keep your current maximum">
+          {formatMoney(remaining)} left to spend. Review where it will come from
+          before resuming.
+        </SettingsRowText>
+      )}
+      <FundingDetails data={data} amount={amount} quote={quote} />
       <ActionFooter className="@max-sm:*:basis-full">
         <Button
           disabled={pendingAction !== null}
           onClick={() => {
             onChange({ action: "stop" });
           }}
-          pending={pendingAction === "stop"}
           variant="secondary"
         >
           Stop here
         </Button>
         <Button
           disabled={
-            budgetNotice !== null ||
+            quote.data?.approved !== true ||
             amount === null ||
-            amount < MIN_SPEND ||
             pendingAction !== null
           }
+          pending={pendingAction === action}
           onClick={() => {
-            if (amount !== null) {
-              onChange({ action: "extend", additional: amount });
+            if (amount !== null && quote.data?.approved === true) {
+              onChange({
+                action,
+                additional: extend ? amount : undefined,
+                funding: quote.data,
+              });
             }
           }}
-          pending={pendingAction === "extend"}
         >
-          {amount === null || budgetNotice !== null
-            ? "Continue"
-            : `Continue with ${formatMoney(amount)}`}
+          {extend && amount !== null
+            ? `Raise max to ${formatMoney(run.max + amount)}`
+            : "Resume"}
         </Button>
       </ActionFooter>
     </div>
@@ -501,10 +597,31 @@ const getRunText = (
     run.processed > 0
       ? `${progress}, back to about ${formatDay(reachDate)}`
       : progress;
-  const spent = `${formatMoney(run.spent)} of your ${formatMoney(run.max)} max used.`;
+  const paid =
+    run.added > 0
+      ? `${formatMoney(run.spent)} used, including ${formatMoney(run.added)} from added credits.`
+      : `${formatMoney(run.spent)} used.`;
+  const spent = data.unlimited
+    ? "Covered by the unlimited plan."
+    : `${formatMoney(run.spent)} of the ${formatMoney(run.max)} max used.`;
+  if (
+    data.canManage &&
+    !run.canResume &&
+    ["paused", "limit", "failed"].includes(run.state)
+  ) {
+    return {
+      description: run.needsReview
+        ? "Billing changed. Stop here and review a new run to continue."
+        : "Only the person who started this can resume it. You can stop here and keep completed work.",
+      title: `Paused at ${progress}`,
+    };
+  }
   switch (run.state) {
     case "running": {
-      return { description: `${spent} You can leave this page.`, title: reach };
+      return {
+        description: `${spent} Work already started can finish after you pause.`,
+        title: reach,
+      };
     }
     case "paused": {
       return {
@@ -513,15 +630,11 @@ const getRunText = (
       };
     }
     case "limit": {
-      let title = `Paused at your ${formatMoney(run.max)} max`;
-      if (run.spent + MIN_SPEND < run.max) {
-        if (data.teamRemaining < MIN_SPEND) {
-          title = "Paused at the team limit";
-        } else if (data.remaining !== null && data.remaining < MIN_SPEND) {
-          title = "Paused because the balance ran out";
-        }
-      }
-      return { description: `${reach}. Nothing restarts by itself.`, title };
+      const title =
+        run.spent < run.max
+          ? "Paused because the available credits changed"
+          : `Paused at the ${formatMoney(run.max)} max`;
+      return { description: `${reach}. ${paid}`, title };
     }
     case "failed": {
       return {
@@ -531,7 +644,7 @@ const getRunText = (
     }
     case "stopped": {
       return {
-        description: `${formatMoney(run.spent)} used. Emails already processed stay included.`,
+        description: `${paid} Emails already processed stay included.`,
         title: `Stopped at ${progress}`,
       };
     }
@@ -541,14 +654,14 @@ const getRunText = (
           (feature) => feature.title
         )
       );
-      let title = `The last ${run.days} days are included`;
+      let title = `Finished reviewing the last ${run.days} days`;
       if (run.truncated || run.count >= OLDER_MAIL_MAX_EMAILS) {
         title = `Included ${formatEmails(run.count)}, newest first`;
       } else if (formatDay(run.startedAt) !== formatDay(now)) {
         title = `Mail since ${formatDay(reachDate)} is included`;
       }
       return {
-        description: `${formatEmails(run.count)} for ${features}. ${formatMoney(run.spent)} used.`,
+        description: `${formatEmails(run.count)} for ${features}. ${paid}`,
         title,
       };
     }
@@ -563,7 +676,7 @@ const getIdleText = (data: OlderMail, now: Date) => {
   if (since === null) {
     return {
       description:
-        "Search setup covers up to 200 emails from the previous 7 days.",
+        "Search setup includes up to 200 emails from the previous 7 days at no cost.",
       title: "Choose how far back to go",
     };
   }
@@ -576,7 +689,7 @@ const getIdleText = (data: OlderMail, now: Date) => {
   }
   return {
     description: `${count > 0 ? `About ${formatEmails(count)}. ` : ""}Choose older emails to include.`,
-    title: `Search goes back to ${day}`,
+    title: `Oldest searchable email from ${day}`,
   };
 };
 
@@ -589,6 +702,9 @@ const getReviewText = ({
   }
   if (data === undefined) {
     return "Counting emails…";
+  }
+  if (data.searchSetupPending && data.count === 0) {
+    return "Choose another feature while search is being set up.";
   }
   if (data.truncated) {
     const total = formatEmails(OLDER_MAIL_MAX_EMAILS);
@@ -647,7 +763,6 @@ const getReviewParts = ({
 
 const OlderMailPanel = ({
   data,
-  hasAutomationAccess,
   now,
   onChange,
   onReviewChange,
@@ -668,8 +783,7 @@ const OlderMailPanel = ({
     }
   }, [reviewing]);
 
-  const max =
-    maxDraft === null ? null : Math.min(maxDraft, getOlderMailBudget(data));
+  const max = maxDraft === null ? null : floorToCents(maxDraft);
   const volume =
     reviewing && preview.data !== undefined ? preview.data.volume : data.volume;
   const getIndexDate = (index: number) =>
@@ -753,7 +867,9 @@ const OlderMailPanel = ({
     );
   } else if (
     data.canManage &&
-    (run?.state === "paused" || run?.state === "failed")
+    (run?.state === "paused" ||
+      run?.state === "failed" ||
+      (run?.state === "limit" && !run.canResume))
   ) {
     action = (
       <ActionFooter>
@@ -768,16 +884,18 @@ const OlderMailPanel = ({
         >
           Stop here
         </Button>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            onChange({ action: "resume" });
-          }}
-          pending={pendingAction === "resume"}
-          size="sm"
-        >
-          Resume
-        </Button>
+        {run.canResume && (
+          <Button
+            disabled={busy}
+            onClick={() => {
+              onChange({ action: "resume" });
+            }}
+            pending={pendingAction === "resume"}
+            size="sm"
+          >
+            Resume
+          </Button>
+        )}
       </ActionFooter>
     );
   } else if (data.canManage && run?.state !== "limit") {
@@ -785,6 +903,7 @@ const OlderMailPanel = ({
       <Button
         className="w-full @md:w-auto"
         onClick={() => {
+          setMaxDraft(DEFAULT_MAX);
           onReviewChange(DEFAULT_REVIEW);
         }}
         size="sm"
@@ -795,7 +914,7 @@ const OlderMailPanel = ({
     );
   }
   const inline = !reviewing && run?.state === "running";
-  const extending = !reviewing && run?.state === "limit" && data.canManage;
+  const extending = !reviewing && run?.state === "limit" && run.canResume;
 
   return (
     <div className="focus-inset" ref={panelRef} tabIndex={-1}>
@@ -839,7 +958,6 @@ const OlderMailPanel = ({
             <MailLayoutRegion key="review">
               <ReviewForm
                 data={data}
-                hasAutomationAccess={hasAutomationAccess}
                 max={max}
                 onMaxChange={setMaxDraft}
                 onReviewChange={onReviewChange}
@@ -987,7 +1105,11 @@ export const OlderMailSettings = (props: OlderMailSettingsProps) => {
   return (
     <>
       <SettingsSectionLayout
-        description="Let these features look further back. You choose how far, and the most it can cost."
+        description={
+          data.canManage
+            ? "Choose how far back to go and the most to spend."
+            : "See which older emails are included and what they cost."
+        }
         title="Older mail"
       >
         <SettingsCard>

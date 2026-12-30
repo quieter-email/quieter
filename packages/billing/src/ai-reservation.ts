@@ -38,9 +38,8 @@ import {
 import { isPersonalGmailUsage } from "./personal-gmail.ts";
 
 export {
-  getMailHistoryBudget,
+  readMailHistoryUsage,
   MAIL_HISTORY_LIMIT_MESSAGE,
-  MAIL_HISTORY_TEAM_LIMIT_MICRO_CENTS,
 } from "./mail-history-budget.ts";
 
 export type AiBillingContext =
@@ -121,7 +120,7 @@ export const createMailboxAiBillingContext = async (input: {
     actorUserId: input.userId,
     admittedAt: new Date(),
     groupId: input.externalId,
-    includedOnly: input.mailHistoryRunId !== undefined || input.includedOnly,
+    includedOnly: input.includedOnly,
     kind: "team",
     mailHistoryRunId: input.mailHistoryRunId,
     mailStarter: input.mailStarter,
@@ -133,7 +132,9 @@ export const createMailboxAiBillingContext = async (input: {
 };
 
 const generationLookupDelayMs = 60_000;
-const historyCallLimitMicroCents = 1_000_000;
+// Unpriced background calls must leave capacity for live mail. Quieter
+// absorbs any provider cost beyond this hold.
+const historyOpenHoldMicroCents = 1_000_000;
 
 /** After this long, a request without an answer no longer blocks new ones. */
 const STALE_RESERVATION_MS = 15 * 60_000;
@@ -218,7 +219,7 @@ const tryReserveAiCreditUsage = async (
     if (mailHistoryRunId !== undefined) {
       const maximum = await lockMailHistoryRun(tx, context, mailHistoryRunId);
       const usage = await readMailHistoryUsage(tx, context, mailHistoryRunId);
-      if (usage.spentMicroCents >= maximum) {
+      if (usage.spent >= maximum.max) {
         throw new ORPCError("FORBIDDEN", {
           message: MAIL_HISTORY_LIMIT_MESSAGE,
         });
@@ -226,10 +227,11 @@ const tryReserveAiCreditUsage = async (
       authorizedCostMicroCents = Math.max(
         0,
         Math.min(
-          budget.includedRemainingMicroCents,
-          usage.teamRemainingMicroCents,
-          historyCallLimitMicroCents,
-          maximum - usage.spentMicroCents - usage.heldMicroCents
+          authorizedCostMicroCents,
+          budget.includedRemainingMicroCents +
+            Math.max(0, maximum.added - usage.added),
+          maximumCostMicroCents ?? historyOpenHoldMicroCents,
+          maximum.max - usage.spent - usage.held
         )
       );
     }

@@ -155,14 +155,12 @@ const managedCandidates = async (input: Selection, after: Date) => {
             feature === "search"
               ? undefined
               : eq(managedMailMessage.direction, "inbound"),
+            lt(
+              managedMailMessage.createdAt,
+              new Date(input.before.getTime() - arrivalGraceMs)
+            ),
             feature === "autoLabel"
-              ? and(
-                  eq(managedMailMessage.mailboxState, "active"),
-                  lt(
-                    managedMailMessage.createdAt,
-                    new Date(input.before.getTime() - arrivalGraceMs)
-                  )
-                )
+              ? eq(managedMailMessage.mailboxState, "active")
               : undefined
           )
         )
@@ -198,9 +196,7 @@ const gmailCandidates = async (input: Selection, after: Date) =>
       features
         .filter((feature) => input.features.includes(feature))
         .map(async (feature) => {
-          const cutoff =
-            input.before.getTime() -
-            (feature === "autoLabel" ? arrivalGraceMs : 0);
+          const cutoff = input.before.getTime() - arrivalGraceMs;
           const ids = new Set<string>();
           let pageToken: string | undefined;
           const pageSize = 500;
@@ -326,7 +322,8 @@ export const selectOlderMail = async (input: Selection) => {
         : [],
     ]);
   const starterIds = new Set(starter.map((row) => row.id));
-  const labeledIds = new Set([...labeled, ...arrivals].map((row) => row.id));
+  const labeledIds = new Set(labeled.map((row) => row.id));
+  const pendingArrivals = new Set(arrivals.map((row) => row.id));
   const classifiedIds = new Set(classified.map((row) => row.id));
   const pendingSearchIds = new Set(pendingSearch.map((row) => row.id));
   const known = new Map(captured.map((row) => [row.id, row.stamp]));
@@ -339,6 +336,7 @@ export const selectOlderMail = async (input: Selection) => {
         (input.provider === "gmail" && !known.has(id))),
   } satisfies Record<MailHistoryFeature, (id: string) => boolean>;
   const items = candidates.items
+    .filter(({ id }) => !pendingArrivals.has(id))
     .map(({ id, within }) => ({
       features: within.filter((feature) => eligible[feature](id)),
       id,
@@ -428,6 +426,7 @@ export const captureOlderMail = async (
       }
       await assertMailbox(input);
       await writeGmailCapturedMessage({
+        bulkRefresh: "defer",
         mailboxId: input.mailboxId,
         snapshot,
         source: "search",
