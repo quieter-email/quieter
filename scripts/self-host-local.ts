@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 
 import {
   assertLocalSetupShell,
+  isLocalSetupPort,
   readLocalSetupDatabase,
   parseEnvFile,
   serializeEnvFile,
@@ -74,15 +75,9 @@ const main = async () => {
     );
     return;
   }
-  if (
-    port !== undefined &&
-    (!/^[1-9]\d{3,4}$/u.test(port) ||
-      Number(port) > 65_535 ||
-      Number(port) < 1024 ||
-      stop)
-  ) {
+  if (port !== undefined && (!isLocalSetupPort(port) || stop)) {
     throw new Error(
-      "Choose a local database port between 1024 and 65535 during setup."
+      "Choose a local database port between 1024 and 65535 during setup. Port 6432 is reserved for pooled connections."
     );
   }
   if (!stop) {

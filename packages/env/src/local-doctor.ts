@@ -278,6 +278,12 @@ export const assertLocalSetupShell = () => {
   }
 };
 
+export const isLocalSetupPort = (port: string) =>
+  /^[1-9]\d{3,4}$/u.test(port) &&
+  Number(port) >= 1024 &&
+  Number(port) <= 65_535 &&
+  port !== "6432";
+
 export const readLocalSetupDatabase = (file: string, port?: string) => {
   assertLocalEnvFile(file);
   const values = parseEnvFile(file);
@@ -288,6 +294,7 @@ export const readLocalSetupDatabase = (file: string, port?: string) => {
     )?.groups;
   if (
     !connection ||
+    !isLocalSetupPort(connection.port) ||
     values.has("DATABASE_MIGRATION_URL") ||
     (port && port !== connection.port)
   ) {

@@ -14,7 +14,7 @@ vp run self-host:local
 vp run dev
 ```
 
-The first setup builds the [PostgreSQL 17 image](../infra/docker/semantic-search-postgres.Dockerfile), generates private local keys in the ignored `.env.local`, runs `env:doctor` and applies the committed migrations. Docker publishes PostgreSQL on `127.0.0.1:55432`. To choose another port, use `vp run self-host:local --port 55433` on the first run.
+The first setup builds the [PostgreSQL 17 image](../infra/docker/semantic-search-postgres.Dockerfile), generates private local keys in the ignored `.env.local`, runs `env:doctor` and applies the committed migrations. Docker publishes PostgreSQL on `127.0.0.1:55432`. To choose another port, use `vp run self-host:local --port 55433` on the first run. Port 6432 is reserved for pooled connections.
 
 1. Open [the sign-in page](http://localhost:3000/auth). The public website runs on port 3001.
 2. Enter `operator@example.test` and choose **Continue with magic link**.
