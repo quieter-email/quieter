@@ -32,6 +32,8 @@ The UI settles after its optimistic change. In-flight reads for affected records
 
 Sidebar counts and the mailbox picker's unread counts are part of the same update. Each count caches up to 100 conversation IDs and a flag for more, not a number. When an action moves a list row, it moves that ID between counts. A failed action rolls back the list and its counts together, and a refetch that already includes the change cannot subtract it twice. The picker counts unread Inbox conversations for Gmail and managed mailboxes.
 
+Undo for Done, Inbox, Spam and Trash is an optimistic change too. The action records where each message was, and Undo puts the rows and counts back at once. Its server request waits for the original action, so Undo also works before that action finishes. If the server refuses or restores only part of the action, the change rolls back and the mailbox refreshes.
+
 Command receipts record when a write can reach the provider. An expired claim that stopped before dispatch can be reclaimed with the same ID. An ambiguous dispatch requires reconciliation. When the server knows which steps applied, it can resume a recorded follow-up with the original ID, such as adding the Inbox label after untrashing. The client uses the replayed result to settle the command and refreshes affected records for current metadata.
 
 Command receipts are retained for 30 days. Mail maintenance removes expired receipts in bounded batches and leaves recent in-flight claims alone.
