@@ -4043,6 +4043,19 @@ export const mailDomainCleanup = pgTable("mailDomainCleanup", {
   removedOwner: boolean("removedOwner").notNull(),
 });
 
+/**
+ * Domains whose mail the provider accepts, and the receipt rule that lists
+ * each one. Only the route sync writes here.
+ */
+export const mailReceiptRoute = pgTable(
+  "mailReceiptRoute",
+  {
+    domain: text("domain").primaryKey(),
+    rule: integer("rule").notNull(),
+  },
+  (table) => [index("mail_receipt_route_rule_idx").on(table.rule)]
+);
+
 export type AccountDeadlineKind =
   | "autoTopUp"
   | "autoTopUpNotice"
