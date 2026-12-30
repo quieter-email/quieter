@@ -2,6 +2,7 @@ import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import { useQuery } from "@tanstack/react-query";
 
+import { lockedTeamEnvironment } from "./organization-settings/team-environment";
 import { useMailboxRoute } from "./use-mailbox-route";
 
 export const useSettingsTeam = () => {
@@ -29,7 +30,11 @@ export const useSettingsTeam = () => {
   return {
     isTeamPending:
       (organizationsState.isPending && organizations.length === 0) ||
-      (areMailboxesPending && (mailboxId !== "" || organizationId === "")),
+      areMailboxesPending,
+    lockedEnvironment: lockedTeamEnvironment(
+      data?.groups.find((group) => group.organizationId === selectedId)
+        ?.environment
+    ),
     organizations,
     organizationsState,
     team: organizations.find((organization) => organization.id === selectedId),

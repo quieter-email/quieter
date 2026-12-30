@@ -5,6 +5,7 @@ import {
 } from "@quieter/auth/organization-api-key";
 import { readApiBearerToken } from "@quieter/mail/public-api";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
+import { isTeamActive } from "@quieter/orpc/gmail-live/team";
 import {
   isSystemMailRequest,
   SYSTEM_MAIL_RATE_LIMIT,
@@ -47,7 +48,8 @@ export const authorizeOrganizationApiKey = async (
     verifiedApiKey.key === null ||
     verifiedApiKey.key === undefined ||
     verifiedApiKey.key.configId !== ORGANIZATION_API_KEY_CONFIG_ID ||
-    !(await hasOrganizationDeploymentAccess(verifiedApiKey.key.referenceId))
+    !(await hasOrganizationDeploymentAccess(verifiedApiKey.key.referenceId)) ||
+    !(await isTeamActive(verifiedApiKey.key.referenceId))
   ) {
     return unauthorized();
   }

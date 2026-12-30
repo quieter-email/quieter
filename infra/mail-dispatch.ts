@@ -5,6 +5,7 @@ import type { createMailUpdateResources } from "./mail-updates";
 import {
   cloudflareWorkerBuild,
   cloudflareWorkerObservability,
+  gmailLiveEnvironment,
 } from "./runtime";
 import {
   getDeploymentGuardBindings,
@@ -16,8 +17,8 @@ import {
   hosted,
   hostedZone,
   mailDispatchDomain,
-  production,
   sentryEnvironment,
+  staging,
 } from "./stage";
 import type { SecretBindings, SecretResources } from "./types";
 
@@ -33,9 +34,16 @@ export const createMailDispatchWorker = (input: {
   const repairQueue = new sst.cloudflare.Queue("MailDispatchRepairQueue");
   const worker = new sst.cloudflare.Worker("MailDispatchWorker", {
     build: cloudflareWorkerBuild,
-    compatibility: { date: COMPATIBILITY_DATE, flags: ["nodejs_compat"] },
+    compatibility: {
+      date: COMPATIBILITY_DATE,
+      flags: [
+        "nodejs_compat",
+        ...(staging ? ["global_fetch_strictly_public"] : []),
+      ],
+    },
     domain: mailDispatchDomain,
     environment: {
+      ...gmailLiveEnvironment,
       QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
       SENTRY_ENVIRONMENT: sentryEnvironment,
     },
@@ -47,7 +55,7 @@ export const createMailDispatchWorker = (input: {
       ...(input.gmailProcessor === undefined ? [] : [input.gmailProcessor]),
       requireSecretBinding(input.secretBindings, "SENTRY_DSN"),
       ...getDeploymentGuardBindings(input.secretBindings),
-      ...(production
+      ...(hosted
         ? [
             requireSecretBinding(
               input.secretBindings,

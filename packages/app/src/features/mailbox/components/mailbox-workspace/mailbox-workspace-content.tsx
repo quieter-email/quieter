@@ -45,6 +45,7 @@ import { MessageListHeader } from "@quieter/app/features/message-list/components
 import { MailSidebar } from "@quieter/app/features/navigation/components/mail-sidebar";
 import type { MailboxSwitcherOrder } from "@quieter/app/features/navigation/components/mailbox-switcher";
 import type { ReminderOpenRequest } from "@quieter/app/features/reminders/reminders-panel";
+import { TeamEnvironmentRow } from "@quieter/app/features/settings/components/organization-settings/team-environment";
 import { userBillingQueryOptions } from "@quieter/app/features/settings/domain/billing";
 import { useMailLayout } from "@quieter/app/features/settings/domain/mail-layout-setting";
 import { authClient } from "@quieter/app/lib/auth";
@@ -66,6 +67,7 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { InputGroup } from "@quieter/ui/input-group";
+import { SettingsCard } from "@quieter/ui/settings-layout";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceDock } from "@quieter/ui/workspace-dock";
 import {
@@ -386,7 +388,25 @@ const NoMailboxWorkspace = ({
   mailboxGroups: MailboxSidebarGroups;
   onConnectGmail: () => void;
 }) => {
+  const availableGroups = mailboxGroups.filter(
+    (group) => !group.lockedEnvironment
+  );
+  const inactiveGroups = mailboxGroups.flatMap((group) =>
+    group.lockedEnvironment
+      ? [
+          <TeamEnvironmentRow
+            key={group.id}
+            organizationId={group.id}
+            title={group.name}
+            status={group.lockedEnvironment}
+          />,
+        ]
+      : []
+  );
   const [setupMode, setSetupMode] = useState<"choice" | "managed">("choice");
+  const setupAvailable =
+    inactiveGroups.length === 0 || availableGroups.length > 0;
+  const managedSetup = setupAvailable && setupMode === "managed";
   const queryClient = useQueryClient();
   const router = useRouter();
   const returnTo = useLocation({ select: (location) => location.href });
@@ -408,13 +428,17 @@ const NoMailboxWorkspace = ({
         transition={{ duration: 0.6, ease: "easeOut" }}
         className={cn(
           "absolute inset-0 flex items-center justify-center overflow-y-auto lg:px-6 lg:py-8",
-          { "px-6 py-8": setupMode !== "managed" }
+          {
+            "flex-col justify-center-safe gap-6 pb-20 lg:pb-20":
+              !managedSetup && inactiveGroups.length > 0,
+            "px-6 py-8": !managedSetup,
+          }
         )}
       >
         <nav
           aria-label="Workspace"
           className={cn("absolute bottom-5 left-5 flex items-center gap-1", {
-            "max-lg:hidden": setupMode === "managed",
+            "max-lg:hidden": managedSetup,
           })}
         >
           <LinkButton
@@ -438,7 +462,12 @@ const NoMailboxWorkspace = ({
             Calendar
           </LinkButton>
         </nav>
-        {setupMode === "managed" ? (
+        {!managedSetup && inactiveGroups.length > 0 && (
+          <SettingsCard className="w-full max-w-2xl shrink-0">
+            {inactiveGroups}
+          </SettingsCard>
+        )}
+        {managedSetup && (
           <m.div
             className="h-full w-full lg:h-auto"
             {...workspaceContentMotion}
@@ -447,7 +476,7 @@ const NoMailboxWorkspace = ({
               onBack={() => {
                 setSetupMode("choice");
               }}
-              organizations={mailboxGroups.map((group) => ({
+              organizations={availableGroups.map((group) => ({
                 id: group.id,
                 mailboxes: group.mailboxes.flatMap((mailbox) =>
                   mailbox.provider === "api"
@@ -458,7 +487,8 @@ const NoMailboxWorkspace = ({
               }))}
             />
           </m.div>
-        ) : (
+        )}
+        {setupAvailable && !managedSetup && (
           <m.div
             className="w-full max-w-2xl text-center"
             {...workspaceContentMotion}

@@ -21,6 +21,7 @@ import { reportError } from "@quieter/observability";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { assertTeamActive } from "../gmail-live/team";
 import { assertLocalMailDomain } from "../local-managed-mail";
 import type { MailDomainCheck } from "./records";
 
@@ -176,6 +177,7 @@ export const assertUserOrganizationMember = async (
     });
   }
 
+  await assertTeamActive(input.organizationId, database);
   return membership;
 };
 

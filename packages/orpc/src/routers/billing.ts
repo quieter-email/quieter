@@ -20,6 +20,7 @@ import { z } from "zod";
 
 import { assertRateLimit } from "../abuse-protection";
 import { getRequestHeaders } from "../context";
+import { assertTeamActive } from "../gmail-live/team";
 import { assertUserOrganizationMember } from "../mail-domain/service";
 import {
   browserSessionProcedure,
@@ -42,6 +43,7 @@ export const billingRouter = {
     .route({ method: "GET" })
     .input(z.object({ organizationId: z.string().trim().min(1) }))
     .handler(async ({ context, input }) => {
+      await assertTeamActive(input.organizationId);
       const entitlement = await hasUserBillingFeature({
         feature: "aiChat",
         organizationId: input.organizationId,
@@ -57,17 +59,17 @@ export const billingRouter = {
         product: billingProductIdSchema,
       })
     )
-    .handler(
-      async ({ context, input }) =>
-        await createBillingCheckout({
-          customerEmail: context.user.email,
-          customerName: context.user.name,
-          headers: getRequestHeaders(context),
-          organizationId: input.organizationId,
-          product: input.product,
-          userId: context.userId,
-        })
-    ),
+    .handler(async ({ context, input }) => {
+      await assertTeamActive(input.organizationId ?? null);
+      return await createBillingCheckout({
+        customerEmail: context.user.email,
+        customerName: context.user.name,
+        headers: getRequestHeaders(context),
+        organizationId: input.organizationId,
+        product: input.product,
+        userId: context.userId,
+      });
+    }),
 
   createPortal: paymentProcedure
     .input(
@@ -75,14 +77,14 @@ export const billingRouter = {
         organizationId: z.string().trim().min(1).optional(),
       })
     )
-    .handler(
-      async ({ context, input }) =>
-        await createBillingPortal({
-          headers: getRequestHeaders(context),
-          organizationId: input.organizationId,
-          userId: context.userId,
-        })
-    ),
+    .handler(async ({ context, input }) => {
+      await assertTeamActive(input.organizationId ?? null);
+      return await createBillingPortal({
+        headers: getRequestHeaders(context),
+        organizationId: input.organizationId,
+        userId: context.userId,
+      });
+    }),
 
   deletionPreflight: browserSessionProcedure
     .input(z.object({ organizationId: z.string().trim().min(1).optional() }))
@@ -136,13 +138,13 @@ export const billingRouter = {
 
   takeOverBilling: browserSessionProcedure
     .input(z.object({ organizationId: z.string().trim().min(1) }))
-    .handler(
-      async ({ context, input }) =>
-        await takeOverOrganizationBilling({
-          organizationId: input.organizationId,
-          userId: context.userId,
-        })
-    ),
+    .handler(async ({ context, input }) => {
+      await assertTeamActive(input.organizationId ?? null);
+      return await takeOverOrganizationBilling({
+        organizationId: input.organizationId,
+        userId: context.userId,
+      });
+    }),
 
   updateAccountUsageSettings: browserSessionProcedure
     .input(

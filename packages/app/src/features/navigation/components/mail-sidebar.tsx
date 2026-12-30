@@ -39,6 +39,7 @@ import {
   SidebarMode,
   SidebarNavItem,
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import type { TeamEnvironment } from "@quieter/app/features/settings/components/organization-settings/team-environment";
 import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import {
   warmCalendarDestination,
@@ -105,6 +106,7 @@ type MailSidebarProps = {
   isLoadingMailboxes?: boolean;
   groups: {
     id: string;
+    lockedEnvironment?: TeamEnvironment;
     kind: "division" | "organization" | "unassigned";
     mailboxes: {
       archived?: boolean;

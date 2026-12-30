@@ -122,6 +122,7 @@ const listReceivingBills = async (): Promise<Bill[]> => {
   const teams = await db
     .select({
       billingOwnerChangedAt: organization.billingOwnerChangedAt,
+      billingOwnerUserId: organization.billingOwnerUserId,
       id: organization.id,
       name: organization.name,
     })
@@ -164,9 +165,13 @@ const listReceivingBills = async (): Promise<Bill[]> => {
     )
     .orderBy(asc(organization.id));
   const bills = new Map<string, Bill>();
-  for (const team of teams) {
+  for (const { billingOwnerUserId, ...team } of teams) {
     // oxlint-disable-next-line no-await-in-loop -- A background check should not take every database connection.
     const payerUserId = await getOrganizationBillingOwnerId(team.id);
+    if (payerUserId !== null && payerUserId !== billingOwnerUserId) {
+      // Taken over a moment ago. The next run sees the new payer and its date.
+      continue;
+    }
     const key = payerUserId ?? `team:${team.id}`;
     const bill = bills.get(key) ?? { payerUserId, teams: [] };
     bill.teams.push(team);
@@ -458,6 +463,14 @@ const readPlanState = async (
   return JSON.stringify({ overrides, subscriptions });
 };
 
+/** A new payer has not seen the notice that the previous one got. */
+const isForPreviousPayer = (
+  team: Pick<Team, "billingOwnerChangedAt">,
+  pause: Pause
+) =>
+  team.billingOwnerChangedAt !== null &&
+  pause.noticeSentAt < team.billingOwnerChangedAt;
+
 /**
  * Looks at the bill again right before the stop. The first look can be minutes
  * old, and a renewal, a new payer or added balance since then must win.
@@ -484,8 +497,14 @@ const stopReceiving = async (
       .select()
       .from(inboundMailPause)
       .where(isPause(team.id, reason));
+    const [current] = await transaction
+      .select({ billingOwnerChangedAt: organization.billingOwnerChangedAt })
+      .from(organization)
+      .where(eq(organization.id, team.id));
     if (
+      current === undefined ||
       payerUserId !== bill.payerUserId ||
+      (pause !== undefined && isForPreviousPayer(current, pause)) ||
       nextInboundPauseStep(pause, finding, clock()) !== "pause" ||
       // Any change since the inspection waits for the next run.
       (await readPlanState(payerUserId, transaction)) !== planState ||
@@ -554,11 +573,6 @@ const getNoticeDate = (
     ? getStopDate(pause, now)
     : new Date(now.getTime() + GRACE_MS);
 };
-
-/** A new payer has not seen the notice that the previous one got. */
-const isForPreviousPayer = (team: Team, pause: Pause) =>
-  team.billingOwnerChangedAt !== null &&
-  pause.noticeSentAt < team.billingOwnerChangedAt;
 
 /** Whether a stop still stands. Taking over a team does not take over its debt. */
 const isStillPaused = (

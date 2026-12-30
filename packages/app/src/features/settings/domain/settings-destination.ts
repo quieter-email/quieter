@@ -33,7 +33,6 @@ export type SettingsControlId =
 export type SettingsSectionId =
   | MailboxSettingsSection
   | SettingsControlId
-  | "live-updates"
   | "usage";
 
 export type SettingsDestination = {
