@@ -114,7 +114,7 @@ const toAutomationMessage = (
 export const loadManagedAutomationMessage = async (
   mailboxId: string,
   messageId: string,
-  options: { includeNonInbox?: boolean } = {}
+  purpose: "auto_label" | "verification_code" = "auto_label"
 ) => {
   const [message] = await db
     .select()
@@ -129,11 +129,14 @@ export const loadManagedAutomationMessage = async (
   if (
     message === undefined ||
     message.direction !== "inbound" ||
-    (options.includeNonInbox !== true && message.mailboxState !== "active")
+    (purpose === "auto_label" && message.mailboxState !== "active")
   ) {
     return null;
   }
 
+  if (purpose === "verification_code") {
+    return toAutomationMessage(message, []);
+  }
   const attachments = await db
     .select({
       fileName: managedMailAttachment.fileName,
