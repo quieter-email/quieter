@@ -14,6 +14,7 @@ import {
   SidebarNavItem,
   SidebarMode,
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { appRuntime } from "@quieter/app/runtime";
@@ -30,7 +31,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { m } from "motion/react";
 import type { ReactElement } from "react";
 import { use, useState } from "react";
@@ -163,14 +164,11 @@ export const SidebarFooterLinks = ({
   const mode = use(SidebarMode);
   const rail = mode === "rail";
   const queryClient = useQueryClient();
-  const router = useRouter();
   const preview = usePreviewPersona();
-  const returnTo = useLocation({ select: (location) => location.href });
   const warmSettings = () => {
     void warmSettingsDestination({
       isSandboxMode: preview !== null,
       queryClient,
-      router,
     });
   };
   const settings = (
@@ -183,7 +181,7 @@ export const SidebarFooterLinks = ({
         onPointerDown={warmSettings}
         nativeButton={false}
         render={
-          <Link search={{ from: returnTo, organizationId }} to="/settings" />
+          <Link search={openSettings({ menu: true, organizationId })} to="." />
         }
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders a native anchor through its render slot.
         role="link"

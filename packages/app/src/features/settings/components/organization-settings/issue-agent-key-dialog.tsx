@@ -7,6 +7,7 @@ import type { AgentInboxesOverview } from "@quieter/app/features/settings/compon
 import { CreatedApiKeyReveal } from "@quieter/app/features/settings/components/organization-settings/api-keys-view";
 import { MutedActionButton } from "@quieter/app/features/settings/components/organization-settings/settings-row";
 import { SettingsRow } from "@quieter/app/features/settings/components/settings-layout";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
@@ -116,7 +117,7 @@ export const IssueAgentKeyDialog = ({
   overview: AgentInboxesOverview;
 }) => {
   const queryClient = useQueryClient();
-  const navigate = useNavigate({ from: "/settings" });
+  const navigate = useNavigate();
   const initialDraft = (): KeyDraft => ({
     allowPlatform: overview.platformEnabled,
     canSend: false,
@@ -206,7 +207,12 @@ export const IssueAgentKeyDialog = ({
     reset();
     if (credentialId !== undefined) {
       void navigate({
-        search: (previous) => ({ ...previous, agentKeyId: credentialId }),
+        search: openSettings({
+          agentKeyId: credentialId,
+          organizationId,
+          organizationView: "agent-inboxes",
+          tab: "organization",
+        }),
         to: ".",
       });
     }

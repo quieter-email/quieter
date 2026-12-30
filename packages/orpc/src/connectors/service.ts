@@ -75,6 +75,8 @@ export type ConnectorListItem = {
   supportsChatTools: boolean;
 };
 
+const DEFAULT_RETURN_TO = "/?settings=connectors";
+
 const normalizeReturnTo = (returnTo: string | undefined) => {
   const normalized = returnTo?.trim();
   if (
@@ -84,12 +86,12 @@ const normalizeReturnTo = (returnTo: string | undefined) => {
     // oxlint-disable-next-line eslint/no-control-regex -- Reject controls before URL normalization can discard them.
     /[\\\u0000-\u001F\u007F]/u.test(returnTo ?? "")
   ) {
-    return "/settings";
+    return DEFAULT_RETURN_TO;
   }
   const origin = "https://quieter.invalid";
   const returnUrl = new URL(normalized, origin);
   if (returnUrl.origin !== origin || returnUrl.pathname.startsWith("//")) {
-    return "/settings";
+    return DEFAULT_RETURN_TO;
   }
   if (
     returnUrl.searchParams.has("connector") ||
@@ -201,7 +203,7 @@ export const startConnectorOAuth = async (input: {
     returnTo:
       input.desktopSetup || !returnTo.startsWith("/desktop/setup?")
         ? returnTo
-        : "/settings",
+        : DEFAULT_RETURN_TO,
     sessionHash: createHash("sha256").update(session.session.id).digest("hex"),
     userId: input.userId,
   });
@@ -298,7 +300,7 @@ export const createConnectorOAuthRetry = async (
   attempt: ConnectorOAuthAttempt
 ) => {
   const path = new URL(attempt.returnTo, "https://quieter.invalid").pathname;
-  if (path !== "/" && path !== "/settings") {
+  if (path !== "/" && path !== "/console") {
     return null;
   }
   const ticket = randomBytes(32).toString("base64url");

@@ -4,7 +4,7 @@
 
 Account, preferences, teams, members, labels, snippets, connectors, keys, domains, billing, usage, and delivery must share the same grouping logic. A settings page should not look older because its data is different.
 
-Use the app's `settings-layout` adapter for anchored sections and searchable rows. The desktop sidebar sits on Canvas with compact navigation, selection fill and a clear search field. Put the page title and actions on the panel without an extra header strip.
+Use the app's `settings-layout` adapter for anchored sections and searchable rows. Settings opens in `SettingsDialog`, a frame whose size depends only on the window. The sidebar sits on Canvas with compact navigation, selection fill and a clear search field. The page sits in an inset Panel with a fixed title, its action and the close button. Never let a page, loading state or search change the frame or move the title.
 
 Use `SettingsPageHeader` for a 20px title and `SettingsSectionLayout` for 14px group headings. Use the regular 13px row title and 12px supporting text from shared settings components. Let headings and help wrap in narrow containers. Keep actions stable at the trailing edge.
 

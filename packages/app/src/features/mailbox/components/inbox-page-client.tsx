@@ -2,7 +2,7 @@
 
 import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
 import { MailboxWorkspace } from "@quieter/app/features/mailbox/components/mailbox-workspace";
-import { InboxConnectorConnectionResult } from "@quieter/app/features/settings/components/connector-connection-result";
+import { ConnectorConnectionResult } from "@quieter/app/features/settings/components/connector-connection-result";
 import { getCalendarQueryKey } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
@@ -30,7 +30,13 @@ export const InboxPageClient = ({ gmailError, user }: InboxPageClientProps) => {
     useKeyboardShortcuts();
   const navigate = useNavigate({ from: "/" });
   const queryClient = useQueryClient();
-  const gmail = inboxRouteApi.useSearch({ select: (search) => search.gmail });
+  const settingsOpen = inboxRouteApi.useSearch({
+    select: (search) => search.settings !== undefined,
+  });
+  // The settings dialog reports the connections it started.
+  const gmail = inboxRouteApi.useSearch({
+    select: (search) => (search.settings ? undefined : search.gmail),
+  });
   const handled = useRef<typeof gmail | null>(null);
   const userId = user.id;
 
@@ -77,7 +83,7 @@ export const InboxPageClient = ({ gmailError, user }: InboxPageClientProps) => {
       onShowKeyboardShortcuts={openKeyboardShortcuts}
       registerShortcutCommands={registerShortcutCommands}
     >
-      <InboxConnectorConnectionResult />
+      {!settingsOpen && <ConnectorConnectionResult />}
       <MailboxWorkspace user={user} />
     </CommandPaletteProvider>
   );

@@ -48,6 +48,7 @@ import type { ReminderOpenRequest } from "@quieter/app/features/reminders/remind
 import { TeamEnvironmentRow } from "@quieter/app/features/settings/components/organization-settings/team-environment";
 import { userBillingQueryOptions } from "@quieter/app/features/settings/domain/billing";
 import { useMailLayout } from "@quieter/app/features/settings/domain/mail-layout-setting";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { authClient } from "@quieter/app/lib/auth";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { chatQueryOptions } from "@quieter/app/lib/chat-query";
@@ -77,7 +78,6 @@ import {
 } from "@quieter/ui/workspace-section";
 import { captureException } from "@sentry/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocation, useRouter } from "@tanstack/react-router";
 import { domAnimation, LazyMotion, m } from "motion/react";
 import {
   Activity,
@@ -408,14 +408,11 @@ const NoMailboxWorkspace = ({
     inactiveGroups.length === 0 || availableGroups.length > 0;
   const managedSetup = setupAvailable && setupMode === "managed";
   const queryClient = useQueryClient();
-  const router = useRouter();
-  const returnTo = useLocation({ select: (location) => location.href });
   const preview = usePreviewPersona();
   const warmSettings = () => {
     void warmSettingsDestination({
       isSandboxMode: preview !== null,
       queryClient,
-      router,
     });
   };
 
@@ -446,8 +443,8 @@ const NoMailboxWorkspace = ({
             onFocus={warmSettings}
             onMouseEnter={warmSettings}
             onPointerDown={warmSettings}
-            search={{ from: returnTo }}
-            to="/settings"
+            search={openSettings()}
+            to="."
             variant="ghost"
           >
             <Icon icon={Settings01Icon} />
@@ -610,7 +607,6 @@ const MailboxWorkspaceContentInner = ({
   selectedMailboxNeedsReconnect,
   selectedView,
 }: MailboxWorkspaceContentProps) => {
-  const returnTo = useLocation({ select: (location) => location.href });
   const mailLayout = useMailLayout();
 
   const setMailboxSearch = useMailboxSearchActions();
@@ -1566,9 +1562,9 @@ const MailboxWorkspaceContentInner = ({
                                 send access to open it.
                               </output>
                               <LinkButton
-                                search={{ from: returnTo, tab: "mailboxes" }}
+                                search={openSettings({ tab: "mailboxes" })}
                                 size="sm"
-                                to="/settings"
+                                to="."
                                 variant="subtle-link"
                               >
                                 Mailbox settings

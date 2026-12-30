@@ -94,15 +94,11 @@ export const settingsTeamSection = (view: OrganizationSettingsView) => {
   return view;
 };
 
-export const settingsDestinationSearch = (
+export const settingsDestination = (
   destination: SettingsDestination,
   teamId: string
 ) => ({
-  agentKeyId: "",
-  connectorProvider: undefined,
-  domainId: "",
   mailboxId: destination.mailboxId ?? "",
-  mailboxView: "list" as const,
   organizationId: destination.organizationId ?? teamId,
   organizationView: destination.organizationView ?? "overview",
   section: destination.section ?? "",

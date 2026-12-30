@@ -24,7 +24,7 @@ export const OperationsDashboard = () => (
           <div className="flex items-center justify-between gap-4">
             <Button
               nativeButton={false}
-              render={<Link to="/settings" />}
+              render={<Link search={{ settings: { menu: true } }} to="/" />}
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Button renders an anchor through its render slot.
               role="link"
               size="sm"

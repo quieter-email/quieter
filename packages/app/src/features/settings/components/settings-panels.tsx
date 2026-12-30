@@ -91,6 +91,12 @@ const DevelopmentSettingsUnavailable = createSettingsPanel(
   (module) => module.DevelopmentSettingsUnavailable
 );
 
+export const settingsScreen = createSettingsPanel(
+  async () =>
+    await import("@quieter/app/features/settings/components/settings-screen"),
+  (module) => module.SettingsScreen
+);
+
 export const settingsTabPanels = {
   account: AccountSettingsPanel,
   ai: AiSettingsPanel,

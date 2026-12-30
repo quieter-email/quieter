@@ -19,6 +19,7 @@ import {
   USER_BILLING_QUERY_KEY,
   userBillingQueryOptions,
 } from "@quieter/app/features/settings/domain/billing";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
@@ -191,7 +192,7 @@ const FirstRunBillingStep = ({
     accessContent = (
       <Button
         nativeButton={false}
-        render={<Link to="/settings" search={{ tab: "billing" }} />}
+        render={<Link to="." search={openSettings({ tab: "billing" })} />}
         size="sm"
       >
         Open personal billing

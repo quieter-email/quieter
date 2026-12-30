@@ -10,19 +10,23 @@ import {
   consoleSearchSchema,
   mailboxSearchSchema,
   onboardingSearchSchema,
-  settingsSearchSchema,
+  workspaceSearchSchema,
 } from "../src/route-search";
 import type { SessionUser } from "../src/session-user";
 
 // Each host implements this route contract. This file is only used to check the package.
 declare const loadUser: () => { user: SessionUser };
-declare const loadSettings: () => {
+declare const loadConsole: () => {
   gmailError: { message: string; status: 400 | 401 | 403 | 409 } | null;
   user: SessionUser;
 };
 
 const root = createRootRoute();
-const app = createRoute({ getParentRoute: () => root, id: "_app" });
+const app = createRoute({
+  getParentRoute: () => root,
+  id: "_app",
+  validateSearch: zodValidator(workspaceSearchSchema),
+});
 const inbox = createRoute({
   getParentRoute: () => app,
   path: "/",
@@ -33,13 +37,7 @@ const consoleRoute = createRoute({
   getParentRoute: () => app,
   path: "/console",
   validateSearch: zodValidator(consoleSearchSchema),
-  loader: loadSettings,
-});
-const settings = createRoute({
-  getParentRoute: () => app,
-  path: "/settings",
-  validateSearch: zodValidator(settingsSearchSchema),
-  loader: loadSettings,
+  loader: loadConsole,
 });
 const onboarding = createRoute({
   getParentRoute: () => app,
@@ -59,13 +57,6 @@ const designSystem = createRoute({
 
 export const router = createRouter({
   routeTree: root.addChildren([
-    app.addChildren([
-      inbox,
-      consoleRoute,
-      settings,
-      onboarding,
-      auth,
-      designSystem,
-    ]),
+    app.addChildren([inbox, consoleRoute, onboarding, auth, designSystem]),
   ]),
 });

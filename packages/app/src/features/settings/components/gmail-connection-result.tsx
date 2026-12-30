@@ -1,24 +1,30 @@
 "use client";
 
+import { closeSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { getCalendarQueryKey } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
-import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import { toast } from "@quieter/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
-import { useLoaderData, useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
 import { useMailboxRoute } from "./use-mailbox-route";
 
-export const GmailConnectionResult = () => {
+export const GmailConnectionResult = ({
+  gmailError,
+  userId,
+}: {
+  gmailError?: { message: string; status: number } | null;
+  userId: string;
+}) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { from, gmail, inConsole, mailboxId } = useMailboxRoute();
-  const { gmailError, user } = useLoaderData({
-    from: inConsole ? "/_app/console" : "/_app/settings",
+  const { gmail, inConsole, mailboxId } = useMailboxRoute();
+  const hasWaitingDraft = useSearch({
+    select: (search) => search.compose === "mailto" && Boolean(search.mailto),
+    strict: false,
   });
-  const userId = user.id;
   const handled = useRef<typeof gmail>(undefined);
 
   useEffect(() => {
@@ -27,11 +33,8 @@ export const GmailConnectionResult = () => {
     }
     handled.current = gmail;
 
-    if (gmail === undefined) {
-      return;
-    }
-
     if (
+      gmail === undefined ||
       gmail === "calendar_permission_required" ||
       gmail === "calendar_error"
     ) {
@@ -56,34 +59,43 @@ export const GmailConnectionResult = () => {
       void queryClient.invalidateQueries({
         queryKey: getCalendarQueryKey(userId),
       });
-      if (gmail === "connected" || gmail === "already_connected") {
-        const destination = getSafeAuthReturnTo(from);
-        if (destination !== undefined) {
-          const url = new URL(destination, window.location.origin);
-          if (
-            url.pathname === "/" &&
-            url.searchParams.get("compose") === "mailto" &&
-            url.searchParams.has("mailto")
-          ) {
-            void navigate({ href: destination, replace: true });
-            return;
-          }
-        }
-      }
     }
 
+    const retryAdding = gmail === "error" && mailboxId === "";
+    // The draft from a mailto link was waiting for this mailbox.
+    const showDraft =
+      hasWaitingDraft &&
+      (gmail === "connected" || gmail === "already_connected");
     void navigate({
       replace: true,
-      search: (previous) => ({
-        ...previous,
-        gmail: undefined,
-        ...(gmail === "error" && mailboxId === ""
-          ? { mailboxView: "add" as const }
-          : {}),
-      }),
+      resetScroll: false,
+      search: (previous) => {
+        const next = { ...previous, gmail: undefined };
+        if (inConsole) {
+          return retryAdding ? { ...next, mailboxView: "add" as const } : next;
+        }
+        if (showDraft) {
+          return closeSettings(next);
+        }
+        return retryAdding && next.settings
+          ? {
+              ...next,
+              settings: { ...next.settings, mailboxView: "add" as const },
+            }
+          : next;
+      },
       to: ".",
     });
-  }, [from, gmail, gmailError, mailboxId, navigate, queryClient, userId]);
+  }, [
+    gmail,
+    gmailError,
+    hasWaitingDraft,
+    inConsole,
+    mailboxId,
+    navigate,
+    queryClient,
+    userId,
+  ]);
 
   return null;
 };

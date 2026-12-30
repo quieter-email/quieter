@@ -46,7 +46,7 @@ const route = getRouteApi("/_app/console");
 const MailboxesPanel = settingsTabPanels.mailboxes.Panel;
 
 export const ConsoleRouteComponent = () => {
-  const { user } = route.useLoaderData();
+  const { gmailError, user } = route.useLoaderData();
   const search = route.useSearch();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -288,7 +288,9 @@ export const ConsoleRouteComponent = () => {
           search={{ ...search, organizationId: team.id }}
         />
       )}
-      <GmailConnectionResult />
+      {!search.settings && (
+        <GmailConnectionResult gmailError={gmailError} userId={user.id} />
+      )}
       <ConsoleSidebar
         organization={team}
         teams={teams}

@@ -17,7 +17,6 @@ import { SettingsRow } from "@quieter/app/features/settings/components/organizat
 import {
   SettingsCard,
   SettingsNavigationRow,
-  SettingsLoadingState,
   SettingsPageHeader,
   SettingsRows,
   SettingsSection,
@@ -29,6 +28,7 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { Text } from "@quieter/ui/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -166,9 +166,7 @@ const PendingInvitationsSection = ({
   }
 
   if (areUserInvitationsPending) {
-    return (
-      <SettingsLoadingState className="min-h-15" label="Loading invitations" />
-    );
+    return <SettingsRowsLoading label="Loading invitations" />;
   }
 
   if (userInvitationsError) {
@@ -286,7 +284,7 @@ export const OrganizationsListView = ({
       <SettingsSection title="Your teams">
         {(() => {
           if (isPending) {
-            return <SettingsLoadingState label="Loading teams" />;
+            return <SettingsRowsLoading label="Loading teams" />;
           }
           if ((error ?? "") !== "") {
             return <Text tone="destructive">{error}</Text>;

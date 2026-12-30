@@ -18,7 +18,6 @@ import {
 import {
   SettingsCard,
   SettingsErrorState,
-  SettingsLoadingState,
   SettingsNavigationRow,
   SettingsPageHeader,
   SettingsRow,
@@ -35,6 +34,7 @@ import type { RouterOutputs } from "@quieter/orpc";
 import { Button, LinkButton } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Pill } from "@quieter/ui/pill";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -236,7 +236,7 @@ export const MailboxesListSettingsView = ({
     }
 
     if (areMailboxesPending) {
-      return <SettingsLoadingState label="Loading mailboxes" />;
+      return <SettingsRowsLoading label="Loading mailboxes" />;
     }
 
     return (

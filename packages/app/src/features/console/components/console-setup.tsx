@@ -21,6 +21,7 @@ import {
   getTeamBilling,
   userBillingQueryOptions,
 } from "@quieter/app/features/settings/domain/billing";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
@@ -91,7 +92,6 @@ const useSendingDomains = (
   { organizationId, canManage }: SetupProps,
   enabled: boolean
 ): SendingDomains => {
-  const from = useLocation({ select: (location) => location.href });
   const billing = useQuery({
     ...userBillingQueryOptions(),
     enabled: enabled && canManage,
@@ -142,7 +142,7 @@ const useSendingDomains = (
                   // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
                   role="link"
                   render={
-                    <Link to="/settings" search={{ from, tab: "billing" }} />
+                    <Link to="." search={openSettings({ tab: "billing" })} />
                   }
                   size="sm"
                 >

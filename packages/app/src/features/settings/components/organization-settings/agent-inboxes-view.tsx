@@ -22,16 +22,17 @@ import { BillingAccessNotice } from "@quieter/app/features/settings/components/o
 import { MutedActionButton } from "@quieter/app/features/settings/components/organization-settings/settings-row";
 import {
   SettingsErrorState,
-  SettingsLoadingState,
   SettingsNavigationRow,
   SettingsPageHeader,
   SettingsRow,
   SettingsRows,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { useSettingsLocation } from "@quieter/app/features/settings/components/settings-location-context";
+import { SettingsPageLoading } from "@quieter/app/features/settings/components/settings-page-loading";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
@@ -145,7 +146,12 @@ const InboxStatusPill = ({
   );
 };
 
-const describeInbox = (inbox: AgentInbox, now: number, showKey: boolean) => {
+const describeInbox = (
+  inbox: AgentInbox,
+  organizationId: string,
+  now: number,
+  showKey: boolean
+) => {
   const status = getAgentInboxStatus(inbox, now);
   const { credential } = inbox;
   const parts = showKey ? [credential.name] : [];
@@ -165,12 +171,10 @@ const describeInbox = (inbox: AgentInbox, now: number, showKey: boolean) => {
       <>
         {lead && `${lead}. `}
         <Link
-          to="/settings"
-          search={(previous) => ({
-            ...previous,
-            agentKeyId: "",
+          to="."
+          search={openSettings({
             mailboxId: inbox.mailboxId,
-            mailboxView: "list",
+            organizationId,
             tab: "mailboxes",
           })}
         >
@@ -235,7 +239,7 @@ const AgentInboxRows = ({
             icon={<Icon aria-hidden icon={InboxIcon} />}
             title={inbox.emailAddress}
           >
-            {describeInbox(inbox, now, showKey)}
+            {describeInbox(inbox, organizationId, now, showKey)}
             <span className="mt-1 block sm:hidden">
               <InboxStatusPill inbox={inbox} now={now} />
             </span>
@@ -657,7 +661,7 @@ const AgentInboxPage = ({
   organizationId: string;
   agentKeyId: string;
 }) => {
-  const navigate = useNavigate({ from: "/settings" });
+  const navigate = useNavigate();
   const [keyPage, setKeyPage] = useState(0);
   const [inboxPage, setInboxPage] = useState(0);
   const { data, error, isError, isPending, refetch } = useQuery(
@@ -669,18 +673,18 @@ const AgentInboxPage = ({
   );
   const openKey = (credentialId: string) => {
     void navigate({
-      search: (previous) => ({ ...previous, agentKeyId: credentialId }),
+      search: openSettings({
+        agentKeyId: credentialId,
+        organizationId,
+        organizationView: "agent-inboxes",
+        tab: "organization",
+      }),
       to: ".",
     });
   };
 
   if (isPending) {
-    return (
-      <SettingsLoadingState
-        className="min-h-48"
-        label="Loading agent inboxes"
-      />
-    );
+    return <SettingsPageLoading label="Loading agent inboxes" />;
   }
   const refreshError = isError ? (
     <SettingsErrorState
@@ -766,7 +770,7 @@ export const AgentInboxesView = ({
 }: {
   organizationId: string;
 }) => {
-  const { agentKeyId } = settingsRouteApi.useSearch();
+  const { agentKeyId } = useSettingsLocation();
   return (
     <LazyMotion features={domMax}>
       <AgentInboxPage

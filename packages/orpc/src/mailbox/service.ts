@@ -132,6 +132,8 @@ const googleTokenResponseSchema = z.object({
 const normalizeEmailAddress = (emailAddress: string) =>
   emailAddress.trim().toLowerCase();
 
+const DEFAULT_RETURN_TO = "/?settings=mailboxes";
+
 const normalizeReturnTo = (returnTo: string | undefined) => {
   const normalized = returnTo?.trim();
   if (
@@ -141,12 +143,12 @@ const normalizeReturnTo = (returnTo: string | undefined) => {
     // oxlint-disable-next-line eslint/no-control-regex -- Reject control characters before URL normalization can discard them.
     /[\\\u0000-\u001F\u007F]/u.test(returnTo ?? "")
   ) {
-    return "/settings";
+    return DEFAULT_RETURN_TO;
   }
   const origin = "https://quieter.invalid";
   const returnUrl = new URL(normalized, origin);
   if (returnUrl.origin !== origin || returnUrl.pathname.startsWith("//")) {
-    return "/settings";
+    return DEFAULT_RETURN_TO;
   }
   return `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`;
 };
@@ -1110,7 +1112,7 @@ export const startGmailOAuth = async (input: {
       input.browserSessionId !== undefined ||
       !returnTo.startsWith("/desktop/setup?")
         ? returnTo
-        : "/settings",
+        : DEFAULT_RETURN_TO,
     userId: input.userId,
   });
 

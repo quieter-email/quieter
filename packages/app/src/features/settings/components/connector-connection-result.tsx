@@ -6,7 +6,7 @@ import {
 } from "@quieter/app/lib/connectors-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
-import { inboxRouteApi, settingsRouteApi } from "@quieter/app/lib/route-apis";
+import { workspaceRouteApi } from "@quieter/app/lib/route-apis";
 import { openExternalUrl } from "@quieter/app/runtime";
 import type { ConnectionResult } from "@quieter/orpc/desktop-setup-contracts";
 import { toast } from "@quieter/ui/toast";
@@ -67,29 +67,8 @@ const useConnectorFeedback = (
 };
 
 export const ConnectorConnectionResult = () => {
-  const navigate = useNavigate({ from: "/settings" });
-  const { connector, connectorRetry } = settingsRouteApi.useSearch();
-  useConnectorFeedback(connector, connectorRetry);
-  useEffect(() => {
-    if (connector || connectorRetry) {
-      void navigate({
-        hash: true,
-        replace: true,
-        search: (previous) => ({
-          ...previous,
-          connector: undefined,
-          connectorRetry: undefined,
-        }),
-        to: ".",
-      });
-    }
-  }, [connector, connectorRetry, navigate]);
-  return null;
-};
-
-export const InboxConnectorConnectionResult = () => {
-  const navigate = useNavigate({ from: "/" });
-  const { connector, connectorRetry } = inboxRouteApi.useSearch();
+  const navigate = useNavigate();
+  const { connector, connectorRetry } = workspaceRouteApi.useSearch();
   useConnectorFeedback(connector, connectorRetry);
   useEffect(() => {
     if (connector || connectorRetry) {

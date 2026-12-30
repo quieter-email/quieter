@@ -103,7 +103,7 @@ const revokeKey = async (principal: AccountActionActor, id: string) =>
   );
 
 const workspaceLink = (
-  path: "/settings" | "/console",
+  path: "/" | "/console",
   query: Record<string, string>
 ) => {
   const url = new URL(
@@ -153,7 +153,7 @@ export const mcpAccountActions = {
     emptyInput,
     "Get the browser link to change your sign-in email, manage passkeys, or delete your account.",
     "read",
-    () => workspaceLink("/settings", { tab: "account" })
+    () => workspaceLink("/", { settings: "account" })
   ),
   account_update_profile: accountAction(
     z.strictObject({ name: z.string().trim().min(1) }),

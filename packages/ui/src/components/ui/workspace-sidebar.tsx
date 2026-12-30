@@ -49,7 +49,7 @@ export const WorkspaceSidebarButton = ({
         {
           "aria-[current=page]:bg-panel aria-[current=page]:text-primary aria-[current=page]:shadow-surface":
             treatment === "navigation" && mode === "rail",
-          "gap-2.5 rounded-sm px-2.25 text-fg":
+          "gap-2.5 rounded-sm px-2.25 text-fg max-lg:h-11":
             treatment === "navigation" && mode === "expanded",
           "gap-3 px-3": treatment === "navigation" && mode === "standard",
           // oxlint-disable-next-line shadcn/no-arbitrary-values -- Keep both ends of the button inset while the panel reveals its full-width content.

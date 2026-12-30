@@ -1301,7 +1301,11 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
 
   if (openConsole) {
     return isWorkspaceReady ? (
-      <Navigate replace to="/console" />
+      <Navigate
+        replace
+        search={(previous) => ({ settings: previous.settings })}
+        to="/console"
+      />
     ) : (
       <LoadingPage />
     );

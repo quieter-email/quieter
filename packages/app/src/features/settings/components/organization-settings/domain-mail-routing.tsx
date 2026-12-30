@@ -14,6 +14,7 @@ import {
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
@@ -41,8 +42,6 @@ import { useQuery } from "@tanstack/react-query";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-
-import { useTeamSettingsOrigin } from "./use-team-settings-origin";
 
 const getDeliveryRecordMessage = (
   ready: boolean,
@@ -271,7 +270,6 @@ export const DomainCatchAllSection = ({
     RouterInputs["mailDomains"]["setCatchAll"]
   >;
 }) => {
-  const from = useTeamSettingsOrigin();
   const [dialog, setDialog] = useState<CatchAllDialog | null>(null);
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(
     null
@@ -502,14 +500,13 @@ export const DomainCatchAllSection = ({
                     role="link"
                     render={
                       <Link
-                        search={{
-                          from,
+                        search={openSettings({
                           organizationId,
                           organizationView: "billing",
                           section: "usage",
                           tab: "organization",
-                        }}
-                        to="/settings"
+                        })}
+                        to="."
                       />
                     }
                     size="sm"

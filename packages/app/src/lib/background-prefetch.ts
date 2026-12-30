@@ -1,38 +1,24 @@
 import {
-  isUnifiedMailboxIncluded,
-  readUnifiedInboxPreferences,
-} from "@quieter/app/features/mailbox/domain/unified-inbox";
-import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
+  settingsScreen,
+  settingsTabPanels,
+} from "@quieter/app/features/settings/components/settings-panels";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
-import { mailboxSearchSchema } from "@quieter/app/route-search";
+import type { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { QueryClient } from "@tanstack/react-query";
-import { defaultParseSearch } from "@tanstack/react-router";
-import type { AnyRoute, AnyRouter } from "@tanstack/react-router";
 
 import { subscribeQuerySessionInvalidation } from "./query-persister";
 
 const COMPOSE_SNIPPETS_STALE_MS = 60_000;
-const WARM_INBOX_MAILBOX_LIMIT = 6;
-
-const loadRouteChunkByPath = async (router: AnyRouter, path: string) => {
-  const routesByPath: Partial<Record<string, AnyRoute>> = router.routesByPath;
-  const route = routesByPath[path];
-  if (route !== undefined) {
-    await router.loadRouteChunk(route);
-  }
-};
 
 export const warmSettingsDestination = async ({
   isSandboxMode = false,
   queryClient,
-  router,
   signal,
   tab = "overview",
 }: {
   isSandboxMode?: boolean;
   queryClient: QueryClient;
-  router: AnyRouter;
   signal?: AbortSignal;
   tab?: SettingsTab;
 }) => {
@@ -40,7 +26,7 @@ export const warmSettingsDestination = async ({
     return;
   }
   await Promise.allSettled([
-    loadRouteChunkByPath(router, "/settings"),
+    settingsScreen.preload(),
     settingsTabPanels[tab].preload(),
     isSandboxMode
       ? undefined
@@ -144,162 +130,6 @@ export const warmCalendarDestination = async ({
         })()
       : undefined,
   ]);
-};
-
-export const warmInboxDestination = async ({
-  from = "/",
-  isSandboxMode = false,
-  queryClient,
-  router,
-  signal,
-  userId,
-}: {
-  from?: string;
-  isSandboxMode?: boolean;
-  queryClient: QueryClient;
-  router: AnyRouter;
-  signal?: AbortSignal;
-  userId?: string | null;
-}) => {
-  const chunkPromise = Promise.allSettled([loadRouteChunkByPath(router, "/")]);
-  if (signal?.aborted ?? false) {
-    await chunkPromise;
-    return;
-  }
-  let route = mailboxSearchSchema.parse({});
-  if (typeof window !== "undefined") {
-    try {
-      const returnUrl = new URL(from, window.location.origin);
-      if (
-        returnUrl.origin === window.location.origin &&
-        returnUrl.pathname === "/"
-      ) {
-        route = mailboxSearchSchema.parse(defaultParseSearch(returnUrl.search));
-      }
-    } catch {
-      route = mailboxSearchSchema.parse({});
-    }
-  }
-  if (route.workspace === "calendar") {
-    await Promise.allSettled([
-      chunkPromise,
-      warmCalendarDestination({
-        eventScope: signal === undefined ? undefined : { route, signal },
-        isSandboxMode,
-        queryClient,
-        userId,
-      }),
-    ]);
-    return;
-  }
-  if (isSandboxMode) {
-    await chunkPromise;
-    return;
-  }
-  const [
-    mailboxesData,
-    { unreadInboxQueryOptions },
-    { labelsQueryOptions },
-    { labelOrganizationQueryOptions },
-    { managedLabelCountsQueryOptions },
-    { messagesQueryOptions },
-  ] = await Promise.all([
-    (async () => {
-      const { mailboxesQueryOptions } =
-        await import("@quieter/app/lib/mailboxes-query");
-      const options = mailboxesQueryOptions();
-      const cached = queryClient.getQueryData(options.queryKey);
-      if (cached !== undefined || signal?.aborted === true) {
-        return cached;
-      }
-      const [result] = await Promise.allSettled([queryClient.query(options)]);
-      return result.status === "fulfilled" ? result.value : undefined;
-    })(),
-    import("@quieter/app/lib/mail/unread-inbox-query"),
-    import("@quieter/app/lib/mail/labels-query"),
-    import("@quieter/app/lib/mail/label-organization-query"),
-    import("@quieter/app/lib/managed-mailbox-organization-query"),
-    import("@quieter/app/lib/mail/inbox-query/sync"),
-  ]);
-  if (mailboxesData === undefined || signal?.aborted === true) {
-    await chunkPromise;
-    return;
-  }
-  const mailboxes = mailboxesData.groups.flatMap((group) =>
-    group.mailboxes.filter(
-      (mailbox) => mailbox.provider !== "api" || mailbox.id === route.mailboxId
-    )
-  );
-  const selectedMailbox =
-    mailboxes.find((mailbox) => mailbox.id === route.mailboxId) ??
-    mailboxes.find(
-      (mailbox) => mailbox.id === mailboxesData.defaultMailboxId
-    ) ??
-    mailboxes.find((mailbox) => !mailbox.archived) ??
-    mailboxes[0];
-  const opensDefaultMailbox =
-    route.view === undefined &&
-    route.mailboxId === undefined &&
-    route.mailbox === "inbox" &&
-    !route.chatId &&
-    !route.compose &&
-    !route.mailto &&
-    !route.messageId &&
-    !route.threadId &&
-    route.query === "";
-  const allInboxes =
-    route.view === "all-inboxes" ||
-    (opensDefaultMailbox &&
-      mailboxesData.defaultMailboxId === null &&
-      mailboxes.some((mailbox) =>
-        isUnifiedMailboxIncluded(mailbox, [], "inbox")
-      ));
-  const excludedIds =
-    allInboxes && userId ? readUnifiedInboxPreferences(userId).excludedIds : [];
-  const singleMailboxTargets =
-    selectedMailbox?.connectionStatus === "connected" ? [selectedMailbox] : [];
-  const targets = allInboxes
-    ? mailboxes
-        .filter(
-          (mailbox) =>
-            mailbox.connectionStatus === "connected" &&
-            isUnifiedMailboxIncluded(mailbox, excludedIds, "inbox")
-        )
-        .slice(0, WARM_INBOX_MAILBOX_LIMIT)
-    : singleMailboxTargets;
-  const activeCategory =
-    route.mailbox === "compose" || route.mailbox === "snippets"
-      ? "inbox"
-      : route.mailbox;
-  const tasks: Promise<unknown>[] = [chunkPromise];
-  for (const mailbox of mailboxes) {
-    if (
-      mailbox.provider !== "api" &&
-      mailbox.connectionStatus === "connected" &&
-      !mailbox.archived
-    ) {
-      tasks.push(queryClient.query(unreadInboxQueryOptions(mailbox.id)));
-    }
-  }
-  for (const mailbox of targets) {
-    if (mailbox.provider !== "api") {
-      tasks.push(
-        queryClient.query(labelsQueryOptions(mailbox.id)),
-        queryClient.query(labelOrganizationQueryOptions(mailbox.id))
-      );
-    }
-    if (mailbox.provider === "managed") {
-      tasks.push(queryClient.query(managedLabelCountsQueryOptions(mailbox.id)));
-    }
-    const category = mailbox.provider === "api" ? "sent" : activeCategory;
-    if (route.query === "" && category !== undefined) {
-      const listOptions = messagesQueryOptions(mailbox.id, category);
-      if (queryClient.getQueryData(listOptions.queryKey) === undefined) {
-        tasks.push(queryClient.infiniteQuery(listOptions));
-      }
-    }
-  }
-  await Promise.allSettled(tasks);
 };
 
 export const canPrefetchInBackground = () => {

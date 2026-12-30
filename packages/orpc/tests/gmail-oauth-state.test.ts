@@ -112,7 +112,7 @@ describe("Gmail OAuth state consumption", () => {
           headers: new Headers(),
           state: "opaque-state",
         })
-      ).resolves.toMatchObject({ returnTo: "/settings" });
+      ).resolves.toMatchObject({ returnTo: "/?settings=mailboxes" });
     }
   );
 

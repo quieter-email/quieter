@@ -1,8 +1,9 @@
 import { setBrowserRouteReader } from "@quieter/app/lib/browser-error-reporting";
+import { stringifySearch } from "@quieter/app/lib/stringify-search";
 
 import "./lib/app-runtime";
 
-import { createRouter, defaultStringifySearch } from "@tanstack/react-router";
+import { createRouter } from "@tanstack/react-router";
 
 import { RootErrorComponent } from "./components/root/root-error-component";
 import { RootNotFoundComponent } from "./components/root/root-not-found-component";
@@ -18,14 +19,7 @@ export const getRouter = () => {
     defaultPendingMinMs: 0,
     routeTree,
     scrollRestoration: true,
-    stringifySearch: (search) =>
-      defaultStringifySearch(
-        Object.fromEntries(
-          Object.entries(search).filter(
-            ([, value]) => value !== undefined && value !== null && value !== ""
-          )
-        )
-      ),
+    stringifySearch,
   });
 
   if (!router.isServer) {

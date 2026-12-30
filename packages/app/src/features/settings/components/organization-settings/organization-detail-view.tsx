@@ -23,11 +23,11 @@ import { OrganizationFormDialog } from "@quieter/app/features/settings/component
 import {
   SettingsCard,
   SettingsErrorState,
-  SettingsLoadingState,
   SettingsPageHeader,
   SettingsRow,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { SettingsPageLoading } from "@quieter/app/features/settings/components/settings-page-loading";
 import {
   getTeamBilling,
   hasOrganizationAiAccess,
@@ -101,7 +101,7 @@ export const OrganizationDetailView = ({
     isBillingSuccess && teamBilling?.hasAccess === true;
 
   if (details.isPending) {
-    return <SettingsLoadingState className="min-h-64" label="Loading team" />;
+    return <SettingsPageLoading label="Loading team" />;
   }
 
   if (fullOrganizationError) {
@@ -179,7 +179,6 @@ export const OrganizationDetailView = ({
       <DivisionsView
         canManageDivisions={canUpdateOrganization}
         members={fullOrganization.members}
-        onBack={onBackToOrganization}
         organization={fullOrganization}
       />
     );

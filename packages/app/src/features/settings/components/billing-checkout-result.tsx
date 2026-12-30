@@ -3,7 +3,7 @@
 import { USER_BILLING_QUERY_KEY } from "@quieter/app/features/settings/domain/billing";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
+import { workspaceRouteApi } from "@quieter/app/lib/route-apis";
 import { BILLING_PRODUCTS } from "@quieter/billing/plans";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -103,11 +103,12 @@ export const BillingCheckoutResultNotice = ({
 };
 
 export const BillingCheckoutResult = () => {
-  const navigate = useNavigate({ from: "/settings" });
-  const { billing, checkoutId } = settingsRouteApi.useSearch();
+  const navigate = useNavigate();
+  const { billing, checkoutId } = workspaceRouteApi.useSearch();
   const onDismiss = useCallback(() => {
     void navigate({
       replace: true,
+      resetScroll: false,
       search: (previous) => {
         const next = { ...previous, billing: undefined, checkoutId: undefined };
         Reflect.deleteProperty(next, "customer_session_token");

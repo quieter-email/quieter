@@ -3,16 +3,17 @@ import {
   AuthPendingPage,
   LoadingPage,
 } from "@quieter/app/components/loading-page";
-import { supportsBrowserSettings } from "@quieter/app/features/settings/domain/settings-destination";
+import { SettingsDialogHost } from "@quieter/app/features/settings/components/settings-dialog-host";
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
+import { stringifySearch } from "@quieter/app/lib/stringify-search";
 import {
   consoleSearchSchema,
   resolveWorkspace,
   mailboxSearchSchema,
   onboardingSearchSchema,
-  settingsSearchSchema,
+  workspaceSearchSchema,
 } from "@quieter/app/route-search";
 import {
   extractRouteSessionUser,
@@ -79,6 +80,7 @@ const DesktopAppLayout = () => {
     <AppProviders initialUser={initialUser}>
       {initialUser && <DesktopSetupEvents userId={initialUser.id} />}
       <Outlet />
+      <SettingsDialogHost user={initialUser} />
     </AppProviders>
   );
 };
@@ -115,6 +117,7 @@ const rootRoute = createRootRoute({
 });
 
 const appRoute = createRoute({
+  validateSearch: zodValidator(workspaceSearchSchema),
   component: DesktopAppLayout,
   getParentRoute: () => rootRoute,
   id: "_app",
@@ -168,7 +171,13 @@ const inboxRoute = createRoute({
         preference: user.defaultWorkspace,
       }) === "console"
     ) {
-      throw redirect({ to: "/console", replace: true });
+      throw redirect({
+        replace: true,
+        search: {
+          settings: workspaceSearchSchema.parse(location.search).settings,
+        },
+        to: "/console",
+      });
     }
     return { user };
   },
@@ -196,40 +205,6 @@ const consoleRoute = createRoute({
     return { gmailError: null, user };
   },
   path: "/console",
-  pendingMs: 0,
-  pendingComponent: LoadingPage,
-});
-
-const settingsRoute = createRoute({
-  validateSearch: zodValidator(
-    settingsSearchSchema.transform((search) =>
-      search.section === "email-apps" && !supportsBrowserSettings()
-        ? { ...search, section: "" }
-        : search
-    )
-  ),
-  component: lazyRouteComponent(
-    async () =>
-      await import("@quieter/app/features/settings/components/settings-route-component"),
-    "SettingsRouteComponent"
-  ),
-  getParentRoute: () => appRoute,
-  loader: async ({ location }) => {
-    const user = await loadAuthorizedSessionUser(loadUser, {
-      revalidate: true,
-    });
-    if (!user) {
-      throw redirect({ search: { returnTo: location.href }, to: "/auth" });
-    }
-    if (user.needsOnboarding) {
-      throw redirect({
-        search: { returnTo: location.href },
-        to: "/onboarding",
-      });
-    }
-    return { gmailError: null, user };
-  },
-  path: "/settings",
   pendingMs: 0,
   pendingComponent: LoadingPage,
 });
@@ -291,13 +266,13 @@ const legalRoutes = (
 );
 
 export const router = createRouter({
+  stringifySearch,
   defaultPendingMinMs: 0,
   routeTree: rootRoute.addChildren([
     appRoute.addChildren([
       authRoute,
       inboxRoute,
       consoleRoute,
-      settingsRoute,
       onboardingRoute,
       designSystemRoute,
     ]),

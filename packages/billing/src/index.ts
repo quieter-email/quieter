@@ -136,8 +136,8 @@ const getSettingsUrl = (
     organizationId?: string;
   }
 ) => {
-  const url = new URL("/settings", getBaseUrl(headers));
-  url.searchParams.set("tab", "billing");
+  const url = new URL("/", getBaseUrl(headers));
+  url.searchParams.set("settings", "billing");
 
   if (input.billing) {
     url.searchParams.set("billing", input.billing);

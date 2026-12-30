@@ -13,7 +13,6 @@ import {
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
-import { SettingsPanelLoading } from "@quieter/app/features/settings/components/settings-loading-page";
 import {
   getBillingStatusMessage,
   normalizeBillingProduct,
@@ -46,6 +45,7 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from "@quieter/ui/number-field";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -426,7 +426,7 @@ export const AccountBillingPanel = () => {
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader title="Billing" />
       {billingQuery.isPending ? (
-        <SettingsPanelLoading label="Loading billing" />
+        <SettingsRowsLoading label="Loading billing" />
       ) : (
         <SettingsErrorState
           message="Could not load billing."
