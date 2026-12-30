@@ -94,9 +94,9 @@ Polar provides a separate sandbox with sandbox credentials, products, customers,
 
 Polar documents a local webhook forwarding CLI. Its documented installation targets macOS/Linux/WSL. On this machine use that supported path, or the Cloudflare development tunnel with the sandbox webhook endpoint. Confirm the CLI session is connected to the sandbox before forwarding. The application endpoint is `/api/auth/polar/webhooks`. See [local webhook forwarding](https://polar.sh/docs/integrate/webhooks/locally).
 
-The sandbox's existing endpoints point to an older Vercel staging address and a production-domain legacy billing route. Neither is a verified current local webhook. The sandbox UI also restricts customer emails to organization members and their sub-address aliases.
+The active sandbox endpoint is `https://staging.quieter.email/api/auth/polar/webhooks`. The older Vercel endpoint and legacy billing route are disabled. Use a separate listener for local development. The sandbox UI also restricts customer emails to organization members and their sub-address aliases.
 
-Polar changes signing for newly generated secrets on September 8, 2026. Current quieter code already verifies both Standard Webhooks and the legacy Polar scheme, with tests for both. This is a compatibility requirement already addressed in code, not a newly discovered signature bug. Test actual sandbox delivery as part of setup. See [delivery and signature documentation](https://polar.sh/docs/integrate/webhooks/delivery).
+The sandbox receiver requires [Standard Webhooks signing](https://polar.sh/docs/integrate/webhooks/delivery#custom-validation). Store the sandbox endpoint or local listener secret unchanged in the matching SST stage. Test a signed sandbox delivery during setup. If the endpoint uses legacy signing, follow the [Polar migration steps](billing.md#migrate-a-legacy-polar-endpoint).
 
 Disable `QUIETER_LOCAL_BILLING_BYPASS` during billing acceptance tests. Checkout, cancellation, renewal, plan changes, credits, usage reconciliation, failures, and duplicate/out-of-order webhook deliveries must affect real development entitlements.
 
