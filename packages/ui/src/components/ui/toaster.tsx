@@ -13,9 +13,11 @@ import type { ToastData } from "./toast";
 
 const ToastItem = ({
   isFront,
+  isNewest,
   toast: item,
 }: {
   isFront: boolean;
+  isNewest: boolean;
   toast: Toast.Root.ToastObject<ToastData>;
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -43,12 +45,20 @@ const ToastItem = ({
   useLayoutEffect((): (() => void) | undefined => {
     const root = rootRef.current;
     const viewport = root?.parentElement;
-    if (!isFront || !root || !viewport) {
+    if (!root || !viewport) {
       return undefined;
     }
     const measure = () => {
-      viewport.style.setProperty("--front-width", `${root.offsetWidth}px`);
-      viewport.style.setProperty("--front-height", `${root.offsetHeight}px`);
+      const width = `${root.offsetWidth}px`;
+      const height = `${root.offsetHeight}px`;
+      root.style.setProperty("--own-width", width);
+      root.style.setProperty("--own-height", height);
+      if (isFront) {
+        viewport.style.setProperty("--front-width", width);
+        viewport.style.setProperty("--front-height", height);
+      }
+      // Commit the size before the entrance starts so it does not grow from zero.
+      root.getBoundingClientRect();
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -70,7 +80,11 @@ const ToastItem = ({
     <Toast.Root
       data-toast
       className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-0 z-[calc(1000-var(--toast-index))] mx-auto w-fit max-w-full origin-bottom transform-[translateX(var(--toast-swipe-movement-x))_translateY(var(--offset-y))] rounded-[1.125rem] text-bg select-none [--behind:min(1,var(--toast-index))] [--fill-inset-top:calc(var(--behind)*(100%-var(--front-height,100%)))] [--fill-inset-x:calc(var(--behind)*(100%-var(--front-width,100%)+var(--toast-index)*1rem)/2)] [--gap:0.5rem] [--offset-y:calc(var(--toast-index)*var(--gap)*-1+var(--toast-swipe-movement-y))] [transition:transform_0.35s_cubic-bezier(0.22,1,0.36,1),opacity_0.25s_ease,scale_0.25s_cubic-bezier(0.22,1,0.36,1)] after:pointer-events-auto after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full data-ending-style:opacity-0 data-expanded:[--behind:0] data-expanded:[--offset-y:calc(var(--toast-offset-y)*-1-var(--toast-index)*var(--gap)+var(--toast-swipe-movement-y))] data-expanded:after:content-[''] data-limited:opacity-0 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:data-[swipe-direction=down]:transform-[translateY(calc(var(--toast-swipe-movement-y)+150%))] data-ending-style:data-[swipe-direction=left]:transform-[translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--offset-y))] data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--offset-y))] motion-reduce:transition-none motion-reduce:data-starting-style:scale-100 [&[data-ending-style]:not([data-swipe-direction])]:scale-90 motion-reduce:[&[data-ending-style]:not([data-swipe-direction])]:scale-100",
+        "pointer-events-none absolute inset-x-0 bottom-0 z-[calc(1000-var(--toast-index))] mx-auto w-fit max-w-full origin-bottom transform-[translateX(var(--toast-swipe-movement-x))_translateY(var(--offset-y))] rounded-[1.125rem] text-bg drop-shadow-lg will-change-transform select-none [--behind:min(1,var(--toast-index))] [--gap:0.5rem] [--offset-y:calc(var(--toast-index)*var(--gap)*-1+var(--toast-swipe-movement-y))] [--toast-ease:cubic-bezier(0.32,0.72,0,1)] [--toast-pill-height:calc(var(--own-height)+var(--behind)*(var(--front-height)-var(--own-height)))] [--toast-pill-width:calc(var(--own-width)+var(--behind)*(var(--front-width)-var(--toast-index)*1rem-var(--own-width)))] [--toast-time:0.5s] [transition:transform_var(--toast-time)_var(--toast-ease),--toast-pill-width_var(--toast-time)_var(--toast-ease),--toast-pill-height_var(--toast-time)_var(--toast-ease),opacity_0.2s_ease] after:pointer-events-auto after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full data-ending-style:[--toast-time:0.35s] data-expanded:[--behind:0] data-expanded:[--offset-y:calc(var(--toast-offset-y)*-1-var(--toast-index)*var(--gap)+var(--toast-swipe-movement-y))] data-expanded:after:content-[''] data-limited:opacity-0 data-starting-style:transform-[translateY(calc(100%+2rem))] data-starting-style:transition-none data-ending-style:data-[swipe-direction=down]:transform-[translateY(calc(var(--toast-swipe-movement-y)+100%+2rem))] data-ending-style:data-[swipe-direction=left]:transform-[translateX(calc(var(--toast-swipe-movement-x)-100%))_translateY(var(--offset-y))] data-ending-style:data-[swipe-direction=left]:opacity-0 data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(var(--toast-swipe-movement-x)+100%))_translateY(var(--offset-y))] data-ending-style:data-[swipe-direction=right]:opacity-0 motion-reduce:[transition:opacity_0.2s_ease] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-starting-style:transform-none motion-reduce:data-starting-style:opacity-0",
+        // The newest toast leaves the way it came. Older ones fade in place.
+        isNewest
+          ? "data-ending-style:z-[1001] [&[data-ending-style]:not([data-swipe-direction])]:transform-[translateY(calc(100%+2rem))] motion-reduce:[&[data-ending-style]:not([data-swipe-direction])]:transform-none"
+          : "[&[data-ending-style]:not([data-swipe-direction])]:opacity-0",
         {
           "toast-shake-even": shakeGeneration > 0 && shakeGeneration % 2 === 0,
           "toast-shake-odd": shakeGeneration > 0 && shakeGeneration % 2 === 1,
@@ -80,13 +94,14 @@ const ToastItem = ({
       swipeDirection={["down", "left", "right"]}
       toast={item}
     >
+      {/* The fill and the content clip to the same animated size, so the text
+          always stays inside the pill while it changes shape. */}
       <span
         aria-hidden
-        className="pointer-events-auto absolute inset-x-(--fill-inset-x) top-(--fill-inset-top) bottom-0 rounded-[inherit] bg-[color-mix(in_oklab,var(--bg)_calc(var(--behind)*var(--toast-index)*14%),var(--fg))] shadow-lg [transition:left_0.35s_cubic-bezier(0.22,1,0.36,1),right_0.35s_cubic-bezier(0.22,1,0.36,1),top_0.35s_cubic-bezier(0.22,1,0.36,1),background-color_0.25s_ease] motion-reduce:transition-none"
+        className="pointer-events-auto absolute bottom-0 left-[calc(50%-14rem)] h-96 w-md bg-[color-mix(in_oklab,var(--bg)_calc(var(--behind)*var(--toast-index)*14%),var(--fg))] transition-colors duration-(--toast-time) ease-(--toast-ease) [clip-path:inset(calc(100%-var(--toast-pill-height))_calc((100%-var(--toast-pill-width))/2)_0_round_1.125rem)] motion-reduce:transition-none"
       />
-      {/* The clip keeps text inside the fill while it resizes. Controls sit on the
-          inverted fill, so their focus ring uses the page color. */}
-      <Toast.Content className="pointer-events-auto relative flex min-h-9 items-center gap-2.5 px-4 py-2 text-body-sm font-medium opacity-[calc(1-var(--behind))] [--focus-ring:var(--bg)] [clip-path:inset(var(--fill-inset-top)_var(--fill-inset-x)_0_round_1.125rem)] [transition:opacity_0.25s_ease-out,clip-path_0.35s_cubic-bezier(0.22,1,0.36,1)] data-behind:not-data-expanded:pointer-events-none motion-reduce:transition-none">
+      {/* Controls sit on the inverted fill, so their focus ring uses the page color. */}
+      <Toast.Content className="pointer-events-auto relative flex min-h-9 items-center gap-2.5 px-4 py-2 text-body-sm font-medium opacity-[calc(1-var(--behind))] transition-opacity duration-150 ease-out [--focus-ring:var(--bg)] [clip-path:inset(calc(100%-var(--toast-pill-height))_calc((100%-var(--toast-pill-width))/2)_0_round_1.125rem)] data-behind:not-data-expanded:pointer-events-none data-expanded:delay-75 data-expanded:duration-250 motion-reduce:transition-none">
         {item.type === "error" ? (
           <span
             aria-hidden
@@ -96,7 +111,12 @@ const ToastItem = ({
         {item.type === "loading" ? (
           <SpinnerIcon className="shrink-0" size="sm" />
         ) : null}
-        <div className="grid min-w-0 wrap-anywhere">
+        <div
+          className={cn("grid min-w-0 wrap-anywhere", {
+            "toast-text-in": (item.updateKey ?? 0) > 0,
+          })}
+          key={typeof item.title === "string" ? item.title : "title"}
+        >
           {item.title !== null &&
           item.title !== undefined &&
           item.title !== "" ? (
@@ -136,8 +156,13 @@ const ToastList = () => {
 
   const front = toasts.find((item) => item.transitionStatus !== "ending");
 
-  return toasts.map((item) => (
-    <ToastItem isFront={item === front} key={item.id} toast={item} />
+  return toasts.map((item, index) => (
+    <ToastItem
+      isFront={item === front}
+      isNewest={index === 0}
+      key={item.id}
+      toast={item}
+    />
   ));
 };
 
