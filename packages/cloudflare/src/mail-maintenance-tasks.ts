@@ -9,7 +9,6 @@ import {
   scheduledMailSend,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
-import { mailMaintenanceScopeKeySchema } from "@quieter/mail/dispatch";
 import { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
 import { runDueAccountDeadlines } from "@quieter/orpc/account-deadlines";
 import {
@@ -71,90 +70,13 @@ import {
 } from "@quieter/orpc/semantic-index";
 import { cleanupMailboxVerificationCodes } from "@quieter/orpc/verification-codes";
 import { and, eq, gt, isNotNull, isNull, min, sql } from "drizzle-orm";
-import { z } from "zod";
 
 import { withProjectGmailQuota } from "./gmail-project-quota";
-import { retryDurableObject } from "./retry-durable-object";
-
-const globalTasks = [
-  "send-recovery",
-  "billing-recovery",
-  "account-deadlines",
-  "raw-object-cleanup",
-  "rate-limit-retention",
-  "imap-session-retention",
-  "generated-body-retention",
-  "compose-retention",
-  "code-retention",
-  "managed-rules",
-  "managed-codes",
-  "agent-webhooks",
-  "mcp-events",
-  "agent-runs",
-  "agent-usage",
-  "importance",
-  "importance-usage",
-  "reminders",
-  "reminder-usage",
-  "memory-events",
-  "memory-bootstrap",
-  "semantic-index",
-  "semantic-index-enroll",
-  "gmail-body-backfill",
-  "bootstrap-scheduled-sends",
-  "bootstrap-reminders",
-  "bootstrap-memory",
-  "bootstrap-managed-search",
-] as const;
-
-export const mailMaintenanceDispatchSchema = z
-  .object({
-    dueAt: z.number().int().nonnegative().max(8_640_000_000_000_000).optional(),
-    scopeKey: mailMaintenanceScopeKeySchema,
-    task: z.enum([
-      ...globalTasks,
-      "mail-webhooks",
-      "scheduled-send",
-      "reminder-clock",
-      "memory-enroll",
-      "importance-backfill",
-      "bootstrap-importance",
-      "bulk-mail-jobs",
-      "older-mail",
-    ]),
-  })
-  .refine(({ scopeKey, task }) =>
-    task === "older-mail" ||
-    task === "bulk-mail-jobs" ||
-    task === "importance-backfill"
-      ? scopeKey !== "global"
-      : task === "scheduled-send" ||
-        task === "agent-webhooks" ||
-        task === "mail-webhooks" ||
-        task === "mcp-events" ||
-        task === "reminder-clock" ||
-        task === "memory-enroll" ||
-        task === "semantic-index-enroll" ||
-        scopeKey === "global"
-  );
-export type MailMaintenanceDispatch = z.infer<
-  typeof mailMaintenanceDispatchSchema
->;
-
-export const mailMaintenanceBootstrap: MailMaintenanceDispatch[] =
-  globalTasks.map((task) => ({ scopeKey: "global", task }));
-
-export const searchEnrollmentIntervalMs = 5 * 60_000;
-
-export const wakeMaintenance = async (
-  env: Pick<Env, "MailMaintenanceScheduler">,
-  dispatch: MailMaintenanceDispatch
-) => {
-  const identity = JSON.stringify([dispatch.task, dispatch.scopeKey]);
-  await retryDurableObject(async () => {
-    await env.MailMaintenanceScheduler.getByName(identity).wake(dispatch);
-  });
-};
+import {
+  searchEnrollmentIntervalMs,
+  wakeMaintenance,
+} from "./mail-maintenance-dispatch";
+import type { MailMaintenanceDispatch } from "./mail-maintenance-dispatch";
 
 const managed = { provider: "managed" } as const;
 const wakePageSize = 20;
