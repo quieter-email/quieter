@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  BillingCreditSummary,
-  BillingProductCard,
-} from "@quieter/app/features/settings/components/billing-product-card";
+import { BillingPlans } from "@quieter/app/features/settings/components/billing-product-card";
 import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
 import {
   SettingsCard,
@@ -11,8 +8,10 @@ import {
   SettingsInsetFieldRow,
   SettingsInsetRow,
   SettingsInsetRows,
+  SettingsPageHeader,
   SettingsRowText,
   SettingsSection,
+  settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { SettingsPanelLoading } from "@quieter/app/features/settings/components/settings-loading-page";
 import {
@@ -25,7 +24,10 @@ import type { UserBillingOverview } from "@quieter/app/features/settings/domain/
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { openExternalUrl } from "@quieter/app/runtime";
-import { MAX_OVERAGE_LIMIT_CENTS } from "@quieter/billing/plans";
+import {
+  BILLING_PRODUCTS,
+  MAX_OVERAGE_LIMIT_CENTS,
+} from "@quieter/billing/plans";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import {
   AlertDialog,
@@ -44,8 +46,6 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from "@quieter/ui/number-field";
-import { Pill } from "@quieter/ui/pill";
-import { Surface } from "@quieter/ui/surface";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -232,10 +232,39 @@ const AccountUsageSettings = ({
   );
 };
 
+const getAccountBillingDescription = (account: AccountBilling) => {
+  if (account.hasUnlimitedAccess) {
+    return "Unlimited access across the teams you pay for. Usage is tracked without charges or spending limits.";
+  }
+  if (account.isClosing) {
+    return account.canResumeBilling
+      ? "Billing is paused while this account is closing. Resume billing to keep an existing subscription and restore paid service."
+      : "This account began deletion. Contact support for help with a deletion that could not finish.";
+  }
+  if (!account.isAvailable) {
+    return "Could not check your plan or usage. Open Manage billing to review an existing subscription.";
+  }
+  const statusMessage = getBillingStatusMessage(account);
+  if (statusMessage !== null) {
+    return statusMessage;
+  }
+  const currentProduct = normalizeBillingProduct(account.product);
+  return account.hasAccess && currentProduct !== null
+    ? `You're on ${BILLING_PRODUCTS[currentProduct].name}. One plan covers every team you pay for.`
+    : "You don't have a paid plan yet. One plan covers every team you pay for.";
+};
+
 const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
   const queryClient = useQueryClient();
-  const currentProduct = normalizeBillingProduct(account.product);
-  const statusMessage = getBillingStatusMessage(account);
+  const currentProduct = account.hasAccess
+    ? normalizeBillingProduct(account.product)
+    : null;
+  const canStartCheckout =
+    !account.hasAccess &&
+    (account.subscription === null ||
+      account.subscription.status === "canceled" ||
+      account.subscription.status === "expired");
+  const canSwitchPlan = account.hasAccess && account.hasBillingCustomer;
   const checkoutMutation = useMutation({
     ...orpc.billing.createCheckout.mutationOptions(),
     onError: (error) => {
@@ -275,60 +304,23 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
     },
   });
   return (
-    <div className="@container space-y-6">
-      <SettingsSection
-        title="Your plan"
-        description={
-          account.hasUnlimitedAccess
-            ? "Unlimited access across the teams you pay for. Usage is tracked without charges or spending limits."
-            : "Managed mail and AI share one monthly credit balance across the teams you pay for. Sending and paid AI pause when credits run out unless you enable overage and the spending limits allow it. Gmail accounts have a separate limit for each team."
-        }
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <BillingCreditSummary
-              creditAmountCents={account.creditAmountCents}
-              product={currentProduct}
-              usage={account.usage}
-            />
-            {account.hasUnlimitedAccess && <Pill tone="green">Unlimited</Pill>}
-          </div>
-          {account.hasBillingCustomer && (
-            <Button
-              disabled={portalMutation.isPending}
-              onClick={() => {
-                portalMutation.mutate({});
-              }}
-              size="sm"
-              variant="secondary"
-            >
-              Manage billing
-            </Button>
-          )}
-        </div>
-        {!account.isAvailable && (
-          <p className="text-body text-muted-fg">
-            Could not check your plan or usage. Open Manage billing to review an
-            existing subscription.
-          </p>
-        )}
-        {account.hasAccess && !account.hasUnlimitedAccess && (
-          <p className="text-body text-muted-fg">
-            A plan change affects every team you pay for. Review its price and
-            timing in Manage billing.
-          </p>
-        )}
-        {statusMessage && (
-          <p className="text-body text-muted-fg">{statusMessage}</p>
-        )}
-        {account.isClosing && (
-          <div className="space-y-2">
-            <p className="text-body text-muted-fg">
-              {account.canResumeBilling
-                ? "Billing is paused while this account is closing. Resume billing to keep an existing subscription and restore paid service."
-                : "This account began deletion. Contact support for help with a deletion that could not finish."}
-            </p>
-            {account.canResumeBilling && (
+    <div className={settingsSurfaceVariants({ variant: "page" })}>
+      <SettingsPageHeader
+        action={
+          <div className="flex flex-wrap gap-2">
+            {account.hasBillingCustomer && (
+              <Button
+                disabled={portalMutation.isPending}
+                onClick={() => {
+                  portalMutation.mutate({});
+                }}
+                size="sm"
+                variant="secondary"
+              >
+                Manage billing
+              </Button>
+            )}
+            {account.isClosing && account.canResumeBilling && (
               <Button
                 onClick={() => {
                   resumeMutation.mutate();
@@ -336,42 +328,49 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
                 pending={resumeMutation.isPending}
                 pendingLabel="Restoring billing…"
                 size="sm"
-                variant="secondary"
               >
                 Resume billing
               </Button>
             )}
           </div>
-        )}
-        {!account.hasUnlimitedAccess && (
-          <Surface padding="none">
-            {(["managed", "pro"] as const).map((product) => (
-              <BillingProductCard
-                compact
-                canChoose={
-                  !account.isClosing &&
-                  account.isAvailable &&
-                  !account.hasAccess &&
-                  (account.subscription === null ||
-                    account.subscription.status === "canceled" ||
-                    account.subscription.status === "expired")
-                }
-                currentProduct={account.hasAccess ? currentProduct : null}
-                isAnyCheckoutPending={checkoutMutation.isPending}
-                isStartingCheckout={
-                  checkoutMutation.isPending &&
-                  checkoutMutation.variables?.product === product
-                }
-                key={product}
-                onCheckout={() => {
-                  checkoutMutation.mutate({ product });
-                }}
-                productId={product}
-              />
-            ))}
-          </Surface>
-        )}
-      </SettingsSection>
+        }
+        title="Billing"
+      >
+        {getAccountBillingDescription(account)}
+      </SettingsPageHeader>
+
+      {!account.hasUnlimitedAccess && (
+        <section className="space-y-3">
+          <h2 className="sr-only">Plans</h2>
+          <BillingPlans
+            currentProduct={currentProduct}
+            disabled={
+              account.isClosing ||
+              !account.isAvailable ||
+              portalMutation.isPending ||
+              !(canStartCheckout || canSwitchPlan)
+            }
+            onChoose={(product) => {
+              // An existing subscription can only change in the billing portal.
+              if (account.hasAccess) {
+                portalMutation.mutate({});
+                return;
+              }
+              checkoutMutation.mutate({ product });
+            }}
+            pendingProduct={
+              checkoutMutation.isPending
+                ? checkoutMutation.variables.product
+                : null
+            }
+          />
+          <p className="text-caption/5 text-muted-fg">
+            {account.hasAccess
+              ? "Switching affects every team you pay for. Review the price and timing in Manage billing."
+              : "Usage is shared across your teams. When it runs out, sending and AI pause unless you allow overage."}
+          </p>
+        </section>
+      )}
 
       {account.usage !== null && (
         <SettingsSection
@@ -420,18 +419,22 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
 
 export const AccountBillingPanel = () => {
   const billingQuery = useQuery(userBillingQueryOptions());
-  if (billingQuery.isPending) {
-    return <SettingsPanelLoading label="Loading billing" />;
+  if (billingQuery.isSuccess) {
+    return <AccountBillingContent account={billingQuery.data.account} />;
   }
-  if (billingQuery.isError) {
-    return (
-      <SettingsErrorState
-        message="Could not load billing."
-        onRetry={() => {
-          void billingQuery.refetch();
-        }}
-      />
-    );
-  }
-  return <AccountBillingContent account={billingQuery.data.account} />;
+  return (
+    <div className={settingsSurfaceVariants({ variant: "page" })}>
+      <SettingsPageHeader title="Billing" />
+      {billingQuery.isPending ? (
+        <SettingsPanelLoading label="Loading billing" />
+      ) : (
+        <SettingsErrorState
+          message="Could not load billing."
+          onRetry={() => {
+            void billingQuery.refetch();
+          }}
+        />
+      )}
+    </div>
+  );
 };
