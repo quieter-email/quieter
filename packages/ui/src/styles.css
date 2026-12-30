@@ -68,6 +68,7 @@
   --accent-fg: oklch(0.205 0.002 264);
   --destructive: oklch(0.45 0.18 27.33);
   --destructive-fg: oklch(0.985 0.002 264);
+  --inverse-destructive: #f06a6a;
   --success: oklch(0.42 0.1 149.57);
   --success-fg: oklch(0.985 0.002 264);
   --warning: oklch(0.48 0.1 70.08);
@@ -181,6 +182,7 @@
   --accent-fg: oklch(0.985 0 0);
   --destructive: #f06a6a;
   --destructive-fg: oklch(0.14 0 0);
+  --inverse-destructive: oklch(0.45 0.18 27.33);
   --success: oklch(0.8 0.17 145);
   --success-fg: oklch(0.14 0 0);
   --warning: oklch(0.7 0.09 70.08);
@@ -376,6 +378,7 @@
   --color-destructive-hover: var(--destructive-hover);
   --color-destructive-active: var(--destructive-active);
   --color-destructive-fg: var(--destructive-fg);
+  --color-inverse-destructive: var(--inverse-destructive);
   --color-success: var(--success);
   --color-success-fg: var(--success-fg);
   --color-warning: var(--warning);
@@ -527,6 +530,18 @@
   }
 }
 
+@property --toast-pill-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --toast-pill-height {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 @property --scroll-fade-y-start {
   syntax: "<length>";
   inherits: false;
@@ -615,6 +630,16 @@
       0 calc(var(--spacing) * 4),
       calc(100% - var(--spacing) * 4) 100%;
   }
+}
+
+@keyframes toast-text-in {
+  from {
+    opacity: 0.4;
+  }
+}
+
+.toast-text-in {
+  animation: toast-text-in 0.25s ease-out;
 }
 
 @keyframes toast-shake-odd {
@@ -798,6 +823,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .toast-text-in,
   .toast-shake-odd,
   .toast-shake-even {
     animation: none;

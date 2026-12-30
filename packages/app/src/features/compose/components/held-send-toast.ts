@@ -96,7 +96,7 @@ export const showHeldSendToast = ({
     if (current?.status === "failed") {
       toast.error("Message could not be sent.", {
         action: {
-          label: "Review message",
+          label: "Review",
           onClick: () => {
             onReview(current.id);
           },
