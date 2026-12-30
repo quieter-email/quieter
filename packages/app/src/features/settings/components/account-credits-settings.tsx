@@ -2,7 +2,6 @@
 
 import {
   SettingsCard,
-  SettingsInsetFieldRow,
   SettingsInsetRow,
   SettingsInsetRows,
   SettingsRowText,
@@ -29,6 +28,7 @@ import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 type TopUps = UserBillingOverview["account"]["topUps"];
 
@@ -43,6 +43,12 @@ const wholeMoneyFormatter = new Intl.NumberFormat("en-US", {
 });
 const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
+const AmountRow = ({ children }: { children: ReactNode }) => (
+  <SettingsInsetRow className="flex-col items-start justify-between sm:flex-row sm:items-center">
+    {children}
+  </SettingsInsetRow>
+);
+
 const AmountOptions = ({
   label,
   maximumCents,
@@ -54,8 +60,8 @@ const AmountOptions = ({
   onChange: (amountCents: number) => void;
   value: number;
 }) => (
-  <Fieldset aria-label={label} bare>
-    <div className="flex flex-wrap gap-1">
+  <Fieldset aria-label={label} bare className="shrink-0">
+    <div className="flex gap-1">
       {TOP_UP_AMOUNTS_CENTS.map((amountCents) => (
         <Button
           aria-pressed={value === amountCents}
@@ -88,6 +94,7 @@ const DollarField = ({
   value: number | null;
 }) => (
   <NumberField
+    className="w-44 shrink-0"
     format={{ currency: "USD", maximumFractionDigits: 0, style: "currency" }}
     max={maximum}
     min={minimum}
@@ -95,7 +102,7 @@ const DollarField = ({
     step={5}
     value={value}
   >
-    <NumberFieldGroup className="w-44">
+    <NumberFieldGroup>
       <NumberFieldDecrement />
       <NumberFieldInput aria-label={label} />
       <NumberFieldIncrement />
@@ -121,7 +128,7 @@ const AddCredits = ({ topUps }: { topUps: TopUps }) => {
   });
   return (
     <>
-      <SettingsInsetFieldRow>
+      <AmountRow>
         <SettingsRowText title="Add credits">
           {`You can add up to ${wholeMoneyFormatter.format(topUps.monthlyLimitCents / 100)} in 30 days, ${wholeMoneyFormatter.format(topUps.remainingThisMonthCents / 100)} of it now. The limit rises as your plan renews.`}
         </SettingsRowText>
@@ -131,7 +138,7 @@ const AddCredits = ({ topUps }: { topUps: TopUps }) => {
           onChange={setAmountCents}
           value={amountCents}
         />
-      </SettingsInsetFieldRow>
+      </AmountRow>
       <SettingsInsetRow>
         <ActionFooter>
           <Button
@@ -217,7 +224,7 @@ const AutoTopUp = ({ topUps }: { topUps: TopUps }) => {
           </SettingsInsetRow>
           {enabled && (
             <>
-              <SettingsInsetFieldRow>
+              <AmountRow>
                 <SettingsRowText title="When credits fall below">
                   Counts your monthly balance and added credits together.
                 </SettingsRowText>
@@ -228,8 +235,8 @@ const AutoTopUp = ({ topUps }: { topUps: TopUps }) => {
                   onChange={setThreshold}
                   value={threshold}
                 />
-              </SettingsInsetFieldRow>
-              <SettingsInsetFieldRow>
+              </AmountRow>
+              <AmountRow>
                 <SettingsRowText title="Add this much" />
                 <AmountOptions
                   label="Amount to add automatically"
@@ -237,8 +244,8 @@ const AutoTopUp = ({ topUps }: { topUps: TopUps }) => {
                   onChange={setAmountCents}
                   value={amountCents}
                 />
-              </SettingsInsetFieldRow>
-              <SettingsInsetFieldRow>
+              </AmountRow>
+              <AmountRow>
                 <SettingsRowText title="Maximum in 30 days">
                   {isLimitTooLow ? (
                     <span className="text-destructive" role="alert">
@@ -255,7 +262,7 @@ const AutoTopUp = ({ topUps }: { topUps: TopUps }) => {
                   onChange={setLimit}
                   value={limit}
                 />
-              </SettingsInsetFieldRow>
+              </AmountRow>
             </>
           )}
           {(enabled || saved.enabled) && (
