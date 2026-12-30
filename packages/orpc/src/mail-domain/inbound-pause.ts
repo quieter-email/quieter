@@ -1,4 +1,7 @@
-import { sendInboundMailNotice } from "@quieter/auth/email";
+import {
+  sendInboundMailNotice,
+  UndeliverableAuthMailError,
+} from "@quieter/auth/email";
 import { getBillingBudget } from "@quieter/billing/budget";
 import {
   getAccountBillingEntitlement,
@@ -44,6 +47,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 
 import { isInboundMailPaused } from "./inbound-pause-state";
 import { lockMailDomain } from "./ownership";
@@ -58,6 +62,8 @@ const FINAL_NOTICE_LEAD_MS = 5 * DAY_MS;
 const DOLLAR_MICRO_CENTS = 100_000_000;
 const UNPAID_WARNING_MICRO_CENTS = 5 * DOLLAR_MICRO_CENTS;
 const UNPAID_PAUSE_MICRO_CENTS = 10 * DOLLAR_MICRO_CENTS;
+/** A flood this large stops on the next run, without the usual hour. */
+const UNPAID_FLOOD_MICRO_CENTS = 25 * DOLLAR_MICRO_CENTS;
 /** Less than a cent left counts as an empty balance. */
 const EMPTY_BUDGET_MICRO_CENTS = DOLLAR_MICRO_CENTS / 100;
 
@@ -100,8 +106,9 @@ export const nextInboundPauseStep = (
   }
   const noticeAge = now.getTime() - pause.noticeSentAt.getTime();
   if (finding.unpaidMicroCents !== undefined) {
-    return finding.unpaidMicroCents >= UNPAID_PAUSE_MICRO_CENTS &&
-      noticeAge >= HOUR_MS
+    return finding.unpaidMicroCents >= UNPAID_FLOOD_MICRO_CENTS ||
+      (finding.unpaidMicroCents >= UNPAID_PAUSE_MICRO_CENTS &&
+        noticeAge >= HOUR_MS)
       ? "pause"
       : null;
   }
@@ -229,34 +236,49 @@ const getUnpaidInboundMicroCents = async (bill: Bill, now: Date) => {
   return row?.total ?? 0;
 };
 
+/**
+ * One stored file counts once. It can belong to several messages, for example
+ * mail to several mailboxes, a copy, or an API email shown in a mailbox.
+ */
 const getStoredMailBytes = async (payerUserId: string) => {
-  const [[hosted], [sent]] = await Promise.all([
-    db
-      .select({
-        bytes:
-          sql`coalesce(sum(${managedMailMessage.rawSizeBytes}), 0)`.mapWith(
-            Number
-          ),
-      })
-      .from(managedMailMessage)
-      .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
-      .innerJoin(organization, eq(organization.id, mailbox.organizationId))
-      .where(eq(organization.billingOwnerUserId, payerUserId)),
-    db
-      .select({
-        bytes:
-          sql`coalesce(sum(${organizationApiMailMessage.rawSizeBytes}), 0)`.mapWith(
-            Number
-          ),
-      })
-      .from(organizationApiMailMessage)
-      .innerJoin(
-        organization,
-        eq(organization.id, organizationApiMailMessage.organizationId)
-      )
-      .where(eq(organization.billingOwnerUserId, payerUserId)),
-  ]);
-  return (hosted?.bytes ?? 0) + (sent?.bytes ?? 0);
+  const hosted = db
+    .select({
+      bytes: managedMailMessage.rawSizeBytes,
+      object:
+        sql<string>`coalesce(${managedMailMessage.rawObjectKey}, ${managedMailMessage.id})`.as(
+          "object"
+        ),
+    })
+    .from(managedMailMessage)
+    .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
+    .innerJoin(organization, eq(organization.id, mailbox.organizationId))
+    .where(eq(organization.billingOwnerUserId, payerUserId));
+  const sent = db
+    .select({
+      bytes: organizationApiMailMessage.rawSizeBytes,
+      object:
+        sql<string>`coalesce(${organizationApiMailMessage.rawObjectKey}, ${organizationApiMailMessage.id})`.as(
+          "object"
+        ),
+    })
+    .from(organizationApiMailMessage)
+    .innerJoin(
+      organization,
+      eq(organization.id, organizationApiMailMessage.organizationId)
+    )
+    .where(eq(organization.billingOwnerUserId, payerUserId));
+  const stored = unionAll(hosted, sent).as("stored");
+  const files = db
+    .select({ bytes: sql<number>`max(${stored.bytes})`.as("bytes") })
+    .from(stored)
+    .groupBy(stored.object)
+    .as("files");
+  const [row] = await db
+    .select({
+      total: sql`coalesce(sum(${files.bytes}), 0)`.mapWith(Number),
+    })
+    .from(files);
+  return row?.total ?? 0;
 };
 
 type Findings = Record<InboundMailPauseReason, Map<string, Finding>>;
@@ -595,18 +617,36 @@ const planChanges = (
 
 const notify = async ({ bill, reason, stopsAt, teams }: Change) => {
   const recipients = await listNoticeRecipients({ ...bill, teams });
-  if (recipients.length === 0) {
-    throw new Error("No one can receive the notice about incoming mail.");
-  }
+  const failures: unknown[] = [];
   for (const { email } of recipients) {
-    // oxlint-disable-next-line no-await-in-loop -- A team has very few owners.
-    await sendInboundMailNotice({
-      email,
-      reason,
-      stopsAt,
-      teamNames: teams.map(({ name }) => name),
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- A team has very few owners.
+      await sendInboundMailNotice({
+        email,
+        reason,
+        stopsAt,
+        teamNames: teams.map(({ name }) => name),
+      });
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length < recipients.length) {
+    return;
+  }
+  // An address that can never receive mail must not keep a limit from working.
+  // Anything else is tried again on the next run.
+  const temporary = failures.find(
+    (error) => !(error instanceof UndeliverableAuthMailError)
+  );
+  if (temporary !== undefined) {
+    throw new Error("Could not send a notice about incoming mail.", {
+      cause: temporary,
     });
   }
+  reportError(new Error("No one could receive a notice about incoming mail."), {
+    operation: "mail-domain:inbound-limits",
+  });
 };
 
 const applyPause = async (change: Change, clock: Clock) => {

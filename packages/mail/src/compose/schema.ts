@@ -343,11 +343,13 @@ export const composeSnippetSourceSchema = z.object({
   bodyText: z.string().max(1024 * 1024),
 });
 
+const MAX_COMPOSE_BODY_LENGTH = 2 * 1024 * 1024;
+
 export const composeDraftInputSchema = z.object({
   attachments: z.array(composeAttachmentSchema),
   baseRevision: z.string().optional(),
-  bodyHtml: z.string(),
-  bodyText: z.string(),
+  bodyHtml: z.string().max(MAX_COMPOSE_BODY_LENGTH),
+  bodyText: z.string().max(MAX_COMPOSE_BODY_LENGTH),
   draftAnchor: composeDraftAnchorSchema.nullable().optional(),
   draftId: z.string().nullable().optional(),
   errorMessage: z.string().nullable().optional(),

@@ -81,6 +81,21 @@ export const consumeRateLimit = async (
   };
 };
 
+/** Whether an earlier count already used up the limit. Counts nothing itself. */
+export const isRateLimitUsedUp = async (key: string, limit: number) => {
+  const [bucket] = await db
+    .select({ count: rateLimitBucket.count })
+    .from(rateLimitBucket)
+    .where(
+      and(
+        eq(rateLimitBucket.key, key),
+        gt(rateLimitBucket.expiresAt, new Date())
+      )
+    )
+    .limit(1);
+  return bucket !== undefined && bucket.count >= limit;
+};
+
 /** Takes back one count for work that never happened. */
 export const refundRateLimit = async (key: string) => {
   await db

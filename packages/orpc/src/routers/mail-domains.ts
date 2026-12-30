@@ -133,6 +133,17 @@ const releaseMailDomainReservation = async (domainId: string) => {
     );
 };
 
+/** These calls reach the mail provider, which limits all teams together. */
+const assertDomainChangeRate = async (organizationId: string) => {
+  await assertRateLimit({
+    key: `mail-domain-check:${organizationId}`,
+    limit: 20,
+    message:
+      "This team changed or checked its domains many times. Try in a minute.",
+    windowMs: 60_000,
+  });
+};
+
 export const mailDomainsRouter = {
   checkSetup: protectedProcedure
     .input(
@@ -147,12 +158,7 @@ export const mailDomainsRouter = {
         userId: context.userId,
       });
       await assertDomainBillingAccess(input.organizationId);
-      await assertRateLimit({
-        key: `mail-domain-check:${input.organizationId}`,
-        limit: 20,
-        message: "This team checked its domains many times. Try in a minute.",
-        windowMs: 60_000,
-      });
+      await assertDomainChangeRate(input.organizationId);
       return await verifyMailDomainSetup(input);
     }),
 
@@ -432,6 +438,7 @@ export const mailDomainsRouter = {
         userId: context.userId,
       });
 
+      await assertDomainChangeRate(input.organizationId);
       const [storedDomain] = await db
         .select({
           domain: mailDomain.domain,
@@ -529,6 +536,7 @@ export const mailDomainsRouter = {
     )
     .handler(async ({ context, input }) => {
       await assertDomainBillingAccess(input.organizationId);
+      await assertDomainChangeRate(input.organizationId);
       return await startDomainConnect({ ...input, userId: context.userId });
     }),
 
@@ -547,6 +555,7 @@ export const mailDomainsRouter = {
       });
       await assertDomainBillingAccess(input.organizationId);
 
+      await assertDomainChangeRate(input.organizationId);
       const [storedDomain] = await db
         .select({
           domain: mailDomain.domain,

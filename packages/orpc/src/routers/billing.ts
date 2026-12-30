@@ -120,6 +120,11 @@ export const billingRouter = {
   deletionPreflight: browserSessionProcedure
     .input(z.object({ organizationId: z.string().trim().min(1).optional() }))
     .handler(async ({ context, errors, input }) => {
+      await assertRateLimit({
+        key: `billing:payment:${context.userId}`,
+        limit: 20,
+        windowMs: 60_000,
+      });
       if (input.organizationId === undefined) {
         return { blocker: await preflightAccountDeletion(context.userId) };
       }

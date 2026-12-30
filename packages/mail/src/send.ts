@@ -16,6 +16,7 @@ export type { SendMessageResult } from "./delivery";
 export { SEND_API_PATH } from "./public-api";
 
 const MAX_SEND_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_SEND_DETAILS_BYTES = 64 * 1024;
 export const MAX_SEND_PAYLOAD_BYTES = 25 * 1024 * 1024;
 export const MAX_SEND_ATTACHMENTS = 100;
 export const MAX_SEND_ATTACHMENT_METADATA_LENGTH = 998;
@@ -226,6 +227,21 @@ export const sendMessageInputSchema = z
         code: "custom",
         message: "The text and html together can be up to 2 MB.",
         path: [input.html === undefined ? "text" : "html"],
+      });
+    }
+    const details = JSON.stringify([
+      input.headers,
+      input.metadata,
+      input.replyTo,
+      input.subject,
+      input.tags,
+    ]);
+    if (encoder.encode(details).length > MAX_SEND_DETAILS_BYTES) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "The subject, headers, tags and metadata together can be up to 64 KB.",
+        path: ["headers"],
       });
     }
     const headers = Array.isArray(input.headers)

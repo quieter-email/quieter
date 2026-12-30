@@ -12,6 +12,10 @@ import {
 import { lockTeamBill } from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
+import {
+  consumeRateLimit,
+  isRateLimitUsedUp,
+} from "@quieter/database/rate-limit";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   managedMailMessage,
@@ -294,6 +298,11 @@ type PreparedMailInput = {
   snapshot: MailSendSnapshot;
 };
 
+/** A refused send still stores its message for a moment, which is not billed. */
+const MAX_REFUSED_SENDS = 100;
+const refusedSendKey = (organizationId: string) =>
+  `mail-send:refused:${organizationId}`;
+
 const submitPreparedMail = async (
   input: PreparedMailInput
 ): Promise<SendMessageResult & { id: string; threadId: string }> => {
@@ -364,6 +373,18 @@ const submitPreparedMail = async (
             provider: operation.rawObjectProvider,
           }
         : null;
+    if (
+      reusedRawObject === null &&
+      (await isRateLimitUsedUp(
+        refusedSendKey(input.organizationId),
+        MAX_REFUSED_SENDS
+      ))
+    ) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        message:
+          "Many sends were refused because of the plan or balance. Try again in a few minutes.",
+      });
+    }
     const rawObject =
       reusedRawObject ??
       (await storeRawMailObject(new TextEncoder().encode(input.raw)));
@@ -403,6 +424,17 @@ const submitPreparedMail = async (
       operation = await reserveOrganizationMailSend({ ...input, rawObject });
       ownsRawObject = false;
     } catch (error) {
+      if (error instanceof ORPCError && error.code === "FORBIDDEN") {
+        try {
+          await consumeRateLimit({
+            key: refusedSendKey(input.organizationId),
+            limit: MAX_REFUSED_SENDS,
+            windowMs: 600_000,
+          });
+        } catch (countError) {
+          reportMailFailure(countError, "mail:count-refused");
+        }
+      }
       if (ownsRawObject) {
         try {
           const [reference] = await db
