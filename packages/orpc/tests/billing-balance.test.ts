@@ -14,6 +14,7 @@ import {
 } from "@quieter/billing/incoming-mail";
 import { updateOrganizationMailUsageSettings } from "@quieter/billing/organization-mail-usage";
 import {
+  accountDeadline,
   aiCreditReservation,
   billingAccountSettings,
   billingCreditUsageEvent,
@@ -54,6 +55,7 @@ vi.mock("@quieter/database/client", () => ({
 }));
 
 const tables = [
+  accountDeadline,
   aiCreditReservation,
   billingAccountSettings,
   billingCreditUsageEvent,

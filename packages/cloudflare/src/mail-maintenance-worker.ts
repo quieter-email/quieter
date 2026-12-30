@@ -306,6 +306,13 @@ export default withSentryReporting({
               null,
               env
             ),
+            runScheduledJob(
+              "account-deadlines",
+              runMailMaintenance,
+              { scopeKey: "global", task: "account-deadlines" },
+              null,
+              env
+            ),
             runScheduledJob("bulk-mail-jobs", wakeDueBulkMailboxes, env),
             runScheduledJob("send-recovery", recoverMailSends),
             runScheduledJob(

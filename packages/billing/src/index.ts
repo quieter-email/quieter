@@ -34,7 +34,10 @@ import {
   isActiveBillingSubscription,
   isLocalDevelopmentBillingEntitlementEnabled,
 } from "./entitlements.ts";
-import { getIncomingMailBudget } from "./incoming-mail.ts";
+import {
+  getIncomingMailBudget,
+  isIncomingMailStopped,
+} from "./incoming-mail.ts";
 import type { BillingProductId } from "./plans.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 import { getPolarClient } from "./polar.ts";
@@ -524,9 +527,9 @@ const serializeEntitlement = async (
     entitlement.account?.billingOwnerUserId === requesterUserId
       ? entitlement.account
       : null;
-  const [budget, [unresolvedAi], incomingMail] =
+  const [budget, [unresolvedAi], incomingMail, isStopped] =
     payerAccount === null
-      ? [null, [], null]
+      ? [null, [], null, false]
       : await Promise.all([
           getBillingBudget(payerAccount, db),
           db
@@ -539,6 +542,7 @@ const serializeEntitlement = async (
               )
             ),
           getIncomingMailBudget(payerAccount, db),
+          isIncomingMailStopped(requesterUserId),
         ]);
   return {
     creditAmountCents: entitlement.account?.creditAmountCents ?? null,
@@ -557,6 +561,7 @@ const serializeEntitlement = async (
               1_000_000,
             creditLimitCents: incomingMail.limitMicroCents / 1_000_000,
             creditsUsedCents: incomingMail.chargedMicroCents / 1_000_000,
+            isStopped,
           },
     product: entitlement.product,
     usage: usage

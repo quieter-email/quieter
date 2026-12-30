@@ -38,6 +38,7 @@
     "./context": "./src/context.ts",
     "./session": "./src/session.ts",
     "./abuse-protection": "./src/abuse-protection.ts",
+    "./account-deadlines": "./src/account-deadlines.ts",
     "./batching": "./src/batching.ts",
     "./errors": "./src/errors.ts",
     "./mailbox": "./src/mailbox/service.ts",
