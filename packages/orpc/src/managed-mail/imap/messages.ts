@@ -209,24 +209,32 @@ const countImapDownload = async (mailboxId: string, bytes: number) => {
     .innerJoin(organization, eq(organization.id, mailbox.organizationId))
     .where(eq(mailbox.id, mailboxId))
     .limit(1);
-  const own = await consumeRateLimit({
-    cost,
-    key: `imap:download:${mailboxId}`,
-    limit: DAILY_IMAP_DOWNLOAD_KILOBYTES,
-    windowMs: 86_400_000,
+  // A refused download counts nowhere. Otherwise an app that keeps retrying in
+  // one mailbox would use up the allowance of every other mailbox on the bill.
+  await db.transaction(async (transaction) => {
+    for (const { key, limit } of [
+      {
+        key: `imap:download:${mailboxId}`,
+        limit: DAILY_IMAP_DOWNLOAD_KILOBYTES,
+      },
+      {
+        key: `imap:download:bill:${team?.payer ?? team?.id ?? mailboxId}`,
+        limit: DAILY_BILL_DOWNLOAD_KILOBYTES,
+      },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- One transaction runs one query at a time.
+      const { allowed } = await consumeRateLimit(
+        { cost, key, limit, windowMs: 86_400_000 },
+        transaction
+      );
+      if (!allowed) {
+        throw new ORPCError("TOO_MANY_REQUESTS", {
+          message:
+            "This mailbox reached its daily download limit for mail apps. Try again tomorrow.",
+        });
+      }
+    }
   });
-  const shared = await consumeRateLimit({
-    cost,
-    key: `imap:download:bill:${team?.payer ?? team?.id ?? mailboxId}`,
-    limit: DAILY_BILL_DOWNLOAD_KILOBYTES,
-    windowMs: 86_400_000,
-  });
-  if (!own.allowed || !shared.allowed) {
-    throw new ORPCError("TOO_MANY_REQUESTS", {
-      message:
-        "This mailbox reached its daily download limit for mail apps. Try again tomorrow.",
-    });
-  }
 };
 
 export const readImapHeaders = async (
@@ -348,7 +356,10 @@ export const readImapHeaders = async (
 export const readImapMime = async (
   actor: ImapMailboxActor,
   input: {
-    /** What the client will receive, when that is less than the message. */
+    /**
+     * The most that the client will receive before anything is measured. Older
+     * gateways do not send it, and only the read counts for them.
+     */
     deliveredBytes?: number;
     folder: ImapFolder;
     /** Parts sent from a message that was already read. Only counts them. */
@@ -385,7 +396,7 @@ export const readImapMime = async (
   // many messages. Only what reaches them counts.
   const downloadBytes = Math.max(
     MINIMUM_IMAP_DOWNLOAD_BYTES,
-    Math.min(record.rawSizeBytes ?? 0, input.deliveredBytes ?? Infinity)
+    Math.min(record.rawSizeBytes ?? 0, input.deliveredBytes ?? 0)
   );
   await countImapDownload(actor.mailboxId, downloadBytes);
   const raw = await readRawMailObject(record, {

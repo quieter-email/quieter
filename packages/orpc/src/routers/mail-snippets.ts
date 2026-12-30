@@ -5,6 +5,7 @@ import { sanitizeSnippetHtml } from "@quieter/mail/compose/snippet-html";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { lockCount } from "../abuse-protection";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { mailboxIdSchema, protectedProcedure } from "./base";
 
@@ -36,30 +37,33 @@ export const mailSnippetsRouter = {
         mailboxId: input.mailboxId,
         userId: context.userId,
       });
-      const saved = await db.$count(
-        mailSnippet,
-        eq(mailSnippet.mailboxId, input.mailboxId)
-      );
-      if (saved >= MAX_SNIPPETS_PER_MAILBOX) {
-        throw new ORPCError("FORBIDDEN", {
-          message: `A mailbox can have ${MAX_SNIPPETS_PER_MAILBOX} snippets. Delete one to add another.`,
-        });
-      }
-      const now = new Date();
-      const [created] = await db
-        .insert(mailSnippet)
-        .values({
-          bodyHtml: input.bodyHtml ?? null,
-          bodyText: input.bodyText,
-          createdAt: now,
-          id: crypto.randomUUID(),
-          mailboxId: input.mailboxId,
-          name: input.name,
-          updatedAt: now,
-        })
-        .returning();
+      return await db.transaction(async (transaction) => {
+        await lockCount(transaction, "mail-snippet", input.mailboxId);
+        const saved = await transaction.$count(
+          mailSnippet,
+          eq(mailSnippet.mailboxId, input.mailboxId)
+        );
+        if (saved >= MAX_SNIPPETS_PER_MAILBOX) {
+          throw new ORPCError("FORBIDDEN", {
+            message: `A mailbox can have ${MAX_SNIPPETS_PER_MAILBOX} snippets. Delete one to add another.`,
+          });
+        }
+        const now = new Date();
+        const [created] = await transaction
+          .insert(mailSnippet)
+          .values({
+            bodyHtml: input.bodyHtml ?? null,
+            bodyText: input.bodyText,
+            createdAt: now,
+            id: crypto.randomUUID(),
+            mailboxId: input.mailboxId,
+            name: input.name,
+            updatedAt: now,
+          })
+          .returning();
 
-      return created;
+        return created;
+      });
     }),
 
   delete: protectedProcedure

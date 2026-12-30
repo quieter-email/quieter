@@ -1,8 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import { consumeRateLimit } from "@quieter/database/rate-limit";
 import { rateLimitBucket } from "@quieter/database/schema";
-import { inArray, lt } from "drizzle-orm";
+import { inArray, lt, sql } from "drizzle-orm";
 
 export { consumeRateLimit } from "@quieter/database/rate-limit";
 
@@ -14,6 +15,16 @@ export const assertRateLimit = async ({
   if (!allowed) {
     throw new ORPCError("TOO_MANY_REQUESTS", { message });
   }
+};
+
+/** Parallel requests count one after another, so none can pass a full limit. */
+export const lockCount = async (
+  transaction: DatabaseTransaction,
+  ...scope: string[]
+) => {
+  await transaction.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["count", ...scope])}, 0))`
+  );
 };
 
 export const cleanupRateLimitBuckets = async () => {

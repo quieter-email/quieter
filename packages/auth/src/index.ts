@@ -9,6 +9,7 @@ import {
   assertPlanHasRoom,
   consumeInvitationEmail,
   readPlanError,
+  refundInvitationEmail,
   removeExcessApiKey,
 } from "@quieter/billing/plan-capacity";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
@@ -221,6 +222,9 @@ const organizationApiKeyPlugin = apiKey({
   },
 });
 
+// Only a request that used up an invitation email can give it back.
+const countedInvitations = new WeakMap<Request, string>();
+
 // Better Auth passes the same user object to both deletion hooks.
 const deletingGmailConnections = new WeakMap<object, string[]>();
 
@@ -353,6 +357,14 @@ export const auth = lazyAuth(
             })
             .safeParse(ctx.context.returned);
           if (!created.success) {
+            const refunded =
+              ctx.request === undefined ||
+              !(ctx.context.returned instanceof Error)
+                ? undefined
+                : countedInvitations.get(ctx.request);
+            if (refunded !== undefined) {
+              await refundInvitationEmail(refunded);
+            }
             return;
           }
 
@@ -510,6 +522,9 @@ export const auth = lazyAuth(
               await withPlanErrors(async () => {
                 await consumeInvitationEmail(invitedOrganizationId, db);
               });
+              if (ctx.request !== undefined) {
+                countedInvitations.set(ctx.request, invitedOrganizationId);
+              }
             }
           }
 

@@ -18,6 +18,7 @@ import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 
+import { lockCount } from "../abuse-protection";
 import { publishMailUpdate } from "../mail-updates";
 import { composeMailOperations } from "../mail/compose";
 import { withMailComposeLock } from "../mail/compose-lock";
@@ -532,6 +533,7 @@ const createScheduledSendWithinLock = async (
         database,
         input.deliveryKind
       );
+      await lockCount(database, "scheduled-send", input.userId);
       await assertCanHoldAnotherSend(input, database);
       const [created] = await database
         .insert(scheduledMailSend)
@@ -914,6 +916,7 @@ const restoreCancelledSend = async (row: ScheduledSend) => {
         draft: { ...draft, snippetSource: payload.snippetSource },
         mailboxId: row.mailboxId,
       },
+      isRestoredSend: true,
     });
     const restoredDraftId = restored.draftId;
     if (

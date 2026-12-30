@@ -131,20 +131,13 @@ export const billingRouter = {
 
   takeOverBilling: browserSessionProcedure
     .input(z.object({ organizationId: z.string().trim().min(1) }))
-    .handler(async ({ context, input }) => {
-      // Each payer gets their own notices, so payers cannot alternate.
-      await assertRateLimit({
-        key: `billing:takeover:${input.organizationId}`,
-        limit: 3,
-        message:
-          "This team's billing changed several times today. Try again tomorrow.",
-        windowMs: 86_400_000,
-      });
-      return await takeOverOrganizationBilling({
-        organizationId: input.organizationId,
-        userId: context.userId,
-      });
-    }),
+    .handler(
+      async ({ context, input }) =>
+        await takeOverOrganizationBilling({
+          organizationId: input.organizationId,
+          userId: context.userId,
+        })
+    ),
 
   updateAccountUsageSettings: browserSessionProcedure
     .input(

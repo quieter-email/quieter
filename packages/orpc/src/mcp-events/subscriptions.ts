@@ -17,6 +17,7 @@ import { parsePublicHttpsEndpoint } from "@quieter/mail/public-endpoint";
 import { and, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import { z } from "zod";
 
+import { lockCount } from "../abuse-protection";
 import {
   decryptGmailCredentialSecret,
   encryptGmailCredentialSecret,
@@ -259,6 +260,7 @@ const saveSubscription = async (
       .where(eq(subscription.id, owner.id))
       .for("update");
     if (current === undefined) {
+      await lockCount(tx, "mcp-event-subscription", account.id);
       const isActive = or(
         isNull(subscription.expiresAt),
         gt(subscription.expiresAt, now)
