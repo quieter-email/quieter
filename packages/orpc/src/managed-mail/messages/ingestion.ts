@@ -704,6 +704,7 @@ const resolveInboundManagedTargets = async (
     string,
     { agentInboxId?: string; recipients: string[] }
   >();
+  const stopped: string[] = [];
   let unresolved = false;
   for (const entry of reservations) {
     if (entry.mailboxId === null || entry.emailAddress === null) {
@@ -713,6 +714,7 @@ const resolveInboundManagedTargets = async (
     // Hosted addresses share one receiving route, so a paused team is skipped
     // here. Mail accepted before the pause still arrives.
     if (hosted && entry.paused) {
+      stopped.push(entry.emailAddress);
       continue;
     }
     if (hosted ? entry.domainId !== null : entry.routeId === null) {
@@ -725,7 +727,7 @@ const resolveInboundManagedTargets = async (
     });
   }
   if (recipients.length === 0) {
-    return { targets, unresolved };
+    return { stopped, targets, unresolved };
   }
   const exactTargets = await database
     .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
@@ -770,7 +772,7 @@ const resolveInboundManagedTargets = async (
     ),
   ];
   if (catchAllDomains.length === 0) {
-    return { targets, unresolved };
+    return { stopped, targets, unresolved };
   }
 
   const catchAllTargets = await database
@@ -818,7 +820,7 @@ const resolveInboundManagedTargets = async (
     (domain) => !catchAllMailboxIdByDomain.has(domain)
   );
   if (unresolved || acceptedAt === undefined || unmatchedDomains.length === 0) {
-    return { targets, unresolved };
+    return { stopped, targets, unresolved };
   }
   const stableRoutes = await database
     .select({ domain: mailDomain.domain })
@@ -835,6 +837,7 @@ const resolveInboundManagedTargets = async (
       )
     );
   return {
+    stopped,
     targets,
     unresolved: stableRoutes.length !== unmatchedDomains.length,
   };
@@ -847,8 +850,11 @@ const resolveAcceptedTargets = async (recipients: string[], acceptedAt: Date) =>
     { accessMode: "read only", isolationLevel: "repeatable read" }
   );
 
-/** Whether mail that the provider accepted has a mailbox to go to. */
-export const hasInboundManagedTarget = async (
+/**
+ * Whether mail that the provider accepted has a mailbox to go to, and which
+ * agent inboxes it was meant for that do not accept mail at the moment.
+ */
+export const checkInboundManagedTargets = async (
   addresses: string[],
   acceptedAt: Date
 ) => {
@@ -856,13 +862,13 @@ export const hasInboundManagedTarget = async (
     .map(normalizeEmailAddress)
     .filter(isValidInboundRecipient);
   if (recipients.length === 0) {
-    return true;
+    return { hasTarget: true, stopped: [] };
   }
-  const { targets, unresolved } = await resolveAcceptedTargets(
+  const { stopped, targets, unresolved } = await resolveAcceptedTargets(
     [...new Set(recipients)],
     acceptedAt
   );
-  return unresolved || targets.size > 0;
+  return { hasTarget: unresolved || targets.size > 0, stopped };
 };
 
 /** Nobody pays for mail to unknown addresses, so a flood of it needs a person. */
