@@ -819,6 +819,7 @@ export const OnboardingScreen = () => {
           <StepReveal
             className="mt-3 flex items-center justify-center gap-3"
             index={1}
+            key={`${step}-progress`}
           >
             <span className="text-caption text-muted-fg tabular-nums">
               Step {stepIndex + 1} of {steps.length}
