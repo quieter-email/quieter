@@ -1,0 +1,1 @@
+ALTER TABLE "mailHistoryRun" ADD COLUMN "page" jsonb;

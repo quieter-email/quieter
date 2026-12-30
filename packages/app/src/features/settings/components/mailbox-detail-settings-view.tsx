@@ -66,6 +66,7 @@ export const MailboxDetailSettingsView = ({
         changeManagedMailboxAccessMutation={asSettingsMutation(
           mutations.changeManagedMailboxAccessMutation
         )}
+        connected={selectedMailbox?.connectionStatus === "connected"}
         detailManagedDivisions={detailManagedDivisions}
         detailManagedMembers={detailManagedMembers}
         emailAddress={
@@ -84,6 +85,7 @@ export const MailboxDetailSettingsView = ({
         setManagedMailboxPreferenceMutation={asSettingsMutation(
           mutations.setManagedMailboxPreferenceMutation
         )}
+        shared={selectedMailbox?.hasOtherAccess ?? false}
         updateManagedMailboxMutation={asSettingsMutation(
           mutations.updateManagedMailboxMutation
         )}

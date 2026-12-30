@@ -379,6 +379,7 @@ describe("Gmail automation retry recovery", () => {
       id: "deferred-event",
       labelIds: null,
       lastError: "Budget unavailable",
+      mailHistoryRunId: null,
       mailboxId: input.mailboxId,
       nextAttemptAt: new Date(Date.now() + 60_000),
     });

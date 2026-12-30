@@ -396,6 +396,7 @@ describe("managed per-message receive outcomes", () => {
         id: "backlog-event",
         labelIds: null,
         lastError: "Temporary failure",
+        mailHistoryRunId: null,
         mailboxId: identity.mailboxId,
         nextAttemptAt: retryAt,
         usageReportedAt: null,

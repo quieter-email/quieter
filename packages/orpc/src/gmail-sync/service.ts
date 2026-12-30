@@ -185,6 +185,7 @@ export const retryPendingAutomationMessages = async ({
         .where(
           and(
             eq(gmailAutoLabelEvent.mailboxId, mailboxId),
+            isNull(gmailAutoLabelEvent.mailHistoryRunId),
             isNull(gmailAutoLabelEvent.appliedAt),
             or(
               isNull(gmailAutoLabelEvent.nextAttemptAt),

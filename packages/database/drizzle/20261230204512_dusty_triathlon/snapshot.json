@@ -1,0 +1,45 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d3f45799-ade9-4f2a-986d-0c6c073b6d0a",
+  "prevIds": [
+    "721e0bfa-29fe-4547-a84d-15cf7a8ea1fa",
+    "05bda6ac-e753-45d3-93be-a7f1a7d5640a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailHistoryRun",
+        "maxTopUpMicroCents"
+      ],
+      "writes": [
+        "s|col|public.mailHistoryRun.maxTopUpMicroCents",
+        "n|col|public.mailHistoryRun.maxTopUpMicroCents",
+        "e|col|public.mailHistoryRun.maxTopUpMicroCents"
+      ],
+      "reads": ["n|tbl|public.mailHistoryRun", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailHistoryRun",
+        "name": "maxTopUpMicroCents",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import { cn } from "../../lib/cn";
 import { buttonVariants } from "./button";
 import { Icon } from "./icon";
 import { overlayTriggerClassName } from "./overlay-chrome";
+import { settingsSurfaceVariants } from "./settings-layout";
 
 export const Collapsible = CollapsiblePrimitive.Root;
 
@@ -17,36 +18,59 @@ export const CollapsibleTrigger = ({
   variant = "default",
   ...props
 }: ComponentPropsWithoutRef<typeof CollapsiblePrimitive.Trigger> & {
-  variant?: "default" | "text" | "navigation";
-}) => (
-  <CollapsiblePrimitive.Trigger
-    className={cn(
-      variant === "default"
-        ? overlayTriggerClassName
-        : [
-            buttonVariants({ size: "text", variant: "link" }),
-            "group/text-disclosure justify-start text-disclosure-fg no-underline hover:text-fg",
-            variant === "navigation" &&
-              "gap-1 text-caption font-medium text-muted-fg",
-          ],
-      className
-    )}
-    {...props}
-  >
-    {variant === "default" ? (
-      children
-    ) : (
-      <>
+  variant?: "default" | "text" | "navigation" | "settings";
+}) => {
+  if (variant === "settings") {
+    return (
+      <CollapsiblePrimitive.Trigger
+        className={cn(
+          settingsSurfaceVariants({ variant: "insetRow" }),
+          "group/settings focus-inset text-left active:scale-100",
+          className
+        )}
+        {...props}
+      >
         {children}
         <Icon
-          className="group-data-panel-open/text-disclosure:rotate-180"
+          aria-hidden
+          className="transition-transform duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) group-data-panel-open/settings:rotate-180 motion-reduce:transition-none"
           icon={ArrowDown01Icon}
-          size={12}
+          size={14}
+          tone="muted"
         />
-      </>
-    )}
-  </CollapsiblePrimitive.Trigger>
-);
+      </CollapsiblePrimitive.Trigger>
+    );
+  }
+  return (
+    <CollapsiblePrimitive.Trigger
+      className={cn(
+        variant === "default"
+          ? overlayTriggerClassName
+          : [
+              buttonVariants({ size: "text", variant: "link" }),
+              "group/text-disclosure justify-start text-disclosure-fg no-underline hover:text-fg",
+              variant === "navigation" &&
+                "gap-1 text-caption font-medium text-muted-fg",
+            ],
+        className
+      )}
+      {...props}
+    >
+      {variant === "default" ? (
+        children
+      ) : (
+        <>
+          {children}
+          <Icon
+            className="group-data-panel-open/text-disclosure:rotate-180"
+            icon={ArrowDown01Icon}
+            size={12}
+          />
+        </>
+      )}
+    </CollapsiblePrimitive.Trigger>
+  );
+};
 
 export const CollapsiblePanel = ({
   children,

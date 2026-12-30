@@ -6,7 +6,7 @@ import { mailbox, mailboxAutomationSettings } from "@quieter/database/schema";
 import { eq } from "drizzle-orm";
 
 import { getAuthorizedManagedMailbox } from "./access";
-import { enqueueImportanceBackfill } from "./importance-preference";
+import { resumePendingImportance } from "./importance-preference";
 import type {
   MailboxAutomationPreferenceKey,
   MailboxPreferenceKey,
@@ -43,7 +43,7 @@ export const upsertMailboxAutomationPreference = async (
       target: mailboxAutomationSettings.mailboxId,
     });
   if (input.key === "importantMailEnabled" && input.enabled !== false) {
-    await enqueueImportanceBackfill(database, { mailboxId: input.mailboxId });
+    await resumePendingImportance(database, { mailboxId: input.mailboxId });
   }
 };
 
