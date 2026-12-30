@@ -33,6 +33,7 @@ import {
 } from "../mail-capture";
 import { setMailImportance } from "../mail-importance";
 import { publishMailUpdate } from "../mail-updates";
+import { getAuthorizedManagedMailbox } from "../mailbox/access";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import {
   updateManagedThreadLabels,
@@ -696,6 +697,12 @@ const applyMailChanges = async ({
   if (selectedMailbox.provider === "managed") {
     const { command } = input;
     if (command.kind === "delete-permanently") {
+      // Refuse before the write starts, so a receipt never calls it uncertain.
+      await getAuthorizedManagedMailbox({
+        mailboxId: input.mailboxId,
+        requiredRoles: ["manager"],
+        userId: context.userId,
+      });
       const { revision, targets } = await dispatch(
         async () =>
           await deleteManagedMail({ ...input, userId: context.userId })
@@ -1217,11 +1224,7 @@ export const mutationsMailOperations = {
     context: MailRequestContext;
     input: MailInputs["applyChanges"];
   }): Promise<MailMutationResult> => {
-    // Deletion has nothing to undo and is safe to repeat, so it needs no receipt.
-    if (
-      input.requestId === undefined ||
-      input.command.kind === "delete-permanently"
-    ) {
+    if (input.requestId === undefined) {
       const selectedMailbox = await assertAccessibleMailbox({
         mailboxId: input.mailboxId,
         userId: context.userId,

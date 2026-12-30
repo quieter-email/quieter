@@ -1253,12 +1253,15 @@ export const deleteManagedMail = async (input: {
       committed,
       targets: chosen.map(({ ids, target }): MailMutationTargetResult => {
         const goneIds = target.messageIds.filter((id) => !existingIds.has(id));
+        // A conversation that left the folder still exists somewhere else.
         const keptAny =
-          ids.some((id) => !deletedIds.has(id)) ||
-          (target.conversationFolder === undefined &&
-            target.messageIds.some(
-              (id) => existingIds.has(id) && !deletedIds.has(id)
-            ));
+          target.conversationFolder === undefined
+            ? target.messageIds.some(
+                (id) => existingIds.has(id) && !deletedIds.has(id)
+              )
+            : ids.some((id) => !deletedIds.has(id)) ||
+              (ids.length === 0 &&
+                records.some(({ threadId }) => threadId === target.threadId));
         return {
           appliedMessageIds: [
             ...ids.filter((id) => deletedIds.has(id)),
@@ -1266,7 +1269,8 @@ export const deleteManagedMail = async (input: {
           ],
           ...(keptAny
             ? {
-                message: "Only messages in Trash or Spam can be deleted.",
+                message:
+                  "Some messages are no longer in Trash or Spam, or are still being sent.",
                 status: "failed",
               }
             : { status: "applied" }),

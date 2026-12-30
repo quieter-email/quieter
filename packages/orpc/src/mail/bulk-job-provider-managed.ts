@@ -39,6 +39,7 @@ import {
   parseManagedSearchQuery,
 } from "../managed-mail/search/normalization";
 import { MAIL_SNOOZE_LIVE_STATUSES } from "../snooze/state";
+import { isBulkMailQuarantine } from "./bulk-job-access";
 import {
   getBulkMailActionLabelIds,
   getBulkMailSearch,
@@ -189,7 +190,12 @@ const authorizeManagedBulkMail = async (
 ) => {
   const { context, scope } = input;
   const { emailAddress } = await getAuthorizedManagedMailbox(
-    { ...context, requiredRoles: ["manager", "responder"] },
+    {
+      ...context,
+      requiredRoles: isBulkMailQuarantine(input.action)
+        ? ["manager"]
+        : ["manager", "responder"],
+    },
     database
   );
   if (emailAddress.toLowerCase() !== context.emailAddress.toLowerCase()) {
@@ -386,8 +392,13 @@ export const applyManagedBulkMailBatch = async (
     await input.beforeWrite(tx);
     const now = new Date();
     const messageIds = eligible.map(({ id }) => id);
+    let changedCount = eligible.length;
     if (action.kind === "delete-permanently") {
-      await deleteManagedMessages(tx, { mailboxId, messageIds });
+      const deleted = await deleteManagedMessages(tx, {
+        mailboxId,
+        messageIds,
+      });
+      changedCount = deleted.length;
     } else {
       await patchManagedMessageState(tx, {
         mailboxId,
@@ -402,7 +413,7 @@ export const applyManagedBulkMailBatch = async (
       updatedAt: now,
     });
     await deferBulkMailboxRefresh(tx, mailboxId);
-    return eligible.length;
+    return changedCount;
   });
   return {
     changed,

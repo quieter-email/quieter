@@ -608,7 +608,7 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
       UPDATE "organizationApiMailMessage" SET "rawObjectKey" = "id"`;
     await run(days(1));
     expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ reason: "storage" })
+      expect.objectContaining({ reason: "storage", stopsAt: "never" })
     );
   });
 
@@ -652,7 +652,7 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
       FROM generate_series(1, 25) file`;
     await run(start);
     expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ reason: "storage" })
+      expect.objectContaining({ reason: "storage", stopsAt: "never" })
     );
   });
 
@@ -719,6 +719,39 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ reason: "storage", stopsAt: "never" })
     );
+
+    // Hosted mail grows past the limit, so the 30 days start with a new notice.
+    await database.client`
+      INSERT INTO "mailbox" ("id", "organizationId", "provider") VALUES ('box', 'one', 'managed')`;
+    await database.client`
+      INSERT INTO "managedMailMessage" ("id", "mailboxId", "rawSizeBytes")
+      SELECT 'hosted-' || file, 'box', 2000000000 FROM generate_series(1, 30) file`;
+    await run(days(60));
+    await run(days(61));
+    expect(fixture.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ reason: "storage", stopsAt: days(91) })
+    );
+    await run(days(84));
+    await run(days(90));
+    expect(fixture.routes.size).toBe(1);
+
+    // Space is freed while the stop waits for the team.
+    const { stopping } = await database.client.begin(async (transaction) => {
+      await transaction`SELECT 1 FROM "organization" WHERE "id" = 'one' FOR UPDATE`;
+      const stop = run(days(91));
+      const isWaiting = async () => {
+        const [row] = await transaction<{ waiting: boolean }[]>`
+          SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted) AS "waiting"`;
+        return row?.waiting;
+      };
+      await expect
+        .poll(isWaiting, { interval: 20, timeout: 10_000 })
+        .toBeTruthy();
+      await transaction`DELETE FROM "managedMailMessage"`;
+      return { stopping: stop };
+    });
+    await stopping;
+    expect(fixture.routes.size).toBe(1);
   });
 
   test("Gmail sync pauses for an idle Free account and resumes on return", async () => {

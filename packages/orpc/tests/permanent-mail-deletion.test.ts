@@ -8,12 +8,15 @@ import {
   mailboxGrant,
   mailMessageImportance,
   mailObjectCleanup,
+  mailPlacementOperation,
+  mailSnooze,
   managedImapEntry,
   managedMailMessage,
   member,
   organization,
   organizationDivision,
   organizationDivisionMember,
+  organizationMailSendIdempotency,
   teamEnvironment,
   user,
 } from "@quieter/database/schema";
@@ -28,6 +31,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { applyManagedBulkMailBatch } from "../src/mail/bulk-job-provider-managed";
 import { mailInputSchemas } from "../src/mail/inputs";
 import {
   expungeImapMessages,
@@ -58,12 +62,15 @@ const tables = [
   mailboxGrant,
   mailMessageImportance,
   mailObjectCleanup,
+  mailPlacementOperation,
+  mailSnooze,
   managedImapEntry,
   managedMailMessage,
   member,
   organization,
   organizationDivision,
   organizationDivisionMember,
+  organizationMailSendIdempotency,
   teamEnvironment,
   user,
 ];
@@ -75,8 +82,8 @@ const addMessage = async (
   { file = id, mailboxId = "box" }: { file?: string; mailboxId?: string } = {}
 ) => {
   await database.client`
-    INSERT INTO "managedMailMessage" ("id", "mailboxId", "threadId", "mailboxState", "direction", "isRead", "rawObjectProvider", "rawObjectBucket", "rawObjectKey", "s3Bucket", "s3Key")
-    VALUES (${id}, ${mailboxId}, 'thread', ${state}, 'inbound', true, 'r2', 'mail', ${file}, '', '')`;
+    INSERT INTO "managedMailMessage" ("id", "mailboxId", "threadId", "mailboxState", "direction", "isRead", "rawObjectProvider", "rawObjectBucket", "rawObjectKey", "s3Bucket", "s3Key", "createdAt", "updatedAt")
+    VALUES (${id}, ${mailboxId}, 'thread', ${state}, 'inbound', true, 'r2', 'mail', ${file}, '', '', now(), now())`;
 };
 const remaining = async () => {
   const rows = await database.client<{ id: string }[]>`
@@ -93,6 +100,24 @@ const remove = async (messageIds: string[], userId = "manager") =>
     mailboxId: "box",
     targets: [{ messageIds, threadId: "thread" }],
     userId,
+  });
+
+const bulkRemove = async (ids: string[], userId: string) =>
+  await applyManagedBulkMailBatch({
+    action: { kind: "delete-permanently" },
+    beforeWrite: async () => {
+      await Promise.resolve();
+    },
+    context: {
+      emailAddress: "box@example.com",
+      mailboxId: "box",
+      provider: "managed",
+      userId,
+    },
+    cutoffAt: new Date(Date.now() + 60_000),
+    leaseUntil: new Date(Date.now() + 60_000),
+    scope: { excludedMessageIds: [], folder: "trash", query: "" },
+    targets: ids.map((id) => ({ id, threadId: "thread" })),
   });
 
 const markAndExpunge = async (canDeletePermanently: boolean) => {
@@ -136,7 +161,7 @@ describe.skipIf(!canRunTestPostgres())("permanent mail deletion", () => {
     for (const mailboxId of ["box", "other"]) {
       // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
       await database.client`
-        INSERT INTO "mailbox" ("id", "organizationId", "provider", "contentRevision") VALUES (${mailboxId}, 'team', 'managed', 1)`;
+        INSERT INTO "mailbox" ("id", "organizationId", "provider", "contentRevision", "emailAddress") VALUES (${mailboxId}, 'team', 'managed', 1, ${`${mailboxId}@example.com`})`;
     }
     for (const role of ["manager", "responder"]) {
       // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
@@ -180,22 +205,76 @@ describe.skipIf(!canRunTestPostgres())("permanent mail deletion", () => {
   test("a conversation in Trash keeps its messages elsewhere", async () => {
     await addMessage("active", "active");
     await addMessage("trash", "trash");
-    const { targets } = mailInputSchemas.applyChanges.parse({
+    const input = {
       command: { kind: "delete-permanently" },
       mailboxId: "box",
       targets: [
         { conversationFolder: "trash", messageIds: [], threadId: "thread" },
       ],
+    };
+    // A retry without a request identity could delete mail that moved to Trash
+    // after the first attempt.
+    expect(mailInputSchemas.applyChanges.safeParse(input).success).toBeFalsy();
+    const { targets } = mailInputSchemas.applyChanges.parse({
+      ...input,
+      requestId: crypto.randomUUID(),
     });
-    const result = await deleteManagedMail({
-      mailboxId: "box",
-      targets,
-      userId: "manager",
+    const removeConversation = async () =>
+      await deleteManagedMail({ mailboxId: "box", targets, userId: "manager" });
+    await expect(removeConversation()).resolves.toMatchObject({
+      targets: [{ appliedMessageIds: ["trash"], status: "applied" }],
     });
-    expect(result.targets).toMatchObject([
-      { appliedMessageIds: ["trash"], status: "applied" },
-    ]);
     await expect(remaining()).resolves.toStrictEqual(["active"]);
+    // The conversation is no longer in Trash, so nothing was deleted this time.
+    await expect(removeConversation()).resolves.toMatchObject({
+      targets: [{ appliedMessageIds: [], status: "failed" }],
+    });
+  });
+
+  test("a sent message stays until its send is fully recorded", async () => {
+    await addMessage("sent", "trash");
+    await database.client`
+      INSERT INTO "organizationMailSendIdempotency" ("id", "status") VALUES ('sent', 'accepted')`;
+    await expect(remove(["sent"])).resolves.toMatchObject({
+      targets: [{ appliedMessageIds: [], status: "failed" }],
+    });
+    await expect(bulkRemove(["sent"], "manager")).resolves.toMatchObject({
+      changed: 0,
+      skipped: 1,
+    });
+    await expect(remaining()).resolves.toStrictEqual(["sent"]);
+    await database.client`
+      UPDATE "organizationMailSendIdempotency" SET "status" = 'sent'`;
+    await expect(bulkRemove(["sent"], "manager")).resolves.toMatchObject({
+      changed: 1,
+    });
+    await expect(remaining()).resolves.toStrictEqual([]);
+  });
+
+  test("a file on its way to another mailbox keeps its removal date", async () => {
+    await addMessage("shared", "trash");
+    await addMessage("alone", "trash");
+    const later = new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString();
+    await database.client`
+      INSERT INTO "mailObjectCleanup" ("id", "provider", "bucket", "key", "createdAt", "notBefore")
+      VALUES ('upload', 'r2', 'mail', 'shared', now(), ${later})`;
+    await remove(["shared", "alone"]);
+    const rows = await database.client<{ early: boolean; key: string }[]>`
+      SELECT "key", "notBefore" < ${later}::timestamp - interval '1 minute' AS "early"
+      FROM "mailObjectCleanup"
+      WHERE "notBefore" > now() + interval '23 hours' ORDER BY "key"`;
+    expect(rows).toMatchObject([
+      { early: true, key: "alone" },
+      { early: false, key: "shared" },
+    ]);
+  });
+
+  test("a bulk deletion stops when its owner no longer manages the mailbox", async () => {
+    await addMessage("trash", "trash");
+    await expect(bulkRemove(["trash"], "responder")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(remaining()).resolves.toStrictEqual(["trash"]);
   });
 
   test("never reaches another mailbox", async () => {
@@ -223,6 +302,22 @@ describe.skipIf(!canRunTestPostgres())("permanent mail deletion", () => {
       code: "FORBIDDEN",
     });
     await expect(remaining()).resolves.toStrictEqual(["marked", "unmarked"]);
+    await database.client`
+      UPDATE "managedImapEntry" SET "deleted" = true WHERE "uid" = 1`;
+    const responder = {
+      canDeletePermanently: false,
+      canWrite: true,
+      mailboxId: "box",
+      userId: "responder",
+    };
+    await storeImapFlags(
+      responder,
+      { flags: ["\\Seen"], folder: "Trash", mode: "set", uids: [1] },
+      async () => await Promise.resolve(responder)
+    );
+    const [entry] = await database.client`
+      SELECT "deleted" FROM "managedImapEntry" WHERE "uid" = 1`;
+    expect(entry).toMatchObject({ deleted: true });
     await expect(markAndExpunge(true)).resolves.toStrictEqual({ uids: [1] });
     await expect(remaining()).resolves.toStrictEqual(["unmarked"]);
   });

@@ -251,8 +251,11 @@ const getUnpaidInboundMicroCents = async (bill: Bill, now: Date) => {
  * them stores the text again, so every one after the first counts its text.
  * `deletable` leaves out files of API email, which nobody can delete.
  */
-const getStoredMailBytes = async (payerUserId: string) => {
-  const hosted = db
+const getStoredMailBytes = async (
+  payerUserId: string,
+  database: Pick<typeof db, "select"> = db
+) => {
+  const hosted = database
     .select({
       bytes: managedMailMessage.rawSizeBytes,
       isApi: sql<boolean>`false`.as("isApi"),
@@ -266,7 +269,7 @@ const getStoredMailBytes = async (payerUserId: string) => {
     .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
     .innerJoin(organization, eq(organization.id, mailbox.organizationId))
     .where(eq(organization.billingOwnerUserId, payerUserId));
-  const sent = db
+  const sent = database
     .select({
       bytes: organizationApiMailMessage.rawSizeBytes,
       isApi: sql<boolean>`true`.as("isApi"),
@@ -283,7 +286,7 @@ const getStoredMailBytes = async (payerUserId: string) => {
     )
     .where(eq(organization.billingOwnerUserId, payerUserId));
   const stored = unionAll(hosted, sent).as("stored");
-  const files = db
+  const files = database
     .select({
       bytes:
         sql<number>`coalesce(max(${stored.bytes}), 0) + sum(${stored.text}) - max(${stored.text})`.as(
@@ -294,7 +297,7 @@ const getStoredMailBytes = async (payerUserId: string) => {
     .from(stored)
     .groupBy(stored.object)
     .as("files");
-  const [row] = await db
+  const [row] = await database
     .select({
       deletable:
         sql`coalesce(sum(${files.bytes}) filter (where not ${files.isApi}), 0)`.mapWith(
@@ -514,7 +517,7 @@ const stopReceiving = async (
   clock: Clock
 ) => {
   const planState = await readPlanState(bill.payerUserId, db);
-  const { account, findings, unknown } = await inspectBill(bill, {
+  const { account, findings, plan, unknown } = await inspectBill(bill, {
     checkStorage: reason === "storage",
     now: clock(),
   });
@@ -544,6 +547,13 @@ const stopReceiving = async (
         !(await isBalanceEmpty(account, team.id, transaction)))
     ) {
       return false;
+    }
+    if (reason === "storage" && payerUserId !== null) {
+      // Someone can delete mail while this waits for the lock.
+      const stored = await getStoredMailBytes(payerUserId, transaction);
+      if (stored.deletable <= PLAN_LIMITS[plan].hostedStorageBytes) {
+        return false;
+      }
     }
     for (const domain of domains) {
       // oxlint-disable-next-line no-await-in-loop -- The provider allows one routing change per second.
@@ -610,17 +620,20 @@ const getNoticeDate = (
     : new Date(now.getTime() + GRACE_MS);
 };
 
-/** Whether a stop still stands. Taking over a team does not take over its debt. */
+/**
+ * Whether a notice or stop still stands. Taking over a team does not take over
+ * its debt. A notice that promised no stop does not start the wait for one.
+ */
 const isStillPaused = (
   team: Team,
   pause: Pause,
   finding: Finding | undefined
 ) =>
   finding !== undefined &&
-  (pause.pausedAt === null ||
-    (finding.noticeOnly !== true &&
-      (finding.unpaidMicroCents === undefined ||
-        !isForPreviousPayer(team, pause))));
+  (finding.noticeOnly === true) === (pause.noticeOnly === true) &&
+  (finding.unpaidMicroCents === undefined ||
+    pause.pausedAt === null ||
+    !isForPreviousPayer(team, pause));
 
 const planChanges = (
   bill: Bill,
@@ -721,7 +734,7 @@ const applyPause = async (change: Change, clock: Clock) => {
 };
 
 const applyChange = async (change: Change, clock: Clock) => {
-  const { bill, reason, step, teams } = change;
+  const { bill, reason, step, stopsAt, teams } = change;
   if (step === "pause") {
     await applyPause(change, clock);
     return;
@@ -771,17 +784,19 @@ const applyChange = async (change: Change, clock: Clock) => {
         );
       return;
     }
+    const noticeOnly = stopsAt === "never" ? true : null;
     await transaction
       .insert(inboundMailPause)
       .values(
         teamIds.map((organizationId) => ({
+          noticeOnly,
           noticeSentAt: sentAt,
           organizationId,
           reason,
         }))
       )
       .onConflictDoUpdate({
-        set: { finalNoticeSentAt: null, noticeSentAt: sentAt },
+        set: { finalNoticeSentAt: null, noticeOnly, noticeSentAt: sentAt },
         setWhere: isNull(inboundMailPause.pausedAt),
         target: [inboundMailPause.organizationId, inboundMailPause.reason],
       });

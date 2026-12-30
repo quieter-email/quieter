@@ -4034,6 +4034,8 @@ export const inboundMailPause = pgTable(
   "inboundMailPause",
   {
     finalNoticeSentAt: timestamp("finalNoticeSentAt"),
+    /** Set when the notice said that mail keeps arriving. */
+    noticeOnly: boolean("noticeOnly"),
     noticeSentAt: timestamp("noticeSentAt").notNull(),
     organizationId: text("organizationId")
       .notNull()

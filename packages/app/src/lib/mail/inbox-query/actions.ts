@@ -260,8 +260,7 @@ export const applyBulkChangesInMailbox = async (
   const placementUndo =
     options?.undo && createPlacementUndo(queryClient, mailboxId);
   const updater = getMailCommandUpdater(command);
-  const requestId =
-    command.kind === "delete-permanently" ? undefined : crypto.randomUUID();
+  const requestId = crypto.randomUUID();
   const input = { command, mailboxId, requestId, targets };
   const apply = (
     appliedTargets: MailMutationTarget[],
@@ -465,7 +464,7 @@ export const applyBulkChangesInMailbox = async (
       try {
         confirmed = await rpc.mail.applyChanges(input);
       } catch (error) {
-        if (requestId === undefined || !(error instanceof TypeError)) {
+        if (!(error instanceof TypeError)) {
           throw error;
         }
         confirmed = await rpc.mail.applyChanges(input);
