@@ -414,7 +414,21 @@ const consumeQuota = async (input: {
     balance.units -= input.needed;
     return null;
   }
-  const result = await input.acquire();
+  let result: QuotaDecision;
+  try {
+    result = await input.acquire();
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      error.message !== "Network connection lost." ||
+      ("overloaded" in error && error.overloaded === true)
+    ) {
+      throw error;
+    }
+    // A lost grant still counts against the pool. Let it expire and use only confirmed credit.
+    await scheduler.wait(CREDIT_TTL_MS);
+    result = await input.acquire();
+  }
   if (result.kind === "deferred") {
     return result.retryAt;
   }
