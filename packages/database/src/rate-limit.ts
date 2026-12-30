@@ -1,14 +1,18 @@
-import { lte, sql } from "drizzle-orm";
+import { and, eq, gt, lte, sql } from "drizzle-orm";
 
 import { db } from "./client.ts";
 import { rateLimitBucket } from "./schema.ts";
 
-export const consumeRateLimit = async (input: {
-  cost?: number;
-  key: string;
-  limit: number;
-  windowMs: number;
-}) => {
+export const consumeRateLimit = async (
+  input: {
+    cost?: number;
+    key: string;
+    limit: number;
+    windowMs: number;
+  },
+  /** Inside a transaction, a rollback also takes the count back. */
+  database: Pick<typeof db, "insert"> = db
+) => {
   const cost = input.cost ?? 1;
   if (!Number.isSafeInteger(cost) || cost < 1) {
     throw new RangeError("Rate limit cost must be a positive integer.");
@@ -19,7 +23,7 @@ export const consumeRateLimit = async (input: {
   const nowValue = now.toISOString();
   const expiresAtValue = expiresAt.toISOString();
   const isExpired = lte(rateLimitBucket.expiresAt, now);
-  const [bucket] = await db
+  const [bucket] = await database
     .insert(rateLimitBucket)
     .values({
       count: chargedCost,
@@ -45,4 +49,17 @@ export const consumeRateLimit = async (input: {
     remaining: Math.max(0, input.limit - (bucket?.count ?? input.limit)),
     resetAt: bucket?.expiresAt ?? expiresAt,
   };
+};
+
+/** Takes back one count for work that never happened. */
+export const refundRateLimit = async (key: string) => {
+  await db
+    .update(rateLimitBucket)
+    .set({ count: sql`greatest(${rateLimitBucket.count} - 1, 0)` })
+    .where(
+      and(
+        eq(rateLimitBucket.key, key),
+        gt(rateLimitBucket.expiresAt, new Date())
+      )
+    );
 };

@@ -174,6 +174,8 @@ export const saveManagedDraft = async (input: {
   importedMime?: { bytes: Uint8Array; message: ParsedRawMailMessage };
   initialRead?: boolean;
   internalDate?: Date;
+  /** A cancelled send comes back. Its content was already stored. */
+  isRestoredSend?: boolean;
   onSaved?: (tx: DatabaseTransaction, messageId: string) => Promise<void>;
   privateContext?: boolean;
   mailboxId: string;
@@ -298,6 +300,7 @@ export const saveManagedDraft = async (input: {
     );
   if (
     selectedMailbox.organizationId !== null &&
+    input.isRestoredSend !== true &&
     raw.byteLength > FREE_DRAFT_BYTES &&
     raw.byteLength > (existing?.rawSizeBytes ?? 0)
   ) {

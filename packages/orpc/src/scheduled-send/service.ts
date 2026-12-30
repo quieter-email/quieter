@@ -911,6 +911,7 @@ const restoreCancelledSend = async (row: ScheduledSend) => {
         draft: { ...draft, snippetSource: payload.snippetSource },
         mailboxId: row.mailboxId,
       },
+      isRestoredSend: true,
     });
     const restoredDraftId = restored.draftId;
     if (

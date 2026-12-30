@@ -223,34 +223,23 @@ func fetchBatches(messages iter.Seq2[selectedMessage, error], size int) iter.Seq
 	}
 }
 
-func (s *session) messageContent(ctx context.Context, uid imap.UID, delivered *int64) ([]byte, error) {
+func (s *session) messageContent(ctx context.Context, uid imap.UID, delivered int64) ([]byte, error) {
 	var raw []byte
-	err := s.call(ctx, request{Operation: "mime", Folder: s.selected.folder, UID: uid, DeliveredBytes: delivered}, &raw)
+	err := s.call(ctx, request{Operation: "mime", Folder: s.selected.folder, UID: uid, DeliveredBytes: &delivered}, &raw)
 	return raw, err
 }
 
-// The service limits daily downloads. Clients read large messages in ranges and
-// scan structures, so tell it how much of the message they can receive at most.
-// The size of a MIME part is only known after reading the message. Those reads
-// are measured afterwards.
-func deliveredBytes(options *imap.FetchOptions) (delivered *int64, measure bool) {
-	var total int64
+// The service limits daily downloads. A whole message counts before it is read.
+// Clients also read ranges, single parts and structures. The size of those is
+// only known afterwards, so they are measured then.
+func deliveredBytes(options *imap.FetchOptions) (delivered int64, measure bool) {
 	for _, section := range options.BodySection {
-		switch {
-		case section.Partial != nil:
-			total += min(section.Partial.Size, maxCommandMIMEBytes)
-		case len(section.Part) == 0 && section.Specifier == imap.PartSpecifierHeader:
-			total += maxHeaderSize
-		case len(section.Part) != 0:
-			measure = true
-		default:
-			return nil, false
+		if section.Partial == nil && len(section.Part) == 0 &&
+			(section.Specifier == imap.PartSpecifierNone || section.Specifier == imap.PartSpecifierText) {
+			return maxMIMEBytes, false
 		}
 	}
-	if measure {
-		total = 0
-	}
-	return &total, measure
+	return 0, true
 }
 
 func (s *session) countDownload(ctx context.Context, uid imap.UID, sections [][]byte) error {

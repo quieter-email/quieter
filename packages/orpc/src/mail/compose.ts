@@ -345,9 +345,11 @@ export const composeMailOperations = {
   saveDraft: async ({
     context,
     input,
+    isRestoredSend = false,
     privateContext = false,
   }: {
     context: MailRequestContext;
+    isRestoredSend?: boolean;
     privateContext?: boolean;
     input: MailInputs["saveDraft"];
   }) => {
@@ -390,6 +392,7 @@ export const composeMailOperations = {
               ...input.draft.snippetSource,
               snippetSource: undefined,
             },
+            isRestoredSend,
             privateContext,
             userId: context.userId,
           });

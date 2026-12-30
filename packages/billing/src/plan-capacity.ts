@@ -7,7 +7,10 @@ import {
   agentCredentialMembership,
   agentMailbox,
 } from "@quieter/database/mailbox-ownership";
-import { consumeRateLimit } from "@quieter/database/rate-limit";
+import {
+  consumeRateLimit,
+  refundRateLimit,
+} from "@quieter/database/rate-limit";
 import {
   agentCredential,
   agentInbox,
@@ -565,6 +568,9 @@ export const assertDetachedGmailAllowance = async (
 
 const DAY_MS = 86_400_000;
 
+const getInvitationEmailKey = (payerUserId: string) =>
+  `invitation-email:${payerUserId}`;
+
 /**
  * Counted per bill rather than from invitation rows, which disappear with their
  * team. Every delivery attempt costs money, so resends count too.
@@ -583,7 +589,7 @@ export const consumeInvitationEmail = async (
   const plan = await getStoredAccountPlan(payerUserId, database);
   const limit = PLAN_LIMITS[plan].invitationEmailsPerDay;
   const result = await consumeRateLimit({
-    key: `invitation-email:${payerUserId}`,
+    key: getInvitationEmailKey(payerUserId),
     limit,
     windowMs: DAY_MS,
   });
@@ -591,5 +597,13 @@ export const consumeInvitationEmail = async (
     throw new ORPCError("TOO_MANY_REQUESTS", {
       message: `This plan can send ${limit} team invitations a day. Try again tomorrow.`,
     });
+  }
+};
+
+/** For an invitation that was refused, so no email went out. */
+export const refundInvitationEmail = async (organizationId: string) => {
+  const payerUserId = await getOrganizationBillingOwnerId(organizationId, db);
+  if (payerUserId !== null) {
+    await refundRateLimit(getInvitationEmailKey(payerUserId));
   }
 };

@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
   billingAccountSettings,
   organization,
@@ -141,6 +142,22 @@ export const takeOverOrganizationBilling = async (input: {
       return { transferred: true };
     }
     await assertCanFundTeam(transaction, input);
+    // Each payer gets their own notices, so payers cannot alternate. A refused
+    // takeover rolls back and does not count.
+    const { allowed } = await consumeRateLimit(
+      {
+        key: `billing:takeover:${input.organizationId}`,
+        limit: 3,
+        windowMs: 86_400_000,
+      },
+      transaction
+    );
+    if (!allowed) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        message:
+          "This team's billing changed several times today. Try again tomorrow.",
+      });
+    }
     const now = new Date();
     await transaction
       .update(organization)
