@@ -61,7 +61,7 @@ To turn purchases on, create a private one-time product for credits in the billi
 
 Automatic top-ups also need the provider's off-session charges. In the sandbox, turn on preview access under **Settings → Billing**. Production needs a paid Polar plan. Then set `POLAR_AUTO_TOP_UP_ENABLED=true`.
 
-The organization's tax behavior is `location`. In countries where prices include tax, such as Germany, a $10 purchase stays $10 for the customer and the tax comes out of it. The customer still receives $10 of credits.
+The organization's tax behavior is `location`. In countries where prices include tax, such as Germany, a $10 purchase stays $10 for the customer and the tax comes out of it. The customer still receives $10 of credits. After 19% VAT and Polar's fees on its free plan, about $7.25 is left. AI usage is therefore billed at provider cost plus 50%, which roughly breaks even at the EU's highest VAT rate of 27%. Email usage is billed at twice its cost. Check both again if fees change.
 
 After reviewing an account, use the `release-top-ups` action in [the protected workflow](#administer-account-access-through-protected-prod) to lift the block and release held payments. Refund the payment at the provider instead if it looks fraudulent. `inspect` shows whether an account is blocked and how many payments are held or disputed. It also prints `topUpsReviewedAt`. Pass that time as `reviewed_at`, so that a payment held or disputed after the review is not released with the others.
 

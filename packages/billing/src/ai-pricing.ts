@@ -1,4 +1,5 @@
-export const AI_COST_RECOVERY_BASIS_POINTS = 3000;
+/** Covers VAT and payment fees on added credits, see docs/billing.md. */
+export const AI_COST_RECOVERY_BASIS_POINTS = 5000;
 
 /** The fee before requests started to record their own. */
 export const PREVIOUS_AI_COST_RECOVERY_BASIS_POINTS = 1500;
