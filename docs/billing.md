@@ -67,7 +67,7 @@ After reviewing an account, use the `release-top-ups` action in [the protected w
 
 ### Background limits
 
-Three limits run in the `UsageLimits` job every 15 minutes:
+Only the first of these limits runs today. The other two are waiting for the due date worker described in the [cost limits design](cost-limits-design.md):
 
 - A Free account that nobody opens for 30 days stops syncing Gmail. Opening the app resumes it from the last position. Gmail history can expire in the meantime, in which case the normal recovery runs.
 - Free accounts keep stored copies of Gmail messages for about 90 days. Gmail keeps the originals. A plan that ended within the last 30 days still counts as paid here.
