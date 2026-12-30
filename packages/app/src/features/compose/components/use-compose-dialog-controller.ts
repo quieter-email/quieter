@@ -697,7 +697,7 @@ export const useComposeDialogController = ({
     scheduleSucceededRef.current = true;
     closeDialog();
     const action = {
-      label: "Review message",
+      label: "Review",
       onClick: () => {
         onReviewScheduled?.(scheduledMailboxId, scheduled.id);
       },

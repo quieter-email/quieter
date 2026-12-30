@@ -144,7 +144,9 @@ Use state colors for state, and categorical colors for labels or categories. A r
 
 Canvas holds navigation. Panel holds the workspace. Section and Detail are available for deliberate groups, nested summaries and controls. A section heading can sit directly on Panel. Use spacing and alignment first. Apply `selection` to active destinations and rows, with separate hover, pressed and keyboard states. Preserve named theme colors and the active theme's primary action. Keep destructive actions red.
 
-Floating menus, selectors, tooltips and toasts use `popupSurfaceClassName` with the popover fill, faint edge and elevation. Their lists share `menu-chrome.ts`. Use `popupSideOffset` for anchored popups unless the shared component owns a distinct flyout or preview offset. Modal dialogs, alerts and drawers use `overlaySurfaceClassName`. Preserve the backdrop, focus containment and built-in responsive chrome.
+Floating menus, selectors and tooltips use `popupSurfaceClassName` with the popover fill, faint edge and elevation. Their lists share `menu-chrome.ts`. Use `popupSideOffset` for anchored popups unless the shared component owns a distinct flyout or preview offset. Modal dialogs, alerts and drawers use `overlaySurfaceClassName`. Preserve the backdrop, focus containment and built-in responsive chrome.
+
+Toasts are inverted pills at the bottom center, filled with `fg` and labeled in `bg`. They fit their message and list upward when several are open. Only errors show a status mark, a dot in `inverse-destructive`, and only loading shows a spinner. Timed toasts have no close button. An error that stays open until dismissed does.
 
 Semantic aliases such as `card` and `bg-surface` can share values while serving different roles. Preserve those roles. Unused speculative aliases can be removed after checking all consumers, including CSS, theme code, generated assets, and the landing page. There is no requirement to use every token or keep every possible component variant.
 
