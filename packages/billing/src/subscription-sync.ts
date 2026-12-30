@@ -13,6 +13,7 @@ import { and, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
+import { scheduleAccountDeadline } from "./deadlines.ts";
 import { BILLING_PRODUCTS, billingProductIdSchema } from "./plans.ts";
 import type { BillingProductId } from "./plans.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
@@ -373,6 +374,21 @@ export const syncBillingSubscription = async (
           billingSubscription.providerSubscriptionId,
         ],
       });
+
+    if (
+      scope === "account" &&
+      payer !== undefined &&
+      (existing?.currentPeriodStart.getTime() !==
+        values.currentPeriodStart.getTime() ||
+        existing.plan !== product ||
+        existing.status !== values.status)
+    ) {
+      // A new period or another plan starts with another allowance.
+      await scheduleAccountDeadline(transaction, {
+        kind: "incomingMail",
+        subjectId: userId,
+      });
+    }
 
     if (scope === "account") {
       // An update older than the stored one changes nothing above, but it can

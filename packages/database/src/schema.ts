@@ -4027,6 +4027,26 @@ export const mailDomainCleanup = pgTable("mailDomainCleanup", {
   removedOwner: boolean("removedOwner").notNull(),
 });
 
+export type AccountDeadlineKind = "incomingMail" | "incomingMailNotice";
+
+/**
+ * When something about an account has to be looked at again. Written in the
+ * transaction that creates the reason, and claimed once it is due.
+ */
+export const accountDeadline = pgTable(
+  "accountDeadline",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    dueAt: timestamp("dueAt").notNull(),
+    kind: text("kind").$type<AccountDeadlineKind>().notNull(),
+    subjectId: text("subjectId").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.kind, table.subjectId] }),
+    index("account_deadline_due_at_idx").on(table.dueAt),
+  ]
+);
+
 export type InboundMailPauseReason = "plan" | "storage" | "usage";
 
 /** Why a team's incoming mail is about to stop, or has stopped. */

@@ -18,6 +18,7 @@ import {
   updateAutoTopUp,
 } from "@quieter/billing/top-ups";
 import {
+  accountDeadline,
   aiCreditReservation,
   billingAccountSettings,
   billingCreditUsageEvent,
@@ -165,6 +166,7 @@ vi.mock("../../billing/src/polar.ts", () => ({
 }));
 
 const tables = [
+  accountDeadline,
   aiCreditReservation,
   billingAccountSettings,
   billingCreditUsageEvent,
