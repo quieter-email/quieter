@@ -1,10 +1,10 @@
-import { OLDER_MAIL_MAX_EMAILS } from "@quieter/mail/search";
 import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 
 export type OlderMail = RouterOutputs["search"]["olderMail"];
 type Quote = RouterOutputs["search"]["previewOlderMail"];
 export type OlderMailPreview = Quote & {
   truncated: boolean;
+  size: number;
   count: number;
   low: number;
   high: number;
@@ -16,10 +16,8 @@ export const priceOlderMail = (
   let count = 0;
   let high = 0;
   let low = 0;
-  const choice = quote.choices.find(
-    (option) =>
-      features.includes(option.feature) &&
-      option.estimates[option.feature].count > 0
+  const choice = quote.choices.find((option) =>
+    features.includes(option.feature)
   );
   const estimates = { ...quote.estimates };
   for (const group of choice?.groups ?? []) {
@@ -40,30 +38,34 @@ export const priceOlderMail = (
     estimates,
     high,
     low,
-    truncated:
-      choice?.truncated ??
-      quote.choices.some(
-        (option) => features.includes(option.feature) && option.truncated
-      ),
+    size: choice?.size ?? 0,
+    truncated: choice?.truncated ?? false,
   };
 };
 export type OlderMailRun = NonNullable<OlderMail["run"]>;
 export type OlderMailFeature = keyof OlderMail["coverage"];
-export type OlderMailDays = RouterInputs["search"]["startOlderMail"]["days"];
+export type OlderMailRange = RouterInputs["search"]["startOlderMail"]["range"];
 export type OlderMailFunding = RouterOutputs["search"]["olderMailFunding"];
 export type OlderMailChange = Pick<
   RouterInputs["search"]["changeOlderMail"],
   "action" | "additional" | "funding"
 >;
 export type OlderMailReview = {
-  days: OlderMailDays;
+  range: OlderMailRange;
   features: OlderMailFeature[];
 };
 
-export { OLDER_MAIL_MAX_EMAILS } from "@quieter/mail/search";
+export const validOlderMailRange = (range: OlderMailRange, now: Date) => {
+  if (typeof range !== "object") {
+    return true;
+  }
+  return "since" in range
+    ? range.since >= 0 && range.since < now.getTime()
+    : Number.isSafeInteger(range.newest) && range.newest > 0;
+};
 export const OLDER_MAIL_DAYS = [
   7, 30, 90,
-] as const satisfies readonly OlderMailDays[];
+] as const satisfies readonly OlderMailRange[];
 
 export const OLDER_MAIL_FEATURES = [
   { key: "search", title: "Related email search" },
@@ -101,12 +103,14 @@ export const getVolumeIndex = (
  */
 export const estimateReachIndex = ({
   count,
+  partial,
   end,
   processed,
   start,
   volume,
 }: {
   count: number;
+  partial: boolean;
   end: number;
   processed: number;
   start: number;
@@ -119,8 +123,7 @@ export const estimateReachIndex = ({
   for (const emails of volume.slice(start, end)) {
     total += emails;
   }
-  let left =
-    count >= OLDER_MAIL_MAX_EMAILS ? processed : (processed / count) * total;
+  let left = partial ? processed : (processed / count) * total;
   for (let index = end - 1; index > start; index -= 1) {
     left -= volume[index] ?? 0;
     if (left <= 0) {

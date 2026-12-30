@@ -10,6 +10,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@quieter/ui/collapsible";
+import { Input } from "@quieter/ui/input";
 import {
   NumberField,
   NumberFieldDecrement,
@@ -43,7 +44,7 @@ import {
   getVolumeIndex,
   OLDER_MAIL_DAYS,
   OLDER_MAIL_FEATURES,
-  OLDER_MAIL_MAX_EMAILS,
+  validOlderMailRange,
 } from "../domain/older-mail";
 import type {
   OlderMail,
@@ -57,7 +58,7 @@ import { OlderMailChart } from "./older-mail-chart";
 import type { OlderMailChartParts } from "./older-mail-chart";
 import { useOlderMailFunding } from "./use-older-mail";
 
-const DEFAULT_REVIEW: OlderMailReview = { days: 30, features: ["search"] };
+const DEFAULT_REVIEW: OlderMailReview = { features: ["search"], range: 30 };
 const DEFAULT_MAX = 1;
 const MONEY_STEP = 0.25;
 const MIN_SPEND = 0.01;
@@ -287,6 +288,10 @@ const FeatureChoices = ({
           }[feature.key];
           price = <span />;
         } else if (estimate !== undefined) {
+          const emptyPrice =
+            preview?.truncated === true
+              ? "None in this batch"
+              : "Nothing to add";
           price = (
             <span
               className={cn(
@@ -294,9 +299,7 @@ const FeatureChoices = ({
                 checked ? "text-fg" : "text-muted-fg"
               )}
             >
-              {estimate.count === 0
-                ? "Nothing to add"
-                : formatMoneyRange(estimate)}
+              {estimate.count === 0 ? emptyPrice : formatMoneyRange(estimate)}
             </span>
           );
         }
@@ -364,7 +367,10 @@ const ReviewForm = ({
   const empty = review.features.length === 0;
   const quote = useOlderMailFunding(data.mailboxId, max);
   let maxDescription = "Pauses at this amount, even if unfinished.";
-  if (max === null) {
+  if (estimate?.truncated === true) {
+    maxDescription =
+      "One maximum for all batches. Processing pauses at this amount.";
+  } else if (max === null) {
     maxDescription = "Enter the most you want to spend.";
   } else if (!empty && estimate !== undefined && reachDate !== null) {
     const day = formatDay(reachDate);
@@ -395,7 +401,11 @@ const ReviewForm = ({
       <div className="flex flex-col gap-4">
         {preview.error === null ? (
           <div className="flex min-h-6.5 items-center justify-between gap-4">
-            <span className="text-body-sm text-fg">Estimated cost</span>
+            <span className="text-body-sm text-fg">
+              {estimate?.truncated === true
+                ? "First batch estimate"
+                : "Estimated cost"}
+            </span>
             <span
               className={cn("tabular-nums transition-opacity", {
                 "opacity-60": preview.isUpdating && !empty,
@@ -440,7 +450,7 @@ const ReviewForm = ({
           data={data}
           quote={quote}
           amount={max}
-          estimate={estimate}
+          estimate={estimate?.truncated === true ? undefined : estimate}
         />
       </div>
       <ActionFooter className="@max-sm:*:basis-full">
@@ -457,7 +467,7 @@ const ReviewForm = ({
           disabled={
             empty ||
             estimate === undefined ||
-            estimate.count === 0 ||
+            (estimate.count === 0 && !estimate.truncated) ||
             preview.isUpdating ||
             quote.data?.approved !== true ||
             max === null ||
@@ -490,7 +500,7 @@ const ExtendForm = ({
     Math.round((run.max - run.spent) * 100_000_000) / 100_000_000;
   const extend = remaining <= 0;
   const toFinish =
-    run.processed > 0
+    !run.hasMore && run.processed > 0
       ? ceilToCents((run.spent / run.processed) * (run.count - run.processed))
       : 0;
   const [draft, setDraft] = useState<number | null>(
@@ -567,13 +577,17 @@ const getRunParts = (
   now: Date
 ): OlderMailChartParts => {
   const end = getVolumeIndex(volume, now, run.startedAt) + 1;
-  const start = Math.max(0, end - run.days);
+  const start = Math.max(
+    0,
+    end - (typeof run.range === "number" ? run.range : volume.length)
+  );
   const reach =
-    run.state === "done" && run.count < OLDER_MAIL_MAX_EMAILS
+    run.state === "done" && !run.truncated
       ? start
       : estimateReachIndex({
           count: run.count,
           end,
+          partial: run.hasMore || run.truncated,
           processed: run.processed,
           start,
           volume,
@@ -592,9 +606,11 @@ const getRunText = (
   reachDate: Date,
   now: Date
 ) => {
-  const progress = `${run.processed.toLocaleString("en-US")} of ${formatEmails(run.count)}`;
+  const progress = run.hasMore
+    ? `${formatEmails(run.processed)} reviewed so far`
+    : `${run.processed.toLocaleString("en-US")} of ${formatEmails(run.count)}`;
   const reach =
-    run.processed > 0
+    typeof run.range === "number" && !run.hasMore && run.processed > 0
       ? `${progress}, back to about ${formatDay(reachDate)}`
       : progress;
   const paid =
@@ -654,8 +670,18 @@ const getRunText = (
           (feature) => feature.title
         )
       );
-      let title = `Finished reviewing the last ${run.days} days`;
-      if (run.truncated || run.count >= OLDER_MAIL_MAX_EMAILS) {
+      let title =
+        typeof run.range === "number"
+          ? `Finished reviewing the last ${run.range} days`
+          : "Finished reviewing older mail";
+      if (run.range === "all") {
+        title = "Finished reviewing all mail";
+      } else if (typeof run.range === "object") {
+        title =
+          "since" in run.range
+            ? `Finished reviewing mail since ${new Date(run.range.since).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })}`
+            : `Finished reviewing up to ${formatEmails(run.range.newest)}`;
+      } else if (run.truncated) {
         title = `Included ${formatEmails(run.count)}, newest first`;
       } else if (formatDay(run.startedAt) !== formatDay(now)) {
         title = `Mail since ${formatDay(reachDate)} is included`;
@@ -703,14 +729,11 @@ const getReviewText = ({
   if (data === undefined) {
     return "Counting emails…";
   }
-  if (data.searchSetupPending && data.count === 0) {
+  if (data.searchSetupPending && data.count === 0 && !data.truncated) {
     return "Choose another feature while search is being set up.";
   }
   if (data.truncated) {
-    const total = formatEmails(OLDER_MAIL_MAX_EMAILS);
-    return data.count === 0
-      ? `Nothing to add among the newest ${total}.`
-      : `${formatEmails(data.count)} to process from the newest ${total}.`;
+    return `Prices cover the newest ${formatEmails(data.size)}. Older batches cost extra and continue automatically within your maximum.`;
   }
   if (data.count === 0) {
     return "Nothing to add in this range";
@@ -733,7 +756,11 @@ const getReviewParts = ({
   review: OlderMailReview;
   volume: readonly number[];
 }): OlderMailChartParts => {
-  const range = Math.max(0, volume.length - review.days);
+  const range = Math.max(
+    0,
+    volume.length -
+      (typeof review.range === "number" ? review.range : volume.length)
+  );
   let included = review.features.length === 0 ? volume.length : 0;
   for (const feature of review.features) {
     const since = data.coverage[feature];
@@ -752,6 +779,7 @@ const getReviewParts = ({
         ? estimateReachIndex({
             count: preview.count,
             end: volume.length,
+            partial: preview.truncated,
             processed: preview.count * share,
             start: range,
             volume,
@@ -759,6 +787,124 @@ const getReviewParts = ({
         : range;
   }
   return { included, planned, range };
+};
+
+const localDate = (date: Date) =>
+  new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 10);
+
+const RangePicker = ({
+  review,
+  now,
+  disabled,
+  onChange,
+}: {
+  review: OlderMailReview;
+  now: Date;
+  disabled: boolean;
+  onChange: (review: OlderMailReview) => void;
+}) => {
+  const { range } = review;
+  const custom = typeof range === "object";
+  const setRange = (value: OlderMailReview["range"]) => {
+    onChange({ ...review, range: value });
+  };
+  const since = () => {
+    setRange({ since: getDateDaysAgo(now, 365).getTime() });
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <ToggleGroup
+        aria-label="How far back"
+        className="w-full flex-wrap"
+        disabled={disabled}
+        onValueChange={([value]) => {
+          if (value === "custom") {
+            since();
+            return;
+          }
+          if (value === "all") {
+            setRange("all");
+            return;
+          }
+          const preset = OLDER_MAIL_DAYS.find((days) => String(days) === value);
+          if (preset !== undefined) {
+            setRange(preset);
+          }
+        }}
+        value={[custom ? "custom" : String(range)]}
+      >
+        {OLDER_MAIL_DAYS.map((days) => (
+          <Toggle className="flex-1" key={days} value={String(days)}>
+            {days} days
+          </Toggle>
+        ))}
+        <Toggle className="flex-1" value="custom">
+          Custom
+        </Toggle>
+        <Toggle className="flex-1" value="all">
+          All mail
+        </Toggle>
+      </ToggleGroup>
+      {custom && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ToggleGroup
+            aria-label="Custom range"
+            disabled={disabled}
+            onValueChange={([value]) => {
+              if (value === "since") {
+                since();
+              }
+              if (value === "newest") {
+                setRange({ newest: 1000 });
+              }
+            }}
+            value={["since" in range ? "since" : "newest"]}
+          >
+            <Toggle value="since">Since date</Toggle>
+            <Toggle value="newest">Newest emails</Toggle>
+          </ToggleGroup>
+          {"since" in range ? (
+            <Input
+              aria-label="Start date"
+              className="w-44"
+              disabled={disabled}
+              type="date"
+              min="1970-01-01"
+              max={localDate(now)}
+              value={
+                Number.isFinite(range.since)
+                  ? localDate(new Date(range.since))
+                  : ""
+              }
+              onChange={(event) => {
+                setRange({
+                  since: new Date(
+                    `${event.currentTarget.value}T00:00:00`
+                  ).getTime(),
+                });
+              }}
+            />
+          ) : (
+            <Input
+              aria-label="Maximum emails"
+              className="w-44"
+              type="number"
+              disabled={disabled}
+              min={1}
+              step={1}
+              inputMode="numeric"
+              value={Number.isFinite(range.newest) ? range.newest : ""}
+              onChange={(event) => {
+                setRange({ newest: event.currentTarget.valueAsNumber });
+              }}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
 };
 
 const OlderMailPanel = ({
@@ -785,7 +931,12 @@ const OlderMailPanel = ({
 
   const max = maxDraft === null ? null : floorToCents(maxDraft);
   const volume =
-    reviewing && preview.data !== undefined ? preview.data.volume : data.volume;
+    reviewing && preview.data !== undefined && preview.data.volume.length > 0
+      ? preview.data.volume
+      : data.volume;
+  const showChart = review
+    ? typeof review.range === "number" && preview.data?.truncated !== true
+    : !run || (typeof run.range === "number" && !run.hasMore);
   const getIndexDate = (index: number) =>
     getDateDaysAgo(now, volume.length - 1 - index);
 
@@ -802,7 +953,18 @@ const OlderMailPanel = ({
       volume,
     });
     text = { description: getReviewText(preview), title: "How far back" };
-    if (max !== null && preview.data !== undefined && max < preview.data.high) {
+    if (!validOlderMailRange(review.range, now)) {
+      text.description =
+        typeof review.range === "object" && "since" in review.range
+          ? "Choose a start date in the past."
+          : "Enter a whole number of emails above zero.";
+    }
+    if (
+      showChart &&
+      max !== null &&
+      preview.data !== undefined &&
+      max < preview.data.high
+    ) {
       reachDate = getIndexDate(Math.min(parts.planned, volume.length - 1));
     }
   } else if (run === null) {
@@ -826,30 +988,12 @@ const OlderMailPanel = ({
   let action: ReactNode = null;
   if (review !== null) {
     action = (
-      <ToggleGroup
-        aria-label="How far back"
-        className="w-full @md:w-auto"
+      <RangePicker
+        review={review}
+        now={now}
         disabled={busy}
-        onValueChange={([value]) => {
-          const days = OLDER_MAIL_DAYS.find(
-            (option) => String(option) === value
-          );
-          if (days !== undefined) {
-            onReviewChange({ ...review, days });
-          }
-        }}
-        value={[String(review.days)]}
-      >
-        {OLDER_MAIL_DAYS.map((days) => (
-          <Toggle
-            className="flex-1 @md:flex-none"
-            key={days}
-            value={String(days)}
-          >
-            {days} days
-          </Toggle>
-        ))}
-      </ToggleGroup>
+        onChange={onReviewChange}
+      />
     );
   } else if (data.canManage && run?.state === "running") {
     action = (
@@ -926,7 +1070,8 @@ const OlderMailPanel = ({
       >
         <div
           className={cn("min-w-0 tabular-nums", {
-            "col-span-full @md:col-span-1": !inline,
+            "col-span-full": reviewing,
+            "col-span-full @md:col-span-1": !inline && !reviewing,
           })}
         >
           <SettingsRowText title={text.title}>
@@ -936,21 +1081,24 @@ const OlderMailPanel = ({
         {action !== null && (
           <div
             className={cn({
-              "col-span-full @md:col-span-1": !inline,
+              "col-span-full": reviewing,
+              "col-span-full @md:col-span-1": !inline && !reviewing,
               "order-last @md:order-none": !inline && !reviewing,
             })}
           >
             {action}
           </div>
         )}
-        <div className="col-span-full">
-          <OlderMailChart
-            estimated={reviewing && preview.data?.estimatedVolume === true}
-            now={now}
-            parts={parts}
-            volume={volume}
-          />
-        </div>
+        {showChart && (
+          <div className="col-span-full">
+            <OlderMailChart
+              estimated={reviewing && preview.data?.estimatedVolume === true}
+              now={now}
+              parts={parts}
+              volume={volume}
+            />
+          </div>
+        )}
       </div>
       <LazyMotion features={domAnimation}>
         <AnimatePresence initial={false}>

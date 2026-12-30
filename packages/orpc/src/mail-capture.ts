@@ -203,6 +203,7 @@ export const writeGmailCapturedMessage = async (input: {
                     is distinct from gmail_capture_html_digest(excluded.snapshot, excluded."bodyObject")
               end
               or (${gmailCapturedMessage.source} = 'search' and excluded.source <> 'search')
+              or (${gmailCapturedMessage.source} = 'bootstrap' and excluded.source in ('history','recovery'))
             ))`,
         target: [
           gmailCapturedMessage.mailboxId,
@@ -401,6 +402,9 @@ const captureMessage = async (input: {
             eq(gmailCapturedMessage.mailboxId, input.mailboxId),
             eq(gmailCapturedMessage.messageId, input.messageId),
             ne(gmailCapturedMessage.source, "search"),
+            input.source === "history" || input.source === "recovery"
+              ? ne(gmailCapturedMessage.source, "bootstrap")
+              : undefined,
             sql`${gmailCapturedMessage.providerRevision}::numeric >= ${input.providerRevision}::numeric`
           )
         )

@@ -17,7 +17,11 @@ import {
   sameHistoryPayer,
 } from "./mail-history";
 import { processOlderMailAutomation } from "./mail-history-automation";
-import { captureOlderMail } from "./mail-history-selection";
+import {
+  captureOlderMail,
+  historyPage,
+  selectOlderMail,
+} from "./mail-history-selection";
 import {
   indexOlderMailMessages,
   SemanticSearchPreparationBusyError,
@@ -102,28 +106,59 @@ export const processOlderMail = async (mailboxId: string) => {
       throw new ORPCError("CONFLICT", { message: "The payer has changed." });
     }
     const { provider } = access;
+    const range = run.page?.range ?? run.days;
+    if (processed >= run.items.length && run.page?.next) {
+      const selection = await selectOlderMail({
+        ...scope,
+        before: run.cutoff,
+        cursor: run.page.next,
+        features: run.features,
+        provider,
+        range,
+        scanned: run.page.scanned,
+      });
+      const batch = historyPage(selection, range, run.features, run.page);
+      const done = !batch.items.length && !batch.page.next;
+      await db
+        .update(mailHistoryRun)
+        .set({
+          ...release,
+          attempts: 0,
+          count: batch.count || run.count,
+          items: batch.items,
+          page: batch.page,
+          processed: done ? batch.count || run.count : 0,
+          state: done ? "done" : "running",
+        })
+        .where(owned);
+      return { nextWakeAt: done ? null : Date.now() + 1000 };
+    }
     const searchOnly =
       run.features.length === 1 && run.features[0] === "search";
     const batch = run.items.slice(processed, processed + (searchOnly ? 10 : 4));
     const valid = await captureOlderMail({
       ...scope,
       before: run.cutoff,
-      days: run.days,
       messageIds: batch.map((item) => item.id),
       provider,
+      range,
     });
     const job = { ...scope, leaseToken, mailHistoryRunId: run.id };
     if (searchOnly) {
-      await indexOlderMailMessages({ ...job, messageIds: valid });
+      await indexOlderMailMessages({ ...job, messageIds: [...valid.keys()] });
       processed += batch.length;
     } else {
       const deadline = Date.now() + 25_000;
       for (const item of batch) {
-        if (valid.includes(item.id)) {
+        const message = valid.get(item.id);
+        if (message) {
           for (const feature of item.features) {
             if (feature === "search") {
               await indexOlderMailMessages({ ...job, messageIds: [item.id] });
-            } else {
+            } else if (
+              message.inbound &&
+              (feature !== "autoLabel" || message.inbox)
+            ) {
               await processOlderMailAutomation({
                 ...job,
                 feature,
@@ -147,14 +182,15 @@ export const processOlderMail = async (mailboxId: string) => {
         }
       }
     }
-    const done = processed >= run.count;
+    const pageFinished = processed >= run.items.length;
+    const done = pageFinished && !run.page?.next;
     await db
       .update(mailHistoryRun)
       .set({
         ...release,
         attempts: 0,
-        items: done ? [] : undefined,
-        processed,
+        items: pageFinished ? [] : undefined,
+        processed: pageFinished ? run.count : processed,
         state: done ? "done" : "running",
       })
       .where(owned);

@@ -163,7 +163,9 @@ After that repair, reconcile the local ledger against Polar events by external I
 
 ## Older mail
 
-Search setup covers up to 200 messages from the previous seven days at Quieter’s expense. A mailbox manager can separately request related email search, importance detection, or automatic labeling for the past 7, 30, or 90 days. The preview considers the newest 10,000 messages in the selected scope and skips work already recorded. Its cost range uses planning rates per message and the number of enabled labels. Actual usage varies with message length and provider cost.
+Search setup covers up to 200 messages from the previous seven days at Quieter’s expense. A mailbox manager can separately request related email search, importance detection, or automatic labeling for the past 7, 30, or 90 days, since a chosen date, for the newest number of emails they specify, or for all mail. The email count applies before skipping work already recorded. Search includes sent mail, importance checks incoming mail, and automatic labeling checks incoming mail in the inbox.
+
+Quieter works newest first in batches of up to 10,000 messages. When more mail remains, the preview labels the estimate as the cost of the first batch. All batches share the same spending maximum and funding approval. The estimate uses planning rates per message and the number of enabled labels. Actual usage varies with message length and provider cost.
 
 On metered accounts the editable maximum defaults to $1. The included balance pays first. The team’s **Use added credits** setting and monthly spending limit apply to the rest. There is no separate monthly limit for older mail. Only the payer sees the available account balance. Managers see the amounts for this run and a warning if it could trigger an automatic purchase. The purchase is separate from the run maximum.
 

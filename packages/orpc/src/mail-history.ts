@@ -26,8 +26,10 @@ import {
 import type { MailHistoryFeature } from "@quieter/database/schema";
 import {
   OLDER_MAIL_PREVIEW_TTL_MS,
+  olderMailSince,
   SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
 } from "@quieter/mail/search";
+import type { OlderMailRange } from "@quieter/mail/search";
 import {
   and,
   desc,
@@ -37,17 +39,25 @@ import {
   isNotNull,
   isNull,
   lt,
+  or,
   sql,
 } from "drizzle-orm";
 
 import { enqueueMailDispatch } from "./mail-dispatch";
-import { readOlderMailVolume, selectOlderMail } from "./mail-history-selection";
+import {
+  historyPage,
+  readOlderMailVolume,
+  selectOlderMail,
+} from "./mail-history-selection";
 import { isMailboxImportanceEnabled } from "./mailbox/importance-preference";
 import { assertAccessibleMailbox } from "./mailbox/service";
 import { semanticGmailMessageTimeMs } from "./semantic-search-sources";
 
 type Scope = { mailboxId: string; userId: string };
-type Selection = Scope & { days: 7 | 30 | 90; features: MailHistoryFeature[] };
+type Selection = Scope & {
+  range: OlderMailRange;
+  features: MailHistoryFeature[];
+};
 type Run = typeof mailHistoryRun.$inferSelect;
 const perDollar = 100_000_000;
 const stale = () =>
@@ -124,6 +134,7 @@ const latestRun = async (
       maxMicroCents: mailHistoryRun.maxMicroCents,
       maxTopUpMicroCents: mailHistoryRun.maxTopUpMicroCents,
       organizationId: mailHistoryRun.organizationId,
+      page: mailHistoryRun.page,
       periodStart: mailHistoryRun.periodStart,
       processed: mailHistoryRun.processed,
       startedAt: mailHistoryRun.startedAt,
@@ -239,6 +250,7 @@ const readCoverage = async (
         cutoff: mailHistoryRun.cutoff,
         days: mailHistoryRun.days,
         features: mailHistoryRun.features,
+        page: mailHistoryRun.page,
         state: mailHistoryRun.state,
         truncated: mailHistoryRun.truncated,
       })
@@ -246,29 +258,46 @@ const readCoverage = async (
       .where(
         and(
           eq(mailHistoryRun.mailboxId, mailboxId),
-          gt(mailHistoryRun.processed, 0)
+          or(
+            gt(mailHistoryRun.processed, 0),
+            sql`(${mailHistoryRun.page}->>'completed')::bigint > 0`
+          )
         )
       ),
   ]);
   if (search[0]?.ms) {
     coverage.search = new Date(search[0].ms);
   }
+  const allMail = new Set<MailHistoryFeature>();
   const partial = new Set<MailHistoryFeature>();
   for (const run of runs) {
-    if (run.truncated || run.state !== "done") {
+    const range = run.page?.range ?? run.days;
+    if (
+      run.truncated ||
+      run.state !== "done" ||
+      (typeof range === "object" && "newest" in range)
+    ) {
       for (const feature of run.features) {
         partial.add(feature);
       }
       continue;
     }
-    const since = new Date(run.cutoff.getTime() - run.days * 86_400_000);
+    if (range === "all") {
+      for (const feature of run.features) {
+        if (feature !== "search") {
+          allMail.add(feature);
+        }
+      }
+      continue;
+    }
+    const since = olderMailSince(range, run.cutoff);
     for (const f of run.features) {
       if (f !== "search" && (coverage[f] === null || since < coverage[f])) {
         coverage[f] = since;
       }
     }
   }
-  return { coverage, partialCoverage: [...partial] };
+  return { allMail: [...allMail], coverage, partialCoverage: [...partial] };
 };
 
 export const olderMailStatus = async (input: Scope) => {
@@ -277,7 +306,7 @@ export const olderMailStatus = async (input: Scope) => {
   const current = await latestRun(input.mailboxId);
   const run =
     current?.organizationId === billing.organizationId ? current : undefined;
-  const [cost, usage, { coverage, partialCoverage }, volume] =
+  const [cost, usage, { allMail, coverage, partialCoverage }, volume] =
     await Promise.all([
       readMailHistoryUsage(db, billing, run?.id),
       readUsage(input, billing),
@@ -285,6 +314,7 @@ export const olderMailStatus = async (input: Scope) => {
       readOlderMailVolume({ ...input, before: new Date(), provider }),
     ]);
   return {
+    allMail,
     canManage,
     coverage,
     mailboxId: input.mailboxId,
@@ -297,13 +327,16 @@ export const olderMailStatus = async (input: Scope) => {
             canManage &&
             run.userId === input.userId &&
             sameHistoryPayer(run, access),
-          count: run.count,
-          days: run.days,
+          count: run.page ? run.page.completed + run.page.pending : run.count,
           features: run.features,
+          hasMore: Boolean(run.page?.next),
           id: run.id,
           max: run.maxMicroCents / perDollar,
           needsReview: !sameHistoryPayer(run, access),
-          processed: run.processed,
+          processed: run.page
+            ? run.page.completed + Math.min(run.processed, run.page.pending)
+            : run.processed,
+          range: run.page?.range ?? run.days,
           spent: cost.spent / perDollar,
           startedAt: run.startedAt,
           state: run.state,
@@ -358,6 +391,12 @@ export const prepareOlderMail = async (
       message: "Finish or stop the current older mail run first.",
     });
   }
+  const since = olderMailSince(input.range, before);
+  if (!Number.isFinite(since.getTime()) || since >= before) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose a start date in the past.",
+    });
+  }
   // Give the free setup first choice of messages before quoting paid search.
   const [pending] = await db
     .select({ id: semanticIndexRequest.userId })
@@ -370,10 +409,7 @@ export const prepareOlderMail = async (
           semanticIndexRequest.mailLiveSince,
           semanticIndexRequest.mailBackfillStartedAt
         ),
-        gte(
-          semanticIndexRequest.mailBackfillStartedAt,
-          new Date(before.getTime() - input.days * 86_400_000)
-        ),
+        gte(semanticIndexRequest.mailBackfillStartedAt, since),
         isNotNull(semanticIndexRequest.preparationPayer),
         isNull(semanticIndexRequest.completedAt),
         sql`coalesce(cardinality(${semanticIndexRequest.mailBackfillMessageIds}),0)<${SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES}`
@@ -393,7 +429,7 @@ export const prepareOlderMail = async (
       sql`coalesce(${label.autoLabel}->>'enabled','true') = 'true'`
     )
   );
-  const { items, volume, truncated, volumeEstimated } = await selectOlderMail({
+  const selection = await selectOlderMail({
     ...input,
     before,
     features: features.filter(
@@ -404,7 +440,8 @@ export const prepareOlderMail = async (
     ),
     provider,
   });
-  const choices = features.map((feature) => {
+  const { items, volume, pages, volumeEstimated } = selection;
+  const choices = pages.map(({ feature, next, size }) => {
     const candidates = items.filter((item) => item.within.includes(feature));
     const estimates = estimateCosts(
       candidates,
@@ -422,16 +459,17 @@ export const prepareOlderMail = async (
       estimates,
       feature,
       groups,
-      truncated: truncated.includes(feature),
+      size,
+      truncated: next !== null,
     };
   });
   const estimates = estimateCosts(items, labels, billing.account === null);
   const scope = {
     billingUserId: billing.account?.billingOwnerUserId ?? null,
-    days: input.days,
     mailboxId: input.mailboxId,
     organizationId: billing.organizationId,
     periodStart: billing.account?.currentPeriodStart ?? null,
+    range: input.range,
     userId: input.userId,
   };
   const digest = await crypto.subtle.digest(
@@ -454,7 +492,6 @@ export const prepareOlderMail = async (
   ).join("")}`;
   return {
     billing,
-    items,
     preview: {
       choices,
       estimatedVolume: volumeEstimated,
@@ -467,6 +504,7 @@ export const prepareOlderMail = async (
     },
     previousId: previous?.id,
     scope,
+    selection,
   };
 };
 
@@ -579,32 +617,17 @@ export const startOlderMail = async (
   ) {
     throw stale();
   }
-  const {
-    preview,
-    scope,
-    items: candidates,
-    billing,
-    previousId,
-  } = await prepareOlderMail(input, new Date(before));
-  const choice = preview.choices.find(
-    (option) =>
-      input.features.includes(option.feature) &&
-      option.estimates[option.feature].count > 0
-  );
-  if (choice === undefined) {
-    throw stale();
-  }
-  const selected = input.features.filter(
-    (feature) => choice.estimates[feature].count > 0
-  );
-  const items = candidates
-    .filter((item) => item.within.includes(choice.feature))
-    .map((item) => ({
-      features: item.features.filter((feature) => selected.includes(feature)),
-      id: item.id,
-    }))
-    .filter((item) => item.features.length > 0);
-  if (items.length === 0 || preview.previewToken !== input.previewToken) {
+  const { preview, scope, selection, billing, previousId } =
+    await prepareOlderMail(input, new Date(before));
+  const selected = preview.choices
+    .filter((option) => input.features.includes(option.feature))
+    .map((option) => option.feature);
+  const batch = historyPage(selection, input.range, selected);
+  if (
+    !batch.count ||
+    (!batch.items.length && !batch.page.next) ||
+    preview.previewToken !== input.previewToken
+  ) {
     throw stale();
   }
   const maxMicroCents = Math.round(input.max * perDollar);
@@ -630,17 +653,21 @@ export const startOlderMail = async (
       throw stale();
     }
     await tx.insert(mailHistoryRun).values({
-      ...scope,
-      count: items.length,
+      billingUserId: scope.billingUserId,
+      days: typeof scope.range === "number" ? scope.range : 90,
+      mailboxId: scope.mailboxId,
+      organizationId: scope.organizationId,
+      periodStart: scope.periodStart,
+      userId: scope.userId,
+      ...batch,
       cutoff: new Date(before),
       features: selected,
       id: crypto.randomUUID(),
-      items,
       maxMicroCents,
       maxTopUpMicroCents,
       startedAt: new Date(),
       state: "running",
-      truncated: choice.truncated,
+      truncated: false,
     });
     await wake(tx, input.mailboxId);
   });
@@ -733,6 +760,10 @@ export const changeOlderMail = async (
         items: state === "stopped" ? [] : undefined,
         maxMicroCents,
         maxTopUpMicroCents,
+        page:
+          state === "stopped" && run.page
+            ? sql`jsonb_set(${mailHistoryRun.page}, '{next}', 'null'::jsonb)`
+            : undefined,
         state,
       })
       .where(

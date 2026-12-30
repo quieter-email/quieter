@@ -3,15 +3,10 @@
 import { describeActionError, toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { OLDER_MAIL_PREVIEW_TTL_MS } from "@quieter/mail/search";
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 
-import { priceOlderMail } from "../domain/older-mail";
+import { priceOlderMail, validOlderMailRange } from "../domain/older-mail";
 import type { OlderMailReview } from "../domain/older-mail";
 
 const RUNNING_POLL_MS = 5000;
@@ -65,12 +60,25 @@ export const useOlderMail = (mailboxId: string) => {
     refetchInterval: (query) =>
       query.state.data?.run?.state === "running" ? RUNNING_POLL_MS : false,
   });
+  const range = review?.range ?? 30;
+  const [custom, setCustom] = useState(range);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setCustom(range);
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [range]);
+  const ready =
+    review !== null &&
+    validOlderMailRange(range, new Date(olderMail.dataUpdatedAt)) &&
+    (typeof range !== "object" || range === custom);
   const preview = useQuery({
     ...orpc.search.previewOlderMail.queryOptions({
-      input: { days: review?.days ?? 30, mailboxId },
+      input: { mailboxId, range: ready ? range : 30 },
     }),
-    enabled: review !== null,
-    placeholderData: keepPreviousData,
+    enabled: ready,
     refetchInterval: (query) =>
       query.state.data?.searchSetupPending === true ? 30_000 : PREVIEW_FRESH_MS,
     refetchOnWindowFocus: false,
@@ -121,8 +129,14 @@ export const useOlderMail = (mailboxId: string) => {
     change,
     error: getError(olderMail.error, "Could not load older mail."),
     olderMail,
-    preview,
-    previewError: getError(preview.error, "Could not estimate the cost."),
+    preview: {
+      data: ready ? preview.data : undefined,
+      isFetching: preview.isFetching,
+      refetch: preview.refetch,
+    },
+    previewError: ready
+      ? getError(preview.error, "Could not estimate the cost.")
+      : null,
     review,
     setReview,
     start,

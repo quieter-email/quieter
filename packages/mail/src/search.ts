@@ -3,7 +3,24 @@ import { z } from "zod";
 import type { MailCategory } from "./data-plane";
 
 export const OLDER_MAIL_PREVIEW_TTL_MS = 15 * 60_000;
-export const OLDER_MAIL_MAX_EMAILS = 10_000;
+export const OLDER_MAIL_PAGE_SIZE = 10_000;
+export const olderMailRangeSchema = z.union([
+  z.literal(7),
+  z.literal(30),
+  z.literal(90),
+  z.literal("all"),
+  z.object({ since: z.int().nonnegative() }).strict(),
+  z.object({ newest: z.int().positive() }).strict(),
+]);
+export type OlderMailRange = z.infer<typeof olderMailRangeSchema>;
+export const olderMailSince = (range: OlderMailRange, before: Date): Date => {
+  if (typeof range === "number") {
+    return new Date(before.getTime() - range * 86_400_000);
+  }
+  return new Date(
+    typeof range === "object" && "since" in range ? range.since : 0
+  );
+};
 export const SEMANTIC_MAIL_BACKFILL_DAYS = 7;
 export const SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES = 200;
 export const SEMANTIC_MAIL_BACKFILL_MS =

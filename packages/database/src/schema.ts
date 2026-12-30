@@ -26,6 +26,7 @@ import type {
   ReminderTarget,
 } from "@quieter/mail/reminders";
 import type { ScheduledSendStatus } from "@quieter/mail/scheduled-send";
+import type { OlderMailRange } from "@quieter/mail/search";
 import type { MailboxChange } from "@quieter/mail/updates";
 import { sql } from "drizzle-orm";
 import {
@@ -5335,6 +5336,10 @@ export const semanticSearchLease = pgTable(
 
 export type MailHistoryFeature = "search" | "importance" | "autoLabel";
 
+export type MailHistoryCursor =
+  | { provider: "managed"; sentAt: string; id: string }
+  | { provider: "gmail"; token: string };
+
 export const mailHistoryRun = pgTable(
   "mailHistoryRun",
   {
@@ -5358,6 +5363,13 @@ export const mailHistoryRun = pgTable(
     organizationId: text("organizationId")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
+    page: jsonb("page").$type<{
+      range: OlderMailRange;
+      next: MailHistoryCursor | null;
+      scanned: number;
+      completed: number;
+      pending: number;
+    }>(),
     periodStart: timestamp("periodStart"),
     processed: integer("processed").notNull().default(0),
     startedAt: timestamp("startedAt").notNull(),

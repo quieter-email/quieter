@@ -29,6 +29,11 @@ export const useFeatureCoverageLabel = (
 ) => {
   const status = useOlderMailCoverage(mailboxId, enabled);
   return (feature: OlderMailFeature) => {
+    if (status?.allMail.includes(feature) === true) {
+      return feature === "autoLabel"
+        ? "All inbox mail reviewed"
+        : "All incoming mail reviewed";
+    }
     const since = status?.coverage[feature];
     if (status?.partialCoverage.includes(feature) === true && since === null) {
       return "Some older mail";
@@ -228,7 +233,7 @@ const MailboxOlderMail = ({ mailboxId }: { mailboxId: string }) => {
       preview={{
         data: preview.data,
         error: previewError,
-        isUpdating: preview.isFetching || preview.isPlaceholderData,
+        isUpdating: preview.isFetching,
         onRetry: () => {
           void preview.refetch();
         },

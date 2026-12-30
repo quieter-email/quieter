@@ -7,13 +7,18 @@ import {
   mailMessageImportance,
   managedMailMessage,
 } from "@quieter/database/schema";
-import type { MailHistoryFeature } from "@quieter/database/schema";
+import type {
+  MailHistoryFeature,
+  MailHistoryCursor,
+  mailHistoryRun,
+} from "@quieter/database/schema";
 import {
   getGmailCapturedSnapshot,
   isGmailServiceError,
   listGmailMessageIds,
 } from "@quieter/gmail";
-import { OLDER_MAIL_MAX_EMAILS as maxMessages } from "@quieter/mail/search";
+import type { OlderMailRange } from "@quieter/mail/search";
+import { OLDER_MAIL_PAGE_SIZE, olderMailSince } from "@quieter/mail/search";
 import {
   and,
   desc,
@@ -46,7 +51,9 @@ type MailScope = {
 
 type Selection = MailScope & {
   before: Date;
-  days: 7 | 30 | 90;
+  range: OlderMailRange;
+  cursor?: MailHistoryCursor;
+  scanned?: number;
   features: MailHistoryFeature[];
 };
 
@@ -123,126 +130,141 @@ export const readOlderMailVolume = async (
 type CandidateList = {
   feature: MailHistoryFeature;
   ids: Set<string>;
-  truncated: boolean;
+  next: MailHistoryCursor | null;
 };
 
-const mergeCandidates = (lists: CandidateList[]) => {
-  const ids = new Set(lists.flatMap((list) => [...list.ids]));
-  return {
-    items: [...ids].map((id) => ({
-      id,
-      within: lists
-        .filter((list) => list.ids.has(id))
-        .map((list) => list.feature),
-    })),
-    truncated: lists
-      .filter((list) => list.truncated)
-      .map((list) => list.feature),
-  };
-};
-
-const managedCandidates = async (input: Selection, after: Date) => {
+const managedCandidates = async (
+  input: Selection,
+  after: Date,
+  limit: number
+) => {
+  const { cursor } = input;
+  const message = managedMailMessage;
   const lists = await Promise.all(
-    input.features.map(async (feature) => {
-      const rows = await db
-        .select({ id: managedMailMessage.id })
-        .from(managedMailMessage)
-        .where(
-          and(
-            managedVisible(input.mailboxId),
-            gte(managedMailMessage.sentAt, after),
-            lt(managedMailMessage.sentAt, input.before),
-            feature === "search"
-              ? undefined
-              : eq(managedMailMessage.direction, "inbound"),
-            lt(
-              managedMailMessage.createdAt,
-              new Date(input.before.getTime() - arrivalGraceMs)
-            ),
-            feature === "autoLabel"
-              ? eq(managedMailMessage.mailboxState, "active")
-              : undefined
+    (cursor ? input.features.slice(0, 1) : input.features).map(
+      async (feature): Promise<CandidateList> => {
+        const rows = await db
+          .select({
+            id: message.id,
+            sentAt: sql<string>`${message.sentAt}::text`,
+          })
+          .from(message)
+          .where(
+            and(
+              managedVisible(input.mailboxId),
+              gte(message.sentAt, after),
+              lt(message.sentAt, input.before),
+              cursor?.provider === "managed"
+                ? sql`(${message.sentAt}, ${message.id}) < (${cursor.sentAt}::timestamp, ${cursor.id})`
+                : undefined,
+              feature === "search"
+                ? undefined
+                : eq(message.direction, "inbound"),
+              lt(
+                message.createdAt,
+                new Date(input.before.getTime() - arrivalGraceMs)
+              ),
+              feature === "autoLabel"
+                ? eq(message.mailboxState, "active")
+                : undefined
+            )
           )
-        )
-        .orderBy(desc(managedMailMessage.sentAt), desc(managedMailMessage.id))
-        .limit(maxMessages + 1);
-      return {
-        feature,
-        ids: new Set(rows.slice(0, maxMessages).map((row) => row.id)),
-        truncated: rows.length > maxMessages,
-      };
-    })
+          .orderBy(desc(message.sentAt), desc(message.id))
+          .limit(limit + 1);
+        const last = rows[limit - 1];
+        const page = rows.slice(0, limit);
+        return {
+          feature,
+          ids: new Set(page.map((row) => row.id)),
+          next:
+            rows.length > limit
+              ? { id: last.id, provider: "managed", sentAt: last.sentAt }
+              : null,
+        };
+      }
+    )
   );
-  return mergeCandidates(lists);
+  return lists;
 };
 
-// Gmail's ID listing omits labels. The broadest query fixes newest-first
-// order; narrower lists identify the subset eligible for each automation.
 const gmailFilters = {
   autoLabel: "-in:sent in:inbox",
   importance: "-in:sent",
   search: "",
 } satisfies Record<MailHistoryFeature, string>;
 
-const gmailCandidates = async (input: Selection, after: Date) =>
+const gmailCandidates = async (input: Selection, after: Date, limit: number) =>
   await runAuthorizedGmailMailbox(input, async (accessToken) => {
-    const query = `after:${Math.floor(after.getTime() / 1000)} -in:drafts -in:spam -in:trash`;
-    const features: MailHistoryFeature[] = [
-      "search",
-      "importance",
-      "autoLabel",
-    ];
-    const lists = await Promise.all(
-      features
-        .filter((feature) => input.features.includes(feature))
-        .map(async (feature) => {
-          const cutoff = input.before.getTime() - arrivalGraceMs;
+    const since = after.getTime()
+      ? `after:${Math.floor(after.getTime() / 1000) - 1} `
+      : "";
+    const cutoff = Math.floor((input.before.getTime() - arrivalGraceMs) / 1000);
+    return await Promise.all(
+      (input.cursor ? input.features.slice(0, 1) : input.features).map(
+        async (feature): Promise<CandidateList> => {
           const ids = new Set<string>();
-          let pageToken: string | undefined;
-          const pageSize = 500;
-          for (
-            let page = 0;
-            page < Math.ceil(maxMessages / pageSize);
-            page += 1
-          ) {
+          let token =
+            input.cursor?.provider === "gmail" ? input.cursor.token : undefined;
+          for (let page = 0; page < OLDER_MAIL_PAGE_SIZE / 500; page += 1) {
             const result = await listGmailMessageIds(accessToken, {
               includeSpamTrash: false,
-              maxResults: Math.min(pageSize, maxMessages - ids.size),
-              pageToken,
-              query: `${query} before:${Math.ceil(cutoff / 1000)} ${gmailFilters[feature]}`,
+              maxResults: Math.min(500, limit - ids.size),
+              pageToken: token,
+              query: `${since}before:${cutoff} -in:drafts -in:spam -in:trash ${gmailFilters[feature]}`,
             });
             for (const id of result.messageIds) {
               ids.add(id);
             }
-            pageToken = result.nextPageToken;
-            if (!pageToken || ids.size >= maxMessages) {
+            token = result.nextPageToken;
+            if (!token || ids.size >= limit) {
               break;
             }
           }
-          return { feature, ids, truncated: Boolean(pageToken) };
-        })
+          return {
+            feature,
+            ids,
+            next: token ? { provider: "gmail", token } : null,
+          };
+        }
+      )
     );
-    return mergeCandidates(lists);
   });
 
 export const selectOlderMail = async (input: Selection) => {
   await assertMailbox(input);
-  const after = new Date(input.before.getTime() - input.days * dayMs);
-  const [volume, candidates] = await Promise.all([
-    retainedVolume(input),
-    input.provider === "gmail"
-      ? gmailCandidates(input, after)
-      : managedCandidates(input, after),
-  ]);
-  if (candidates.items.length === 0) {
-    return {
-      items: [],
-      truncated: candidates.truncated,
-      volume,
-      volumeEstimated: false,
-    };
+  const { range, cursor, scanned = 0 } = input;
+  if (cursor && cursor.provider !== input.provider) {
+    throw new ORPCError("CONFLICT");
   }
-  const ids = sql`(select jsonb_array_elements_text(${JSON.stringify(candidates.items.map((item) => item.id))}::text::jsonb))`;
+  const after = olderMailSince(range, input.before);
+  const remaining =
+    typeof range === "object" && "newest" in range
+      ? range.newest - scanned
+      : Infinity;
+  const limit = Math.min(remaining, OLDER_MAIL_PAGE_SIZE);
+  const [volume, lists] = await Promise.all([
+    cursor || typeof range !== "number" ? [] : retainedVolume(input),
+    input.provider === "gmail"
+      ? gmailCandidates(input, after, limit)
+      : managedCandidates(input, after, limit),
+  ]);
+  const pages = lists.map(({ feature, ids, next }) => ({
+    feature,
+    next: ids.size >= remaining ? null : next,
+    size: ids.size,
+  }));
+  const candidates = [...new Set(lists.flatMap((list) => [...list.ids]))].map(
+    (id) => ({
+      id,
+      within: cursor
+        ? input.features
+        : lists.filter((list) => list.ids.has(id)).map((list) => list.feature),
+    })
+  );
+  if (!candidates.length) {
+    return { items: [], pages, volume, volumeEstimated: false };
+  }
+  const ids = sql`any(${sql.param(candidates.map((item) => item.id))}::text[])`;
   const sources = semanticSourceQuery(
     { ...input, kind: "mail" },
     input.provider,
@@ -252,7 +274,7 @@ export const selectOlderMail = async (input: Selection) => {
     await Promise.all([
       input.features.includes("search")
         ? db.execute<{ id: string }>(
-            sql`select id from (${sources}) as sources where sources.id in ${ids} and not (${semanticSourceIndexed})`
+            sql`select id from (${sources}) as sources where sources.id = ${ids} and not (${semanticSourceIndexed})`
           )
         : [],
       input.features.includes("importance")
@@ -262,7 +284,7 @@ export const selectOlderMail = async (input: Selection) => {
             .where(
               and(
                 eq(mailMessageImportance.mailboxId, input.mailboxId),
-                sql`${mailMessageImportance.messageId} in ${ids}`,
+                sql`${mailMessageImportance.messageId} = ${ids}`,
                 or(
                   ne(mailMessageImportance.state, "cancelled"),
                   isNotNull(mailMessageImportance.manualImportant)
@@ -277,7 +299,7 @@ export const selectOlderMail = async (input: Selection) => {
             .where(
               and(
                 eq(gmailAutoLabelEvent.mailboxId, input.mailboxId),
-                sql`${gmailAutoLabelEvent.gmailMessageId} in ${ids}`,
+                sql`${gmailAutoLabelEvent.gmailMessageId} = ${ids}`,
                 or(
                   isNull(gmailAutoLabelEvent.mailHistoryRunId),
                   isNotNull(gmailAutoLabelEvent.appliedAt)
@@ -295,7 +317,7 @@ export const selectOlderMail = async (input: Selection) => {
             .where(
               and(
                 gmailVisible(input.mailboxId),
-                sql`${gmailCapturedMessage.messageId} in ${ids}`
+                sql`${gmailCapturedMessage.messageId} = ${ids}`
               )
             )
         : [],
@@ -309,7 +331,7 @@ export const selectOlderMail = async (input: Selection) => {
             .where(
               and(
                 eq(gmailMessageWork.mailboxId, input.mailboxId),
-                sql`${gmailMessageWork.gmailMessageId} in ${ids}`,
+                sql`${gmailMessageWork.gmailMessageId} = ${ids}`,
                 or(
                   isNull(gmailMessageWork.completedAt),
                   and(
@@ -335,7 +357,7 @@ export const selectOlderMail = async (input: Selection) => {
       (pendingSearchIds.has(id) ||
         (input.provider === "gmail" && !known.has(id))),
   } satisfies Record<MailHistoryFeature, (id: string) => boolean>;
-  const items = candidates.items
+  const items = candidates
     .filter(({ id }) => !pendingArrivals.has(id))
     .map(({ id, within }) => ({
       features: within.filter((feature) => eligible[feature](id)),
@@ -344,57 +366,104 @@ export const selectOlderMail = async (input: Selection) => {
     }))
     .filter((item) => item.features.length > 0);
   const volumeEstimated =
-    input.provider === "gmail" && captured.length < candidates.items.length;
-  if (volumeEstimated) {
+    input.provider === "gmail" && captured.length < candidates.length;
+  if (volumeEstimated && typeof range === "number" && !cursor) {
     // Avoid a metadata fetch per email. Interpolate only the gaps between
     // dates already recorded, using the provider's newest-first order.
     let next = 0;
     let newest = 0;
-    for (let i = 0; i <= candidates.items.length; i += 1) {
+    for (let i = 0; i <= candidates.length; i += 1) {
       const stamp =
-        i === candidates.items.length
-          ? after.getTime()
-          : known.get(candidates.items[i].id);
+        i === candidates.length ? after.getTime() : known.get(candidates[i].id);
       if (stamp === undefined) {
         continue;
       }
       const oldest = Math.max(
         newest,
-        Math.min(input.days, (input.before.getTime() - stamp) / dayMs)
+        Math.min(range, (input.before.getTime() - stamp) / dayMs)
       );
       for (let j = next; j < i; j += 1) {
         const age =
           newest + ((oldest - newest) * (j - next + 0.5)) / (i - next);
         volume[
-          Math.max(volumeDays - input.days, volumeDays - 1 - Math.floor(age))
+          Math.max(volumeDays - range, volumeDays - 1 - Math.floor(age))
         ] += 1;
       }
       newest = oldest;
       next = i + 1;
     }
   }
-  return { items, truncated: candidates.truncated, volume, volumeEstimated };
+  return { items, pages, volume, volumeEstimated };
+};
+
+export const historyPage = (
+  selection: Awaited<ReturnType<typeof selectOlderMail>>,
+  range: OlderMailRange,
+  features: MailHistoryFeature[],
+  previous?: NonNullable<typeof mailHistoryRun.$inferSelect.page>
+) => {
+  const list = selection.pages.find((page) => page.feature === features[0]);
+  if (!list) {
+    throw new ORPCError("CONFLICT");
+  }
+  const items = selection.items
+    .filter((item) => item.within.includes(list.feature))
+    .map((item) => ({
+      features: item.features.filter((feature) => features.includes(feature)),
+      id: item.id,
+    }))
+    .filter((item) => item.features.length > 0);
+  return {
+    count: list.size,
+    items,
+    page: {
+      completed: (previous?.completed ?? 0) + (previous?.pending ?? 0),
+      next: list.next,
+      pending: items.length,
+      range,
+      scanned: (previous?.scanned ?? 0) + list.size,
+    },
+  };
 };
 
 export const captureOlderMail = async (
-  input: MailScope & { messageIds: string[]; before?: Date; days?: 7 | 30 | 90 }
+  input: MailScope & {
+    messageIds: string[];
+    before: Date;
+    range: OlderMailRange;
+  }
 ) => {
   await assertMailbox(input);
+  const after = olderMailSince(input.range, input.before);
+  const valid = new Map<string, { inbound: boolean; inbox: boolean }>();
+  if (input.messageIds.length === 0) {
+    return valid;
+  }
   if (input.provider === "managed") {
     const rows = await db
-      .select({ id: managedMailMessage.id })
+      .select({
+        direction: managedMailMessage.direction,
+        id: managedMailMessage.id,
+        state: managedMailMessage.mailboxState,
+      })
       .from(managedMailMessage)
       .where(
         and(
           managedVisible(input.mailboxId),
+          gte(managedMailMessage.sentAt, after),
+          lt(managedMailMessage.sentAt, input.before),
           inArray(managedMailMessage.id, input.messageIds)
         )
       );
-    const valid = new Set(rows.map((row) => row.id));
-    return input.messageIds.filter((id) => valid.has(id));
+    for (const row of rows) {
+      valid.set(row.id, {
+        inbound: row.direction === "inbound",
+        inbox: row.state === "active",
+      });
+    }
+    return valid;
   }
   return await runAuthorizedGmailMailbox(input, async (accessToken) => {
-    const valid: string[] = [];
     for (const id of input.messageIds) {
       const snapshot = await getGmailCapturedSnapshot(accessToken, id).catch(
         (error: unknown) => {
@@ -417,10 +486,8 @@ export const captureOlderMail = async (
       if (
         !Number.isSafeInteger(stamp) ||
         stamp <= 0 ||
-        (input.before &&
-          input.days &&
-          (stamp >= input.before.getTime() ||
-            stamp < input.before.getTime() - input.days * dayMs))
+        stamp >= input.before.getTime() - arrivalGraceMs ||
+        stamp < after.getTime()
       ) {
         continue;
       }
@@ -431,7 +498,10 @@ export const captureOlderMail = async (
         snapshot,
         source: "search",
       });
-      valid.push(id);
+      valid.set(id, {
+        inbound: !snapshot.labelIds.includes("SENT"),
+        inbox: snapshot.labelIds.includes("INBOX"),
+      });
     }
     return valid;
   });

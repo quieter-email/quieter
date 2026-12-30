@@ -1,3 +1,4 @@
+import { olderMailRangeSchema } from "@quieter/mail/search";
 import { z } from "zod";
 
 import {
@@ -11,7 +12,7 @@ import { browserSessionProcedure, mailboxIdSchema } from "./base";
 
 const scope = z.object({ mailboxId: mailboxIdSchema });
 const range = scope.extend({
-  days: z.union([z.literal(7), z.literal(30), z.literal(90)]),
+  range: olderMailRangeSchema,
 });
 const selection = range.extend({
   features: z
