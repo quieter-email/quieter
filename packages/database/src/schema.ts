@@ -4158,6 +4158,8 @@ export const billingAccountSettings = pgTable(
     checkoutUrl: text("checkoutUrl"),
     deletionCleanupStartedAt: timestamp("deletionCleanupStartedAt"),
     deletionRequestedAt: timestamp("deletionRequestedAt"),
+    /** What incoming mail may use of the balance each period. Nothing when null. */
+    incomingMailLimitCents: integer("incomingMailLimitCents"),
     monthlyOverageLimitMicroCents: bigint("monthlyOverageLimitMicroCents", {
       mode: "number",
     }),

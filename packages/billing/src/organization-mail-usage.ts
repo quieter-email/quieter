@@ -128,7 +128,14 @@ export const getOrganizationMailUsageSettings = async (
   };
 };
 
+/** What a team may use of the added credits. */
+const getTeamCap = (settings: OrganizationMailUsageSettings) =>
+  settings.overageEnabled
+    ? (settings.monthlyOverageLimitMicroCents ?? Infinity)
+    : 0;
+
 export const updateOrganizationMailUsageSettings = async (input: {
+  actorUserId: string;
   alertMilestonePercents?: number[];
   organizationId: string;
   spending?: {
@@ -138,8 +145,8 @@ export const updateOrganizationMailUsageSettings = async (input: {
   };
 }) => {
   await db.transaction(async (transaction) => {
-    await transaction
-      .select({ id: organization.id })
+    const [team] = await transaction
+      .select({ billingOwnerUserId: organization.billingOwnerUserId })
       .from(organization)
       .where(eq(organization.id, input.organizationId))
       .for("update");
@@ -176,6 +183,15 @@ export const updateOrganizationMailUsageSettings = async (input: {
       overageEnabled: input.spending?.overageEnabled ?? current.overageEnabled,
       updatedAt: now,
     };
+    if (
+      getTeamCap(settings) > getTeamCap(current) &&
+      team?.billingOwnerUserId !== input.actorUserId
+    ) {
+      throw new ORPCError("FORBIDDEN", {
+        message:
+          "Only the billing owner can let a team use more of the added credits.",
+      });
+    }
     await transaction
       .insert(organizationMailUsageSettings)
       .values({
@@ -427,6 +443,7 @@ export const getOrganizationMailUsageOverview = async (
   );
 
   return {
+    canRaiseLimits: entitlement.account?.billingOwnerUserId === requesterUserId,
     hasAccess: entitlement.hasAccess,
     hasUnlimitedAccess: entitlement.hasUnlimitedAccess,
     includedSesUsageMicroCents: creditAmountMicroCents,

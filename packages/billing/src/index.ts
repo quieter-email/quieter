@@ -34,6 +34,7 @@ import {
   isActiveBillingSubscription,
   isLocalDevelopmentBillingEntitlementEnabled,
 } from "./entitlements.ts";
+import { getIncomingMailBudget } from "./incoming-mail.ts";
 import type { BillingProductId } from "./plans.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 import { getPolarClient } from "./polar.ts";
@@ -523,9 +524,9 @@ const serializeEntitlement = async (
     entitlement.account?.billingOwnerUserId === requesterUserId
       ? entitlement.account
       : null;
-  const [budget, [unresolvedAi]] =
+  const [budget, [unresolvedAi], incomingMail] =
     payerAccount === null
-      ? [null, []]
+      ? [null, [], null]
       : await Promise.all([
           getBillingBudget(payerAccount, db),
           db
@@ -537,6 +538,7 @@ const serializeEntitlement = async (
                 eq(aiCreditReservation.status, "reserved")
               )
             ),
+          getIncomingMailBudget(payerAccount, db),
         ]);
   return {
     creditAmountCents: entitlement.account?.creditAmountCents ?? null,
@@ -544,6 +546,18 @@ const serializeEntitlement = async (
     currentPeriodStart: period?.start ?? null,
     hasAccess: entitlement.hasAccess,
     hasUnlimitedAccess: entitlement.hasUnlimitedAccess,
+    incomingMail:
+      incomingMail === null || incomingMail.allowanceMicroCents === 0
+        ? null
+        : {
+            allowanceCents: incomingMail.allowanceMicroCents / 1_000_000,
+            allowanceUsedCents:
+              (incomingMail.allowanceMicroCents -
+                incomingMail.allowanceRemainingMicroCents) /
+              1_000_000,
+            creditLimitCents: incomingMail.limitMicroCents / 1_000_000,
+            creditsUsedCents: incomingMail.chargedMicroCents / 1_000_000,
+          },
     product: entitlement.product,
     usage: usage
       ? {

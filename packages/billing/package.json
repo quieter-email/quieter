@@ -10,6 +10,7 @@
     "./ai-pricing": "./src/ai-pricing.ts",
     "./budget": "./src/budget.ts",
     "./credits": "./src/credits.ts",
+    "./incoming-mail": "./src/incoming-mail.ts",
     "./lifecycle": "./src/lifecycle.ts",
     "./mail-send-reservation": "./src/mail-send-reservation.ts",
     "./entitlements": "./src/entitlements.ts",

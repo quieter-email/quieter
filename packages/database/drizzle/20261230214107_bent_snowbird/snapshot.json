@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "b139b0c5-9924-4322-ad73-218a1426889d",
+  "prevIds": ["bd598903-cf1e-449f-9b74-ebb5c63acc74"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billingAccountSettings",
+        "incomingMailLimitCents"
+      ],
+      "writes": [
+        "s|col|public.billingAccountSettings.incomingMailLimitCents",
+        "n|col|public.billingAccountSettings.incomingMailLimitCents",
+        "e|col|public.billingAccountSettings.incomingMailLimitCents"
+      ],
+      "reads": ["n|tbl|public.billingAccountSettings", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingAccountSettings",
+        "name": "incomingMailLimitCents",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

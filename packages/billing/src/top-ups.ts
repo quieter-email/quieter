@@ -732,6 +732,12 @@ export const updateAutoTopUp = async (input: {
         message: "The monthly maximum must cover at least one top-up.",
       });
     }
+    // One top-up must be enough, or a single drop would charge the card twice.
+    if (input.amountCents < input.thresholdCents) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Add at least as much as the amount that starts a top-up.",
+      });
+    }
     const values = {
       autoTopUpAmountCents: input.amountCents,
       autoTopUpEnabled: true,
