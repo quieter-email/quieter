@@ -10,7 +10,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
+import { createSelfHostDeployment } from "@quieter/env/self-host";
 import { isNotNull } from "drizzle-orm";
 import { bigint, pgSchema, serial, text } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -24,6 +26,7 @@ import {
   installPersonalActionGuards,
   PERSONAL_ACTION_MIGRATIONS,
 } from "./personal-action-cutover.ts";
+import { checkSelfHostDatabase } from "./self-host-target.ts";
 
 const NON_TRANSACTIONAL_MARKER = /^-- quieter:no-transaction(?:\r?\n|$)/u;
 const STATEMENT_BREAKPOINT = "--> statement-breakpoint";
@@ -146,18 +149,17 @@ const applyNonTransactionalMigration = async ({
     });
 };
 
-export const runForwardMigrations = async (
-  input: {
-    databaseUrl: string;
-    migrationsDirectory: string;
-    packageDirectory: string;
-  },
-  environment: Record<string, string | undefined> = process.env
+type MigrationInput = {
+  databaseUrl: string;
+  migrationsDirectory: string;
+  packageDirectory: string;
+};
+
+const migrate = async (
+  input: MigrationInput,
+  environment: Record<string, string | undefined>,
+  target: ReturnType<typeof assertMigrationExecutionAllowed> | "self-host"
 ) => {
-  const target = assertMigrationExecutionAllowed(
-    input.databaseUrl,
-    environment
-  );
   const migrations = readdirSync(input.migrationsDirectory, {
     withFileTypes: true,
   })
@@ -314,4 +316,34 @@ export const runForwardMigrations = async (
       await sql.end();
     }
   }
+};
+
+export const runForwardMigrations = async (
+  input: MigrationInput,
+  environment: Record<string, string | undefined> = process.env
+) => {
+  const target = assertMigrationExecutionAllowed(
+    input.databaseUrl,
+    environment
+  );
+  await migrate(input, environment, target);
+};
+
+export const runSelfHostMigrations = async () => {
+  if (createSelfHostDeployment().action !== "deploy") {
+    throw new Error("Self-host migrations require an approved deployment.");
+  }
+  const { assertMigrationFilesAreDeploySafe } =
+    await import("./migration-safety.ts");
+  assertMigrationFilesAreDeploySafe();
+  const packageDirectory = fileURLToPath(new URL("..", import.meta.url));
+  await migrate(
+    {
+      databaseUrl: await checkSelfHostDatabase(),
+      migrationsDirectory: path.join(packageDirectory, "drizzle"),
+      packageDirectory,
+    },
+    process.env,
+    "self-host"
+  );
 };

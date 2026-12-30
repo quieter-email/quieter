@@ -4,6 +4,7 @@ import { z } from "zod";
 import { httpUrl, throwEnvironmentValidationError } from "./schema";
 
 type WebClientRuntimeEnv = Readonly<{
+  VITE_QUIETER_SELF_HOSTED?: string;
   VITE_QUIETER_LOCAL_TELEMETRY?: string;
   VITE_QUIETER_PREVIEW_PERSONAS_ENABLED?: string;
   VITE_LOGO_DEV_PUBLISHABLE_KEY?: string;
@@ -27,6 +28,7 @@ export const createWebClientEnv = (runtimeEnv: object) => {
       VITE_QUIETER_PREVIEW_PERSONAS_ENABLED: z
         .enum(["true", "false"])
         .default("false"),
+      VITE_QUIETER_SELF_HOSTED: z.enum(["true", "false"]).default("false"),
       VITE_SENTRY_DSN: httpUrl.optional(),
     },
     clientPrefix: "VITE_",
@@ -42,6 +44,7 @@ export const createWebClientEnv = (runtimeEnv: object) => {
       VITE_QUIETER_PREVIEW_PERSONAS_ENABLED: read(
         "VITE_QUIETER_PREVIEW_PERSONAS_ENABLED"
       ),
+      VITE_QUIETER_SELF_HOSTED: read("VITE_QUIETER_SELF_HOSTED"),
       VITE_SENTRY_DSN: read("VITE_SENTRY_DSN"),
     },
   });

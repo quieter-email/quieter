@@ -72,7 +72,7 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
 
   return [
     `Quieter / ${plan.profile} / ${plan.origin}`,
-    "Planning only. Independent cloud deployment is still in development.",
+    "Planning only. For the private web deployment, see docs/self-hosting-deployment.md.",
     "",
     "Operator checklist",
     ...steps.map((step) => `- ${step}`),

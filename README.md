@@ -61,7 +61,7 @@ vp run dev
 
 Open [local sign-in](http://localhost:3000/auth) and use the magic link printed in your terminal. See [local setup and shutdown](docs/self-hosting.md) for details.
 
-To preview the requirements for your own domain, run `vp run self-host:plan --profile gmail --domain mail.example.org`. The planner also supports `managed` and `business`. Independent cloud deployment is [in development](docs/self-hosting-plan.md).
+To preview the requirements for your own domain, run `vp run self-host:plan --profile gmail --domain mail.example.org`. The planner also supports `managed` and `business`. The [experimental private web deployment](docs/self-hosting-deployment.md) supports one verified owner on your own Cloudflare and PlanetScale accounts. Mail delivery and billing are [planned separately](docs/self-hosting-plan.md).
 
 ## Team development
 

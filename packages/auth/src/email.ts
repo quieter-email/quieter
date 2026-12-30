@@ -76,6 +76,9 @@ export class UndeliverableAuthMailError extends Error {
 }
 
 export const sendAuthMail = async (input: AuthMailInput) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    throw new Error("Email delivery is disabled on this site.");
+  }
   if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" && shouldLogAuthMail()) {
     process.stdout.write(
       `${[

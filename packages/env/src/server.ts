@@ -116,6 +116,11 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
         runtimeEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED,
       QUIETER_PREVIEW_PERSONAS_ENABLED:
         runtimeEnv.QUIETER_PREVIEW_PERSONAS_ENABLED,
+      QUIETER_SELF_HOSTED: runtimeEnv.QUIETER_SELF_HOSTED,
+      QUIETER_SELF_HOST_DATABASE_NAME:
+        runtimeEnv.QUIETER_SELF_HOST_DATABASE_NAME,
+      QUIETER_SELF_HOST_OWNER_EMAIL: runtimeEnv.QUIETER_SELF_HOST_OWNER_EMAIL,
+      QUIETER_SELF_HOST_RUNTIME_ROLE: runtimeEnv.QUIETER_SELF_HOST_RUNTIME_ROLE,
       QUIETER_STAGING_DATABASE_HOST: runtimeEnv.QUIETER_STAGING_DATABASE_HOST,
       R2_ACCESS_KEY_ID: runtimeEnv.R2_ACCESS_KEY_ID,
       R2_ACCOUNT_ID: runtimeEnv.R2_ACCOUNT_ID,
@@ -247,6 +252,15 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_MAIL_API_URL: optionalHttpUrl,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: optionalBooleanString,
       QUIETER_PREVIEW_PERSONAS_ENABLED: optionalBooleanString,
+      QUIETER_SELF_HOSTED: optionalBooleanString,
+      QUIETER_SELF_HOST_DATABASE_NAME: optionalString,
+      QUIETER_SELF_HOST_OWNER_EMAIL: z
+        .string()
+        .trim()
+        .toLowerCase()
+        .pipe(z.email())
+        .optional(),
+      QUIETER_SELF_HOST_RUNTIME_ROLE: optionalString,
       QUIETER_STAGING_DATABASE_HOST: optionalString,
       R2_ACCESS_KEY_ID: optionalString,
       R2_ACCOUNT_ID: optionalString,

@@ -46,7 +46,7 @@ import { z } from "zod";
 import { createAuthDatabase } from "./auth-database";
 import { getWebAuthPluginRevision, getWebAuthPlugins } from "./cookie-plugin";
 import {
-  DEPLOYMENT_ACCESS_ERROR,
+  deploymentAccessError,
   hasDeploymentAccess,
   isDeploymentEmailApproved,
 } from "./deployment-access";
@@ -180,6 +180,15 @@ const googleIdentityOAuthRequest = z.object({
   provider: z.literal("google"),
   scopes: z.array(z.string()).optional(),
 });
+// Google can retain a verification claim for a third-party address even after
+// it changes hands. Require Gmail or a Google Workspace hosted domain.
+const selfHostGoogleIdentity = z
+  .object({
+    email: z.email().toLowerCase(),
+    email_verified: z.literal(true),
+    hd: z.hostname().optional(),
+  })
+  .refine(({ email, hd }) => email.endsWith("@gmail.com") || hd !== undefined);
 const organizationAccessControl = createAccessControl({
   ...defaultStatements,
   apiKey: ["create", "read", "update", "delete"],
@@ -200,7 +209,9 @@ const memberRole = organizationAccessControl.newRole({
 const baseURL = serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000";
 const trustedOrigins = [
   baseURL,
-  `${DESKTOP_AUTH_PROTOCOL_SCHEME}:/`,
+  ...(serverEnv.QUIETER_SELF_HOSTED === true
+    ? []
+    : [`${DESKTOP_AUTH_PROTOCOL_SCHEME}:/`]),
   ...(serverEnv.BETTER_AUTH_TRUSTED_ORIGINS?.split(",")
     .map((origin) => origin.trim())
     .filter(Boolean) ?? []),
@@ -273,7 +284,7 @@ export const auth = lazyAuth(
           create: {
             before: async (created) => {
               if (!(await hasDeploymentAccess(created.userId))) {
-                throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
+                throw new APIError("FORBIDDEN", deploymentAccessError());
               }
             },
           },
@@ -284,8 +295,12 @@ export const auth = lazyAuth(
               await ensureUserOrganizationState(createdUser);
             },
             before: async (createdUser) => {
-              if (!(await isDeploymentEmailApproved(createdUser.email))) {
-                throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
+              if (
+                (serverEnv.QUIETER_SELF_HOSTED === true &&
+                  !createdUser.emailVerified) ||
+                !(await isDeploymentEmailApproved(createdUser.email))
+              ) {
+                throw new APIError("FORBIDDEN", deploymentAccessError());
               }
               return {
                 data: {
@@ -409,6 +424,17 @@ export const auth = lazyAuth(
           ctx.context.returned = { ...created.data, delivery };
         }),
         before: createAuthMiddleware(async (ctx) => {
+          if (
+            serverEnv.QUIETER_SELF_HOSTED === true &&
+            (ctx.path === "/sign-in/magic-link" ||
+              ctx.path === "/magic-link/verify" ||
+              ctx.path === "/send-verification-email" ||
+              ctx.path === "/verify-email" ||
+              ctx.path === "/change-email" ||
+              ctx.path === "/organization/invite-member")
+          ) {
+            throw new APIError("FORBIDDEN", deploymentAccessError());
+          }
           await applyMcpAccountPrincipal(ctx);
           const expectedSessionId = ctx.headers?.get(expectedSessionHeader);
           if (
@@ -437,7 +463,7 @@ export const auth = lazyAuth(
               link.success &&
               !(await isDeploymentEmailApproved(link.data.email))
             ) {
-              throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
+              throw new APIError("FORBIDDEN", deploymentAccessError());
             }
           }
           if (
@@ -686,6 +712,16 @@ export const auth = lazyAuth(
           disableIdTokenSignIn: true,
           disableImplicitSignUp: true,
           includeGrantedScopes: false,
+          mapProfileToUser: async (profile) => {
+            if (
+              serverEnv.QUIETER_SELF_HOSTED === true &&
+              (!selfHostGoogleIdentity.safeParse(profile).success ||
+                !(await isDeploymentEmailApproved(profile.email)))
+            ) {
+              throw new APIError("FORBIDDEN", deploymentAccessError());
+            }
+            return {};
+          },
           scope: [...GOOGLE_AUTH_SCOPES],
         },
       },

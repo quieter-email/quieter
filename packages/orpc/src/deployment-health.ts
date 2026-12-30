@@ -12,7 +12,11 @@ export const checkDeploymentDatabase = async () => {
       );
       if (
         serverEnv.QUIETER_DEPLOYMENT_ENV === "production" &&
-        target?.name !== "quieter"
+        (!target?.name ||
+          target.name !==
+            (serverEnv.QUIETER_SELF_HOSTED === true
+              ? serverEnv.QUIETER_SELF_HOST_DATABASE_NAME
+              : "quieter"))
       ) {
         throw new Error("Unexpected production database.");
       }

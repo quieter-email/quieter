@@ -1,0 +1,97 @@
+name: Self-host private web
+run-name: ${{ inputs.action }} private web at ${{ inputs.hostname }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Preview checks targets only. Deploy provisions resources, migrates and publishes.
+        type: choice
+        options: [preview, deploy]
+        default: preview
+        required: true
+      hostname:
+        description: Type the configured hostname to confirm the target
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-host-${{ github.repository_id }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.repository != 'quieter-email/quieter' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: self-host
+    env:
+      CLOUDFLARE_DEFAULT_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
+      SELF_HOST_ACTION: ${{ inputs.action }}
+      SELF_HOST_CA_CERTIFICATE_ID: ${{ vars.SELF_HOST_CA_CERTIFICATE_ID }}
+      SELF_HOST_CONFIRM_DOMAIN: ${{ inputs.hostname }}
+      SELF_HOST_DATABASE_HOST: ${{ vars.SELF_HOST_DATABASE_HOST }}
+      SELF_HOST_DATABASE_NAME: ${{ vars.SELF_HOST_DATABASE_NAME }}
+      SELF_HOST_DOMAIN: ${{ vars.SELF_HOST_DOMAIN }}
+      SELF_HOST_MIGRATION_ROLE: ${{ vars.SELF_HOST_MIGRATION_ROLE }}
+      SELF_HOST_REPOSITORY: ${{ vars.SELF_HOST_REPOSITORY }}
+      SELF_HOST_RUNTIME_ROLE: ${{ vars.SELF_HOST_RUNTIME_ROLE }}
+      SELF_HOST_ZONE_ID: ${{ vars.SELF_HOST_ZONE_ID }}
+      QUIETER_BUILD_ID: ${{ github.sha }}
+      SST_STAGE: operator-${{ github.repository_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      - name: Check migration history and install the isolated SST configuration
+        run: |
+          vp run db:check
+          vp exec sst install --config sst.self-host.config.ts --stage "$SST_STAGE"
+
+      - name: Validate release settings and database permissions
+        env: &database
+          DATABASE_URL: ${{ secrets.SELF_HOST_DATABASE_URL }}
+          DATABASE_MIGRATION_URL: ${{ secrets.SELF_HOST_DATABASE_MIGRATION_URL }}
+        run: vp exec node packages/database/scripts/self-host.ts check
+
+      - name: Check Cloudflare ownership and prepare deploy secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SELF_HOST_CLOUDFLARE_API_TOKEN }}
+          DATABASE_URL: ${{ secrets.SELF_HOST_DATABASE_URL }}
+          GOOGLE_AUTH_CLIENT_ID: ${{ secrets.SELF_HOST_GOOGLE_AUTH_CLIENT_ID }}
+          GOOGLE_AUTH_CLIENT_SECRET: ${{ secrets.SELF_HOST_GOOGLE_AUTH_CLIENT_SECRET }}
+          QUIETER_SELF_HOST_OWNER_EMAIL: ${{ secrets.SELF_HOST_OWNER_EMAIL }}
+        run: vp exec node scripts/self-host-release.ts
+
+      - name: Build dependencies and review the infrastructure diff
+        if: inputs.action == 'deploy'
+        env: &cloudflare
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SELF_HOST_CLOUDFLARE_API_TOKEN }}
+        run: |
+          vp run @quieter/observability#build
+          vp exec sst diff --config sst.self-host.config.ts --stage "$SST_STAGE"
+
+      - name: Apply reviewed migrations with the migration role
+        if: inputs.action == 'deploy'
+        env: *database
+        run: |
+          vp exec node packages/database/scripts/self-host.ts migrate
+          vp exec node packages/database/scripts/self-host.ts check
+
+      - name: Publish the private Worker
+        if: inputs.action == 'deploy'
+        env: *cloudflare
+        run: vp exec sst deploy --config sst.self-host.config.ts --stage "$SST_STAGE"
+
+      - name: Check the published build and database
+        if: inputs.action == 'deploy'
+        run: |
+          curl --silent --show-error --fail --retry 12 --retry-all-errors --retry-delay 10 --max-time 15 \
+            "https://$SELF_HOST_DOMAIN/api/health" |
+            jq -e --arg build "$QUIETER_BUILD_ID" '.healthy == true and .buildId == $build'

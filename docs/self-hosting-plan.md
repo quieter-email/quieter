@@ -32,10 +32,12 @@ See the [local setup and planning commands](self-hosting.md).
 
 ### 2. Establish independent deployment ownership
 
-- [ ] Give operators a separate SST entry point and protected release workflow. Reuse resources under [infra](../infra) and leave the [official entry point](../sst.config.ts) and [migration guard](../packages/database/scripts/database-target-guard.ts) in force.
-- [ ] Resolve the app origin, trusted origins, callback URLs, DNS zone, resource prefix, regions, Hyperdrive binding, state storage and release checks from the installation. Use Cloudflare state for installations without AWS. Remove dependencies on Quieter account IDs, build manifests, staging authorities and service URLs from this path.
-- [ ] Bind only the secrets each enabled service consumes. Generate missing keys once. Require an authenticated operator to designate the first administrator by verified account. Default to private registration.
-- [ ] Before applying changes, show the target accounts, recurring resources and DNS changes. Check for collisions. Refuse to adopt unrelated infrastructure. Keep the runtime and migration roles separate, pin the database target and require verified TLS for remote connections.
+The [private web release](self-hosting-deployment.md) implements these controls. Live first-install and repeat-deployment verification are pending.
+
+- [x] Give operators a separate SST entry point and protected release workflow. Reuse resources under [infra](../infra) and leave the [official entry point](../sst.config.ts) and [migration guard](../packages/database/scripts/database-target-guard.ts) in force.
+- [x] Resolve the app origin, trusted origins, callback URLs, DNS zone, resource prefix, regions, Hyperdrive binding, state storage and release checks from the installation. Use Cloudflare state for installations without AWS. Remove dependencies on Quieter account IDs, build manifests, staging authorities and service URLs from this path.
+- [x] Bind only the secrets each enabled service consumes. Generate missing keys once. Require an authenticated operator to designate the first administrator by verified account. Default to private registration.
+- [x] Before applying changes, show the target accounts, recurring resources and DNS changes. Check for collisions. Refuse to adopt unrelated infrastructure. Keep the runtime and migration roles separate, pin the database target and require verified TLS for remote connections.
 
 **Acceptance.** A fork can preview and deploy to empty operator accounts without upstream secrets. Repeating the deployment makes no unintended changes. Wrong accounts, database targets and missing required keys fail before writes. Verify official staging and production restrictions still reject a fork.
 
