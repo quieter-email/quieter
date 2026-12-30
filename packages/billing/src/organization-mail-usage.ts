@@ -543,7 +543,7 @@ export const recordInboundOrganizationMailUsage = async (input: {
           .from(user)
           .where(inArray(user.id, payerIds))
           .orderBy(asc(user.id))
-          .for("update");
+          .for("no key update");
       }
       const teams = await transaction
         .select({
@@ -560,7 +560,7 @@ export const recordInboundOrganizationMailUsage = async (input: {
           )
         )
         .orderBy(asc(organization.id))
-        .for("update");
+        .for("no key update");
       const targets = new Map(
         organizations.map((target) => [target.organizationId, target])
       );
