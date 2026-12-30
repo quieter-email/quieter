@@ -57,7 +57,7 @@ export const PLAN_LIMITS = {
     gmailAccounts: number;
     hostedMailboxes: number;
     hostedStorageBytes: number;
-    /** What mail apps can download in 30 days. Free is for leaving with your mail. */
+    /** What mail apps can download in 30 days. They need a paid plan, so the Free value only counts while a plan is being confirmed. */
     imapDownloadBytes: number;
     invitationEmailsPerDay: number;
     teams: number;

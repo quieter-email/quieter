@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { estimateInboundOrganizationMailUsage } from "@quieter/billing/organization-mail-usage";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import { activeMailDomainReceiptRoute } from "@quieter/database/mail-domain-state";
@@ -865,9 +866,17 @@ export const hasInboundManagedTarget = async (
 };
 
 /** Nobody pays for mail to unknown addresses, so a flood of it needs a person. */
-const DAILY_UNDELIVERED_ALERT = 50_000;
+const DAILY_UNDELIVERED_ALERT_CENTS = 500;
 
-export const countUndeliveredInboundMail = async (addresses: string[]) => {
+export const countUndeliveredInboundMail = async (
+  addresses: string[],
+  messageSizeBytes: number
+) => {
+  // In hundredths of a cent, which is what the provider takes for one message.
+  const { sesCostMicroCents } = estimateInboundOrganizationMailUsage({
+    messageSizeBytes,
+    recipientCount: 1,
+  });
   const domains = new Set(
     addresses
       .map(normalizeEmailAddress)
@@ -876,12 +885,22 @@ export const countUndeliveredInboundMail = async (addresses: string[]) => {
   );
   for (const domain of domains) {
     // oxlint-disable-next-line no-await-in-loop -- Mail rarely names several domains.
-    const { allowed, remaining } = await consumeRateLimit({
+    const { allowed } = await consumeRateLimit({
+      cost: Math.ceil(sesCostMicroCents / 10_000),
       key: `inbound:undelivered:${domain}`,
-      limit: DAILY_UNDELIVERED_ALERT,
+      limit: DAILY_UNDELIVERED_ALERT_CENTS * 100,
       windowMs: 86_400_000,
     });
-    if (allowed && remaining === 0) {
+    if (allowed) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- Mail rarely names several domains.
+    const alert = await consumeRateLimit({
+      key: `inbound:undelivered-alert:${domain}`,
+      limit: 1,
+      windowMs: 86_400_000,
+    });
+    if (alert.allowed) {
       reportError(
         new Error("A domain receives a flood of mail for unknown addresses."),
         { operation: "managed-mail:undelivered-flood" }

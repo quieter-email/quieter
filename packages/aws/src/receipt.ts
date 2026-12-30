@@ -1,4 +1,8 @@
-import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { withRequestDatabaseClient } from "@quieter/database/client";
 import { serverEnv } from "@quieter/env/server";
 import { Resource } from "sst";
@@ -90,7 +94,10 @@ const processReceiptRecord = async (message: string | undefined) => {
   } = await import("@quieter/orpc/managed-mail/ingestion");
   // Storing a copy costs money. Mail that nobody receives stays where it landed.
   if (!(await hasInboundManagedTarget(recipients, receivedAt))) {
-    await countUndeliveredInboundMail(recipients);
+    const { ContentLength } = await getS3Client().send(
+      new HeadObjectCommand({ Bucket: Resource.MailBucket.name, Key: s3Key })
+    );
+    await countUndeliveredInboundMail(recipients, ContentLength ?? 0);
     return;
   }
   const object = await getS3Client().send(
