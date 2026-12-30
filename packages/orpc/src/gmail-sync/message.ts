@@ -768,6 +768,7 @@ export const processGmailMessage = async ({
               execute: async (identity) =>
                 await processMailVerificationCode({
                   assertWorkActive,
+                  getBudgetStatus: automationRuntime.getBudgetStatus,
                   loadMessage,
                   mailboxId: identity.mailboxId,
                   messageId: identity.messageId,
