@@ -15,13 +15,23 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { betterAuth } from "better-auth";
-import type { BetterAuthPlugin } from "better-auth";
+import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
 import {
   APIError,
   createAuthEndpoint,
   sessionMiddleware,
 } from "better-auth/api";
-import { and, desc, eq, inArray, isNull, lt, notExists, or } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 
 import { createAuthDatabase } from "./auth-database";
@@ -38,6 +48,7 @@ import {
   mcpAuthBaseUrl,
   mcpResourceUrl,
   resolveMcpScope,
+  revokeMcpGrant,
 } from "./mcp";
 
 export const MCP_LOGIN_PATH = "/oauth/login";
@@ -49,6 +60,7 @@ const AUTHORIZATION_SERVER_METADATA_PATH = `/.well-known/oauth-authorization-ser
 const PROTECTED_RESOURCE_METADATA_PATH =
   "/.well-known/oauth-protected-resource";
 const SCOPES = [MCP_MAIL_SCOPE, MCP_ACCOUNT_SCOPE, MCP_OFFLINE_SCOPE];
+const DEFAULT_SCOPES = [MCP_MAIL_SCOPE, MCP_OFFLINE_SCOPE];
 const EXPIRED_TOKEN_MS = 24 * 60 * 60 * 1000;
 const ABANDONED_CLIENT_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -76,6 +88,7 @@ const consentDecisionSchema = z.discriminatedUnion("accept", [
   consentRequestSchema.extend({
     accept: z.literal(true),
     access: mcpAccessSchema,
+    scope: z.string().optional(),
   }),
 ]);
 
@@ -174,19 +187,66 @@ const connectionsPlugin = (listMailboxes?: ListMcpConsentMailboxes) =>
     id: "mcp-connections",
   }) satisfies BetterAuthPlugin;
 
+const dynamicMcpClientSchema = z.object({
+  clientCredentialsScopes: z.tuple([]),
+  clientDiscoveryId: z.null(),
+  referenceId: z.null(),
+  scopes: z
+    .array(z.enum(SCOPES))
+    .refine(
+      (scopes) =>
+        scopes.includes(MCP_OFFLINE_SCOPE) && resolveMcpScope(scopes) !== null
+    ),
+  skipConsent: z.literal(false).nullable(),
+  userId: z.null(),
+});
+
+// Better Auth checks the capabilities saved at registration again at token
+// exchange. Older registrations stored only the defaults available then.
+const createMcpDatabase =
+  (database: DatabaseExecutor, useDefaultScopes: boolean) =>
+  (options: BetterAuthOptions) => {
+    const adapter = createAuthDatabase(database)(options);
+    return {
+      ...adapter,
+      findOne: async <Row>(input: Parameters<typeof adapter.findOne>[0]) => {
+        const row = await adapter.findOne<Row>(input);
+        if (input.model !== "oauthClient" || row === null) {
+          return row;
+        }
+        const client = dynamicMcpClientSchema.safeParse(row);
+        if (
+          !client.success ||
+          (useDefaultScopes && !client.data.scopes.includes(MCP_MAIL_SCOPE))
+        ) {
+          return row;
+        }
+        return { ...row, scopes: useDefaultScopes ? DEFAULT_SCOPES : SCOPES };
+      },
+    };
+  };
+
 /**
  * Built per request. The provider reads the database while initializing, and a
  * Worker must not await database work started by another request.
  */
-const createMcpAuth = (
-  database: DatabaseExecutor = db,
-  hash: (token: string, type: StoreTokenType) => Promise<string> = hashMcpToken,
-  listMailboxes?: ListMcpConsentMailboxes
-) =>
+const createMcpAuth = ({
+  database = db,
+  hash = hashMcpToken,
+  listMailboxes,
+  referenceId,
+  useDefaultScopes = false,
+}: {
+  database?: DatabaseExecutor;
+  hash?: (token: string, type: StoreTokenType) => Promise<string>;
+  listMailboxes?: ListMcpConsentMailboxes;
+  referenceId?: string;
+  useDefaultScopes?: boolean;
+} = {}) =>
   betterAuth({
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
     baseURL: mcpAuthBaseUrl(),
-    database: createAuthDatabase(database),
+    database: createMcpDatabase(database, useDefaultScopes),
     plugins: [
       oauthProvider({
         accessTokenExpiresIn: 60 * 60,
@@ -201,14 +261,47 @@ const createMcpAuth = (
         allowUnauthenticatedClientRegistration: true,
         // Managing clients and resources over HTTP is not offered to accounts.
         clientPrivileges: () => false,
+        clientRegistrationAllowedScopes: SCOPES,
         clientRegistrationDefaultApplicationType: "infer",
         clientRegistrationDefaultResources: [mcpResourceUrl()],
-        clientRegistrationDefaultScopes: [MCP_MAIL_SCOPE, MCP_OFFLINE_SCOPE],
+        clientRegistrationDefaultScopes: DEFAULT_SCOPES,
         consentPage: MCP_CONSENT_PATH,
+        customTokenResponseFields: async ({ verificationValue }) => {
+          if (verificationValue) {
+            const { query, referenceId: grant, userId } = verificationValue;
+            // Keep the grant alive until the exchange commits. An outstanding
+            // code must never issue tokens for a replacement connection.
+            const [current] = await database
+              .select({ id: oauthConsent.id })
+              .from(oauthConsent)
+              .where(
+                and(
+                  eq(oauthConsent.clientId, query.client_id),
+                  eq(oauthConsent.userId, userId),
+                  grant === undefined
+                    ? isNull(oauthConsent.referenceId)
+                    : eq(oauthConsent.referenceId, grant)
+                )
+              )
+              .for("share");
+            if (current === undefined) {
+              throw new APIError("BAD_REQUEST", {
+                error: "invalid_grant",
+                error_description: "This connection is no longer authorized.",
+              });
+            }
+          }
+          return {};
+        },
         disableJwtPlugin: true,
         enforcePerClientResources: true,
         grantTypes: ["authorization_code", "refresh_token"],
         loginPage: MCP_LOGIN_PATH,
+        postLogin: {
+          consentReferenceId: () => referenceId,
+          page: MCP_CONSENT_PATH,
+          shouldRedirect: () => false,
+        },
         prefix: {
           opaqueAccessToken: MCP_ACCESS_TOKEN_PREFIX,
           refreshToken: "qrt_",
@@ -283,9 +376,12 @@ const handleAuthorize = async (request: Request) => {
   if (!url.searchParams.has("resource")) {
     url.searchParams.set("resource", mcpResourceUrl());
   }
-  const response = await createMcpAuth().handler(
-    new Request(url, { headers: request.headers })
-  );
+  if (url.searchParams.get("scope")?.trim() === "") {
+    url.searchParams.delete("scope");
+  }
+  const response = await createMcpAuth({
+    useDefaultScopes: !url.searchParams.has("scope"),
+  }).handler(new Request(url, { headers: request.headers }));
   const location = response.headers.get("location");
   const headers = new Headers(response.headers);
   headers.set("cache-control", "no-store");
@@ -337,7 +433,7 @@ export const handleMcpConsent = async (
   }
   let response: Response;
   if (parsed.data.accept) {
-    const { access, oauth_query: query } = parsed.data;
+    const { access, oauth_query: query, scope } = parsed.data;
     const params = new URLSearchParams(query);
     const clientId = params.get("client_id");
     const redirectUri = params.get("redirect_uri");
@@ -370,8 +466,38 @@ export const handleMcpConsent = async (
           .select({ id: oauthClient.id })
           .from(oauthClient)
           .where(eq(oauthClient.clientId, clientId))
+          .for("no key update");
+        const connection = and(
+          eq(oauthConsent.clientId, clientId),
+          eq(oauthConsent.userId, session.user.id)
+        );
+        const scopes = new Set((scope ?? params.get("scope"))?.split(" "));
+        const permissions = sql`${JSON.stringify(access)}::text::jsonb`;
+        const previous = await transaction
+          .select({
+            referenceId: oauthConsent.referenceId,
+            sameAccess: sql<boolean>`${oauthConsent.mcpAccess} @> ${permissions} and ${oauthConsent.mcpAccess} <@ ${permissions}`,
+            scopes: oauthConsent.scopes,
+          })
+          .from(oauthConsent)
+          .where(connection)
           .for("update");
-        const approval = await createMcpAuth(transaction).handler(request);
+        const [current] = previous;
+        const unchanged =
+          previous.length === 1 &&
+          current.sameAccess &&
+          scopes.size === current.scopes.length &&
+          current.scopes.every((value) => scopes.has(value));
+        if (current !== undefined && !unchanged) {
+          await revokeMcpGrant(transaction, clientId, session.user.id);
+        }
+        const referenceId = unchanged
+          ? (current.referenceId ?? undefined)
+          : crypto.randomUUID();
+        const approval = await createMcpAuth({
+          database: transaction,
+          referenceId,
+        }).handler(request);
         if (!approval.ok) {
           throw new RejectedMcpConsentError(approval);
         }
@@ -392,13 +518,7 @@ export const handleMcpConsent = async (
         const [consent] = await transaction
           .update(oauthConsent)
           .set({ mcpAccess: access })
-          .where(
-            and(
-              eq(oauthConsent.clientId, clientId),
-              eq(oauthConsent.userId, session.user.id),
-              isNull(oauthConsent.referenceId)
-            )
-          )
+          .where(connection)
           .returning({ id: oauthConsent.id });
         if (consent === undefined) {
           throw new Error("MCP consent was not saved.");
@@ -491,38 +611,41 @@ const handleMcpTokenRequest = async (request: Request) =>
     // refresh-token change instead of inferring revocation from the response.
     let consents: { id: string }[] = [];
     let before: { id: string; revoked: Date | null } | undefined;
-    const auth = createMcpAuth(tx, async (token, type) => {
-      const hash = await hashMcpToken(token);
-      if (type === "refresh_token") {
-        // Serialize with registration after its callback challenge, using
-        // the same consent-first lock order as disconnect.
-        consents = await tx
-          .select({ id: oauthConsent.id })
-          .from(oauthConsent)
-          .innerJoin(
-            oauthRefreshToken,
-            and(
-              eq(oauthConsent.userId, oauthRefreshToken.userId),
-              eq(oauthConsent.clientId, oauthRefreshToken.clientId)
+    const auth = createMcpAuth({
+      database: tx,
+      hash: async (token, type) => {
+        const hash = await hashMcpToken(token);
+        if (type === "refresh_token") {
+          // Serialize with registration after its callback challenge, using
+          // the same consent-first lock order as disconnect.
+          consents = await tx
+            .select({ id: oauthConsent.id })
+            .from(oauthConsent)
+            .innerJoin(
+              oauthRefreshToken,
+              and(
+                eq(oauthConsent.userId, oauthRefreshToken.userId),
+                eq(oauthConsent.clientId, oauthRefreshToken.clientId)
+              )
             )
-          )
-          .where(
-            and(
-              eq(oauthRefreshToken.token, hash),
-              isNull(oauthConsent.referenceId)
+            .where(
+              and(
+                eq(oauthRefreshToken.token, hash),
+                sql`${oauthRefreshToken.referenceId} is not distinct from ${oauthConsent.referenceId}`
+              )
             )
-          )
-          .for("update", { of: oauthConsent });
-        [before] = await tx
-          .select({
-            id: oauthRefreshToken.id,
-            revoked: oauthRefreshToken.revoked,
-          })
-          .from(oauthRefreshToken)
-          .where(eq(oauthRefreshToken.token, hash))
-          .for("update");
-      }
-      return hash;
+            .for("update", { of: oauthConsent });
+          [before] = await tx
+            .select({
+              id: oauthRefreshToken.id,
+              revoked: oauthRefreshToken.revoked,
+            })
+            .from(oauthRefreshToken)
+            .where(eq(oauthRefreshToken.token, hash))
+            .for("update");
+        }
+        return hash;
+      },
     });
     const response = await auth.handler(request);
     if (before === undefined) {
@@ -620,9 +743,7 @@ export const handleMcpOAuthRequest = async (
       (pathname === `${OAUTH_BASE_PATH}/disconnect` ||
         pathname === `${OAUTH_BASE_PATH}/permissions`))
   ) {
-    return await createMcpAuth(db, hashMcpToken, listMailboxes).handler(
-      request
-    );
+    return await createMcpAuth({ listMailboxes }).handler(request);
   }
   if (request.method === "POST" && CLIENT_ENDPOINTS.has(pathname)) {
     return await handleClientRequest(request);
@@ -703,8 +824,7 @@ export const getMcpConsentRequest = async (
       oauthConsent,
       and(
         eq(oauthConsent.clientId, oauthClient.clientId),
-        eq(oauthConsent.userId, userId),
-        isNull(oauthConsent.referenceId)
+        eq(oauthConsent.userId, userId)
       )
     )
     .where(
