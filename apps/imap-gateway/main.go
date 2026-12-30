@@ -29,6 +29,8 @@ func main() {
 }
 
 func run(ctx context.Context) error {
+	startReporting()
+	defer finishReporting()
 	addr := os.Getenv("IMAP_LISTEN_ADDR")
 	if addr == "" {
 		addr = ":993"
@@ -37,14 +39,17 @@ func run(ctx context.Context) error {
 	u, err := url.Parse(backendURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" ||
 		(u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
+		reportFailure("startup", "backend-url", 0)
 		return errors.New("IMAP_BACKEND_URL must use HTTPS or loopback HTTP")
 	}
 	token, err := gatewayToken()
 	if err != nil {
+		reportFailure("startup", "gateway-token", 0)
 		return err
 	}
 	cert, err := loadCertificate()
 	if err != nil {
+		reportFailure("startup", "certificate", 0)
 		return err
 	}
 
@@ -75,6 +80,9 @@ func run(ctx context.Context) error {
 	}}
 	listener, err := listenConfig.Listen(ctx, "tcp", addr)
 	if err != nil {
+		if ctx.Err() == nil {
+			reportFailure("startup", "listen", 0)
+		}
 		return err
 	}
 	defer listener.Close()
@@ -114,6 +122,9 @@ func run(ctx context.Context) error {
 	})
 	log.Printf("IMAP TLS listening on %s", listener.Addr())
 	err = server.Serve(tlsListener)
+	if err != nil && ctx.Err() == nil {
+		reportFailure("listener", "serve", 0)
+	}
 	drained := limits.drainSessions()
 	if ctx.Err() != nil {
 		select {
@@ -214,8 +225,10 @@ func (protocolLogger) Printf(format string, _ ...any) {
 	// The protocol library's arguments can include client input.
 	switch {
 	case strings.HasPrefix(format, "panic"):
+		reportFailure("protocol", "panic", 0)
 		log.Print("IMAP protocol handler panicked")
 	case strings.HasPrefix(format, "accept error"):
+		reportFailure("listener", "accept", 0)
 		log.Print("IMAP listener temporarily failed to accept connections")
 	}
 }
