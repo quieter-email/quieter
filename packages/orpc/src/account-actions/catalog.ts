@@ -109,6 +109,7 @@ export const orpcActions = {
     syncCheckout: ["write", "Refresh the status of a completed checkout."],
     takeOverBilling: "internal",
     updateAutoTopUp: "internal",
+    updateIncomingMailLimit: "internal",
   },
   calendar: {
     accounts: ["read", "List connected calendar accounts."],

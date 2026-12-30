@@ -7,6 +7,7 @@ import {
   takeOverOrganizationBilling,
 } from "@quieter/billing";
 import { hasUserBillingFeature } from "@quieter/billing/entitlements";
+import { updateIncomingMailLimit } from "@quieter/billing/incoming-mail";
 import {
   preflightAccountDeletion,
   preflightOrganizationDeletion,
@@ -192,6 +193,17 @@ export const billingRouter = {
     )
     .handler(async ({ context, input }) => {
       await updateAutoTopUp({ ...input, userId: context.userId });
+      return { saved: true };
+    }),
+
+  updateIncomingMailLimit: browserSessionProcedure
+    .input(
+      z.object({
+        limitCents: z.number().int().min(0).max(MAX_TOP_UP_LIMIT_CENTS),
+      })
+    )
+    .handler(async ({ context, input }) => {
+      await updateIncomingMailLimit({ ...input, userId: context.userId });
       return { saved: true };
     }),
 };

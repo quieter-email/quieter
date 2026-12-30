@@ -30,6 +30,7 @@ export const PLAN_LIMITS = {
     hostedMailboxes: 0,
     hostedStorageBytes: 0,
     imapDownloadBytes: 10 * GIGABYTE,
+    incomingMailCostCents: 0,
     invitationEmailsPerDay: 5,
     teams: 3,
   },
@@ -41,6 +42,7 @@ export const PLAN_LIMITS = {
     hostedMailboxes: 25,
     hostedStorageBytes: 10 * GIGABYTE,
     imapDownloadBytes: 50 * GIGABYTE,
+    incomingMailCostCents: 500,
     invitationEmailsPerDay: 50,
     teams: 10,
   },
@@ -52,6 +54,7 @@ export const PLAN_LIMITS = {
     hostedMailboxes: 100,
     hostedStorageBytes: 50 * GIGABYTE,
     imapDownloadBytes: 100 * GIGABYTE,
+    incomingMailCostCents: 1000,
     invitationEmailsPerDay: 50,
     teams: 25,
   },
@@ -66,6 +69,8 @@ export const PLAN_LIMITS = {
     hostedStorageBytes: number;
     /** What mail apps can download in 30 days. They need a paid plan, so the Free value only counts while a plan is being confirmed. */
     imapDownloadBytes: number;
+    /** What receiving mail may cost us in one billing period. About 5,000 emails per dollar. */
+    incomingMailCostCents: number;
     invitationEmailsPerDay: number;
     teams: number;
   }

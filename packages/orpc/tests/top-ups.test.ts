@@ -261,9 +261,12 @@ const enableAuto = async (monthlyLimitCents = 10_000) => {
     amountCents: 1000,
     enabled: true,
     monthlyLimitCents,
-    thresholdCents: 5000,
+    thresholdCents: 1000,
     userId: "payer",
   });
+  // The account is due right away, without spending anything first.
+  await database.client`
+    UPDATE "billingAccountSettings" SET "autoTopUpThresholdCents" = 5000`;
 };
 const nextHour = async () => {
   await database.client`TRUNCATE "rateLimitBucket"`;
@@ -614,6 +617,20 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     await expect(balance()).resolves.toBe(20);
   });
 
+  test("one automatic top-up must reach the amount that starts it", async () => {
+    await pay(await openCheckout(1000));
+    await expect(
+      updateAutoTopUp({
+        amountCents: 1000,
+        enabled: true,
+        monthlyLimitCents: 5000,
+        thresholdCents: 1100,
+        userId: "payer",
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(isAutoEnabled()).resolves.toBeFalsy();
+  });
+
   test("automatic top-ups also work during a trial", async () => {
     await pay(await openCheckout(1000));
     await enableAuto();
@@ -652,7 +669,7 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     });
     await runAuto();
     await updateAutoTopUp({
-      amountCents: 2500,
+      amountCents: 5000,
       enabled: true,
       monthlyLimitCents: 5000,
       thresholdCents: 5000,

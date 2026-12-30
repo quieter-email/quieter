@@ -34,6 +34,7 @@ import {
   getBillingPeriodFilter,
 } from "./budget.ts";
 import type { BillingAccount } from "./entitlements.ts";
+import { getIncomingMailBudget } from "./incoming-mail.ts";
 import {
   getBillingExternalIdentity,
   getPolarApiOrganizationId,
@@ -308,12 +309,16 @@ export const getBillingCreditUsage = async (
       row.category,
       row.kind.replace(/^olderMail\//u, "")
     );
-    const cost = olderMail ? row.chargeableCostMicroCents : row.costMicroCents;
+    // The plan covers incoming mail up to its own allowance, outside the balance.
+    const costMicroCents =
+      olderMail || kind === "inboundMail"
+        ? row.chargeableCostMicroCents
+        : row.costMicroCents;
     for (const target of [total, team]) {
       target.beyondPlanMicroCents += row.beyondPlanMicroCents;
       target.chargeableCostMicroCents += row.chargeableCostMicroCents;
-      target.costMicroCents += cost;
-      target.kinds.set(kind, (target.kinds.get(kind) ?? 0) + cost);
+      target.costMicroCents += costMicroCents;
+      target.kinds.set(kind, (target.kinds.get(kind) ?? 0) + costMicroCents);
     }
   }
   const getBreakdown = (kinds: typeof total.kinds) =>
@@ -736,8 +741,19 @@ export const recordBillingCreditUsage = async (
     const budget = await getBillingBudget(account, transaction, {
       usageDedupeKey: input.dedupeKey,
     });
-    let defaultAuthorization =
-      input.category === "ai" ? 0 : input.costMicroCents;
+    let defaultAuthorization = 0;
+    if (input.category === "mail" && input.metadata?.direction === "inbound") {
+      const incoming = await getIncomingMailBudget(account, transaction);
+      defaultAuthorization = Math.min(
+        Math.max(
+          0,
+          input.costMicroCents - incoming.allowanceRemainingMicroCents
+        ),
+        incoming.limitRemainingMicroCents
+      );
+    } else if (input.category !== "ai") {
+      defaultAuthorization = input.costMicroCents;
+    }
     if (
       account.scope === "account" &&
       account.authorizedCostMicroCents === undefined &&
