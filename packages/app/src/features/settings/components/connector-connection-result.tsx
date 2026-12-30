@@ -11,7 +11,7 @@ import { openExternalUrl } from "@quieter/app/runtime";
 import type { ConnectionResult } from "@quieter/orpc/desktop-setup-contracts";
 import { toast } from "@quieter/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
 const useConnectorFeedback = (
@@ -69,6 +69,9 @@ const useConnectorFeedback = (
 export const ConnectorConnectionResult = () => {
   const navigate = useNavigate();
   const { connector, connectorRetry } = workspaceRouteApi.useSearch();
+  // Mail may replace the URL at the same time and bring the result back, so
+  // every URL change clears it again.
+  const href = useLocation({ select: (location) => location.href });
   useConnectorFeedback(connector, connectorRetry);
   useEffect(() => {
     if (connector || connectorRetry) {
@@ -84,6 +87,6 @@ export const ConnectorConnectionResult = () => {
         to: ".",
       });
     }
-  }, [connector, connectorRetry, navigate]);
+  }, [connector, connectorRetry, href, navigate]);
   return null;
 };

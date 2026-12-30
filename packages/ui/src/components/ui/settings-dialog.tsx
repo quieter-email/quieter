@@ -85,7 +85,7 @@ export const SettingsDialogSidebar = ({
     )}
   >
     <div className="flex h-14 shrink-0 items-center justify-between pr-3 pl-4 lg:h-5 lg:px-2.25">
-      <DialogPrimitive.Title className="text-title-sm font-medium lg:text-body">
+      <DialogPrimitive.Title className="text-body-lg font-medium lg:text-body">
         Settings
       </DialogPrimitive.Title>
       <SettingsDialogClose className="lg:hidden" />
@@ -179,7 +179,7 @@ export const SettingsDialogPage = ({
           <Icon icon={ArrowLeft01Icon} />
         </Button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-title-sm font-medium">
+          <h1 className="truncate text-body-lg font-medium">
             <span className="peer" ref={setTitleSlot} />
             <span className="hidden peer-empty:inline">{title}</span>
           </h1>

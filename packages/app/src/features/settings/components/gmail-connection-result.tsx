@@ -6,7 +6,7 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { toast } from "@quieter/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
 import { useMailboxRoute } from "./use-mailbox-route";
@@ -25,7 +25,14 @@ export const GmailConnectionResult = ({
     select: (search) => search.compose === "mailto" && Boolean(search.mailto),
     strict: false,
   });
+  // Mail may replace the URL at the same time and bring the result back, so
+  // every URL change clears it again.
+  const href = useLocation({ select: (location) => location.href });
   const handled = useRef<typeof gmail>(undefined);
+  const isFinished =
+    gmail !== undefined &&
+    gmail !== "calendar_permission_required" &&
+    gmail !== "calendar_error";
 
   useEffect(() => {
     if (handled.current === gmail) {
@@ -60,7 +67,12 @@ export const GmailConnectionResult = ({
         queryKey: getCalendarQueryKey(userId),
       });
     }
+  }, [gmail, gmailError, queryClient, userId]);
 
+  useEffect(() => {
+    if (!isFinished) {
+      return;
+    }
     const retryAdding = gmail === "error" && mailboxId === "";
     // The draft from a mailto link was waiting for this mailbox.
     const showDraft =
@@ -88,13 +100,12 @@ export const GmailConnectionResult = ({
     });
   }, [
     gmail,
-    gmailError,
     hasWaitingDraft,
+    href,
     inConsole,
+    isFinished,
     mailboxId,
     navigate,
-    queryClient,
-    userId,
   ]);
 
   return null;
