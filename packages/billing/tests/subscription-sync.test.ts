@@ -169,6 +169,7 @@ describe("included balance after a plan change", () => {
     currentPeriodStart: periodStart,
     periodCreditAmountCents: 1000,
     plan: "managed" as const,
+    providerModifiedAt: periodStart,
   };
 
   test("a late upgrade adds only the rest of the period, and replays add nothing", () => {
@@ -184,8 +185,14 @@ describe("included balance after a plan change", () => {
       ...managed,
       periodCreditAmountCents: credit,
       plan: "pro" as const,
+      providerModifiedAt: upgrade.changedAt,
     };
     expect(getPeriodCreditCents({ ...upgrade, previous })).toBe(1100);
+
+    const delayed = { ...upgrade, changedAt: new Date("2026-06-16T00:00:00Z") };
+    expect(getPeriodCreditCents({ ...delayed, previous })).toBe(1500);
+    const later = { ...upgrade, changedAt: new Date("2026-06-29T00:00:00Z") };
+    expect(getPeriodCreditCents({ ...later, previous })).toBe(1100);
   });
 
   test("switching back and forth never grants more than one upgrade", () => {
@@ -198,15 +205,17 @@ describe("included balance after a plan change", () => {
       ["14", "managed"],
       ["15", "pro"],
     ] as const) {
+      const changedAt = new Date(`2026-06-${day}T00:00:00Z`);
       previous = {
         currentPeriodStart: periodStart,
         periodCreditAmountCents: getPeriodCreditCents({
           ...period,
-          changedAt: new Date(`2026-06-${day}T00:00:00Z`),
+          changedAt,
           previous,
           product,
         }),
         plan: product,
+        providerModifiedAt: changedAt,
       };
     }
     expect(previous.periodCreditAmountCents).toBe(1667);

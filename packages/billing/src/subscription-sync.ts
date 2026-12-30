@@ -9,7 +9,7 @@ import {
 import type { BillingSubscriptionStatus } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -149,6 +149,7 @@ export const normalizeSubscriptionStatus = (
 /**
  * Someone who changes plan during a period pays for the rest of it, so a higher
  * balance also covers only the rest. A balance never shrinks within a period.
+ * An update that arrives late can show that an upgrade happened earlier.
  */
 export const getPeriodCreditCents = (input: {
   changedAt: Date;
@@ -157,7 +158,10 @@ export const getPeriodCreditCents = (input: {
   previous:
     | Pick<
         typeof billingSubscription.$inferSelect,
-        "currentPeriodStart" | "periodCreditAmountCents" | "plan"
+        | "currentPeriodStart"
+        | "periodCreditAmountCents"
+        | "plan"
+        | "providerModifiedAt"
       >
     | undefined;
   product: BillingProductId;
@@ -171,10 +175,19 @@ export const getPeriodCreditCents = (input: {
     return full;
   }
   const current = previous.periodCreditAmountCents;
-  if (previous.plan === product) {
+  const isEarlierUpdate =
+    previous.providerModifiedAt !== null &&
+    input.changedAt < previous.providerModifiedAt;
+  if (
+    previous.plan === product &&
+    !(isEarlierUpdate && current !== null && current < full)
+  ) {
     return current ?? full;
   }
-  const before = BILLING_PRODUCTS[previous.plan].creditAmountCents;
+  const before =
+    previous.plan === product
+      ? BILLING_PRODUCTS.managed.creditAmountCents
+      : BILLING_PRODUCTS[previous.plan].creditAmountCents;
   if (full <= before) {
     return current ?? before;
   }
@@ -362,6 +375,27 @@ export const syncBillingSubscription = async (
       });
 
     if (scope === "account") {
+      // An update older than the stored one changes nothing above, but it can
+      // still prove a larger balance for the same period.
+      await transaction
+        .update(billingSubscription)
+        .set({ periodCreditAmountCents: values.periodCreditAmountCents })
+        .where(
+          and(
+            eq(billingSubscription.providerSubscriptionId, subscription.id),
+            eq(billingSubscription.userId, userId),
+            eq(billingSubscription.scope, "account"),
+            eq(
+              billingSubscription.currentPeriodStart,
+              values.currentPeriodStart
+            ),
+            gt(billingSubscription.providerModifiedAt, providerModifiedAt),
+            lt(
+              billingSubscription.periodCreditAmountCents,
+              values.periodCreditAmountCents ?? 0
+            )
+          )
+        );
       const [synced] = await transaction
         .select({ id: billingSubscription.id })
         .from(billingSubscription)

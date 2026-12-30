@@ -1,3 +1,4 @@
+import { getMaximumOverageCents } from "@quieter/billing/budget";
 import {
   agentInbox,
   billingAccountSettings,
@@ -43,6 +44,7 @@ const fixture = vi.hoisted(() => ({
   send: vi.fn<
     (notice: { reason: string; stopsAt: unknown; teamNames: string[] }) => void
   >(),
+  stuckRoutes: new Set<string>(),
 }));
 
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- The real driver is supplied after the disposable database starts.
@@ -57,6 +59,7 @@ vi.mock(import("@quieter/env/server"), async (importActual) => {
     ...actual,
     serverEnv: {
       ...actual.serverEnv,
+      POLAR_PRODUCT_PRO_ID: "test-pro",
       QUIETER_DEPLOYMENT_ENV: "production" as const,
     },
   };
@@ -76,6 +79,9 @@ vi.mock("@quieter/auth/email", () => ({
 vi.mock("../src/mail-domain/service", () => ({
   deleteMailDomainReceiptRule: async (domain: string) => {
     await Promise.resolve();
+    if (fixture.stuckRoutes.has(domain)) {
+      return false;
+    }
     fixture.routes.delete(domain);
     return true;
   },
@@ -143,8 +149,26 @@ const makePro = async (userId: string) => {
     INSERT INTO "billingEntitlementOverride" ("id", "userId", "plan", "updatedAt")
     VALUES (${crypto.randomUUID()}, ${userId}, 'pro', now())`;
 };
-const receive = async (team: string, dollars: number, at: Date) => {
+const subscribe = async (
+  userId: string,
+  input: { createdAt: Date; periodStart: Date; status: string }
+) => {
+  await database.client`
+    INSERT INTO "billingSubscription" ("id", "userId", "scope", "status", "plan", "provider", "createdAt", "currentPeriodStart", "currentPeriodEnd", "periodCreditAmountCents", "providerCustomerId", "providerProductId", "providerSubscriptionId", "metadata", "updatedAt")
+    VALUES (${userId}, ${userId}, 'account', ${input.status}, 'pro', 'polar', ${input.createdAt.toISOString()}, ${input.periodStart.toISOString()}, ${new Date(input.periodStart.getTime() + 30 * 86_400_000).toISOString()}, 2000, 'customer', 'test-pro', ${userId}, ${JSON.stringify({ quieterProduct: "pro", quieterScope: "account", quieterUserId: userId })}::text::jsonb, now())`;
+};
+const receive = async (
+  team: string,
+  dollars: number,
+  at: Date,
+  paidBy?: string
+) => {
   const id = crypto.randomUUID();
+  if (paidBy !== undefined) {
+    await database.client`
+      INSERT INTO "billingCreditUsageEvent" ("id", "dedupeKey", "userId", "costMicroCents", "chargeableCostMicroCents")
+      VALUES (${id}, ${`mail:${id}`}, ${paidBy}, ${dollars * 100_000_000}, 0)`;
+  }
   await database.client`
     INSERT INTO "organizationMailUsageEvent" ("id", "organizationId", "direction", "createdAt", "dedupeKey", "includedSesCostMicroCents")
     VALUES (${id}, ${team}, 'inbound', ${at.toISOString()}, ${id}, ${dollars * 100_000_000})`;
@@ -172,6 +196,7 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     fixture.send.mockReset();
     fixture.database.mockReturnValue(database.database);
     fixture.routes.clear();
+    fixture.stuckRoutes.clear();
     await database.client.unsafe(
       createTableStatements(tables)
         .split("\n")
@@ -261,7 +286,103 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     expect(fixture.routes.size).toBe(1);
   });
 
-  test("a bill over its storage counts mail from every team", async () => {
+  test("a half-finished stop is undone when the plan comes back", async () => {
+    await addTeam("team", "payer");
+    await addDomain("team", "a.example");
+    await addDomain("team", "b.example");
+    await run(start);
+    await run(days(23));
+    fixture.stuckRoutes.add("b.example");
+    await expect(run(days(30))).rejects.toThrow("Incoming mail limits failed");
+    expect(fixture.routes).toStrictEqual(new Set(["b.example"]));
+
+    await makePro("payer");
+    await run(days(31));
+    expect(fixture.routes).toStrictEqual(new Set(["a.example", "b.example"]));
+  });
+
+  test("a renewal that is still being confirmed or retried is not an ended plan", async () => {
+    for (const status of ["active", "past_due"]) {
+      // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
+      await addTeam(status, status);
+      // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
+      await addDomain(status, `${status}.example`);
+      // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
+      await subscribe(status, {
+        createdAt: days(-60),
+        periodStart: days(-30),
+        status,
+      });
+    }
+    await run(start);
+    await run(days(40));
+    expect(fixture.send).not.toHaveBeenCalled();
+    expect(fixture.routes.size).toBe(2);
+  });
+
+  test("unpaid mail stays with the payer it arrived under", async () => {
+    await addTeam("team", "before");
+    await addDomain("team", "a.example");
+    await receive("team", 12, start, "before");
+    await database.client`INSERT INTO "user" ("id", "email") VALUES ('after', 'after@example.com')`;
+    await database.client`
+      INSERT INTO "member" ("id", "organizationId", "userId", "role") VALUES ('after', 'team', 'after', 'owner')`;
+    await database.client`
+      UPDATE "organization" SET "billingOwnerUserId" = 'after', "billingOwnerChangedAt" = ${days(1).toISOString()}`;
+    await run(days(2));
+    expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reason: "plan" })
+    );
+
+    await receive("team", 12, days(2), "after");
+    await run(days(2));
+    expect(fixture.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ reason: "usage" })
+    );
+  });
+
+  test("final warnings name the day each team stops", async () => {
+    await addTeam("one", "payer");
+    await addDomain("one", "one.example");
+    await run(start);
+    await addTeam("two", "payer");
+    await addDomain("two", "two.example");
+    await run(days(4));
+    fixture.send.mockClear();
+    await run(days(27));
+    expect(
+      fixture.send.mock.calls.map(([{ stopsAt, teamNames }]) => [
+        teamNames,
+        stopsAt,
+      ])
+    ).toStrictEqual([
+      [["one"], days(32)],
+      [["two"], days(34)],
+    ]);
+    await run(days(33));
+    expect(fixture.routes).toStrictEqual(new Set(["two.example"]));
+  });
+
+  test("the larger overage limit survives every later renewal", async () => {
+    const limitAt = async (periodStart: Date, now: Date) => {
+      await database.client`TRUNCATE "billingSubscription"`;
+      await subscribe("payer", {
+        createdAt: start,
+        periodStart,
+        status: "active",
+      });
+      return await getMaximumOverageCents("payer", database.database, now);
+    };
+    const first = await limitAt(start, days(20));
+    const unsettled = await limitAt(days(30), days(31));
+    const settled = await limitAt(days(30), days(36));
+    const nextRenewal = await limitAt(days(60), days(61));
+    expect(unsettled).toBe(first);
+    expect(settled).toBeGreaterThan(first);
+    expect(nextRenewal).toBe(settled);
+  });
+
+  test("a bill over its storage counts mail from every team but keeps receiving", async () => {
     await addTeam("one", "payer");
     await addTeam("two", "payer");
     await addDomain("one", "one.example");
@@ -280,11 +401,13 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     await run(start, false);
     expect(fixture.send).not.toHaveBeenCalled();
     await run(start);
-    expect(fixture.send).toHaveBeenCalledWith(
+    await run(days(60));
+    expect(fixture.routes.size).toBe(1);
+    expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ reason: "storage" })
     );
     await database.client`DELETE FROM "managedMailMessage" WHERE "mailboxId" = 'two'`;
-    await run(days(1));
+    await run(days(61));
     const pauses = await database.client`SELECT * FROM "inboundMailPause"`;
     expect(pauses).toHaveLength(0);
   });

@@ -153,7 +153,7 @@ export const sendOrganizationInvitationEmail = async (input: {
 export type InboundMailNotice = {
   email: string;
   reason: "plan" | "storage" | "usage";
-  /** When mail stops, "soon" for a balance that is running out, or null once it has. */
+  /** When mail stops, "soon" for a balance that is running out, or null once it has. Storage never stops mail. */
   stopsAt: Date | "soon" | null;
   teamNames: string[];
 };
@@ -167,29 +167,44 @@ const noticeDate = new Intl.DateTimeFormat("en-GB", {
 
 const inboundMailCauses = {
   plan: "The paid plan has ended.",
-  storage: "Stored mail is over the limit of the plan.",
   usage: "Received mail has used up this month’s balance.",
-} as const satisfies Record<InboundMailNotice["reason"], string>;
+} as const;
 
 const inboundMailFixes = {
   plan: "Choose a plan",
-  storage: "Delete mail you no longer need or upgrade the plan",
   usage: "Turn on extra usage or upgrade the plan",
-} as const satisfies Record<InboundMailNotice["reason"], string>;
+} as const;
+
+const describeInboundMailStop = (
+  reason: keyof typeof inboundMailCauses,
+  stopsAt: InboundMailNotice["stopsAt"],
+  teams: string
+) => {
+  const cause = inboundMailCauses[reason];
+  const fix = inboundMailFixes[reason];
+  if (stopsAt === null) {
+    return {
+      body: `${cause} New mail for ${teams} is no longer delivered, and senders get an error. ${fix} to receive mail again. Mail you already have stays available.`,
+      title: "Incoming mail has stopped",
+    };
+  }
+  const when = stopsAt === "soon" ? "soon" : `on ${noticeDate.format(stopsAt)}`;
+  return {
+    body: `${cause} New mail for ${teams} will stop arriving ${when}, and senders will get an error. ${fix} to keep receiving mail.`,
+    title: `Incoming mail will stop ${when}`,
+  };
+};
 
 export const sendInboundMailNotice = async (input: InboundMailNotice) => {
   const { reason, stopsAt, teamNames } = input;
   const teams = new Intl.ListFormat("en").format(teamNames);
-  const cause = inboundMailCauses[reason];
-  const fix = inboundMailFixes[reason];
-  let title = "Incoming mail has stopped";
-  let body = `${cause} New mail for ${teams} is no longer delivered, and senders get an error. ${fix} to receive mail again. Mail you already have stays available.`;
-  if (stopsAt !== null) {
-    const when =
-      stopsAt === "soon" ? "soon" : `on ${noticeDate.format(stopsAt)}`;
-    title = `Incoming mail will stop ${when}`;
-    body = `${cause} New mail for ${teams} will stop arriving ${when}, and senders will get an error. ${fix} to keep receiving mail.`;
-  }
+  const { body, title } =
+    reason === "storage"
+      ? {
+          body: `Stored mail for ${teams} is over the limit of the plan. Mail keeps arriving, but you cannot add mailboxes or save drafts with large attachments. Upgrade the plan or contact support.`,
+          title: "Your mail storage is full",
+        }
+      : describeInboundMailStop(reason, stopsAt, teams);
   const url = new URL(
     "/settings?tab=billing",
     serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000"

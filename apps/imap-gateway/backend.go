@@ -53,6 +53,8 @@ type request struct {
 	Flags        *[]imap.Flag    `json:"flags,omitempty"`
 	Subscribed   *bool           `json:"subscribed,omitempty"`
 	Cursor       *snapshotCursor `json:"cursor,omitempty"`
+	// Unset when the client receives the whole message.
+	DeliveredBytes *int64 `json:"deliveredBytes,omitempty"`
 }
 
 type snapshotCursor struct {

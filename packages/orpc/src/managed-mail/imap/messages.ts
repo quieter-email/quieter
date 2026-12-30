@@ -306,10 +306,17 @@ export const readImapHeaders = async (
 
 /** The same daily allowance as Gmail. A full mailbox downloads over several days. */
 const DAILY_IMAP_DOWNLOAD_KILOBYTES = 2_500_000;
+/** Reading a message costs something even when little of it is delivered. */
+const MINIMUM_IMAP_DOWNLOAD_BYTES = 16_000;
 
 export const readImapMime = async (
   actor: ImapMailboxActor,
-  input: { folder: ImapFolder; uid: number }
+  input: {
+    /** What the client will receive, when that is less than the message. */
+    deliveredBytes?: number;
+    folder: ImapFolder;
+    uid: number;
+  }
 ) => {
   assertImapFolderAccess(actor, input.folder);
   const [record] = await selectImapRawRecords(actor, {
@@ -329,8 +336,14 @@ export const readImapMime = async (
       message: "Message exceeds the IMAP fetch limit.",
     });
   }
+  // Mail apps read large messages in small pieces and scan the structure of
+  // many messages. Only what reaches them counts.
+  const downloadBytes = Math.max(
+    MINIMUM_IMAP_DOWNLOAD_BYTES,
+    Math.min(record.rawSizeBytes ?? 0, input.deliveredBytes ?? Infinity)
+  );
   const { allowed } = await consumeRateLimit({
-    cost: Math.max(1, Math.ceil((record.rawSizeBytes ?? 0) / 1000)),
+    cost: Math.ceil(downloadBytes / 1000),
     key: `imap:download:${actor.mailboxId}`,
     limit: DAILY_IMAP_DOWNLOAD_KILOBYTES,
     windowMs: 86_400_000,

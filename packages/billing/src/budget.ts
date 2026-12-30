@@ -7,7 +7,18 @@ import {
   organizationMailUsageSettings,
   organizationMailSendIdempotency,
 } from "@quieter/database/schema";
-import { and, eq, gte, inArray, isNull, lt, ne, sql, sum } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+  sum,
+} from "drizzle-orm";
 
 import type { BillingAccount } from "./entitlements.ts";
 import {
@@ -81,7 +92,8 @@ const DAY_MS = 86_400_000;
 /**
  * Overage is billed after it is used, so an account that never paid a second
  * invoice gets a smaller limit. A renewal starts a new period before its
- * payment settles, so it only counts once the subscription stayed active.
+ * payment settles, so the first one only counts once the subscription stayed
+ * active. A second renewal shows that the first was paid.
  */
 export const getMaximumOverageCents = async (
   userId: string,
@@ -96,13 +108,21 @@ export const getMaximumOverageCents = async (
         eq(billingSubscription.userId, userId),
         eq(billingSubscription.scope, "account"),
         eq(billingSubscription.status, "active"),
-        gte(
-          billingSubscription.currentPeriodStart,
-          sql`${billingSubscription.createdAt} + interval '20 days'`
-        ),
-        lt(
-          billingSubscription.currentPeriodStart,
-          new Date(now.getTime() - 5 * DAY_MS)
+        or(
+          gte(
+            billingSubscription.currentPeriodStart,
+            sql`${billingSubscription.createdAt} + interval '50 days'`
+          ),
+          and(
+            gte(
+              billingSubscription.currentPeriodStart,
+              sql`${billingSubscription.createdAt} + interval '20 days'`
+            ),
+            lt(
+              billingSubscription.currentPeriodStart,
+              new Date(now.getTime() - 5 * DAY_MS)
+            )
+          )
         )
       )
     )

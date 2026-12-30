@@ -630,7 +630,11 @@ const resolveInboundManagedTargets = async (
       paused: sql<boolean>`exists (
         select 1 from ${inboundMailPause}
         where ${inboundMailPause.organizationId} = ${agentInbox.organizationId}
-          and ${inboundMailPause.pausedAt} is not null
+          and ${
+            acceptedAt === undefined
+              ? isNotNull(inboundMailPause.pausedAt)
+              : lte(inboundMailPause.pausedAt, acceptedAt)
+          }
       )`,
       routeId: mailDomain.id,
     })
@@ -689,7 +693,8 @@ const resolveInboundManagedTargets = async (
       continue;
     }
     const hosted = entry.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`);
-    // Hosted addresses share one receiving route, so a paused team is skipped here.
+    // Hosted addresses share one receiving route, so a paused team is skipped
+    // here. Mail accepted before the pause still arrives.
     if (hosted && entry.paused) {
       continue;
     }

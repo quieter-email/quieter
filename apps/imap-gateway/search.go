@@ -315,7 +315,7 @@ func (msg *searchMessage) load(fullContent bool) error {
 			return err
 		}
 		var err error
-		raw, err = work.session.messageContent(work.ctx, msg.UID)
+		raw, err = work.session.messageContent(work.ctx, msg.UID, new(int64))
 		if err != nil {
 			return err
 		}

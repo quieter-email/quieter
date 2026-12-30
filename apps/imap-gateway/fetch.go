@@ -132,7 +132,7 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 				if msg.Size != nil && *msg.Size > int64(maxCommandMIMEBytes-budget.readBytes) {
 					return workLimit
 				}
-				raw, err := s.messageContent(ctx, msg.UID)
+				raw, err := s.messageContent(ctx, msg.UID, deliveredBytes(options))
 				if err != nil {
 					return err
 				}
@@ -214,10 +214,27 @@ func fetchBatches(messages iter.Seq2[selectedMessage, error], size int) iter.Seq
 	}
 }
 
-func (s *session) messageContent(ctx context.Context, uid imap.UID) ([]byte, error) {
+func (s *session) messageContent(ctx context.Context, uid imap.UID, delivered *int64) ([]byte, error) {
 	var raw []byte
-	err := s.call(ctx, request{Operation: "mime", Folder: s.selected.folder, UID: uid}, &raw)
+	err := s.call(ctx, request{Operation: "mime", Folder: s.selected.folder, UID: uid, DeliveredBytes: delivered}, &raw)
 	return raw, err
+}
+
+// The service limits daily downloads. Clients read large messages in ranges and
+// scan structures, so tell it how much of the message they can receive at most.
+func deliveredBytes(options *imap.FetchOptions) *int64 {
+	var total int64
+	for _, section := range options.BodySection {
+		switch {
+		case section.Partial != nil:
+			total += min(section.Partial.Size, maxCommandMIMEBytes)
+		case len(section.Part) == 0 && section.Specifier == imap.PartSpecifierHeader:
+			total += maxHeaderSize
+		default:
+			return nil
+		}
+	}
+	return &total
 }
 
 func (s *session) messageHeaders(ctx context.Context, uids []imap.UID) ([]headerMetadata, error) {
