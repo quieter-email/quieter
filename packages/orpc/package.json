@@ -46,7 +46,6 @@
     "./mail-domain/cleanup": "./src/mail-domain/cleanup.ts",
     "./managed-mail": "./src/managed-mail/messages/service.ts",
     "./managed-mail/ingestion": "./src/managed-mail/messages/ingestion.ts",
-    "./managed-mail/stopped-mail": "./src/managed-mail/messages/stopped-mail.ts",
     "./managed-mail/local-fixtures": "./src/managed-mail/local-fixtures.ts",
     "./managed-mail/local-storage": "./src/managed-mail/local-storage.ts",
     "./managed-mail/raw-object": "./src/managed-mail/messages/raw-object.ts",

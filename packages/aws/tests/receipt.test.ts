@@ -36,7 +36,9 @@ vi.mock(import("@quieter/database/rate-limit"), () => ({
     });
   },
 }));
-vi.mock(import("@quieter/orpc/managed-mail/ingestion"), () => ({
+// The real one decides whether mail goes back, with the parts it calls replaced.
+vi.mock(import("@quieter/orpc/managed-mail/ingestion"), async (original) => ({
+  ...(await original()),
   checkInboundManagedTargets: mocks.checkInboundManagedTargets,
   countUndeliveredInboundMail: vi.fn<() => Promise<void>>(),
   recordInboundManagedMessage: mocks.recordInboundManagedMessage,

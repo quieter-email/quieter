@@ -106,14 +106,13 @@ const processReceiptRecord = async (message: string | undefined) => {
     checkInboundManagedTargets,
     countUndeliveredInboundMail,
     recordInboundManagedMessage,
+    returnStoppedMail,
   } = await import("@quieter/orpc/managed-mail/ingestion");
   const { hasTarget, stopped } = await checkInboundManagedTargets(
     recipients,
     receivedAt
   );
   if (stopped.length > 0 && canReturnMail(notification)) {
-    const { returnStoppedMail } =
-      await import("@quieter/orpc/managed-mail/stopped-mail");
     await returnStoppedMail({
       providerMessageId,
       receivedAt,
