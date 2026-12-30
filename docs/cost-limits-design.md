@@ -1,6 +1,6 @@
 # Cost limits design
 
-Status: proposed on 2026-12-30. Replaces the background checks described in [billing](billing.md) once built.
+Status: approved on 2026-12-30, in progress. Replaces the background checks described in [billing](billing.md) once built.
 
 ## Rule
 
@@ -15,7 +15,9 @@ Work follows events and due dates. No job visits every account, team, message, o
 
 ## Incoming mail
 
-Other people decide how much mail arrives, so it never uses credits. Each plan includes an incoming allowance, counted in provider cost in one row per payer and period. The update returns the new total, so a crossing is seen once and needs no scan. Proposed: warn at $3 on Managed and $6 on Pro, stop at $5 and $10 until the next period.
+Other people decide how much mail arrives, so it does not use credits unless the payer allows it. Each plan includes an incoming allowance, counted in provider cost in one row per payer and period: $5 on Managed and $10 on Pro. The update returns the new total, so a crossing is seen once and needs no scan. The payer gets a warning at 60% ($3 and $6). At the limit, incoming mail stops until the next period.
+
+The payer can raise the limit in Billing by choosing how much of their credits incoming mail may use each month. It starts at $0. Raising it, or adding credits, starts mail again right away. Incoming mail never triggers an automatic top-up, so a stranger cannot cause a card charge.
 
 ## Due dates
 

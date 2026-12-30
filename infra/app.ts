@@ -10,7 +10,6 @@ import { createMailUpdateResources } from "./mail-updates";
 import { createDeploymentContext } from "./runtime";
 import { requireSecretResource } from "./secrets";
 import type { SecretBindings, SecretResources } from "./types";
-import { createUsageLimits } from "./usage-limits";
 import { createWeb } from "./web";
 
 export const createInfrastructure = async (input: {
@@ -85,7 +84,6 @@ export const createInfrastructure = async (input: {
     agentInboxZoneId
   );
   await createMailDomainCleanup(context, secretResources);
-  createUsageLimits(context, secretResources, mail);
   const web = createWeb(
     appDatabase,
     {
