@@ -866,13 +866,12 @@ export const hasInboundManagedTarget = async (
 };
 
 /** Nobody pays for mail to unknown addresses, so a flood of it needs a person. */
-const DAILY_UNDELIVERED_ALERT_CENTS = 500;
+const DAILY_UNDELIVERED_ALERT_MICRO_CENTS = 500_000_000;
 
 export const countUndeliveredInboundMail = async (
   addresses: string[],
   messageSizeBytes: number
 ) => {
-  // In hundredths of a cent, which is what the provider takes for one message.
   const { sesCostMicroCents } = estimateInboundOrganizationMailUsage({
     messageSizeBytes,
     recipientCount: 1,
@@ -886,9 +885,9 @@ export const countUndeliveredInboundMail = async (
   for (const domain of domains) {
     // oxlint-disable-next-line no-await-in-loop -- Mail rarely names several domains.
     const { allowed } = await consumeRateLimit({
-      cost: Math.ceil(sesCostMicroCents / 10_000),
+      cost: sesCostMicroCents,
       key: `inbound:undelivered:${domain}`,
-      limit: DAILY_UNDELIVERED_ALERT_CENTS * 100,
+      limit: DAILY_UNDELIVERED_ALERT_MICRO_CENTS,
       windowMs: 86_400_000,
     });
     if (allowed) {
