@@ -52,6 +52,7 @@ export type AiBillingContext =
       groupId: string;
       includedOnly?: boolean;
       mailboxId?: string;
+      mailHistoryLeaseToken?: string;
       mailHistoryRunId?: string;
       mailStarter?: boolean;
       organizationId: string;
@@ -76,6 +77,7 @@ export const createMailboxAiBillingContext = async (input: {
   externalId: string;
   includedOnly?: boolean;
   mailboxId: string;
+  mailHistoryLeaseToken?: string;
   mailHistoryRunId?: string;
   mailStarter?: boolean;
   subscriptionSource?: "stored";
@@ -122,6 +124,7 @@ export const createMailboxAiBillingContext = async (input: {
     groupId: input.externalId,
     includedOnly: input.includedOnly,
     kind: "team",
+    mailHistoryLeaseToken: input.mailHistoryLeaseToken,
     mailHistoryRunId: input.mailHistoryRunId,
     mailStarter: input.mailStarter,
     mailboxId: input.chatPreparation === true ? undefined : input.mailboxId,
@@ -218,6 +221,38 @@ const tryReserveAiCreditUsage = async (
         : budget.authorizedCostMicroCents;
     if (mailHistoryRunId !== undefined) {
       const maximum = await lockMailHistoryRun(tx, context, mailHistoryRunId);
+      if (usageKind === "importance" || usageKind === "autoLabel") {
+        const [paid] = await tx
+          .select({ id: aiCreditReservation.id })
+          .from(aiCreditReservation)
+          .where(
+            and(
+              eq(aiCreditReservation.mailHistoryRunId, mailHistoryRunId),
+              eq(aiCreditReservation.usageKind, usageKind),
+              eq(aiCreditReservation.groupId, context.groupId),
+              eq(aiCreditReservation.status, "settled")
+            )
+          )
+          .limit(1);
+        if (paid !== undefined) {
+          // A retry after settlement but before saving the decision is on us.
+          const id = crypto.randomUUID();
+          await tx.insert(aiCreditReservation).values({
+            account: null,
+            createdAt: context.admittedAt,
+            groupId: context.groupId,
+            id,
+            mailHistoryRunId,
+            mailboxId,
+            organizationId: context.organizationId,
+            reservedCostMicroCents: 0,
+            status: "settled",
+            strictAiPrivacy: context.strictAiPrivacy,
+            usageKind,
+          });
+          return id;
+        }
+      }
       const usage = await readMailHistoryUsage(tx, context, mailHistoryRunId);
       if (usage.spent >= maximum.max) {
         throw new ORPCError("FORBIDDEN", {
@@ -529,6 +564,32 @@ const settleKnownAiCosts = async (input: {
 export const reconcileAiCreditReservations = async (
   input: { limit?: number; reservationId?: string } = {}
 ) => {
+  const abandoned = and(
+    input.reservationId === undefined
+      ? undefined
+      : eq(aiCreditReservation.id, input.reservationId),
+    isNotNull(aiCreditReservation.mailHistoryRunId),
+    eq(aiCreditReservation.status, "reserved"),
+    isNull(aiCreditReservation.providerGenerationId),
+    isNull(aiCreditReservation.actualCostMicroCents),
+    lt(
+      aiCreditReservation.createdAt,
+      new Date(Date.now() - STALE_RESERVATION_MS)
+    )
+  );
+  const stale = await db
+    .select({ id: aiCreditReservation.id })
+    .from(aiCreditReservation)
+    .where(abandoned)
+    .limit(input.limit ?? 100);
+  for (const { id } of stale) {
+    await withLockedAiReservation(id, async (_row, tx) => {
+      await tx
+        .update(aiCreditReservation)
+        .set({ status: "released" })
+        .where(and(eq(aiCreditReservation.id, id), abandoned));
+    });
+  }
   if (serverEnv.OPENROUTER_API_KEY || serverEnv.OPENROUTER_STRICT_API_KEY) {
     const unknown = await retryIdempotentDatabaseQuery(
       async () =>

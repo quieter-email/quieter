@@ -8,7 +8,7 @@ import { Button } from "@quieter/ui/button";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import type { ReactNode } from "react";
 
-import { floorToCents, formatDay } from "../domain/older-mail";
+import { floorToCents, formatHistoryDate } from "../domain/older-mail";
 import type { OlderMailFeature } from "../domain/older-mail";
 import { FeatureCoverage } from "./mailbox-preference-controls";
 import { OlderMailSettings } from "./older-mail-settings";
@@ -45,11 +45,11 @@ export const useFeatureCoverageLabel = (
       return since;
     }
     if (feature === "search") {
-      return `Oldest email from ${formatDay(since)}`;
+      return `Oldest email from ${formatHistoryDate(since)}`;
     }
     return feature === "autoLabel"
-      ? `Inbox since ${formatDay(since)}`
-      : `Since ${formatDay(since)}`;
+      ? `Inbox since ${formatHistoryDate(since)}`
+      : `Since ${formatHistoryDate(since)}`;
   };
 };
 

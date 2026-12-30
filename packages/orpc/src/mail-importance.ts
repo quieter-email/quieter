@@ -853,6 +853,7 @@ const recordImportanceChange = async (
 
 const classifyImportance = async (input: {
   assertWorkActive?: () => Promise<void>;
+  leaseToken?: string;
   mailHistoryRunId?: string;
   mailboxId: string;
   message: AutomationMailMessage;
@@ -879,9 +880,12 @@ const classifyImportance = async (input: {
               : undefined,
           userId: memoryActor.userId,
         });
-  const id = randomUUID();
+  const id = input.mailHistoryRunId
+    ? `${input.mailHistoryRunId}:${messageId}`
+    : randomUUID();
   const billing = await createMailboxAiBillingContext({
     externalId: `importance:${id}`,
+    mailHistoryLeaseToken: input.leaseToken,
     mailHistoryRunId: input.mailHistoryRunId,
     mailboxId,
     usageKind: "importance",
@@ -891,15 +895,18 @@ const classifyImportance = async (input: {
     return null;
   }
   await input.assertWorkActive?.();
-  await db.insert(mailImportanceAttempt).values({
-    createdAt: new Date(),
-    id,
-    mailboxId,
-    messageId,
-    model: resolveBackgroundModel(),
-    organizationId,
-    userId,
-  });
+  await db
+    .insert(mailImportanceAttempt)
+    .values({
+      createdAt: new Date(),
+      id,
+      mailboxId,
+      messageId,
+      model: resolveBackgroundModel(),
+      organizationId,
+      userId,
+    })
+    .onConflictDoNothing({ target: mailImportanceAttempt.id });
   let usage: AiUsageReport | undefined;
   try {
     return await classifyMailImportance({
@@ -926,6 +933,7 @@ const classifyImportance = async (input: {
 export const processOlderMailImportance = async (input: {
   assertWorkActive: () => Promise<void>;
   mailboxId: string;
+  leaseToken: string;
   mailHistoryRunId: string;
   messageId: string;
   organizationId: string;

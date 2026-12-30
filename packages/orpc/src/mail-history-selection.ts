@@ -13,6 +13,7 @@ import type {
   mailHistoryRun,
 } from "@quieter/database/schema";
 import {
+  getGmailBulkMessageState,
   getGmailCapturedSnapshot,
   isGmailServiceError,
   listGmailMessageIds,
@@ -130,6 +131,7 @@ export const readOlderMailVolume = async (
 type CandidateList = {
   feature: MailHistoryFeature;
   ids: Set<string>;
+  total?: number;
   next: MailHistoryCursor | null;
 };
 
@@ -141,48 +143,45 @@ const managedCandidates = async (
   const { cursor } = input;
   const message = managedMailMessage;
   const lists = await Promise.all(
-    (cursor ? input.features.slice(0, 1) : input.features).map(
-      async (feature): Promise<CandidateList> => {
-        const rows = await db
-          .select({
-            id: message.id,
-            sentAt: sql<string>`${message.sentAt}::text`,
-          })
-          .from(message)
-          .where(
-            and(
-              managedVisible(input.mailboxId),
-              gte(message.sentAt, after),
-              lt(message.sentAt, input.before),
-              cursor?.provider === "managed"
-                ? sql`(${message.sentAt}, ${message.id}) < (${cursor.sentAt}::timestamp, ${cursor.id})`
-                : undefined,
-              feature === "search"
-                ? undefined
-                : eq(message.direction, "inbound"),
-              lt(
-                message.createdAt,
-                new Date(input.before.getTime() - arrivalGraceMs)
-              ),
-              feature === "autoLabel"
-                ? eq(message.mailboxState, "active")
-                : undefined
-            )
-          )
-          .orderBy(desc(message.sentAt), desc(message.id))
-          .limit(limit + 1);
-        const last = rows[limit - 1];
-        const page = rows.slice(0, limit);
-        return {
-          feature,
-          ids: new Set(page.map((row) => row.id)),
-          next:
-            rows.length > limit
-              ? { id: last.id, provider: "managed", sentAt: last.sentAt }
-              : null,
-        };
-      }
-    )
+    input.features.map(async (feature): Promise<CandidateList> => {
+      const filter = and(
+        managedVisible(input.mailboxId),
+        gte(message.sentAt, after),
+        lt(message.sentAt, input.before),
+        cursor?.provider === "managed"
+          ? sql`(${message.sentAt}, ${message.id}) < (${cursor.sentAt}::timestamp, ${cursor.id})`
+          : undefined,
+        feature === "search" ? undefined : eq(message.direction, "inbound"),
+        lt(
+          message.createdAt,
+          new Date(input.before.getTime() - arrivalGraceMs)
+        ),
+        feature === "autoLabel" ? eq(message.mailboxState, "active") : undefined
+      );
+      const rows = await db
+        .select({
+          id: message.id,
+          sentAt: sql<string>`${message.sentAt}::text`,
+        })
+        .from(message)
+        .where(filter)
+        .orderBy(desc(message.sentAt), desc(message.id))
+        .limit(limit + 1);
+      const last = rows[limit - 1];
+      const page = rows.slice(0, limit);
+      return {
+        feature,
+        ids: new Set(page.map((row) => row.id)),
+        next:
+          rows.length > limit
+            ? { id: last.id, provider: "managed", sentAt: last.sentAt }
+            : null,
+        total:
+          !cursor && rows.length > limit && limit === OLDER_MAIL_PAGE_SIZE
+            ? await db.$count(message, filter)
+            : undefined,
+      };
+    })
   );
   return lists;
 };
@@ -193,40 +192,109 @@ const gmailFilters = {
   search: "",
 } satisfies Record<MailHistoryFeature, string>;
 
+// A provider page token can expire while a run is paused. Reopen the last
+// second and exclude the IDs already counted, including ties across batches.
+const gmailBoundary = async (
+  accessToken: string,
+  ids: Set<string>,
+  previous: Extract<MailHistoryCursor, { provider: "gmail" }> | undefined
+): Promise<MailHistoryCursor> => {
+  const ordered = [...ids];
+  let beforeSeconds = 0;
+  let start = ordered.length;
+  for (let distance = 1; start > 0; distance *= 2) {
+    start = Math.max(0, ordered.length - distance);
+    const message = await getGmailBulkMessageState(
+      accessToken,
+      ordered[start]
+    ).catch((error: unknown) => {
+      if (isGmailServiceError(error) && error.status === 404) {
+        return null;
+      }
+      throw error;
+    });
+    const stamp = Number(message?.internalDate);
+    if (!Number.isSafeInteger(stamp) || stamp <= 0) {
+      continue;
+    }
+    const second = Math.floor(stamp / 1000) + 1;
+    if (beforeSeconds && second > beforeSeconds) {
+      break;
+    }
+    beforeSeconds = second;
+  }
+  if (!beforeSeconds) {
+    throw new Error("Missing Gmail date for older mail pagination");
+  }
+  const seen = ordered.slice(start);
+  if (previous?.beforeSeconds === beforeSeconds) {
+    seen.push(...previous.seen);
+  }
+  return { beforeSeconds, provider: "gmail", seen };
+};
+
 const gmailCandidates = async (input: Selection, after: Date, limit: number) =>
   await runAuthorizedGmailMailbox(input, async (accessToken) => {
-    const since = after.getTime()
-      ? `after:${Math.floor(after.getTime() / 1000) - 1} `
-      : "";
-    const cutoff = Math.floor((input.before.getTime() - arrivalGraceMs) / 1000);
+    const since =
+      after.getTime() > 1000
+        ? `after:${Math.floor(after.getTime() / 1000) - 1} `
+        : "";
+    const cursor =
+      input.cursor?.provider === "gmail" ? input.cursor : undefined;
+    const cutoff =
+      cursor?.beforeSeconds ??
+      Math.floor((input.before.getTime() - arrivalGraceMs) / 1000);
+    const seen = new Set(cursor?.seen);
     return await Promise.all(
-      (input.cursor ? input.features.slice(0, 1) : input.features).map(
-        async (feature): Promise<CandidateList> => {
-          const ids = new Set<string>();
-          let token =
-            input.cursor?.provider === "gmail" ? input.cursor.token : undefined;
-          for (let page = 0; page < OLDER_MAIL_PAGE_SIZE / 500; page += 1) {
-            const result = await listGmailMessageIds(accessToken, {
-              includeSpamTrash: false,
-              maxResults: Math.min(500, limit - ids.size),
-              pageToken: token,
-              query: `${since}before:${cutoff} -in:drafts -in:spam -in:trash ${gmailFilters[feature]}`,
-            });
-            for (const id of result.messageIds) {
-              ids.add(id);
+      input.features.map(async (feature): Promise<CandidateList> => {
+        const ids = new Set<string>();
+        let total: number | undefined;
+        let token: string | undefined;
+        let overflow = false;
+        const pageSize = 500;
+        const maxPages = Math.ceil(
+          (OLDER_MAIL_PAGE_SIZE + seen.size) / pageSize
+        );
+        for (let page = 0; page < maxPages; page += 1) {
+          const result = await listGmailMessageIds(accessToken, {
+            includeSpamTrash: false,
+            maxResults: Math.min(pageSize, limit - ids.size + seen.size),
+            pageToken: token,
+            query: `${since}before:${cutoff} -in:drafts -in:spam -in:trash ${gmailFilters[feature]}`,
+          });
+          total ??= result.resultSizeEstimate;
+          for (const id of result.messageIds) {
+            if (seen.has(id)) {
+              continue;
             }
-            token = result.nextPageToken;
-            if (!token || ids.size >= limit) {
+            if (ids.size >= limit) {
+              overflow = true;
               break;
             }
+            ids.add(id);
           }
-          return {
-            feature,
-            ids,
-            next: token ? { provider: "gmail", token } : null,
-          };
+          token = result.nextPageToken;
+          if (!token || ids.size >= limit) {
+            break;
+          }
         }
-      )
+        if (token && !ids.size) {
+          throw new Error("Gmail listing did not advance");
+        }
+        return {
+          feature,
+          ids,
+          next:
+            (token || overflow) &&
+            (typeof input.range !== "object" ||
+              !("newest" in input.range) ||
+              ids.size + (input.scanned ?? 0) < input.range.newest) &&
+            (!cursor || feature === input.features[0])
+              ? await gmailBoundary(accessToken, ids, cursor)
+              : null,
+          total,
+        };
+      })
     );
   });
 
@@ -248,19 +316,38 @@ export const selectOlderMail = async (input: Selection) => {
       ? gmailCandidates(input, after, limit)
       : managedCandidates(input, after, limit),
   ]);
-  const pages = lists.map(({ feature, ids, next }) => ({
-    feature,
-    next: ids.size >= remaining ? null : next,
-    size: ids.size,
+  const pages = lists.map(({ feature, ids, next, total }) => {
+    const more = next !== null && ids.size < remaining;
+    let estimate = ids.size;
+    if (more) {
+      estimate =
+        total !== undefined && total > ids.size && Number.isSafeInteger(total)
+          ? Math.min(remaining, total)
+          : remaining;
+    }
+    return {
+      feature,
+      next: ids.size >= remaining ? null : next,
+      overlap: lists.map((other) => ({
+        count:
+          other.feature === feature
+            ? ids.size
+            : [...ids].filter((id) => other.ids.has(id)).length,
+        feature: other.feature,
+      })),
+      size: ids.size,
+      total: Number.isFinite(estimate) ? estimate : null,
+    };
+  });
+  const candidateIds = cursor
+    ? [...lists[0].ids]
+    : [...new Set(lists.flatMap((list) => [...list.ids]))];
+  const candidates = candidateIds.map((id) => ({
+    id,
+    within: lists
+      .filter((list) => list.ids.has(id))
+      .map((list) => list.feature),
   }));
-  const candidates = [...new Set(lists.flatMap((list) => [...list.ids]))].map(
-    (id) => ({
-      id,
-      within: cursor
-        ? input.features
-        : lists.filter((list) => list.ids.has(id)).map((list) => list.feature),
-    })
-  );
   if (!candidates.length) {
     return { items: [], pages, volume, volumeEstimated: false };
   }
@@ -418,6 +505,7 @@ export const historyPage = (
     items,
     page: {
       completed: (previous?.completed ?? 0) + (previous?.pending ?? 0),
+      estimatedHigh: previous?.estimatedHigh,
       next: list.next,
       pending: items.length,
       range,

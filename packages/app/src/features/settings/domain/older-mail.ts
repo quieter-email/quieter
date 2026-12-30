@@ -5,6 +5,7 @@ type Quote = RouterOutputs["search"]["previewOlderMail"];
 export type OlderMailPreview = Quote & {
   truncated: boolean;
   size: number;
+  total: number | null;
   count: number;
   low: number;
   high: number;
@@ -20,15 +21,21 @@ export const priceOlderMail = (
     features.includes(option.feature)
   );
   const estimates = { ...quote.estimates };
+  for (const { feature } of quote.choices) {
+    const combined = quote.choices.find(
+      (option) =>
+        option.feature === feature || features.includes(option.feature)
+    );
+    if (combined) {
+      estimates[feature] = combined.estimates[feature];
+    }
+  }
   for (const group of choice?.groups ?? []) {
     if (group.features.some((feature) => features.includes(feature))) {
       count += group.count;
     }
   }
   for (const feature of features) {
-    if (choice !== undefined) {
-      estimates[feature] = choice.estimates[feature];
-    }
     high += estimates[feature].high;
     low += estimates[feature].low;
   }
@@ -39,6 +46,7 @@ export const priceOlderMail = (
     high,
     low,
     size: choice?.size ?? 0,
+    total: choice?.total ?? null,
     truncated: choice?.truncated ?? false,
   };
 };
@@ -169,3 +177,9 @@ const dayFormatter = new Intl.DateTimeFormat("en-US", {
 });
 
 export const formatDay = (date: Date) => dayFormatter.format(date);
+export const formatHistoryDate = (date: Date) =>
+  date.toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });

@@ -314,7 +314,12 @@ const runSemanticPreparation = async (
     onDiagnostics?: (diagnostics: SemanticSearchDiagnostics) => void;
     operation:
       | { kind: "index"; leaseToken: string }
-      | { kind: "olderMail"; mailHistoryRunId: string; messageIds: string[] }
+      | {
+          kind: "olderMail";
+          leaseToken: string;
+          mailHistoryRunId: string;
+          messageIds: string[];
+        }
       | { kind: "search"; query: string };
     payer?: SearchPreparationPayer;
   },
@@ -541,6 +546,7 @@ const runSemanticPreparation = async (
         // Only explicitly reviewed history can use added credits for preparation.
         includedOnly:
           input.kind !== "memory" && input.operation.kind === "index",
+        mailHistoryLeaseToken: mailStarter ? undefined : olderMail?.leaseToken,
         mailHistoryRunId: mailStarter ? undefined : olderMail?.mailHistoryRunId,
         mailStarter,
         mailboxId: input.mailboxId,
@@ -898,6 +904,7 @@ export const indexOlderMailMessages = async (input: {
       mailboxId: input.mailboxId,
       operation: {
         kind: "olderMail",
+        leaseToken: input.leaseToken,
         mailHistoryRunId: input.mailHistoryRunId,
         messageIds: input.messageIds,
       },

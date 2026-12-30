@@ -163,6 +163,7 @@ const isAutoLabelCandidate = (labelIds: string[] | undefined) =>
   !labelIds.some((labelId) => AUTO_LABEL_EXCLUDED_LABELS.has(labelId));
 
 export const processAutoLabelMessage = async ({
+  mailHistoryLeaseToken,
   mailHistoryRunId,
   accessToken,
   assertWorkActive,
@@ -174,6 +175,7 @@ export const processAutoLabelMessage = async ({
   mailboxId,
   userId,
 }: {
+  mailHistoryLeaseToken?: string;
   mailHistoryRunId?: string;
   accessToken: string;
   assertWorkActive?: () => Promise<void>;
@@ -435,6 +437,7 @@ export const processAutoLabelMessage = async ({
           recordStage("classificationBillingContext");
           const billing = await createMailboxAiBillingContext({
             externalId: event.id,
+            mailHistoryLeaseToken,
             mailHistoryRunId,
             mailboxId,
             usageKind: "autoLabel",

@@ -38,6 +38,7 @@ import {
   floorToCents,
   formatDay,
   formatEmails,
+  formatHistoryDate,
   formatMoney,
   formatMoneyRange,
   getDateDaysAgo,
@@ -136,11 +137,13 @@ const FundingDetails = ({
   amount,
   quote,
   estimate,
+  approvedAdded,
 }: {
   data: OlderMail;
   amount: number | null;
   quote: ReturnType<typeof useOlderMailFunding>;
   estimate?: { high: number; low: number };
+  approvedAdded?: number;
 }) => {
   const funding = quote.data;
   if (amount === null || amount <= 0) {
@@ -232,16 +235,18 @@ const FundingDetails = ({
             >
               {range(added, included)}
             </DetailLine>
-            {estimate && estimate.high < amount && (
-              <p className="text-caption/5 text-muted-fg">
-                At your maximum, up to {formatMoney(ceilToCents(added))} can
-                come from added credits.
-              </p>
-            )}
+            {estimate &&
+              estimate.high < amount &&
+              approvedAdded === undefined && (
+                <p className="text-caption/5 text-muted-fg">
+                  At your maximum, up to {formatMoney(ceilToCents(added))} can
+                  come from added credits.
+                </p>
+              )}
           </>
         ) : (
           <p className="text-caption/5 text-muted-fg">
-            Covered by the included balance.
+            The included balance currently covers this amount.
           </p>
         ))}
       {auto && (
@@ -365,13 +370,25 @@ const ReviewForm = ({
 }) => {
   const estimate = preview.data;
   const empty = review.features.length === 0;
+  const [approvedAdded, setApprovedAdded] = useState(0);
+  const allowAddedId = useId();
   const quote = useOlderMailFunding(data.mailboxId, max);
+  const funding = quote.data;
+  const multi = estimate?.truncated === true;
+  const firstBatchOnly = multi && estimate.total === null;
+  const flexible =
+    multi && funding !== undefined && funding.flexibleAdded > funding.added;
+  const useAdded = flexible && approvedAdded === funding.flexibleAdded;
   let maxDescription = "Pauses at this amount, even if unfinished.";
-  if (estimate?.truncated === true) {
-    maxDescription =
-      "One maximum for all batches. Processing pauses at this amount.";
-  } else if (max === null) {
+  if (max === null) {
     maxDescription = "Enter the most you want to spend.";
+  } else if (estimate && max < estimate.low && reachDate === null) {
+    maxDescription = firstBatchOnly
+      ? "This will likely pause during the first batch."
+      : "This will likely pause before finishing.";
+  } else if (multi) {
+    maxDescription =
+      "One maximum covers all batches. Processing pauses at this amount.";
   } else if (!empty && estimate !== undefined && reachDate !== null) {
     const day = formatDay(reachDate);
     maxDescription =
@@ -402,9 +419,7 @@ const ReviewForm = ({
         {preview.error === null ? (
           <div className="flex min-h-6.5 items-center justify-between gap-4">
             <span className="text-body-sm text-fg">
-              {estimate?.truncated === true
-                ? "First batch estimate"
-                : "Estimated cost"}
+              {firstBatchOnly ? "First batch estimate" : "Estimated cost"}
             </span>
             <span
               className={cn("tabular-nums transition-opacity", {
@@ -446,12 +461,55 @@ const ReviewForm = ({
             />
           </div>
         )}
+        {!data.unlimited &&
+          estimate &&
+          !firstBatchOnly &&
+          max !== null &&
+          max < estimate.high && (
+            <Button
+              className="self-end"
+              disabled={pendingAction !== null}
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                onMaxChange(ceilToCents(estimate.high));
+              }}
+            >
+              Set max to {formatMoney(ceilToCents(estimate.high))}
+            </Button>
+          )}
         <FundingDetails
           data={data}
           quote={quote}
           amount={max}
-          estimate={estimate?.truncated === true ? undefined : estimate}
+          estimate={firstBatchOnly ? undefined : estimate}
+          approvedAdded={useAdded ? approvedAdded : undefined}
         />
+        {flexible && (
+          <div className="flex items-start gap-2 text-caption/5">
+            <Checkbox
+              id={allowAddedId}
+              checked={useAdded}
+              disabled={pendingAction !== null}
+              onCheckedChange={(checked) => {
+                setApprovedAdded(checked ? funding.flexibleAdded : 0);
+              }}
+            >
+              <CheckboxIndicator />
+            </Checkbox>
+            <label htmlFor={allowAddedId}>
+              If the included balance runs low, allow up to{" "}
+              {formatMoney(ceilToCents(funding.flexibleAdded / 100_000_000))}{" "}
+              from added credits within this maximum.
+            </label>
+          </div>
+        )}
+        {multi && !data.unlimited && (
+          <p className="text-caption/5 text-muted-fg">
+            If your billing period ends first, you’ll need to review the
+            remaining mail.
+          </p>
+        )}
       </div>
       <ActionFooter className="@max-sm:*:basis-full">
         <Button
@@ -468,6 +526,7 @@ const ReviewForm = ({
             empty ||
             estimate === undefined ||
             (estimate.count === 0 && !estimate.truncated) ||
+            preview.error !== null ||
             preview.isUpdating ||
             quote.data?.approved !== true ||
             max === null ||
@@ -476,7 +535,10 @@ const ReviewForm = ({
           }
           onClick={() => {
             if (max !== null && quote.data?.approved === true) {
-              onStart(max, quote.data);
+              onStart(
+                max,
+                useAdded ? { ...quote.data, added: approvedAdded } : quote.data
+              );
             }
           }}
           pending={pendingAction === "start"}
@@ -499,13 +561,13 @@ const ExtendForm = ({
   const remaining =
     Math.round((run.max - run.spent) * 100_000_000) / 100_000_000;
   const extend = remaining <= 0;
-  const toFinish =
-    !run.hasMore && run.processed > 0
-      ? ceilToCents((run.spent / run.processed) * (run.count - run.processed))
-      : 0;
-  const [draft, setDraft] = useState<number | null>(
-    Math.min(DEFAULT_MAX, toFinish || MONEY_STEP)
-  );
+  let toFinish = ceilToCents(Math.max(0, (run.estimatedHigh ?? 0) - run.spent));
+  if (!run.hasMore && run.processed > 0) {
+    toFinish = ceilToCents(
+      (run.spent / run.processed) * (run.count - run.processed)
+    );
+  }
+  const [draft, setDraft] = useState<number | null>(toFinish || DEFAULT_MAX);
   const amount = extend ? draft : remaining;
   const quote = useOlderMailFunding(data.mailboxId, amount);
   const action = extend ? "extend" : "resume";
@@ -516,7 +578,7 @@ const ExtendForm = ({
         <div className="flex items-center justify-between gap-4 @max-sm:flex-col @max-sm:items-stretch @max-sm:gap-2">
           <SettingsRowText className="flex-1" title="Add to your max">
             {toFinish > 0
-              ? `About ${formatMoney(toFinish)} more to finish, based on the cost so far.`
+              ? `About ${formatMoney(toFinish)} more to finish.`
               : "Choose how much more this can spend."}
           </SettingsRowText>
           <MoneyField
@@ -679,7 +741,7 @@ const getRunText = (
       } else if (typeof run.range === "object") {
         title =
           "since" in run.range
-            ? `Finished reviewing mail since ${new Date(run.range.since).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })}`
+            ? `Finished reviewing mail since ${formatHistoryDate(new Date(run.range.since))}`
             : `Finished reviewing up to ${formatEmails(run.range.newest)}`;
       } else if (run.truncated) {
         title = `Included ${formatEmails(run.count)}, newest first`;
@@ -706,7 +768,7 @@ const getIdleText = (data: OlderMail, now: Date) => {
       title: "Choose how far back to go",
     };
   }
-  const day = formatDay(since);
+  const day = formatHistoryDate(since);
   let count = 0;
   for (const emails of data.volume.slice(
     getVolumeIndex(data.volume, now, since)
@@ -719,10 +781,10 @@ const getIdleText = (data: OlderMail, now: Date) => {
   };
 };
 
-const getReviewText = ({
-  data,
-  error,
-}: Pick<OlderMailPreviewState, "data" | "error">) => {
+const getReviewText = (
+  { data, error }: Pick<OlderMailPreviewState, "data" | "error">,
+  unlimited: boolean
+) => {
   if (error !== null) {
     return "Could not count these emails.";
   }
@@ -733,12 +795,18 @@ const getReviewText = ({
     return "Choose another feature while search is being set up.";
   }
   if (data.truncated) {
-    return `Prices cover the newest ${formatEmails(data.size)}. Older batches cost extra and continue automatically within your maximum.`;
+    if (data.total !== null) {
+      return `About ${formatEmails(data.total)}, newest first. Already processed emails are skipped.`;
+    }
+    if (unlimited) {
+      return "All batches are covered by your plan.";
+    }
+    return `The total is unknown. Prices cover the newest ${formatEmails(data.size)}. Older batches continue within your maximum.`;
   }
   if (data.count === 0) {
     return "Nothing to add in this range";
   }
-  return `${formatEmails(data.count)}, newest first${data.estimatedVolume ? ". Daily amounts are estimated." : ""}`;
+  return `${formatEmails(data.count)}, newest first${data.estimatedVolume && data.volume.length > 0 ? ". Daily amounts are estimated." : ""}`;
 };
 
 const getReviewParts = ({
@@ -952,7 +1020,10 @@ const OlderMailPanel = ({
       review,
       volume,
     });
-    text = { description: getReviewText(preview), title: "How far back" };
+    text = {
+      description: getReviewText(preview, data.unlimited),
+      title: "How far back",
+    };
     if (!validOlderMailRange(review.range, now)) {
       text.description =
         typeof review.range === "object" && "since" in review.range

@@ -133,6 +133,7 @@ export const processOlderMailAutomation = async (input: HistoryAutomation) => {
           throw error;
         }
       },
+      mailHistoryLeaseToken: input.leaseToken,
       mailHistoryRunId: input.mailHistoryRunId,
       mailboxId: input.mailboxId,
       userId: input.userId,

@@ -282,6 +282,7 @@ const markManagedAutoLabelEventAppliedWithoutUsage = async (
 };
 
 export const processManagedAutoLabelMessage = async (input: {
+  leaseToken?: string;
   mailHistoryRunId?: string;
   assertWorkActive?: () => Promise<void>;
   autoLabelContext: ManagedAutoLabelContext;
@@ -465,6 +466,7 @@ export const processManagedAutoLabelMessage = async (input: {
           : await classifyMailMessage({
               billing: await createMailboxAiBillingContext({
                 externalId: event.id,
+                mailHistoryLeaseToken: input.leaseToken,
                 mailHistoryRunId: input.mailHistoryRunId,
                 mailboxId: input.mailboxId,
                 usageKind: "autoLabel",

@@ -184,10 +184,9 @@ export const writeGmailCapturedMessage = async (input: {
           deletedAt: null,
           providerRevision: snapshot.providerRevision,
           snapshot: sql`excluded.snapshot`,
-          source:
-            input.source === "search"
-              ? gmailCapturedMessage.source
-              : input.source,
+          source: sql`case when excluded.source='search'
+            or (${gmailCapturedMessage.source} in ('history','recovery') and excluded.source not in ('history','recovery'))
+            then ${gmailCapturedMessage.source} else excluded.source end`,
           updatedAt: now,
         },
         setWhere: sql`${gmailCapturedMessage.providerRevision}::numeric < excluded."providerRevision"::numeric
@@ -203,7 +202,7 @@ export const writeGmailCapturedMessage = async (input: {
                     is distinct from gmail_capture_html_digest(excluded.snapshot, excluded."bodyObject")
               end
               or (${gmailCapturedMessage.source} = 'search' and excluded.source <> 'search')
-              or (${gmailCapturedMessage.source} = 'bootstrap' and excluded.source in ('history','recovery'))
+              or (${gmailCapturedMessage.source} not in ('history','recovery') and excluded.source in ('history','recovery'))
             ))`,
         target: [
           gmailCapturedMessage.mailboxId,
@@ -401,10 +400,9 @@ const captureMessage = async (input: {
           and(
             eq(gmailCapturedMessage.mailboxId, input.mailboxId),
             eq(gmailCapturedMessage.messageId, input.messageId),
-            ne(gmailCapturedMessage.source, "search"),
             input.source === "history" || input.source === "recovery"
-              ? ne(gmailCapturedMessage.source, "bootstrap")
-              : undefined,
+              ? inArray(gmailCapturedMessage.source, ["history", "recovery"])
+              : ne(gmailCapturedMessage.source, "search"),
             sql`${gmailCapturedMessage.providerRevision}::numeric >= ${input.providerRevision}::numeric`
           )
         )

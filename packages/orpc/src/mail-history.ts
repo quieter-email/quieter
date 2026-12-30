@@ -328,8 +328,9 @@ export const olderMailStatus = async (input: Scope) => {
             run.userId === input.userId &&
             sameHistoryPayer(run, access),
           count: run.page ? run.page.completed + run.page.pending : run.count,
+          estimatedHigh: run.page?.estimatedHigh ?? null,
           features: run.features,
-          hasMore: Boolean(run.page?.next),
+          hasMore: Boolean(run.page?.next) || run.truncated,
           id: run.id,
           max: run.maxMicroCents / perDollar,
           needsReview: !sameHistoryPayer(run, access),
@@ -353,12 +354,13 @@ export const olderMailStatus = async (input: Scope) => {
 const estimateCosts = (
   items: Run["items"],
   labels: number,
-  unlimited: boolean
+  unlimited: boolean,
+  additional?: (feature: MailHistoryFeature) => number
 ) => {
   const range = (feature: MailHistoryFeature, low: number, high: number) => {
-    const count = items.filter((item) =>
-      item.features.includes(feature)
-    ).length;
+    const count =
+      items.filter((item) => item.features.includes(feature)).length +
+      (additional?.(feature) ?? 0);
     const price = (dollarsPerMillionEmails: number) =>
       unlimited || count === 0 || dollarsPerMillionEmails === 0
         ? 0
@@ -441,12 +443,27 @@ export const prepareOlderMail = async (
     provider,
   });
   const { items, volume, pages, volumeEstimated } = selection;
-  const choices = pages.map(({ feature, next, size }) => {
+  const choices = pages.map(({ feature, next, overlap, size, total }) => {
     const candidates = items.filter((item) => item.within.includes(feature));
     const estimates = estimateCosts(
       candidates,
       labels,
-      billing.account === null
+      billing.account === null,
+      (key) => {
+        if (!next || total === null) {
+          return 0;
+        }
+        const matching = pages.find((page) => page.feature === key);
+        if (!matching) {
+          return 0;
+        }
+        const unseen =
+          matching.total === null
+            ? total
+            : matching.total -
+              (overlap.find((entry) => entry.feature === key)?.count ?? 0);
+        return Math.min(total - size, unseen);
+      }
     );
     const groups = Object.values(
       Object.groupBy(candidates, (item) => item.features.join(","))
@@ -460,6 +477,7 @@ export const prepareOlderMail = async (
       feature,
       groups,
       size,
+      total,
       truncated: next !== null,
     };
   });
@@ -480,7 +498,14 @@ export const prepareOlderMail = async (
         before,
         previous?.id,
         items,
-        choices,
+        provider === "gmail"
+          ? choices.map(({ feature, groups, size, truncated }) => ({
+              feature,
+              groups,
+              size,
+              truncated,
+            }))
+          : choices,
         labels,
         importanceEnabled,
       ])
@@ -520,7 +545,13 @@ type Billing = Awaited<ReturnType<typeof historyAccess>>["billing"];
 const fundingFor = async (billing: Billing, amount: number) => {
   const { account, actorUserId } = billing;
   if (!account) {
-    return { added: 0, approved: true, auto: null, available: null };
+    return {
+      added: 0,
+      approved: true,
+      auto: null,
+      available: null,
+      flexibleAdded: 0,
+    };
   }
   const payer = account.billingOwnerUserId;
   const owner = payer !== undefined && payer === actorUserId;
@@ -554,10 +585,11 @@ const fundingFor = async (billing: Billing, amount: number) => {
       budget.settledTopUpBalanceMicroCents -
       amount <
       threshold * 1_000_000;
+  const added = approved
+    ? Math.max(0, amount - budget.includedRemainingMicroCents)
+    : 0;
   return {
-    added: approved
-      ? Math.max(0, amount - budget.includedRemainingMicroCents)
-      : 0,
+    added,
     approved,
     auto:
       approved && mayTopUp
@@ -567,6 +599,10 @@ const fundingFor = async (billing: Billing, amount: number) => {
           }
         : null,
     available: owner ? budget.authorizedCostMicroCents / perDollar : null,
+    flexibleAdded:
+      approved && (owner || amount <= budget.topUpRemainingMicroCents)
+        ? Math.min(amount, budget.topUpRemainingMicroCents)
+        : added,
   };
 };
 
@@ -603,7 +639,7 @@ const checkBudget = async (
   ) {
     throw stale();
   }
-  return quote.added;
+  return Math.min(quote.flexibleAdded, reviewed.added);
 };
 
 export const startOlderMail = async (
@@ -623,6 +659,13 @@ export const startOlderMail = async (
     .filter((option) => input.features.includes(option.feature))
     .map((option) => option.feature);
   const batch = historyPage(selection, input.range, selected);
+  const choice = preview.choices.find(
+    (option) => option.feature === selected[0]
+  );
+  const estimatedHigh =
+    choice !== undefined && choice.total !== null
+      ? selected.reduce((sum, key) => sum + choice.estimates[key].high, 0)
+      : undefined;
   if (
     !batch.count ||
     (!batch.items.length && !batch.page.next) ||
@@ -665,6 +708,7 @@ export const startOlderMail = async (
       id: crypto.randomUUID(),
       maxMicroCents,
       maxTopUpMicroCents,
+      page: { ...batch.page, estimatedHigh },
       startedAt: new Date(),
       state: "running",
       truncated: false,
@@ -758,6 +802,8 @@ export const changeOlderMail = async (
       .set({
         attempts: 0,
         items: state === "stopped" ? [] : undefined,
+        leaseExpiresAt: null,
+        leaseToken: null,
         maxMicroCents,
         maxTopUpMicroCents,
         page:
@@ -765,6 +811,10 @@ export const changeOlderMail = async (
             ? sql`jsonb_set(${mailHistoryRun.page}, '{next}', 'null'::jsonb)`
             : undefined,
         state,
+        truncated:
+          state === "stopped" && run.page
+            ? sql`(${mailHistoryRun.page}->>'next') is not null`
+            : undefined,
       })
       .where(
         and(

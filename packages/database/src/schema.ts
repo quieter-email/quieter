@@ -5338,7 +5338,7 @@ export type MailHistoryFeature = "search" | "importance" | "autoLabel";
 
 export type MailHistoryCursor =
   | { provider: "managed"; sentAt: string; id: string }
-  | { provider: "gmail"; token: string };
+  | { provider: "gmail"; beforeSeconds: number; seen: string[] };
 
 export const mailHistoryRun = pgTable(
   "mailHistoryRun",
@@ -5365,6 +5365,7 @@ export const mailHistoryRun = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     page: jsonb("page").$type<{
       range: OlderMailRange;
+      estimatedHigh?: number;
       next: MailHistoryCursor | null;
       scanned: number;
       completed: number;

@@ -6,7 +6,7 @@ import {
   mailbox,
   mailHistoryRun,
 } from "@quieter/database/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 
 import type { AiBillingContext } from "./ai-reservation.ts";
 import { assertBillingMoney } from "./budget.ts";
@@ -21,6 +21,9 @@ export const lockMailHistoryRun = async (
   context: TeamContext,
   runId: string
 ) => {
+  if (!context.mailHistoryLeaseToken) {
+    throw new ORPCError("CONFLICT");
+  }
   const [run] = await tx
     .select({
       billingUserId: mailHistoryRun.billingUserId,
@@ -36,6 +39,11 @@ export const lockMailHistoryRun = async (
       and(
         eq(mailHistoryRun.id, runId),
         eq(mailHistoryRun.state, "running"),
+        eq(mailHistoryRun.leaseToken, context.mailHistoryLeaseToken),
+        gt(
+          mailHistoryRun.leaseExpiresAt,
+          sql`timezone('UTC',clock_timestamp())`
+        ),
         sql`${mailHistoryRun.features} ? ${context.usageKind === "searchPreparation" ? "search" : context.usageKind}`,
         eq(mailHistoryRun.organizationId, context.organizationId),
         eq(mailbox.organizationId, context.organizationId),

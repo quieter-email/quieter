@@ -205,7 +205,7 @@ export const processOlderMail = async (mailboxId: string) => {
     const attempts =
       deferred === null || creditBusy ? previousAttempts + 1 : previousAttempts;
     const failed =
-      attempts >= (creditBusy ? 15 : 3) ||
+      attempts >= (creditBusy ? 20 : 3) ||
       (deferred === null && error instanceof ORPCError && error.status < 500);
     if (
       !limit &&
@@ -220,21 +220,22 @@ export const processOlderMail = async (mailboxId: string) => {
     } else if (failed) {
       state = "failed";
     }
-    const nextWakeAt =
-      state === "running"
-        ? (deferred ?? Date.now() + 5000 * 2 ** attempts)
-        : null;
+    let nextWakeAt = deferred ?? Date.now() + 5000 * 2 ** attempts;
+    if (creditBusy && attempts > 2) {
+      nextWakeAt = Date.now() + 60_000;
+    }
+    const wakeAt = state === "running" ? nextWakeAt : null;
     await db
       .update(mailHistoryRun)
       .set({
         attempts,
-        leaseExpiresAt: nextWakeAt === null ? null : new Date(nextWakeAt),
+        leaseExpiresAt: wakeAt === null ? null : new Date(wakeAt),
         leaseToken: null,
         processed,
         state,
       })
       .where(owned);
-    return { nextWakeAt };
+    return { nextWakeAt: wakeAt };
   } finally {
     await db.update(mailHistoryRun).set(release).where(lease);
   }
