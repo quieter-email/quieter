@@ -368,11 +368,8 @@ export const createMailboxActionHandlers = ({
           mailboxId,
           batch,
           command,
-          { batchGroup, returnUnconfirmed: true }
+          { batchGroup, returnUnconfirmed: true, undo }
         );
-        if (result.undo !== undefined) {
-          undo?.push({ ...result.undo, mailboxId });
-        }
         const batchOutcome = summarizeConversationCommand(
           batch.map(({ threadId }) => threadId),
           result
@@ -532,11 +529,8 @@ export const createMailboxActionHandlers = ({
         mailboxId,
         placementTargets,
         { kind: "set-placement", placement },
-        { returnUnconfirmed: true }
+        { returnUnconfirmed: true, undo }
       );
-      if (result.undo !== undefined) {
-        undo?.push({ ...result.undo, mailboxId });
-      }
       return result;
     } finally {
       setThreadActionsPending(threadIds, false);

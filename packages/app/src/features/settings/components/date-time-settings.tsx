@@ -15,6 +15,7 @@ import {
 import {
   SettingsErrorState,
   SettingsRow,
+  SettingsRowError,
   SettingsRows,
   SettingsSection,
 } from "./settings-layout";
@@ -33,9 +34,88 @@ const WEEK_START_OPTIONS = [
   { label: "Sunday", value: 0 },
 ] as const;
 
+export const TimeFormatSetting = () => {
+  const { data, isError, refetch } = useAccountPreferences();
+  const mutation = useUpdateAccountPreferences("date-time-settings");
+  if (isError && data === undefined) {
+    return <SettingsRowError title="Time format" onRetry={refetch} />;
+  }
+  return (
+    <SettingsRow
+      anchor="time-format"
+      title="Time format"
+      action={
+        <Select
+          items={TIME_FORMAT_OPTIONS}
+          value={data?.timeFormat ?? null}
+          disabled={data === undefined}
+          onValueChange={(value) => {
+            const option = TIME_FORMAT_OPTIONS.find(
+              (item) => item.value === value
+            );
+            if (option) {
+              mutation.mutate({ timeFormat: option.value });
+            }
+          }}
+        >
+          <SelectTrigger aria-label="Time format" className="w-44" size="sm">
+            <SelectValue placeholder="Time format" />
+          </SelectTrigger>
+          <SelectContent align="end">
+            {TIME_FORMAT_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      }
+    />
+  );
+};
+
+export const StartOfWeekSetting = () => {
+  const { data, isError, refetch } = useAccountPreferences();
+  const mutation = useUpdateAccountPreferences("date-time-settings");
+  if (isError && data === undefined) {
+    return <SettingsRowError title="Start of week" onRetry={refetch} />;
+  }
+  return (
+    <SettingsRow
+      anchor="start-of-week"
+      title="Start of week"
+      action={
+        <Select
+          items={WEEK_START_OPTIONS}
+          value={data?.weekStartsOn ?? null}
+          disabled={data === undefined}
+          onValueChange={(value) => {
+            const option = WEEK_START_OPTIONS.find(
+              (item) => item.value === value
+            );
+            if (option) {
+              mutation.mutate({ weekStartsOn: option.value });
+            }
+          }}
+        >
+          <SelectTrigger aria-label="Start of week" className="w-44" size="sm">
+            <SelectValue placeholder="Start of week" />
+          </SelectTrigger>
+          <SelectContent align="end">
+            {WEEK_START_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      }
+    />
+  );
+};
+
 export const DateTimeSettings = () => {
   const { data, isError, error, refetch } = useAccountPreferences();
-  const mutation = useUpdateAccountPreferences("date-time-settings");
 
   return (
     <SettingsSection title="Date and time">
@@ -48,74 +128,8 @@ export const DateTimeSettings = () => {
         />
       ) : (
         <SettingsRows>
-          <SettingsRow
-            anchor="time-format"
-            title="Time format"
-            action={
-              <Select
-                items={TIME_FORMAT_OPTIONS}
-                value={data?.timeFormat ?? null}
-                disabled={data === undefined}
-                onValueChange={(value) => {
-                  const option = TIME_FORMAT_OPTIONS.find(
-                    (item) => item.value === value
-                  );
-                  if (option) {
-                    mutation.mutate({ timeFormat: option.value });
-                  }
-                }}
-              >
-                <SelectTrigger
-                  aria-label="Time format"
-                  className="w-44"
-                  size="sm"
-                >
-                  <SelectValue placeholder="Time format" />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  {TIME_FORMAT_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            }
-          />
-          <SettingsRow
-            anchor="start-of-week"
-            title="Start of week"
-            action={
-              <Select
-                items={WEEK_START_OPTIONS}
-                value={data?.weekStartsOn ?? null}
-                disabled={data === undefined}
-                onValueChange={(value) => {
-                  const option = WEEK_START_OPTIONS.find(
-                    (item) => item.value === value
-                  );
-                  if (option) {
-                    mutation.mutate({ weekStartsOn: option.value });
-                  }
-                }}
-              >
-                <SelectTrigger
-                  aria-label="Start of week"
-                  className="w-44"
-                  size="sm"
-                >
-                  <SelectValue placeholder="Start of week" />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  {WEEK_START_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            }
-          />
+          <TimeFormatSetting />
+          <StartOfWeekSetting />
         </SettingsRows>
       )}
     </SettingsSection>

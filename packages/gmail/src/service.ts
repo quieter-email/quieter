@@ -1274,6 +1274,32 @@ export const listGmailMessageIds = async (
   };
 };
 
+export const listGmailThreadIds = async (
+  accessToken: string,
+  options: {
+    limit: number;
+    mailbox?: MailboxCategory;
+    query?: string;
+    signal?: AbortSignal;
+  }
+): Promise<{ ids: string[]; more: boolean }> => {
+  const { limit, ...listOptions } = options;
+  const ids = new Set<string>();
+  let pageToken: string | undefined;
+  do {
+    const page = await listThreads(accessToken, {
+      ...listOptions,
+      maxResults: Math.min(500, limit - ids.size),
+      pageToken,
+    });
+    for (const thread of page.threads) {
+      ids.add(thread.id);
+    }
+    pageToken = page.nextPageToken;
+  } while (pageToken && ids.size < limit);
+  return { ids: [...ids], more: Boolean(pageToken) };
+};
+
 export const getGmailMessageCount = async (
   accessToken: string,
   options?: {
@@ -1288,18 +1314,11 @@ export const getGmailMessageCount = async (
     const { accurateUpTo, countBy = "messages", ...listOptions } = options;
     const countLimit = Math.max(0, Math.floor(accurateUpTo));
     if (countBy === "threads") {
-      let pageToken: string | undefined;
-      let total = 0;
-      do {
-        const page = await listThreads(accessToken, {
-          ...listOptions,
-          maxResults: Math.min(500, countLimit + 1 - total),
-          pageToken,
-        });
-        total += page.threads.length;
-        pageToken = page.nextPageToken;
-      } while (pageToken && total <= countLimit);
-      return total;
+      const { ids } = await listGmailThreadIds(accessToken, {
+        ...listOptions,
+        limit: countLimit + 1,
+      });
+      return ids.length;
     }
 
     const countAccurateMessages = async (

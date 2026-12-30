@@ -63,15 +63,12 @@ export const BILLING_PRODUCTS = {
   managed: {
     creditAmountCents: 1000,
     currency: "usd",
-    description:
-      "Managed mail for your team with a shared monthly usage balance.",
+    description: "Team mail on your own domain",
     features: [
-      "Up to 25 Gmail accounts per team, with live updates",
-      "$10 monthly usage balance",
-      "Managed sending and receiving",
-      "Custom team domains",
-      "Team API keys",
-      "Managed mail from $0.20 per 1,000 messages",
+      "$10 of usage each month",
+      "25 Gmail accounts per team",
+      "Send and receive on your domains",
+      "API keys",
     ],
     highlight: false,
     monthlyPriceCents: 1500,
@@ -81,13 +78,12 @@ export const BILLING_PRODUCTS = {
   pro: {
     creditAmountCents: 2000,
     currency: "usd",
-    description:
-      "Managed mail and AI for every team member with a larger shared balance.",
+    description: "Everything in Managed, plus AI",
     features: [
-      "$20 monthly usage balance",
-      "Everything in Managed",
-      "Up to 100 Gmail accounts per team, with live updates",
-      "AI features",
+      "$20 of usage each month",
+      "100 Gmail accounts per team",
+      "AI chat",
+      "AI assistance for Gmail",
     ],
     highlight: true,
     monthlyPriceCents: 2500,

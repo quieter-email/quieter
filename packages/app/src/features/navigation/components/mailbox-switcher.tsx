@@ -15,6 +15,8 @@ import {
   appMotionDuration,
 } from "@quieter/app/features/motion/app-motion";
 import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
+import { TeamEnvironmentRow } from "@quieter/app/features/settings/components/organization-settings/team-environment";
+import type { TeamEnvironment } from "@quieter/app/features/settings/components/organization-settings/team-environment";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import {
@@ -72,6 +74,7 @@ type MailboxSwitcherMailbox = {
 };
 
 type MailboxSwitcherGroup = {
+  lockedEnvironment?: TeamEnvironment;
   id: string;
   kind: "division" | "organization" | "unassigned";
   mailboxes: MailboxSwitcherMailbox[];
@@ -221,6 +224,17 @@ const MailboxMenuItem = ({
   </div>
 );
 
+const EmptyMailboxGroup = ({ group }: { group: MailboxSwitcherGroup }) =>
+  group.lockedEnvironment ? (
+    <TeamEnvironmentRow
+      organizationId={group.id}
+      status={group.lockedEnvironment}
+      menu
+    />
+  ) : (
+    <p className="py-1 ps-8.5 text-caption text-muted-fg">No Mailbox</p>
+  );
+
 const MailboxTeam = ({
   children,
   collapsed,
@@ -350,7 +364,9 @@ export const MailboxSwitcherDropdown = ({
     const mailboxes = group.mailboxes.filter(
       (mailbox) => mailbox.provider !== "api"
     );
-    return mailboxes.length ? [{ ...group, mailboxes }] : [];
+    return mailboxes.length || group.lockedEnvironment
+      ? [{ ...group, mailboxes }]
+      : [];
   });
   const mailboxes = mailGroups.flatMap((group) => group.mailboxes);
   const [searchQuery, setSearchQuery] = useState("");
@@ -875,9 +891,7 @@ export const MailboxSwitcherDropdown = ({
                             );
                           })
                         ) : (
-                          <p className="py-1 ps-8.5 text-caption text-muted-fg">
-                            No Mailbox
-                          </p>
+                          <EmptyMailboxGroup group={group} />
                         )}
                       </MailboxTeam>
                     );

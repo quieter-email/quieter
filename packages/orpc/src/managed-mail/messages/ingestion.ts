@@ -35,6 +35,7 @@ import {
 import { activeInbox } from "../../agent-inboxes/access";
 import { enqueueAgentWebhook } from "../../agent-inboxes/enqueue";
 import { captureManagedMessageMemory } from "../../ai-memory-capture";
+import { isTeamActive } from "../../gmail-live/team";
 import { enqueueMailAgentMessage } from "../../mail-agent/inbox";
 import { reportMailFailure } from "../../mail-failure";
 import {
@@ -113,9 +114,7 @@ const processManagedVerificationCode = async (input: {
           await loadManagedAutomationMessage(
             identity.mailboxId,
             identity.messageId,
-            {
-              includeNonInbox: true,
-            }
+            "verification_code"
           ),
         mailboxId: identity.mailboxId,
         messageId: identity.messageId,
@@ -343,6 +342,14 @@ const ingestManagedMessageForMailbox = async (input: {
   s3Key?: string;
   targetMailboxId: string;
 }) => {
+  const [target] = await db
+    .select({ organizationId: mailbox.organizationId })
+    .from(mailbox)
+    .where(eq(mailbox.id, input.targetMailboxId));
+  if (target === undefined) {
+    return null;
+  }
+  const teamActive = await isTeamActive(target.organizationId);
   const id = randomUUID();
   const sentAt = input.parsed.date ?? input.receivedAt;
   const canonicalRef = input.parsed.messageHeaderId ?? id;
@@ -464,38 +471,40 @@ const ingestManagedMessageForMailbox = async (input: {
     }
 
     if (message !== undefined) {
-      if (input.agentInboxId !== undefined) {
-        await enqueueAgentWebhook(tx, {
+      if (teamActive) {
+        if (input.agentInboxId !== undefined) {
+          await enqueueAgentWebhook(tx, {
+            mailboxId: message.mailboxId,
+            messageId: message.id,
+          });
+        }
+        await enqueueMcpNewMail(tx, {
           mailboxId: message.mailboxId,
           messageId: message.id,
+          receivedAt: input.receivedAt,
+          threadId: message.threadId,
+        });
+        await inheritManagedThreadLabels({
+          createdAt: input.receivedAt,
+          database: tx,
+          mailboxId: message.mailboxId,
+          messageId: message.id,
+          threadId: message.threadId,
+        });
+        await ensureMailImportanceWork(tx, {
+          mailboxId: message.mailboxId,
+          message: {
+            ...input.parsed,
+            attachments: undefined,
+            date: input.parsed.date?.toISOString(),
+            id: message.id,
+            threadId: message.threadId,
+          },
+          messageId: message.id,
+          receivedAt: sentAt,
+          threadId: message.threadId,
         });
       }
-      await enqueueMcpNewMail(tx, {
-        mailboxId: message.mailboxId,
-        messageId: message.id,
-        receivedAt: input.receivedAt,
-        threadId: message.threadId,
-      });
-      await inheritManagedThreadLabels({
-        createdAt: input.receivedAt,
-        database: tx,
-        mailboxId: message.mailboxId,
-        messageId: message.id,
-        threadId: message.threadId,
-      });
-      await ensureMailImportanceWork(tx, {
-        mailboxId: message.mailboxId,
-        message: {
-          ...input.parsed,
-          attachments: undefined,
-          date: input.parsed.date?.toISOString(),
-          id: message.id,
-          threadId: message.threadId,
-        },
-        messageId: message.id,
-        receivedAt: sentAt,
-        threadId: message.threadId,
-      });
       const committed = await appendManagedMailboxContentChange(tx, {
         changes: [
           {
@@ -547,19 +556,25 @@ const ingestManagedMessageForMailbox = async (input: {
     return null;
   });
 
-  await publishMailboxChange(result?.committed);
-  const inserted = result?.message;
-  if (inserted !== undefined) {
-    await finishIngestion({
-      agentInboxId: input.agentInboxId,
-      mailboxId: inserted.mailboxId,
-      messageId: inserted.id,
-      providerMessageId: input.providerMessageId,
-      receivedAt: input.receivedAt,
-      threadId: inserted.threadId,
-    });
+  if (!teamActive && result !== null) {
+    return input.targetMailboxId;
+  }
+  if (result?.message !== undefined) {
+    const inserted = result.message;
+    await Promise.all([
+      publishMailboxChange(result.committed, "immediate"),
+      finishIngestion({
+        agentInboxId: input.agentInboxId,
+        mailboxId: inserted.mailboxId,
+        messageId: inserted.id,
+        providerMessageId: input.providerMessageId,
+        receivedAt: input.receivedAt,
+        threadId: inserted.threadId,
+      }),
+    ]);
     return inserted.mailboxId;
   }
+  await publishMailboxChange(result?.committed);
 
   const [existing] = await db
     .select({
@@ -575,7 +590,7 @@ const ingestManagedMessageForMailbox = async (input: {
       )
     )
     .limit(1);
-  if (existing !== undefined) {
+  if (existing !== undefined && teamActive) {
     await finishIngestion({
       agentInboxId: input.agentInboxId,
       mailboxId: input.targetMailboxId,
@@ -584,9 +599,8 @@ const ingestManagedMessageForMailbox = async (input: {
       receivedAt: existing.createdAt,
       threadId: existing.threadId,
     });
-    return input.targetMailboxId;
   }
-  return null;
+  return existing === undefined ? null : input.targetMailboxId;
 };
 
 const isValidInboundRecipient = (recipient: string) => {

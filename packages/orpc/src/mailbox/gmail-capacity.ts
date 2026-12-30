@@ -6,6 +6,8 @@ import type { DatabaseTransaction } from "@quieter/database/client";
 import { mailbox, member, organization } from "@quieter/database/schema";
 import { and, count, eq, sql } from "drizzle-orm";
 
+import { assertTeamActive } from "../gmail-live/team";
+
 export const getGmailMailboxCapacity = async (organizationId: string) => {
   const entitlement = await getOrganizationBillingEntitlement({
     feature: "organizationMail",
@@ -89,6 +91,7 @@ export const withGmailMailboxCapacity = async <Result>(
         message: "You no longer have access to this team.",
       });
     }
+    await assertTeamActive(input.organizationId, database);
     const [existing] =
       input.mailboxId === null
         ? []
@@ -110,6 +113,9 @@ export const withGmailMailboxCapacity = async <Result>(
       throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
     }
     if (existing?.organizationId !== input.organizationId) {
+      if (existing !== undefined) {
+        await assertTeamActive(existing.organizationId, database);
+      }
       if (limit === null) {
         throw new ORPCError("CONFLICT", {
           message:

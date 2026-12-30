@@ -23,6 +23,7 @@ import type {
   MessageListItem,
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
+import { getUnreadInboxQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { DEMO_MANAGED_MAILBOX_ID } from "@quieter/app/lib/sandbox-mailbox";
@@ -305,6 +306,9 @@ const invalidateManagedDemoMail = async (queryClient: QueryClient) => {
     }),
     queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
     queryClient.invalidateQueries({
+      queryKey: getUnreadInboxQueryKey(DEMO_MANAGED_MAILBOX_ID),
+    }),
+    queryClient.invalidateQueries({
       queryKey: ["managed-label-counts", DEMO_MANAGED_MAILBOX_ID],
     }),
     queryClient.invalidateQueries({
@@ -320,11 +324,16 @@ const getSortedMessages = () =>
       Number(new Date(left.internalDate ?? right.date ?? 0))
   );
 
-const getUnreadInboxCount = () =>
-  readManagedDemoState().messages.filter(
-    (message) =>
-      isMessageUnread(message) && isMessageInMailbox(message, "inbox")
-  ).length;
+export const getManagedDemoUnreadInboxThreadIds = () => [
+  ...new Set(
+    readManagedDemoState()
+      .messages.filter(
+        (message) =>
+          isMessageUnread(message) && isMessageInMailbox(message, "inbox")
+      )
+      .map((message) => message.threadId)
+  ),
+];
 
 export const getManagedDemoMailboxes = () => ({
   defaultMailboxId: DEMO_MANAGED_MAILBOX_ID,
@@ -351,7 +360,6 @@ export const getManagedDemoMailboxes = () => ({
           organizationId: "demo-managed-team",
           ownerUserId: null,
           provider: "managed" as const,
-          unreadNonSpamCount: getUnreadInboxCount(),
         },
       ],
       name: "Demo",

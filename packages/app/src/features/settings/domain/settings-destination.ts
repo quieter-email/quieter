@@ -8,9 +8,10 @@ type Mailbox =
 
 export type MailboxSettingsSection = "email-apps" | "intelligence";
 
-export type SettingsSectionId =
-  | MailboxSettingsSection
+/** Settings that search shows as working controls instead of links. */
+export type SettingsControlId =
   | "allow-external-images"
+  | "automatic-learning"
   | "character-shortcuts"
   | "cookie-and-analytics-preferences"
   | "default-mailbox"
@@ -18,17 +19,21 @@ export type SettingsSectionId =
   | "include-sent-in-inbox"
   | "keyboard-shortcuts"
   | "label-style"
-  | "live-updates"
   | "mail-layout"
   | "mobile-done-action"
+  | "safety-retention"
   | "show-shortcut-hints"
   | "start-of-week"
   | "theme"
   | "time-format"
   | "undo-send"
-  | "usage"
   | "workspace"
   | "workspace-shortcut";
+
+export type SettingsSectionId =
+  | MailboxSettingsSection
+  | SettingsControlId
+  | "usage";
 
 export type SettingsDestination = {
   tab: SettingsTab;

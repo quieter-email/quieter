@@ -80,6 +80,34 @@ export const SettingsRow = ({
   );
 };
 
+/** Stands in for one setting whose saved value failed to load. */
+export const SettingsRowError = ({
+  onRetry,
+  title,
+}: {
+  onRetry: () => Promise<unknown>;
+  title: string;
+}) => (
+  <SettingsRow
+    title={title}
+    action={
+      <Button
+        onClick={() => {
+          void onRetry();
+        }}
+        size="sm"
+        variant="outline"
+      >
+        Try again
+      </Button>
+    }
+  >
+    <span role="alert" className="text-destructive">
+      Could not load this setting.
+    </span>
+  </SettingsRow>
+);
+
 export const SettingsLoadingState = ({
   className,
   label = "Loading settings",

@@ -105,7 +105,10 @@ export const SettingsScreen = ({
   const { Panel } = settingsTabPanels[tab];
   const title = SETTINGS_TITLES[tab];
   const panelHasHeader =
-    tab === "organization" || tab === "mailboxes" || tab === "connectors";
+    tab === "organization" ||
+    tab === "mailboxes" ||
+    tab === "connectors" ||
+    tab === "billing";
   const isAddingMailbox =
     tab === "mailboxes" && routeSearch.mailboxView === "add";
   const contentKey = isAddingMailbox
@@ -166,6 +169,7 @@ export const SettingsScreen = ({
                   onRequestClose={close}
                   internalNavigation={renderInternalNavigation?.(close)}
                   searchInput={input}
+                  searching={searching}
                   searchResults={close ? results : null}
                 />
               </SidebarMode>

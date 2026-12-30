@@ -45,6 +45,7 @@ import {
 } from "../ai-memory";
 import type { AiAgentMemoryCandidates } from "../ai-memory";
 import { getMailboxMemoryActor } from "../ai-memory-capture";
+import { isTeamActive } from "../gmail-live/team";
 import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
 import {
   AUTO_LABEL_BUDGET_RETRY_MS,
@@ -114,7 +115,7 @@ const toAutomationMessage = (
 export const loadManagedAutomationMessage = async (
   mailboxId: string,
   messageId: string,
-  options: { includeNonInbox?: boolean } = {}
+  purpose: "auto_label" | "verification_code" = "auto_label"
 ) => {
   const [message] = await db
     .select()
@@ -129,11 +130,14 @@ export const loadManagedAutomationMessage = async (
   if (
     message === undefined ||
     message.direction !== "inbound" ||
-    (options.includeNonInbox !== true && message.mailboxState !== "active")
+    (purpose === "auto_label" && message.mailboxState !== "active")
   ) {
     return null;
   }
 
+  if (purpose === "verification_code") {
+    return toAutomationMessage(message, []);
+  }
   const attachments = await db
     .select({
       fileName: managedMailAttachment.fileName,
@@ -202,7 +206,11 @@ const getAutomationOwner = async (mailboxId: string) => {
     .where(eq(mailbox.id, mailboxId))
     .limit(1);
 
-  if (record === undefined || !record.billingOwnerUserId) {
+  if (
+    record === undefined ||
+    !record.billingOwnerUserId ||
+    !(await isTeamActive(record.organizationId))
+  ) {
     return null;
   }
   return {

@@ -21,6 +21,7 @@ import type {
   HostedEnvironment,
 } from "./authority";
 import { productionAuthority } from "./remote";
+import { isTeamActive } from "./team";
 
 export type GmailLiveStatus =
   | {
@@ -53,6 +54,7 @@ const authorityFor = (here: HostedEnvironment): Authority => {
 const accountFor = async (mailboxId: string, userId?: string) => {
   const [account] = await db
     .select({
+      organizationId: mailbox.organizationId,
       ownerUserId: mailbox.ownerUserId,
       provider: mailbox.provider,
       subject: gmailCredential.googleSubject,
@@ -103,6 +105,19 @@ export const withGmailLive = async <T>(
     return { kind: "ran", value: await run() };
   }
   const account = await accountFor(mailboxId);
+  if (
+    account?.organizationId &&
+    (here === "staging" || account.provider !== "gmail")
+  ) {
+    try {
+      if (!(await isTeamActive(account.organizationId))) {
+        return { kind: "elsewhere" };
+      }
+    } catch (error) {
+      reportError(error, { operation: "team-environment:enter" });
+      return { kind: "waiting", retryAt: Date.now() + AUTHORITY_RETRY_MS };
+    }
+  }
   if (account === null || account.provider !== "gmail") {
     return { kind: "ran", value: await run() };
   }

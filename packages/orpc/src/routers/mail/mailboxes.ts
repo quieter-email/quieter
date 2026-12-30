@@ -8,7 +8,10 @@ import { z } from "zod";
 
 import { getRequestHeaders } from "../../context";
 import type { OrpcContext } from "../../context";
-import { readGmailLive, moveGmailLive } from "../../gmail-live";
+import {
+  readTeamEnvironment,
+  moveTeamEnvironment,
+} from "../../gmail-live/team";
 import {
   createMailUpdateConnection,
   listMailUpdateRecipients,
@@ -41,6 +44,7 @@ import {
   disconnectGmailMailbox,
   listAccessibleGmailUnreadCounts,
   listAccessibleMailboxState,
+  listAccessibleUnreadInboxThreads,
   moveGmailMailbox,
   startGmailOAuth,
   updateGmailMailboxDisplayName,
@@ -164,12 +168,6 @@ export const mailboxProcedures = {
       async ({ context, input }) =>
         await getManagedMailboxDetails({ ...input, userId: context.userId })
     ),
-  gmailLive: browserSessionProcedure
-    .input(z.strictObject({ mailboxId: mailboxIdSchema }))
-    .handler(async ({ context, input }) => {
-      context.resHeaders?.set("Cache-Control", "private, no-store");
-      return await readGmailLive({ ...input, userId: context.userId });
-    }),
   listDomainCatchAllTargets: protectedProcedure
     .route({ method: "GET" })
     .input(
@@ -236,6 +234,9 @@ export const mailboxProcedures = {
           }))
           .filter(({ mailboxes }) => mailboxes.length > 0);
       }
+      const nextExpiry = groups.some((group) => group.environment)
+        ? Math.min(mailboxState.nextExpiry ?? Infinity, Date.now() + 15_000)
+        : mailboxState.nextExpiry;
       const orderedGroups = applyMailboxSwitcherOrder(
         groups,
         mailboxPreferences.mailboxSwitcherOrder
@@ -252,13 +253,10 @@ export const mailboxProcedures = {
           mailboxPreferences.defaultMailboxId
         ),
         groups: orderedGroups,
-        ...(mcpAccess || mailboxState.nextExpiry === undefined
+        ...(mcpAccess || nextExpiry === undefined
           ? {}
           : {
-              refreshAfterMs: Math.max(
-                1000,
-                mailboxState.nextExpiry - Date.now()
-              ),
+              refreshAfterMs: Math.max(1000, nextExpiry - Date.now()),
             }),
       };
     }),
@@ -269,6 +267,16 @@ export const mailboxProcedures = {
       async ({ context, input }) =>
         await listManagedMailboxAdministration({
           ...input,
+          userId: context.userId,
+        })
+    ),
+  listUnreadInboxThreads: protectedProcedure
+    .input(z.object({ mailboxIds: z.array(mailboxIdSchema).min(1).max(100) }))
+    .handler(
+      async ({ context, input }) =>
+        await listAccessibleUnreadInboxThreads({
+          ...input,
+          signal: context.signal,
           userId: context.userId,
         })
     ),
@@ -298,18 +306,6 @@ export const mailboxProcedures = {
         userId: context.userId,
       });
     }),
-  moveGmailLive: browserSessionProcedure
-    .input(
-      z.strictObject({
-        mailboxId: mailboxIdSchema,
-        to: z.enum(["production", "staging"]),
-      })
-    )
-    .handler(async ({ context, input }) => {
-      context.resHeaders?.set("Cache-Control", "private, no-store");
-      assertMailboxOrigin(context);
-      return await moveGmailLive({ ...input, userId: context.userId });
-    }),
   moveGmailMailbox: protectedProcedure
     .input(
       z.object({
@@ -321,6 +317,18 @@ export const mailboxProcedures = {
       async ({ context, input }) =>
         await moveGmailMailbox({ ...input, userId: context.userId })
     ),
+  moveTeamEnvironment: browserSessionProcedure
+    .input(
+      z.strictObject({
+        organizationId: z.string().trim().min(1),
+        to: z.enum(["production", "staging"]),
+      })
+    )
+    .handler(async ({ context, input }) => {
+      context.resHeaders?.set("Cache-Control", "private, no-store");
+      assertMailboxOrigin(context);
+      return await moveTeamEnvironment({ ...input, userId: context.userId });
+    }),
   setDefaultMailbox: protectedProcedure
     .input(z.object({ mailboxId: mailboxIdSchema.nullable() }))
     .handler(async ({ context, input }) => {
@@ -443,6 +451,12 @@ export const mailboxProcedures = {
       async ({ context, input }) =>
         await startGmailOAuth({ ...input, userId: context.userId })
     ),
+  teamEnvironment: browserSessionProcedure
+    .input(z.strictObject({ organizationId: z.string().trim().min(1) }))
+    .handler(async ({ context, input }) => {
+      context.resHeaders?.set("Cache-Control", "private, no-store");
+      return await readTeamEnvironment({ ...input, userId: context.userId });
+    }),
   updateGmailMailboxDisplayName: protectedProcedure
     .input(
       z.object({

@@ -11,7 +11,7 @@ import {
   SwitcherTeamSection,
 } from "@quieter/app/features/navigation/components/mailbox-switcher-sortable";
 import type { SwitcherDragData } from "@quieter/app/features/navigation/components/mailbox-switcher-sortable";
-import { BillingProductCard } from "@quieter/app/features/settings/components/billing-product-card";
+import { BillingPlans } from "@quieter/app/features/settings/components/billing-product-card";
 import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
 import { moveItem, ReorderProvider } from "@quieter/app/lib/reorder";
 import type { BillingProductId } from "@quieter/billing/plans";
@@ -19,7 +19,6 @@ import { Icon } from "@quieter/ui/icon";
 import { PopupMenuButton, PopupMenuSurface } from "@quieter/ui/popup-menu";
 import { ReorderHandle } from "@quieter/ui/reorder-handle";
 import { SettingsCard, SettingsRowLayout } from "@quieter/ui/settings-layout";
-import { Surface } from "@quieter/ui/surface";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
 import { useState } from "react";
@@ -282,21 +281,7 @@ export const BillingTile = () => {
             managedUsageCostCents: 895,
           }}
         />
-        <Surface padding="none">
-          {(["managed", "pro"] as const).map((productId) => (
-            <BillingProductCard
-              compact
-              currentProduct={plan}
-              isAnyCheckoutPending={false}
-              isStartingCheckout={false}
-              key={productId}
-              onCheckout={() => {
-                setPlan(productId);
-              }}
-              productId={productId}
-            />
-          ))}
-        </Surface>
+        <BillingPlans currentProduct={plan} onChoose={setPlan} />
         <SettingsCard>
           <SettingsRowLayout
             action={

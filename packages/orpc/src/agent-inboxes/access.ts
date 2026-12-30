@@ -15,6 +15,7 @@ import {
 import { and, eq, gt, gte, count, isNull, or, sql } from "drizzle-orm";
 
 import type { OrpcContext } from "../context";
+import { assertTeamActive } from "../gmail-live/team";
 
 export type AgentOwner = Pick<OrpcContext, "scheduleBackgroundTask"> & {
   organizationId: string;
@@ -63,6 +64,7 @@ export const lockAgentManager = async (
       message: "Only team owners and admins can manage agent keys.",
     });
   }
+  await assertTeamActive(owner.organizationId, tx);
   return {
     isOwner: manager.role.split(",").includes("owner"),
     memberId: manager.id,
@@ -124,6 +126,7 @@ export const authenticateAgentCredential = async (
   if (actor === undefined || actor.secretVersion === null) {
     throw new ORPCError("UNAUTHORIZED");
   }
+  await assertTeamActive(actor.organizationId);
   if (!(await agentInboxLimit(actor.organizationId))) {
     throw new ORPCError("FORBIDDEN", {
       message: "Agent inboxes require Managed or Pro.",

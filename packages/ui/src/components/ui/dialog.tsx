@@ -128,7 +128,7 @@ export const DialogCloseButton = ({
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Close> & {
   // Close buttons support the core button looks; card, option, and the other
   // special-purpose treatments do not belong in dialog footers.
-  variant?: Exclude<ButtonProps["variant"], "card" | "option" | "result">;
+  variant?: Exclude<ButtonProps["variant"], "card" | "option">;
 }) => (
   <DialogPrimitive.Close
     className={cn(

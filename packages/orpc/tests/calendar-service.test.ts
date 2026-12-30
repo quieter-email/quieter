@@ -112,6 +112,7 @@ describe("calendar account isolation and mutations", () => {
               mocks.accountEmail,
               "owned-subject",
               reference.connectionId,
+              null,
               CALENDAR_SCOPES.join(" "),
               "connected",
             ],

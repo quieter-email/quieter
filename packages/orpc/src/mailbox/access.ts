@@ -10,7 +10,19 @@ import {
   organizationDivision,
   organizationDivisionMember,
 } from "@quieter/database/schema";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { reportError } from "@quieter/observability";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
+
+import { assertTeamActive, isTeamActive } from "../gmail-live/team";
 
 export const MAILBOX_PROVIDER_GMAIL = "gmail" as const;
 export const MAILBOX_PROVIDER_MANAGED = "managed" as const;
@@ -96,6 +108,7 @@ export const assertOwnedGmailMailbox = async (input: {
   if (gmailMailbox === undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
   }
+  await assertTeamActive(gmailMailbox.organizationId);
   return gmailMailbox;
 };
 
@@ -198,9 +211,101 @@ export const getAuthorizedManagedMailbox = async (
     throw new ORPCError("NOT_FOUND", { message: "Managed mailbox not found." });
   }
 
+  await assertTeamActive(direct.organizationId, database);
   return {
     ...selectedMailbox,
     organizationId: direct.organizationId,
     role: effectiveRole,
   };
+};
+
+export const filterActiveTeamMailboxes = async <
+  T extends { organizationId: string | null },
+>(
+  rows: T[],
+  database: Pick<typeof db, "select"> = db
+) => {
+  const teams = new Set(rows.map(({ organizationId }) => organizationId));
+  const active = new Map(
+    await Promise.all(
+      Array.from(teams, async (id) => {
+        const allowed = await isTeamActive(id, database).catch(
+          (error: unknown) => {
+            if (!(error instanceof ORPCError && error.code === "FORBIDDEN")) {
+              reportError(error, { operation: "mailbox:team-access" });
+            }
+            return false;
+          }
+        );
+        return [id, allowed] as const;
+      })
+    )
+  );
+  return rows.filter(
+    ({ organizationId }) => active.get(organizationId) === true
+  );
+};
+
+/** The set form of getAuthorizedManagedMailbox, for reads that need no role. */
+export const listAuthorizedManagedMailboxIds = async (input: {
+  mailboxIds: readonly string[];
+  userId: string;
+}): Promise<string[]> => {
+  if (input.mailboxIds.length === 0) {
+    return [];
+  }
+  const divisionGrant = db
+    .select({ role: mailboxDivisionGrant.role })
+    .from(mailboxDivisionGrant)
+    .innerJoin(
+      organizationDivision,
+      eq(organizationDivision.id, mailboxDivisionGrant.divisionId)
+    )
+    .innerJoin(
+      organizationDivisionMember,
+      and(
+        eq(organizationDivisionMember.divisionId, organizationDivision.id),
+        eq(organizationDivisionMember.memberId, member.id)
+      )
+    )
+    .where(
+      and(
+        eq(mailboxDivisionGrant.mailboxId, mailbox.id),
+        eq(organizationDivision.organizationId, mailbox.organizationId)
+      )
+    );
+  const rows = await db
+    .select({ id: mailbox.id, organizationId: mailbox.organizationId })
+    .from(mailbox)
+    .innerJoin(
+      member,
+      and(
+        eq(member.userId, input.userId),
+        eq(member.organizationId, mailbox.organizationId)
+      )
+    )
+    .leftJoin(
+      mailboxGrant,
+      and(
+        eq(mailboxGrant.mailboxId, mailbox.id),
+        eq(mailboxGrant.memberId, member.id),
+        eq(mailboxGrant.userId, member.userId)
+      )
+    )
+    .where(
+      and(
+        inArray(mailbox.id, [...input.mailboxIds]),
+        eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
+        or(
+          eq(mailbox.managedOwnerUserId, input.userId),
+          isNotNull(mailboxGrant.role),
+          and(
+            isNull(mailbox.managedOwnerUserId),
+            or(isNotNull(mailbox.everyoneRole), exists(divisionGrant))
+          )
+        )
+      )
+    );
+  const active = await filterActiveTeamMailboxes(rows);
+  return active.map(({ id }) => id);
 };

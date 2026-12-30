@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/client";
+import type { MailUndoTicket } from "@quieter/app/features/mailbox/components/mail-action-undo";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
 import type {
   MailboxCategory,
@@ -6,6 +7,7 @@ import type {
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
 import { runMailMutation } from "@quieter/app/lib/mail-mutations";
+import { removeCountedInboxThread } from "@quieter/app/lib/mail/inbox-query/counted-rows";
 import {
   applyMessageLabelChangesLocally,
   applyMessageMetadata,
@@ -26,6 +28,7 @@ import type {
   ThreadMetadataMutationResult,
 } from "@quieter/app/lib/mail/inbox-query/data";
 import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
+import { createPlacementUndo } from "@quieter/app/lib/mail/inbox-query/placement-undo";
 import {
   applyMessageToCachedMailboxQueries,
   applyResolvedThreadMetadataToCaches,
@@ -151,6 +154,9 @@ export const applySnoozeInMailbox = async (
     apply: () => {
       if (command.kind === "snooze") {
         leaveInbox((message) => requestedThreadIds.has(message.threadId));
+        for (const threadId of requestedThreadIds) {
+          removeCountedInboxThread(queryClient, mailboxId, threadId);
+        }
       }
       if (command.kind === "reschedule" || command.kind === "cancel") {
         for (const target of openTargets) {
@@ -206,6 +212,7 @@ export const applySnoozeInMailbox = async (
             );
           }
           if (command.kind === "snooze") {
+            removeCountedInboxThread(queryClient, mailboxId, target.threadId);
             leaveInbox(
               (message) =>
                 message.threadId === target.threadId &&
@@ -229,14 +236,29 @@ export const applySnoozeInMailbox = async (
   return result;
 };
 
+export type MailPlacementUndo = {
+  /** Set once the server confirms that it can undo the action. */
+  expiresAt?: string;
+  mailboxId: string;
+  /** Resolves with null when the action left nothing to undo. */
+  restore: () => Promise<{ restored: number; skipped: number } | null>;
+};
+
 export const applyBulkChangesInMailbox = async (
   queryClient: QueryClient,
   mailboxId: string,
   targets: MailMutationTarget[],
   command: MailCommand,
-  options?: { batchGroup?: symbol; returnUnconfirmed?: boolean }
+  options?: {
+    batchGroup?: symbol;
+    returnUnconfirmed?: boolean;
+    /** Receives the Undo right away and drops it if the action cannot be undone. */
+    undo?: MailUndoTicket[];
+  }
 ) => {
   let result: MailMutationResult | undefined;
+  const placementUndo =
+    options?.undo && createPlacementUndo(queryClient, mailboxId);
   const updater = getMailCommandUpdater(command);
   const requestId =
     command.kind === "delete-permanently" ? undefined : crypto.randomUUID();
@@ -377,20 +399,49 @@ export const applyBulkChangesInMailbox = async (
         };
       };
       for (const message of listMessages.filter(includesMessage)) {
-        applyMessageToCachedMailboxQueries(
-          queryClient,
-          mailboxId,
-          update(message)
-        );
+        const next = update(message);
+        placementUndo?.record(message, next);
+        applyMessageToCachedMailboxQueries(queryClient, mailboxId, next);
       }
       queryClient.setQueryData(
         threadKey,
         (current: ThreadMessagesResult | undefined) =>
-          updateMessagesInThreadData(current, includesMessage, update)
+          updateMessagesInThreadData(current, includesMessage, (message) => {
+            const next = update(message);
+            placementUndo?.recordInThread(message, next);
+            return next;
+          })
       );
     }
   };
-  await runMailMutation(queryClient, {
+  const threadIds = targets.map((target) => target.threadId);
+  const undo: MailPlacementUndo = {
+    mailboxId,
+    restore: async () => {
+      let outcome: Awaited<ReturnType<typeof rpc.mail.undoChanges>> | null =
+        null;
+      // Sharing the action's targets makes the server request wait for it.
+      await runMailMutation(queryClient, {
+        apply: placementUndo?.restore,
+        execute: async () => {
+          const ticket = result?.undo;
+          outcome =
+            ticket === undefined
+              ? null
+              : await rpc.mail.undoChanges({
+                  mailboxId,
+                  requestId: ticket.requestId,
+                });
+          // The server does not say which messages it skipped, so show its state.
+          return outcome?.skipped === 0 ? placementUndo?.restore : undefined;
+        },
+        mailboxId,
+        targets: threadIds,
+      });
+      return outcome;
+    },
+  };
+  const mutation = runMailMutation(queryClient, {
     apply: () => {
       apply(targets);
     },
@@ -457,8 +508,17 @@ export const applyBulkChangesInMailbox = async (
       };
     },
     mailboxId,
-    targets: targets.map((target) => target.threadId),
+    targets: threadIds,
   });
+  options?.undo?.push(undo);
+  try {
+    await mutation;
+  } finally {
+    undo.expiresAt = result?.undo?.expiresAt;
+    if (undo.expiresAt === undefined) {
+      options?.undo?.splice(options.undo.indexOf(undo), 1);
+    }
+  }
   if (!result) {
     throw new Error("Mail update did not complete.");
   }

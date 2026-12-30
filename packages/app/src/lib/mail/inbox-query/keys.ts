@@ -1,4 +1,5 @@
 import type { MailboxCategory } from "@quieter/app/lib/mail";
+import { mailCategorySchema } from "@quieter/mail/data-plane";
 import type { MailListCategory } from "@quieter/mail/data-plane";
 import { isOrganizationApiMailboxId } from "@quieter/mail/messages";
 import {
@@ -34,7 +35,29 @@ export const getMessagesQueryKey = (
 export const getSidebarMailCountQueryKey = (
   mailboxId: string,
   mailbox: MailboxCategory
-) => [...getMessagesQueryKey(mailboxId, mailbox), "sidebar-count"] as const;
+) => [...getMessagesQueryKey(mailboxId, mailbox), "counted-rows"] as const;
+
+export const getUnreadInboxQueryKey = (mailboxId: string) =>
+  ["unread-inbox", mailboxId] as const;
+
+export type CountedRowsEntry = MailboxCategory | "unread-inbox";
+
+/** Names the count a query holds rows for, or null when it holds none. */
+export const getCountedRowsEntry = (
+  queryKey: readonly unknown[]
+): CountedRowsEntry | null => {
+  if (queryKey.length === 2 && queryKey[0] === "unread-inbox") {
+    return "unread-inbox";
+  }
+  if (
+    queryKey.length !== 6 ||
+    queryKey[0] !== "messages" ||
+    queryKey[4] !== "counted-rows"
+  ) {
+    return null;
+  }
+  return mailCategorySchema.safeParse(queryKey[2]).data ?? null;
+};
 
 export const getRetainedConversationQueryKey = (
   mailboxId: string,

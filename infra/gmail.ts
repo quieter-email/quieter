@@ -127,7 +127,10 @@ export const createGmailResources = (
         },
         compatibility: {
           date: COMPATIBILITY_DATE,
-          flags: ["nodejs_compat"],
+          flags: [
+            "nodejs_compat",
+            ...(staging ? ["global_fetch_strictly_public"] : []),
+          ],
         },
         environment: {
           GMAIL_BODY_STORAGE_ENABLED: String(

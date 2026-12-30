@@ -94,9 +94,12 @@ export const appendMailboxChange = async (
 };
 
 export const publishMailboxChange = async (
-  committed: Awaited<ReturnType<typeof appendMailboxChange>> | null | undefined
+  committed: Awaited<ReturnType<typeof appendMailboxChange>> | null | undefined,
+  delivery: "queued" | "immediate" = "queued"
 ) => {
-  if (committed === null || committed === undefined || committed.queued) {
+  // The queue wakes at request exit. An immediate hint reuses its event ID so
+  // clients can ignore the later delivery while retaining the durable retry.
+  if (!committed || (committed.queued && delivery === "queued")) {
     return;
   }
   const {

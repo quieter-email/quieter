@@ -33,7 +33,7 @@ import {
   user,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
-import { getGmailMessageCount, getGmailProfile } from "@quieter/gmail";
+import { getGmailProfile, listGmailThreadIds } from "@quieter/gmail";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
 import { reportError } from "@quieter/observability";
@@ -41,6 +41,7 @@ import {
   and,
   asc,
   count,
+  countDistinct,
   eq,
   gt,
   inArray,
@@ -48,7 +49,9 @@ import {
   isNull,
   or,
   lt,
+  lte,
   ne,
+  notInArray,
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
@@ -56,6 +59,7 @@ import { z } from "zod";
 import { activeInbox } from "../agent-inboxes/access";
 import { releaseGmailLiveOnStagingDisconnect } from "../gmail-live";
 import { lockGmailLiveSubject } from "../gmail-live/authority";
+import { assertTeamActive, readTeamEnvironment } from "../gmail-live/team";
 import {
   assertGmailAccessAllowed,
   CALENDAR_SCOPES,
@@ -68,8 +72,10 @@ import {
 import { pausePersonalAgentConnections } from "../mail-agent/authority";
 import {
   assertOwnedGmailMailbox,
+  filterActiveTeamMailboxes,
   getAuthorizedManagedMailbox,
   getStrongestMailboxGrantRole,
+  listAuthorizedManagedMailboxIds,
   MAILBOX_PROVIDER_GMAIL,
   MAILBOX_PROVIDER_MANAGED,
 } from "./access";
@@ -178,6 +184,7 @@ const assertOrganizationMembership = async (
       message: "You are not a member of that team.",
     });
   }
+  await assertTeamActive(organizationId);
 };
 
 const toMailboxListItem = (
@@ -246,6 +253,14 @@ const toMailboxListItem = (
   usefulDetailsEnabled: false,
 });
 
+const isManagedUnreadInboxMessage = (mailboxIds: string[]) =>
+  and(
+    inArray(managedMailMessage.mailboxId, mailboxIds),
+    eq(managedMailMessage.direction, "inbound"),
+    eq(managedMailMessage.isRead, false),
+    eq(managedMailMessage.mailboxState, "active")
+  );
+
 const listManagedUnreadInboxCounts = async (mailboxIds: string[]) => {
   if (mailboxIds.length === 0) {
     return new Map<string, number>();
@@ -253,18 +268,11 @@ const listManagedUnreadInboxCounts = async (mailboxIds: string[]) => {
 
   const rows = await db
     .select({
-      count: count(),
+      count: countDistinct(managedMailMessage.threadId),
       mailboxId: managedMailMessage.mailboxId,
     })
     .from(managedMailMessage)
-    .where(
-      and(
-        inArray(managedMailMessage.mailboxId, mailboxIds),
-        eq(managedMailMessage.direction, "inbound"),
-        eq(managedMailMessage.isRead, false),
-        eq(managedMailMessage.mailboxState, "active")
-      )
-    )
+    .where(isManagedUnreadInboxMessage(mailboxIds))
     .groupBy(managedMailMessage.mailboxId);
 
   return new Map(rows.map((record) => [record.mailboxId, record.count]));
@@ -277,6 +285,32 @@ const agentMailboxState = {
 
 export const listAccessibleMailboxState = async (input: { userId: string }) => {
   const organizations = await listUserOrganizations(input.userId);
+  const environments = new Map(
+    await Promise.all(
+      organizations.map(
+        async ({ id }) =>
+          [
+            id,
+            await readTeamEnvironment({
+              organizationId: id,
+              userId: input.userId,
+            }),
+          ] as const
+      )
+    )
+  );
+  const activeTeamIds: string[] = [];
+  const lockedTeamIds: string[] = [];
+  for (const [id, environment] of environments) {
+    if (
+      environment === null ||
+      (environment.kind === "linked" && environment.here === environment.holder)
+    ) {
+      activeTeamIds.push(id);
+    } else {
+      lockedTeamIds.push(id);
+    }
+  }
 
   const [
     gmailMailboxes,
@@ -320,6 +354,10 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .where(
         and(
           eq(mailbox.ownerUserId, input.userId),
+          or(
+            isNull(mailbox.organizationId),
+            notInArray(mailbox.organizationId, lockedTeamIds)
+          ),
           eq(mailbox.provider, MAILBOX_PROVIDER_GMAIL)
         )
       )
@@ -387,6 +425,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
               isNotNull(mailbox.everyoneRole)
             )
           ),
+          inArray(mailbox.organizationId, activeTeamIds),
           eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
         )
       )
@@ -457,6 +496,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .where(
         and(
           eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
+          inArray(mailbox.organizationId, activeTeamIds),
           // Private managed mailboxes are never reachable through divisions.
           isNull(mailbox.managedOwnerUserId),
           eq(organizationDivision.organizationId, mailbox.organizationId)
@@ -510,6 +550,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .where(
         and(
           eq(mailbox.managedOwnerUserId, input.userId),
+          inArray(mailbox.organizationId, activeTeamIds),
           eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
         )
       )
@@ -520,21 +561,14 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         organizationId: organizationApiMailMessage.organizationId,
       })
       .from(organizationApiMailMessage)
-      .where(
-        organizations.length > 0
-          ? inArray(
-              organizationApiMailMessage.organizationId,
-              organizations.map((org) => org.id)
-            )
-          : undefined
-      )
+      .where(inArray(organizationApiMailMessage.organizationId, activeTeamIds))
       .groupBy(organizationApiMailMessage.organizationId),
   ]);
   const apiMessageCountsByOrganizationId = new Map(
     apiMessageCounts.map((record) => [record.organizationId, record.count])
   );
   const divisions =
-    organizations.length === 0
+    activeTeamIds.length === 0
       ? []
       : await db
           .select({
@@ -542,12 +576,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
             name: organizationDivision.name,
           })
           .from(organizationDivision)
-          .where(
-            inArray(
-              organizationDivision.organizationId,
-              organizations.map((org) => org.id)
-            )
-          );
+          .where(inArray(organizationDivision.organizationId, activeTeamIds));
   const divisionNamesById = new Map(
     divisions.map((division) => [division.id, division.name])
   );
@@ -700,7 +729,9 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
           ]
         : [];
 
+    const environment = environments.get(organizationRecord.id);
     return {
+      ...(environment ? { environment } : {}),
       id: organizationRecord.id,
       kind: "organization",
       mailboxes: [
@@ -714,11 +745,12 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
     };
   });
 
-  const organizationIds = new Set(organizations.map((record) => record.id));
-  const recoveredMailboxes = gmailMailboxes.filter(
-    (record) =>
-      record.organizationId === null ||
-      !organizationIds.has(record.organizationId)
+  const recoveredMailboxes = await filterActiveTeamMailboxes(
+    gmailMailboxes.filter(
+      (record) =>
+        record.organizationId === null ||
+        !environments.has(record.organizationId)
+    )
   );
   if (recoveredMailboxes.length > 0) {
     const group = {
@@ -757,16 +789,23 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
   return { groups, nextExpiry };
 };
 
-export const listAccessibleGmailUnreadCounts = async (input: {
+type UnreadInboxThreads = { ids: string[]; more: boolean };
+
+const UNREAD_INBOX_THREAD_LIMIT = 100;
+
+/** Null marks a mailbox whose provider could not answer in time. */
+const listGmailUnreadInboxThreads = async (input: {
+  mailboxIds?: readonly string[];
   mcpAccess?: McpAccess;
   signal?: AbortSignal;
   userId: string;
-}) => {
+}): Promise<{ mailboxId: string; unread: UnreadInboxThreads | null }[]> => {
   input.signal?.throwIfAborted();
   const gmailMailboxes = await db
     .select({
       gmailCredentialMailboxId: gmailCredential.mailboxId,
       id: mailbox.id,
+      organizationId: mailbox.organizationId,
       status: mailbox.status,
     })
     .from(mailbox)
@@ -774,7 +813,10 @@ export const listAccessibleGmailUnreadCounts = async (input: {
     .where(
       and(
         eq(mailbox.ownerUserId, input.userId),
-        eq(mailbox.provider, MAILBOX_PROVIDER_GMAIL)
+        eq(mailbox.provider, MAILBOX_PROVIDER_GMAIL),
+        input.mailboxIds === undefined
+          ? undefined
+          : inArray(mailbox.id, [...input.mailboxIds])
       )
     );
 
@@ -782,36 +824,105 @@ export const listAccessibleGmailUnreadCounts = async (input: {
   const signal = input.signal
     ? AbortSignal.any([input.signal, deadline])
     : deadline;
-  const allowed =
+  const allowed = await filterActiveTeamMailboxes(
     input.mcpAccess === undefined
       ? gmailMailboxes
-      : filterMcpMailboxes(input.mcpAccess, gmailMailboxes);
-  const counts = await Promise.all(
+      : filterMcpMailboxes(input.mcpAccess, gmailMailboxes)
+  );
+  const results = await Promise.all(
     allowed.map(async (record) => {
-      let unreadNonSpamCount: number | null = 0;
+      let unread: UnreadInboxThreads | null = { ids: [], more: false };
       if (record.status === "connected" && record.gmailCredentialMailboxId) {
         try {
-          unreadNonSpamCount =
+          unread =
             (await runAuthorizedGmailMailbox(
               { mailboxId: record.id, signal, userId: input.userId },
               async (accessToken) =>
-                await getGmailMessageCount(accessToken, {
-                  accurateUpTo: 99,
-                  countBy: "threads",
+                await listGmailThreadIds(accessToken, {
+                  limit: UNREAD_INBOX_THREAD_LIMIT,
                   mailbox: "inbox",
                   query: "is:unread -in:spam -in:trash",
                   signal,
                 })
-            )) ?? 0;
-        } catch {
-          unreadNonSpamCount = null;
+            )) ?? unread;
+        } catch (error) {
+          if (
+            error instanceof ORPCError &&
+            (error.code === "FORBIDDEN" || error.code === "SERVICE_UNAVAILABLE")
+          ) {
+            return null;
+          }
+          unread = null;
         }
       }
-      return { mailboxId: record.id, unreadNonSpamCount };
+      return { mailboxId: record.id, unread };
     })
   );
   input.signal?.throwIfAborted();
-  return counts;
+  return results.filter((result) => result !== null);
+};
+
+export const listAccessibleGmailUnreadCounts = async (input: {
+  mcpAccess?: McpAccess;
+  signal?: AbortSignal;
+  userId: string;
+}) => {
+  const results = await listGmailUnreadInboxThreads(input);
+  return results.map(({ mailboxId, unread }) => ({
+    mailboxId,
+    unreadNonSpamCount: unread === null ? null : unread.ids.length,
+  }));
+};
+
+const listManagedUnreadInboxThreads = async (input: {
+  mailboxIds: readonly string[];
+  userId: string;
+}): Promise<{ mailboxId: string; unread: UnreadInboxThreads }[]> => {
+  const mailboxIds = await listAuthorizedManagedMailboxIds(input);
+  if (mailboxIds.length === 0) {
+    return [];
+  }
+  const ranked = db
+    .selectDistinct({
+      mailboxId: managedMailMessage.mailboxId,
+      rank: sql<number>`dense_rank() over (partition by ${managedMailMessage.mailboxId} order by ${managedMailMessage.threadId})`.as(
+        "rank"
+      ),
+      threadId: managedMailMessage.threadId,
+    })
+    .from(managedMailMessage)
+    .where(isManagedUnreadInboxMessage(mailboxIds))
+    .as("ranked");
+  const rows = await db
+    .select({ mailboxId: ranked.mailboxId, threadId: ranked.threadId })
+    .from(ranked)
+    .where(lte(ranked.rank, UNREAD_INBOX_THREAD_LIMIT + 1));
+  const idsByMailbox = new Map<string, string[]>(
+    mailboxIds.map((id) => [id, []])
+  );
+  for (const { mailboxId, threadId } of rows) {
+    idsByMailbox.get(mailboxId)?.push(threadId);
+  }
+  return Array.from(idsByMailbox, ([mailboxId, ids]) => ({
+    mailboxId,
+    unread: {
+      ids: ids.slice(0, UNREAD_INBOX_THREAD_LIMIT),
+      more: ids.length > UNREAD_INBOX_THREAD_LIMIT,
+    },
+  }));
+};
+
+/** Mailboxes the user cannot read are left out of the result. */
+export const listAccessibleUnreadInboxThreads = async (input: {
+  mailboxIds: readonly string[];
+  signal?: AbortSignal;
+  userId: string;
+}) => {
+  const [gmail, managed] = await Promise.all([
+    listGmailUnreadInboxThreads(input),
+    listManagedUnreadInboxThreads(input),
+  ]);
+  return [...gmail, ...managed];
 };
 
 export const assertAccessibleMailbox = async (input: {
@@ -858,6 +969,7 @@ export const assertAccessibleMailbox = async (input: {
     .limit(1);
 
   if (ownedGmailMailbox !== undefined) {
+    await assertTeamActive(ownedGmailMailbox.organizationId);
     return {
       ...ownedGmailMailbox,
       capabilities: getMailboxCapabilities({
@@ -886,7 +998,7 @@ export const assertAccessibleMailbox = async (input: {
       provider: grantedManagedMailbox.provider,
     };
   } catch (error) {
-    if (!(error instanceof ORPCError)) {
+    if (!(error instanceof ORPCError) || error.code !== "NOT_FOUND") {
       throw error;
     }
     throw new ORPCError("NOT_FOUND", {
@@ -957,21 +1069,10 @@ export const startGmailOAuth = async (input: {
   let loginHint: string | null = input.loginHint || null;
   let organizationId: string | null = null;
   if (input.mailboxId) {
-    const [existingMailbox] = await db
-      .select({ emailAddress: mailbox.emailAddress })
-      .from(mailbox)
-      .where(
-        and(
-          eq(mailbox.id, input.mailboxId),
-          eq(mailbox.ownerUserId, input.userId),
-          eq(mailbox.provider, MAILBOX_PROVIDER_GMAIL)
-        )
-      )
-      .limit(1);
-
-    if (existingMailbox === undefined) {
-      throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
-    }
+    const existingMailbox = await assertOwnedGmailMailbox({
+      mailboxId: input.mailboxId,
+      userId: input.userId,
+    });
     loginHint = existingMailbox.emailAddress;
   } else {
     organizationId = input.organizationId ?? null;
@@ -1077,6 +1178,7 @@ const loadGmailOAuthMailboxConflicts = async (input: {
             encryptedRefreshToken: gmailCredential.encryptedRefreshToken,
             googleSubject: gmailCredential.googleSubject,
             mailboxId: mailbox.id,
+            organizationId: mailbox.organizationId,
             ownerUserId: mailbox.ownerUserId,
             scopes: gmailCredential.scopes,
           })
@@ -1090,6 +1192,7 @@ const loadGmailOAuthMailboxConflicts = async (input: {
       .select({
         encryptedRefreshToken: gmailCredential.encryptedRefreshToken,
         mailboxId: gmailCredential.mailboxId,
+        organizationId: mailbox.organizationId,
         ownerUserId: mailbox.ownerUserId,
         scopes: gmailCredential.scopes,
       })
@@ -1103,6 +1206,7 @@ const loadGmailOAuthMailboxConflicts = async (input: {
         encryptedRefreshToken: gmailCredential.encryptedRefreshToken,
         googleSubject: gmailCredential.googleSubject,
         mailboxId: mailbox.id,
+        organizationId: mailbox.organizationId,
         ownerUserId: mailbox.ownerUserId,
         scopes: gmailCredential.scopes,
       })
@@ -1211,6 +1315,9 @@ const persistGmailOAuthMailbox = async (input: {
               and(
                 eq(mailbox.id, existingMailboxId),
                 eq(mailbox.ownerUserId, input.ownerUserId),
+                input.organizationId === null
+                  ? isNull(mailbox.organizationId)
+                  : eq(mailbox.organizationId, input.organizationId),
                 eq(mailbox.provider, MAILBOX_PROVIDER_GMAIL),
                 eq(gmailCredential.googleSubject, input.tokenInfo.sub)
               )
@@ -1372,6 +1479,7 @@ export const connectGmailOAuthGrant = async (
           "Reconnect by selecting the same Google account used by this mailbox.",
       });
     }
+    await assertTeamActive(targetMailbox.organizationId);
     return {
       mailboxId: target.mailboxId,
       status: "calendar_permission_required" as const,
@@ -1382,15 +1490,7 @@ export const connectGmailOAuthGrant = async (
       message: "Grant Gmail access to connect this mailbox.",
     });
   }
-  const profile = await getGmailProfile(tokenResponse.access_token);
-  const emailAddress = normalizeEmailAddress(profile.emailAddress);
-  if (emailAddress !== normalizeEmailAddress(tokenInfo.email)) {
-    throw new Error("The Google identity and Gmail mailbox do not match.");
-  }
-  if (!profile.historyId || !/^\d+$/u.test(profile.historyId)) {
-    throw new Error("Mailbox has no reliable capture baseline.");
-  }
-
+  const emailAddress = normalizeEmailAddress(tokenInfo.email);
   const targetMailboxId = target.kind === "connect" ? target.mailboxId : null;
   const [targetMailbox, duplicateCredential, duplicateAddress] =
     await loadGmailOAuthMailboxConflicts({
@@ -1413,6 +1513,27 @@ export const connectGmailOAuthGrant = async (
 
   const existing = targetMailbox ?? duplicateCredential ?? duplicateAddress;
   const existingMailboxId = existing?.mailboxId ?? null;
+  let organizationId: string | null;
+  if (existing !== null) {
+    ({ organizationId } = existing);
+  } else if (target.kind === "connect") {
+    ({ organizationId } = target);
+  } else {
+    const [team] = await listUserOrganizations(userId);
+    organizationId = team?.id ?? null;
+  }
+  if (target.kind === "connect" && target.organizationId !== organizationId) {
+    await assertTeamActive(target.organizationId);
+  }
+  await assertTeamActive(organizationId);
+  const profile = await getGmailProfile(tokenResponse.access_token);
+  if (emailAddress !== normalizeEmailAddress(profile.emailAddress)) {
+    throw new Error("The Google identity and Gmail mailbox do not match.");
+  }
+  if (!profile.historyId || !/^\d+$/u.test(profile.historyId)) {
+    throw new Error("Mailbox has no reliable capture baseline.");
+  }
+
   const mailboxId = existingMailboxId ?? randomUUID();
   let refreshToken: GmailOAuthRefreshToken | null = null;
   if (tokenResponse.refresh_token !== undefined) {
@@ -1438,16 +1559,6 @@ export const connectGmailOAuthGrant = async (
       message:
         "Google did not grant ongoing access. Reconnect Gmail and grant access.",
     });
-  }
-
-  let organizationId: string | null = null;
-  if (existingMailboxId === null) {
-    if (target.kind === "connect") {
-      ({ organizationId } = target);
-    } else {
-      const [team] = await listUserOrganizations(userId);
-      organizationId = team?.id ?? null;
-    }
   }
 
   await persistGmailOAuthMailbox({
@@ -1577,6 +1688,7 @@ export const disconnectGmailMailbox = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
+  const owned = await assertOwnedGmailMailbox(input);
   const subject = await db.transaction(async (tx) => {
     // Account deletion takes the user lock before locking the owner's mailboxes.
     await tx
@@ -1608,6 +1720,9 @@ export const disconnectGmailMailbox = async (input: {
         and(
           eq(mailbox.id, input.mailboxId),
           eq(mailbox.ownerUserId, input.userId),
+          owned.organizationId === null
+            ? isNull(mailbox.organizationId)
+            : eq(mailbox.organizationId, owned.organizationId),
           eq(mailbox.provider, MAILBOX_PROVIDER_GMAIL)
         )
       )

@@ -91,12 +91,14 @@ export const SettingsSidebar = ({
   internalNavigation,
   onRequestClose,
   returnTo,
+  searching,
   searchInput,
   searchResults,
 }: {
   internalNavigation?: ReactNode;
   onRequestClose?: () => void;
   returnTo: URL;
+  searching: boolean;
   searchInput: ReactNode;
   searchResults?: ReactNode;
 }) => {
@@ -106,8 +108,14 @@ export const SettingsSidebar = ({
   const [isCreateTeamOpen, setIsCreateTeamOpen] = useState(false);
   const { tab, from, organizationView, organizationId } =
     settingsRouteApi.useSearch();
-  const { isTeamPending, organizations, organizationsState, team, teamId } =
-    useSettingsTeam();
+  const {
+    isTeamPending,
+    lockedEnvironment,
+    organizations,
+    organizationsState,
+    team,
+    teamId,
+  } = useSettingsTeam();
   const { data: session } = authClient.useSession();
   const hasResolvedTeam = team !== undefined && !isTeamPending;
   const returnSearch = defaultParseSearch(returnTo.search);
@@ -127,7 +135,7 @@ export const SettingsSidebar = ({
   };
   const { data: details } = useQuery({
     ...fullOrganizationQueryOptions(teamId),
-    enabled: hasResolvedTeam,
+    enabled: hasResolvedTeam && !lockedEnvironment,
   });
   const member = details?.members.find(
     (item) => item.userId === session?.user.id
@@ -153,11 +161,11 @@ export const SettingsSidebar = ({
     };
     return (
       <SidebarNavItem
-        active={selected}
+        active={selected && !searching}
         entry={{ icon: SETTINGS_ICONS[title] ?? Settings01Icon, label: title }}
         disabled={disabled}
         key={title}
-        aria-current={selected ? "page" : undefined}
+        aria-current={selected && !searching ? "page" : undefined}
         nativeButton={false}
         onClick={onRequestClose}
         onFocus={warmDestinationData}
@@ -342,7 +350,9 @@ export const SettingsSidebar = ({
             )}
             {(isTeamPending || team !== undefined) &&
               TEAM_SETTINGS_NAV.filter((item) =>
-                canAccessTeamSettingsView(item.view, canManage)
+                lockedEnvironment
+                  ? item.view === "overview"
+                  : canAccessTeamSettingsView(item.view, canManage)
               ).map((item) => (
                 <m.div
                   key={item.view}
