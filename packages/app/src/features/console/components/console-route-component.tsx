@@ -9,6 +9,10 @@ import {
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationDetailView } from "@quieter/app/features/settings/components/organization-settings/organization-detail-view";
 import {
+  LockedTeamSettings,
+  lockedTeamEnvironment,
+} from "@quieter/app/features/settings/components/organization-settings/team-environment";
+import {
   SettingsErrorState,
   SettingsPageHeader,
 } from "@quieter/app/features/settings/components/settings-layout";
@@ -63,9 +67,14 @@ export const ConsoleRouteComponent = () => {
     ? teams.find((item) => item.id === search.organizationId)
     : defaultTeam;
   const organizationId = team?.id ?? "";
+  const locked = lockedTeamEnvironment(
+    mailboxes.data?.groups.find(
+      (group) => group.organizationId === organizationId
+    )?.environment
+  );
   const full = useQuery({
     ...fullOrganizationQueryOptions(organizationId),
-    enabled: Boolean(team),
+    enabled: Boolean(team) && !locked,
   });
   const client = useQueryClient();
   const { refetch: refetchTeams } = organizations;
@@ -88,6 +97,7 @@ export const ConsoleRouteComponent = () => {
     getBlockingQueryError(mailboxes);
   const canManage =
     !error &&
+    !locked &&
     canUpdateSettingsTeam(
       full.data?.members.find((member) => member.userId === user.id)?.role
     );
@@ -122,6 +132,9 @@ export const ConsoleRouteComponent = () => {
     </div>
   );
   const content = () => {
+    if (team && locked) {
+      return <LockedTeamSettings team={team} status={locked} />;
+    }
     if (
       !error &&
       (organizations.isPending ||
@@ -258,6 +271,7 @@ export const ConsoleRouteComponent = () => {
     );
   };
   const ownHeader =
+    !locked &&
     !error &&
     team !== undefined &&
     Boolean(full.data) &&
@@ -278,7 +292,7 @@ export const ConsoleRouteComponent = () => {
       <ConsoleSidebar
         organization={team}
         teams={teams}
-        loadingPermissions={full.isPending}
+        loadingPermissions={!locked && full.isPending}
         userId={user.id}
         canManage={canManage}
         hasSent={hasSent}

@@ -31,6 +31,7 @@ import {
   scheduledMailSend,
   semanticIndexRequest,
   stagingAccess,
+  teamEnvironment,
   user,
   userAiContextEvent,
   platformAdmin,
@@ -131,6 +132,7 @@ vi.mock(import("../src/mail-updates"), async (original) => ({
 
 const fixtureTables = [
   user,
+  teamEnvironment,
   stagingAccess,
   platformAdmin,
   mailbox,

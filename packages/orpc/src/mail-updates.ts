@@ -16,6 +16,7 @@ import { reportError } from "@quieter/observability";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import { isTeamActive } from "./gmail-live/team";
 import type { MailRequestContext } from "./gmail-request";
 
 export const BULK_MAIL_REFRESH_INTERVAL_MS = 15_000;
@@ -29,7 +30,10 @@ export const listMailUpdateRecipients = async (
     .from(mailbox)
     .where(eq(mailbox.id, mailboxId))
     .limit(1);
-  if (selected === undefined) {
+  if (
+    selected === undefined ||
+    !(await isTeamActive(selected.organizationId, database))
+  ) {
     return [];
   }
   if (selected.provider === "gmail") {

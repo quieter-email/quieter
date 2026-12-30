@@ -13,6 +13,7 @@ import {
   decryptConnectorSecret,
   encryptConnectorSecret,
 } from "../connectors/runtime";
+import { assertTeamActive } from "../gmail-live/team";
 import { getAuthorizedManagedMailbox } from "../mailbox/access";
 import { buildWebhookRequest, checkedWebhookUrl } from "./transport";
 
@@ -34,6 +35,7 @@ export const authorizeWebhook = async (
   const [row] = await database
     .select({
       agentMailbox,
+      organizationId: mailbox.organizationId,
       owner: mailbox.ownerUserId,
       provider: mailbox.provider,
     })
@@ -47,6 +49,7 @@ export const authorizeWebhook = async (
     return row.agentMailbox ? null : row.provider;
   }
   if (row?.provider === "gmail" && row.owner === userId) {
+    await assertTeamActive(row.organizationId, database);
     return row.provider;
   }
   throw new ORPCError("NOT_FOUND", { message: "Mailbox not found." });

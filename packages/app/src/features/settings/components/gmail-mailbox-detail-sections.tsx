@@ -1,6 +1,5 @@
 "use client";
 
-import { GmailLiveSettings } from "@quieter/app/features/settings/components/gmail-live-settings";
 import { MailboxPreferenceOverrideRow } from "@quieter/app/features/settings/components/mailbox-preference-controls";
 import { MailboxRemovalSettings } from "@quieter/app/features/settings/components/mailbox-removal-settings";
 import {
@@ -265,11 +264,6 @@ export const GmailMailboxDetailSections = ({
         </SettingsInsetRows>
       </SettingsCard>
     </SettingsSection>
-    <GmailLiveSettings
-      key={mailboxId}
-      emailAddress={emailAddress}
-      mailboxId={mailboxId}
-    />
     <MailboxRemovalSettings
       key={emailAddress}
       emailAddress={emailAddress}

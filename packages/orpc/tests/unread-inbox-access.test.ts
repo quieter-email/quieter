@@ -7,6 +7,7 @@ import {
   member,
   organizationDivision,
   organizationDivisionMember,
+  teamEnvironment,
 } from "@quieter/database/schema";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import type { PgTable } from "drizzle-orm/pg-core";
@@ -66,6 +67,7 @@ describe.skipIf(!canRunTestPostgres())("unread inbox access", () => {
         member,
         organizationDivision,
         organizationDivisionMember,
+        teamEnvironment,
       ]
         .map(fixtureTable)
         .join("\n")}

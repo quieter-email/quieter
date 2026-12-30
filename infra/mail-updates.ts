@@ -4,6 +4,7 @@ import type { createAppDatabase } from "./database";
 import {
   cloudflareWorkerBuild,
   cloudflareWorkerObservability,
+  gmailLiveEnvironment,
 } from "./runtime";
 import {
   getDeploymentGuardBindings,
@@ -16,6 +17,7 @@ import {
   getEnvironmentValue,
   mailUpdatesDomain,
   stage,
+  staging,
 } from "./stage";
 import type { SecretBindings, SecretResources } from "./types";
 
@@ -39,9 +41,16 @@ export const createMailUpdateResources = (
   });
   const worker = new sst.cloudflare.Worker("MailUpdatesWorker", {
     build: cloudflareWorkerBuild,
-    compatibility: { date: COMPATIBILITY_DATE, flags: ["nodejs_compat"] },
+    compatibility: {
+      date: COMPATIBILITY_DATE,
+      flags: [
+        "nodejs_compat",
+        ...(staging ? ["global_fetch_strictly_public"] : []),
+      ],
+    },
     domain: mailUpdatesDomain,
     environment: {
+      ...gmailLiveEnvironment,
       BETTER_AUTH_URL: appOrigin,
       MAIL_DISPATCH_URL: mailDispatchUrl,
       MAIL_UPDATES_URL: `wss://${mailUpdatesDomain}/mail/live`,
@@ -64,6 +73,9 @@ export const createMailUpdateResources = (
       requireSecretResource(secretResources, "SENTRY_DSN"),
       requireSecretBinding(secretBindings, "SENTRY_DSN"),
       ...getDeploymentGuardBindings(secretBindings),
+      ...(staging
+        ? [requireSecretBinding(secretBindings, "QUIETER_GMAIL_LIVE_SECRET")]
+        : []),
     ],
     migrations: [
       { newSqliteClasses: [user.className], tag: "v1" },

@@ -19,8 +19,13 @@ import { tanstackStartCookies } from "better-auth/tanstack-start";
 
 import { createServerSentryOptions } from "../instrument.server";
 import { googleMailboxSignInPlugin } from "./lib/google-mailbox-sign-in.server";
+import { teamEnvironmentPlugin } from "./lib/team-environment.server";
 
-configureWebAuthPlugins(googleMailboxSignInPlugin, tanstackStartCookies());
+configureWebAuthPlugins(
+  googleMailboxSignInPlugin,
+  teamEnvironmentPlugin,
+  tanstackStartCookies()
+);
 
 type WebWorkerEnvironment = PublicApiBindings & {
   PublicSite?: { fetch: (request: Request) => Promise<Response> };

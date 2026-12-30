@@ -146,6 +146,7 @@ describe("authorized availability fixtures", () => {
             "owner@example.com",
             "owned-subject",
             "owned-mailbox",
+            null,
             mocks.gmailScopes,
             "connected",
           ],
