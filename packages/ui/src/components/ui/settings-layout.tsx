@@ -245,11 +245,15 @@ export const SettingsRowLayout = ({
 }) => (
   <div
     ref={anchorRef}
-    className={cn(settingsSurfaceVariants({ variant: "insetRow" }), {
-      "bg-selection shadow-surface": selected,
-      "relative min-h-20 gap-3 before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-border first:before:hidden @md:px-5 @md:before:inset-x-5":
-        variant === "step",
-    })}
+    className={cn(
+      settingsSurfaceVariants({ variant: "insetRow" }),
+      "@max-2xs:flex-wrap @max-2xs:gap-y-3",
+      {
+        "bg-selection shadow-surface": selected,
+        "relative min-h-20 gap-3 before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-border first:before:hidden @md:px-5 @md:before:inset-x-5":
+          variant === "step",
+      }
+    )}
   >
     {icon !== undefined && icon !== null ? (
       <div className="flex size-5 shrink-0 items-center justify-center text-muted-fg [&_svg]:size-4">
@@ -257,7 +261,7 @@ export const SettingsRowLayout = ({
       </div>
     ) : null}
     <SettingsRowText
-      className="flex-1"
+      className="flex-1 @max-2xs:min-w-48"
       title={title}
       muted={muted}
       variant={variant}
@@ -265,7 +269,7 @@ export const SettingsRowLayout = ({
       {children}
     </SettingsRowText>
     {action !== undefined && action !== null ? (
-      <div className="ml-auto shrink-0">{action}</div>
+      <div className="shrink-0 @2xs:ml-auto">{action}</div>
     ) : null}
   </div>
 );

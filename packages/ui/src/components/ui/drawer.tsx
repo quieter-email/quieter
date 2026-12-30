@@ -97,7 +97,7 @@ export const DrawerCloseButton = ({
   variant = "secondary",
   ...props
 }: ComponentPropsWithoutRef<typeof DrawerPrimitive.Close> & {
-  variant?: Exclude<ButtonProps["variant"], "card" | "option" | "result">;
+  variant?: Exclude<ButtonProps["variant"], "card" | "option">;
 }) => (
   <DrawerPrimitive.Close
     className={cn(

@@ -17,7 +17,7 @@ import { Icon } from "@quieter/ui/icon";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 
 import { DateTimeSettings } from "./date-time-settings";
-import { DefaultMailboxSetting } from "./default-mailbox-setting";
+import { DefaultMailboxSections } from "./default-mailbox-setting";
 import { SendingSettings } from "./sending-settings";
 import {
   SettingsCard,
@@ -27,52 +27,57 @@ import {
   settingsSurfaceVariants,
 } from "./settings-layout";
 
-export const PreferencesSettingsPanel = () => {
+export const ExternalImagesSetting = () => {
   const externalImages = useExternalImagesPreference();
   return (
-    <div className={settingsSurfaceVariants({ variant: "page" })}>
-      <DefaultMailboxSetting />
-      <DateTimeSettings />
-      <SendingSettings />
-      <SettingsSection title="Privacy and content">
-        <SettingsRows>
-          <SettingsRow
-            action={
-              <Switch
-                aria-label="Allow external images"
-                checked={externalImages.enabled}
-                className="shrink-0"
-                disabled={!externalImages.canSet}
-                size="sm"
-                id="external-images-toggle"
-                onCheckedChange={(enabled) => {
-                  externalImages.setEnabled(enabled);
-                }}
-              >
-                <SwitchThumb />
-              </Switch>
-            }
-            anchor="allow-external-images"
-            title="Allow external images"
-          >
-            Loads external sender logos and message images for your account on
-            this device. You can also load images for an individual message.
-          </SettingsRow>
-          {supportsBrowserSettings() && (
-            <SettingsRow
-              action={<ConsentPreferencesLink variant="button" />}
-              anchor="cookie-and-analytics-preferences"
-              title="Cookie and analytics preferences"
-            >
-              Choose which optional cookies and measurement tools quieter may
-              use in this browser.
-            </SettingsRow>
-          )}
-        </SettingsRows>
-      </SettingsSection>
-    </div>
+    <SettingsRow
+      action={
+        <Switch
+          aria-label="Allow external images"
+          checked={externalImages.enabled}
+          className="shrink-0"
+          disabled={!externalImages.canSet}
+          size="sm"
+          onCheckedChange={(enabled) => {
+            externalImages.setEnabled(enabled);
+          }}
+        >
+          <SwitchThumb />
+        </Switch>
+      }
+      anchor="allow-external-images"
+      title="Allow external images"
+    >
+      Loads external sender logos and message images for your account on this
+      device. You can also load images for an individual message.
+    </SettingsRow>
   );
 };
+
+export const PrivacyPreferencesSetting = () => (
+  <SettingsRow
+    action={<ConsentPreferencesLink variant="button" />}
+    anchor="cookie-and-analytics-preferences"
+    title="Cookie and analytics preferences"
+  >
+    Choose which optional cookies and measurement tools quieter may use in this
+    browser.
+  </SettingsRow>
+);
+
+export const PreferencesSettingsPanel = () => (
+  <div className={settingsSurfaceVariants({ variant: "page" })}>
+    <DefaultMailboxSections />
+    <DateTimeSettings />
+    <SendingSettings />
+    <SettingsSection title="Privacy and content">
+      <SettingsRows>
+        <ExternalImagesSetting />
+        {supportsBrowserSettings() && <PrivacyPreferencesSetting />}
+      </SettingsRows>
+    </SettingsSection>
+  </div>
+);
 
 export const DevelopmentSettingsPanel = () => {
   const demoModeEnabled = useDemoModeEnabled();

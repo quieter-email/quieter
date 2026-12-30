@@ -91,12 +91,14 @@ export const SettingsSidebar = ({
   internalNavigation,
   onRequestClose,
   returnTo,
+  searching,
   searchInput,
   searchResults,
 }: {
   internalNavigation?: ReactNode;
   onRequestClose?: () => void;
   returnTo: URL;
+  searching: boolean;
   searchInput: ReactNode;
   searchResults?: ReactNode;
 }) => {
@@ -153,11 +155,11 @@ export const SettingsSidebar = ({
     };
     return (
       <SidebarNavItem
-        active={selected}
+        active={selected && !searching}
         entry={{ icon: SETTINGS_ICONS[title] ?? Settings01Icon, label: title }}
         disabled={disabled}
         key={title}
-        aria-current={selected ? "page" : undefined}
+        aria-current={selected && !searching ? "page" : undefined}
         nativeButton={false}
         onClick={onRequestClose}
         onFocus={warmDestinationData}

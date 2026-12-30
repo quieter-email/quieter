@@ -1,15 +1,22 @@
 import type { SettingsSectionId } from "@quieter/app/features/settings/domain/settings-destination";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { useLocation } from "@tanstack/react-router";
-import { useLayoutEffect, useRef } from "react";
+import { createContext, useContext, useLayoutEffect, useRef } from "react";
+
+/**
+ * Off inside search results, where the same settings render a second time and
+ * must not take focus from the search field.
+ */
+export const SettingsAnchorsEnabled = createContext(true);
 
 export const useSettingsAnchor = (anchor: SettingsSectionId | undefined) => {
+  const enabled = useContext(SettingsAnchorsEnabled);
   const section = settingsRouteApi.useSearch({
     select: (search) => search.section,
     shouldThrow: false,
   });
   const ref = useRef<HTMLDivElement>(null);
-  const selected = anchor !== undefined && section === anchor;
+  const selected = enabled && anchor !== undefined && section === anchor;
   const selection = useLocation({
     select: ({ state }): string | undefined => {
       if (!selected) {
