@@ -1,4 +1,5 @@
 import { recordBillingCreditUsage } from "@quieter/billing/credits";
+import { scheduleAccountDeadline } from "@quieter/billing/deadlines";
 import { updateIncomingMailLimit } from "@quieter/billing/incoming-mail";
 import {
   accountDeadline,
@@ -16,6 +17,7 @@ import {
   organization,
   organizationMailSendIdempotency,
   organizationMailUsageSettings,
+  unpaidIncomingMail,
   user,
 } from "@quieter/database/schema";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -83,6 +85,7 @@ const tables = [
   organization,
   organizationMailSendIdempotency,
   organizationMailUsageSettings,
+  unpaidIncomingMail,
   user,
 ];
 const DAY_MS = 86_400_000;
@@ -246,8 +249,13 @@ describe.skipIf(!canRunTestPostgres())("the limit for incoming mail", () => {
     await database.client`UPDATE "billingSubscription" SET "status" = 'canceled'`;
     await runDue(new Date(getPeriodEnd().getTime() + 1000));
     await expect(readStopped()).resolves.toHaveLength(2);
+    await expect(countDeadlines()).resolves.toBe(0);
     await startPeriod(new Date(Date.now() - 1000));
-    await runDue(new Date(Date.now() + 60 * DAY_MS));
+    await scheduleAccountDeadline(database.database, {
+      kind: "incomingMail",
+      subjectId: "payer",
+    });
+    await runDue(new Date(Date.now() + 1000));
     await expect(readStopped()).resolves.toStrictEqual([]);
   });
 

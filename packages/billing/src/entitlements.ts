@@ -183,7 +183,10 @@ export const getActiveOverride = async (
   now = new Date()
 ) => {
   const [override] = await database
-    .select({ plan: billingEntitlementOverride.plan })
+    .select({
+      expiresAt: billingEntitlementOverride.expiresAt,
+      plan: billingEntitlementOverride.plan,
+    })
     .from(billingEntitlementOverride)
     .innerJoin(user, eq(user.id, billingEntitlementOverride.userId))
     .leftJoin(
