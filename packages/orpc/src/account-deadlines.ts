@@ -9,6 +9,7 @@ import type { AccountDeadlineKind } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, lte, or, sql } from "drizzle-orm";
 
+import { sendEndedPlanNotice, updatePlanState } from "./mail-domain/ended-plan";
 import {
   sendIncomingMailNotice,
   updateIncomingMailState,
@@ -19,11 +20,17 @@ const PAGE_SIZE = 20;
 const LEASE_MS = 10 * 60_000;
 const MAX_RETRY_MS = 6 * 3_600_000;
 
-/** Nothing can be sent to an address that refused for good, so that is the end. */
-const send = async (run: () => Promise<unknown>) => {
+const sendAutoTopUpNotice = async (userId: string) => {
+  const [payer] = await db
+    .select({ email: user.email })
+    .from(user)
+    .where(eq(user.id, userId));
   try {
-    await run();
+    if (payer !== undefined) {
+      await sendAutoTopUpFailedEmail(payer.email);
+    }
   } catch (error) {
+    // Another attempt cannot reach this address either.
     if (!(error instanceof UndeliverableAuthMailError)) {
       throw error;
     }
@@ -38,21 +45,11 @@ const handlers: Record<
   (subjectId: string, now: Date) => Promise<Date | null>
 > = {
   autoTopUp: runAutoTopUp,
-  autoTopUpNotice: async (userId) =>
-    await send(async () => {
-      const [payer] = await db
-        .select({ email: user.email })
-        .from(user)
-        .where(eq(user.id, userId));
-      if (payer !== undefined) {
-        await sendAutoTopUpFailedEmail(payer.email);
-      }
-    }),
+  autoTopUpNotice: sendAutoTopUpNotice,
   incomingMail: updateIncomingMailState,
-  incomingMailNotice: async (userId) =>
-    await send(async () => {
-      await sendIncomingMailNotice(userId);
-    }),
+  incomingMailNotice: sendIncomingMailNotice,
+  plan: updatePlanState,
+  planNotice: sendEndedPlanNotice,
   topUpCheck: checkTopUp,
 };
 

@@ -500,7 +500,10 @@ export const organization = pgTable(
     slug: text("slug").notNull(),
     updatedAt: timestamp("updatedAt"),
   },
-  (table) => [unique("organization_slug_unique").on(table.slug)]
+  (table) => [
+    index("organization_billing_owner_idx").on(table.billingOwnerUserId),
+    unique("organization_slug_unique").on(table.slug),
+  ]
 );
 
 export const session = pgTable("session", {
@@ -4034,6 +4037,8 @@ export type AccountDeadlineKind =
   | "autoTopUpNotice"
   | "incomingMail"
   | "incomingMailNotice"
+  | "plan"
+  | "planNotice"
   | "topUpCheck";
 
 /**
@@ -4053,6 +4058,15 @@ export const accountDeadline = pgTable(
     index("account_deadline_due_at_idx").on(table.dueAt),
   ]
 );
+
+/**
+ * What mail cost that arrived for a bill without a plan. The next plan removes
+ * the row. The subject is the payer, or `team:` and the team when nobody pays.
+ */
+export const unpaidIncomingMail = pgTable("unpaidIncomingMail", {
+  costMicroCents: bigint("costMicroCents", { mode: "number" }).notNull(),
+  subjectId: text("subjectId").primaryKey(),
+});
 
 export type InboundMailPauseReason = "plan" | "storage" | "usage";
 

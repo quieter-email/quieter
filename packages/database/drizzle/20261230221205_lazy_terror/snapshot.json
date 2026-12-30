@@ -1,0 +1,122 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "2db38104-3828-4a49-b6bc-90bbd69d0928",
+  "prevIds": [
+    "13987134-7206-4ff4-b467-206d434c84fd",
+    "194a15d5-7532-4282-8b82-23458fbfb449"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "unpaidIncomingMail"],
+      "writes": [
+        "s|tbl|public.unpaidIncomingMail",
+        "n|tbl|public.unpaidIncomingMail",
+        "e|tbl|public.unpaidIncomingMail",
+        "n|rel|public.unpaidIncomingMail",
+        "n|type|public.unpaidIncomingMail",
+        "n|rel|public.unpaidIncomingMail_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "organization",
+        "organization_billing_owner_idx"
+      ],
+      "writes": [
+        "s|idx|public.organization_billing_owner_idx",
+        "n|idx|public.organization_billing_owner_idx",
+        "e|idx|public.organization_billing_owner_idx",
+        "n|rel|public.organization_billing_owner_idx"
+      ],
+      "reads": [
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.organization.billingOwnerUserId"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "unpaidIncomingMail",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "unpaidIncomingMail",
+        "name": "costMicroCents",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "unpaidIncomingMail",
+        "name": "subjectId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organization",
+        "name": "organization_billing_owner_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "billingOwnerUserId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "unpaidIncomingMail",
+        "name": "unpaidIncomingMail_pkey",
+        "columns": ["subjectId"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}
