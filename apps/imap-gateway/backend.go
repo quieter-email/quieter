@@ -97,6 +97,7 @@ type snapshot struct {
 func (b *backend) call(ctx context.Context, input request, output any) error {
 	body, err := json.Marshal(input)
 	if err != nil {
+		reportFailure(input.Operation, "encode-request", 0)
 		return unavailable
 	}
 	return b.post(ctx, input.Operation, body, http.Header{"Content-Type": {"application/json"}}, output)
@@ -105,6 +106,7 @@ func (b *backend) call(ctx context.Context, input request, output any) error {
 func (b *backend) append(ctx context.Context, token, folder string, raw []byte, options *imap.AppendOptions) (imap.AppendData, error) {
 	flags, err := json.Marshal(canonicalFlags(options.Flags))
 	if err != nil {
+		reportFailure("append", "encode-flags", 0)
 		return imap.AppendData{}, unavailable
 	}
 	headers := make(http.Header)
@@ -136,11 +138,15 @@ func (b *backend) post(ctx context.Context, operation string, body []byte, heade
 	case slots <- struct{}{}:
 		defer func() { <-slots }()
 	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			reportFailure(operation, "queue-timeout", 0)
+		}
 		return unavailable
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.url, bytes.NewReader(body))
 	if err != nil {
+		reportFailure(operation, "create-request", 0)
 		return unavailable
 	}
 	req.Header = headers
@@ -154,6 +160,11 @@ func (b *backend) post(ctx context.Context, operation string, body []byte, heade
 	res, err := b.client.Do(req)
 	if err != nil {
 		if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			if errors.Is(err, context.DeadlineExceeded) {
+				reportFailure(operation, "backend-timeout", 0)
+			} else {
+				reportFailure(operation, "backend-connection", 0)
+			}
 			log.Printf("mail service request failed (operation=%s)", operation)
 		}
 		return unavailable
@@ -164,6 +175,7 @@ func (b *backend) post(ctx context.Context, operation string, body []byte, heade
 		shouldLog := b.tokenMismatchLog.take(time.Now(), 1, time.Minute)
 		b.logMu.Unlock()
 		if shouldLog {
+			reportFailure(operation, "gateway-authentication", res.StatusCode)
 			log.Print("mail service gateway authentication failed (HTTP 502)")
 		}
 	}
@@ -179,6 +191,7 @@ func (b *backend) post(ctx context.Context, operation string, body []byte, heade
 	if wantsMIME {
 		mediaType, _, mediaErr := mime.ParseMediaType(res.Header.Get("Content-Type"))
 		if mediaErr != nil || mediaType != "message/rfc822" {
+			reportFailure(operation, "content-type", res.StatusCode)
 			return unavailable
 		}
 		maxBytes := int64(maxMIMEBytes)
@@ -187,6 +200,9 @@ func (b *backend) post(ctx context.Context, operation string, body []byte, heade
 		}
 		*raw, err = io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
 		if err != nil {
+			if ctx.Err() != context.Canceled {
+				reportFailure(operation, "read-mime", res.StatusCode)
+			}
 			return unavailable
 		}
 		if int64(len(*raw)) > maxBytes {
@@ -205,10 +221,16 @@ func (b *backend) post(ctx context.Context, operation string, body []byte, heade
 	limited := &io.LimitedReader{R: res.Body, N: maxBytes + 1}
 	dec := json.NewDecoder(limited)
 	if err := dec.Decode(output); err != nil {
+		if ctx.Err() != context.Canceled {
+			reportFailure(operation, "decode-response", res.StatusCode)
+		}
 		return unavailable
 	}
 	var extra json.RawMessage
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) || limited.N == 0 {
+		if ctx.Err() != context.Canceled {
+			reportFailure(operation, "invalid-response", res.StatusCode)
+		}
 		return unavailable
 	}
 	return nil
@@ -261,6 +283,7 @@ func backendError(operation string, status int) error {
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		return no("CANNOT", "The requested operation or data is invalid")
 	default:
+		reportFailure(operation, "unexpected-status", status)
 		log.Printf("mail service returned an unexpected status (operation=%s status=%d)", operation, status)
 		return unavailable
 	}

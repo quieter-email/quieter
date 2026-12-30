@@ -16,10 +16,12 @@ import type { DeploymentManifest } from "@quieter/env/deployment";
 import { fetchPublicSite } from "@quieter/env/public";
 import { fetchPublicApi } from "@quieter/mail/public-api-routing";
 import type { PublicApiBindings } from "@quieter/mail/public-api-routing";
+import * as Sentry from "@sentry/cloudflare";
 
 import { timingSafeEqual } from "./crypto-utils";
 import { releaseArchiveKey } from "./web-release-archive";
 import { fetchWebReleaseAsset } from "./web-release-assets";
+import { sentryOptions } from "./worker-runtime";
 
 type WebRouterEnv = PublicApiBindings & {
   PublicSite?: Fetcher;
@@ -56,6 +58,9 @@ const fetchNativeVersion = async (
     env.WebAppScriptName === undefined ||
     !/^[\w-]+$/u.test(env.WebAppScriptName)
   ) {
+    Sentry.captureException(
+      new Error("Native web release binding unavailable")
+    );
     return new Response(null, { headers: noStore, status: 503 });
   }
   headers.set(
@@ -126,6 +131,7 @@ const forwardRelease = async (
     release.slot
   ];
   if (legacy === undefined) {
+    Sentry.captureException(new Error("Web release slot unavailable"));
     return new Response(null, { headers: noStore, status: 503 });
   }
   return await legacy.fetch(request.url, new Request(request, { headers }));
@@ -260,6 +266,7 @@ const deploymentStatus = async (
         retainedStatus = "retained-unverified";
       }
     } catch {
+      Sentry.captureException(new Error("Retained release probe failed"));
       retainedStatus = "retained-unverified";
     }
   }
@@ -317,6 +324,7 @@ const router = {
         return await deploymentStatus(request, env, manifest);
       }
     } catch {
+      Sentry.captureException(new Error("Active release unavailable"));
       return new Response(null, {
         headers: {
           ...noStore,
@@ -388,6 +396,7 @@ const router = {
           return asset;
         }
       } catch {
+        Sentry.captureException(new Error("Release asset lookup failed"));
         if (release === null) {
           return new Response(null, { headers: noStore, status: 503 });
         }
@@ -399,17 +408,23 @@ const router = {
   },
 } satisfies ExportedHandler<WebRouterEnv>;
 
-export default {
-  async fetch(request, env) {
-    const response = await router.fetch(request, env);
-    if (
-      new URL(request.url).hostname !== "staging.quieter.email" ||
-      response.status === 101
-    ) {
-      return response;
-    }
-    const result = new Response(response.body, response);
-    result.headers.set("X-Robots-Tag", "noindex, nofollow");
-    return result;
-  },
-} satisfies ExportedHandler<WebRouterEnv>;
+export default Sentry.withSentry<WebRouterEnv>(
+  (env) => ({
+    ...sentryOptions(env),
+    initialScope: { tags: { runtime: "web-router" } },
+  }),
+  {
+    async fetch(request, env) {
+      const response = await router.fetch(request, env);
+      if (
+        new URL(request.url).hostname !== "staging.quieter.email" ||
+        response.status === 101
+      ) {
+        return response;
+      }
+      const result = new Response(response.body, response);
+      result.headers.set("X-Robots-Tag", "noindex, nofollow");
+      return result;
+    },
+  } satisfies ExportedHandler<WebRouterEnv>
+);

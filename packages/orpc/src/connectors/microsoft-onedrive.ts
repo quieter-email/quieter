@@ -258,7 +258,7 @@ export const callOneDriveTool = async (input: {
         }
         // The provider's short-lived download URL carries its own authorization.
         response = await fetch(download, {
-          redirect: "error",
+          redirect: "manual",
           signal: signal
             ? AbortSignal.any([signal, AbortSignal.timeout(20_000)])
             : AbortSignal.timeout(20_000),

@@ -8,9 +8,10 @@ import type { MailSnoozeScope } from "@quieter/mail/snooze-ticket";
 import { signMailPayload } from "@quieter/mail/updates";
 import { DurableObject } from "cloudflare:workers";
 
+import { withDurableObjectReporting } from "./durable-object";
 import { readLinkedSecret, reportWorkerError } from "./worker-runtime";
 
-export class MailSnooze extends DurableObject<Env> {
+class MailSnoozeBase extends DurableObject<Env> {
   async fetch(request: Request) {
     if (request.method !== "POST") {
       return new Response(null, { headers: { allow: "POST" }, status: 405 });
@@ -120,3 +121,10 @@ export class MailSnooze extends DurableObject<Env> {
     }
   }
 }
+
+const ReportedMailSnooze = withDurableObjectReporting(
+  "MailSnooze",
+  MailSnoozeBase
+);
+export type MailSnooze = MailSnoozeBase;
+export { ReportedMailSnooze as MailSnooze };

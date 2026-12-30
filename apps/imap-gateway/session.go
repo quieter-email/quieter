@@ -70,6 +70,9 @@ func (s *session) Logout() error {
 	var result struct{ Revoked bool }
 	err := s.mail.call(context.WithoutCancel(s.ctx), request{Operation: "logout", SessionToken: s.token}, &result)
 	if err != nil || !result.Revoked {
+		if err == nil {
+			reportFailure("logout", "revocation-unconfirmed", 0)
+		}
 		log.Print("IMAP session revocation was not confirmed")
 		return unavailable
 	}
@@ -130,6 +133,7 @@ func (s *session) Login(username, password string) error {
 		return err
 	}
 	if result.SessionToken == "" || len(result.SessionToken) > 512 {
+		reportFailure("login", "invalid-session", 0)
 		return unavailable
 	}
 	s.token = result.SessionToken

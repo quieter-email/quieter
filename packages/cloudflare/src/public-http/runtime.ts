@@ -2,6 +2,7 @@ import { withRequestDatabaseClient } from "@quieter/database/client";
 import { withDocumentSecurityHeaders } from "@quieter/env/http";
 import {
   configureErrorReporter,
+  getErrorTags,
   prepareReportedEvent,
 } from "@quieter/observability";
 import {
@@ -21,14 +22,16 @@ export const withPublicWorkerReporting = <Handler extends ExportedHandler<Env>>(
     if (prepareReportedEvent({}, error) === null) {
       return;
     }
-    const boundary = context.boundary ?? context.operation ?? "public-worker";
+    const tags = getErrorTags(error, {
+      ...context,
+      boundary: context.boundary ?? context.operation ?? "public-worker",
+    });
     // oxlint-disable-next-line no-console -- Keep request payloads and database errors out of deployment logs.
     console.error({
-      boundary,
-      errorType: error instanceof Error ? error.name : typeof error,
+      ...tags,
       event: "public.worker.error",
     });
-    Sentry.captureException(error, { tags: { boundary } });
+    Sentry.captureException(error, { tags });
   });
   return withSentryReporting(handler);
 };

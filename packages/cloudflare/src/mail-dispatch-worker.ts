@@ -29,6 +29,7 @@ import { requestErrorResponse } from "./request-error";
 import {
   readLinkedSecret,
   reportWorkerError,
+  runScheduledJob,
   withSentryReporting,
 } from "./worker-runtime";
 
@@ -135,22 +136,24 @@ const drainMailDispatch = async (
       events
         .slice(offset, offset + concurrency)
         .map(async ({ id, payload }) => {
+          const parsed = mailDispatchEventSchema.safeParse(payload);
           try {
-            const parsed = mailDispatchEventSchema.safeParse(payload);
             if (parsed.success) {
               await dispatchEvent(env, parsed.data, id);
             } else {
               reportWorkerError(
                 new Error("Invalid stored mail dispatch event."),
                 {
-                  eventId: id,
                   route: mailDispatchPath,
                 }
               );
             }
             return [id];
           } catch (error) {
-            reportWorkerError(error, { eventId: id, route: mailDispatchPath });
+            reportWorkerError(error, {
+              operation: parsed.data?.kind,
+              route: mailDispatchPath,
+            });
             return [];
           }
         })
@@ -197,8 +200,21 @@ export const processMailDispatchRepairQueue = async (
     batch.messages.map(async (message) => {
       const repair = mailDispatchRepairJobSchema.safeParse(message.body);
       if (repair.success) {
-        await withRequestDatabaseClient(async () => {
-          await repairMailDispatchShard(env, repair.data.shard);
+        try {
+          await withRequestDatabaseClient(async () => {
+            await repairMailDispatchShard(env, repair.data.shard);
+          });
+        } catch (error) {
+          reportWorkerError(error, {
+            operation: "dispatch-repair",
+            route: "queue",
+          });
+          throw error;
+        }
+      } else {
+        reportWorkerError(new Error("Invalid dispatch repair job"), {
+          operation: "dispatch-repair",
+          route: "queue",
         });
       }
       message.ack();
@@ -299,16 +315,20 @@ export default withSentryReporting({
   queue: processMailDispatchRepairQueue,
   async scheduled(_event, env) {
     const results = await Promise.allSettled([
-      repairMailDispatch(env),
+      runScheduledJob("dispatch-repair", repairMailDispatch, env),
       ...["bulk-mail-jobs", "snoozes", "managed-auto-labels"].map(
         async (task) => {
-          const response = await env.MAIL_MAINTENANCE.fetch(
-            `https://maintenance.internal/internal/maintenance/${task}`,
-            { method: "POST" }
-          );
-          if (!response.ok) {
-            throw new Error(`Mail maintenance did not accept ${task} repair.`);
-          }
+          await runScheduledJob(`dispatch-${task}`, async () => {
+            const response = await env.MAIL_MAINTENANCE.fetch(
+              `https://maintenance.internal/internal/maintenance/${task}`,
+              { method: "POST" }
+            );
+            if (!response.ok) {
+              throw new Error(
+                `Mail maintenance did not accept ${task} repair.`
+              );
+            }
+          });
         }
       ),
     ]);

@@ -38,8 +38,10 @@ export default Sentry.withSentry(
     beforeSend: (event, hint) =>
       prepareReportedEvent(event, hint.originalException),
     dsn: clientEnv.VITE_SENTRY_DSN,
+    enableDedupe: false,
     enabled: !import.meta.env.DEV && !!clientEnv.VITE_SENTRY_DSN,
     environment: import.meta.env.MODE,
+    initialScope: { tags: { runtime: "site-server" } },
     tracesSampleRate: 0,
   }),
   site

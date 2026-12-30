@@ -8,9 +8,10 @@ import type { ScheduledSendScope } from "@quieter/mail/scheduled-send-ticket";
 import { signMailPayload } from "@quieter/mail/updates";
 import { DurableObject } from "cloudflare:workers";
 
+import { withDurableObjectReporting } from "./durable-object";
 import { readLinkedSecret, reportWorkerError } from "./worker-runtime";
 
-export class ScheduledSend extends DurableObject<Env> {
+class ScheduledSendBase extends DurableObject<Env> {
   async fetch(request: Request) {
     if (request.method !== "POST") {
       return new Response(null, { headers: { allow: "POST" }, status: 405 });
@@ -110,3 +111,10 @@ export class ScheduledSend extends DurableObject<Env> {
     return scheduledSendDispatchResultSchema.parse(await response.json());
   }
 }
+
+const ReportedScheduledSend = withDurableObjectReporting(
+  "ScheduledSend",
+  ScheduledSendBase
+);
+export type ScheduledSend = ScheduledSendBase;
+export { ReportedScheduledSend as ScheduledSend };
