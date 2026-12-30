@@ -11,6 +11,7 @@ export type ReportedEvent = {
   extra?: unknown;
   message?: unknown;
   request?: unknown;
+  tags?: Record<string, unknown>;
   transaction?: unknown;
   user?: unknown;
 };
@@ -29,7 +30,7 @@ export const reportError = (
     errorReporter?.(error, context);
   } catch {
     // oxlint-disable-next-line no-console -- Keep the original failure visible without disabling future reports.
-    console.error("Error reporting failed", error, context);
+    console.error("Error reporting failed");
   }
 };
 
@@ -53,6 +54,154 @@ const isErrorLike = (
   message?: unknown;
   name?: unknown;
 } => typeof value === "object" && value !== null;
+
+const errorTypes = new Set([
+  "AbortError",
+  "AggregateError",
+  "APICallError",
+  "APIError",
+  "AI_APICallError",
+  "AI_NoOutputGeneratedError",
+  "AI_RetryError",
+  ...structuredOutputErrorNames,
+  "DOMException",
+  "DrizzleQueryError",
+  "Error",
+  "EvalError",
+  "GmailApiError",
+  "GmailServiceError",
+  "ORPCError",
+  "PostgresError",
+  "RangeError",
+  "ReferenceError",
+  "RequestError",
+  "RetryError",
+  "SyntaxError",
+  "TimeoutError",
+  "TypeError",
+  "URIError",
+  "ZodError",
+]);
+
+const connectionCodes = new Set([
+  "CONNECTION_CLOSED",
+  "CONNECTION_ENDED",
+  "CONNECT_TIMEOUT",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ENOTFOUND",
+  "EPIPE",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+]);
+
+export const getErrorTags = (error: unknown, context: ErrorContext = {}) => {
+  const tags: Record<string, string | boolean | number> = {};
+  for (const key of [
+    "boundary",
+    "category",
+    "failure",
+    "handler",
+    "indexKind",
+    "model",
+    "operation",
+    "phase",
+    "provider",
+    "runtime",
+    "stage",
+  ] as const) {
+    const value = context[key];
+    if (typeof value === "string" && /^[\w][\w.:/-]{0,99}$/u.test(value)) {
+      tags[key] = value;
+    }
+  }
+  if (
+    typeof context.route === "string" &&
+    /^(?:[a-z-]+|\/(?:gmail|internal|mail)\/[a-z/-]+)$/u.test(context.route)
+  ) {
+    tags.route = context.route;
+  }
+  for (const key of [
+    "budgetSeconds",
+    "captureSeconds",
+    "elapsedSeconds",
+    "observationCount",
+    "readSeconds",
+    "requestLength",
+    "status",
+    "statusCode",
+  ] as const) {
+    const value = context[key];
+    if (
+      typeof value === "number" &&
+      Number.isSafeInteger(value) &&
+      value >= 0
+    ) {
+      tags[key] = value;
+    }
+  }
+  if (typeof context.retryable === "boolean") {
+    tags.retryable = context.retryable;
+  }
+  if (
+    typeof context.sqlState === "string" &&
+    /^[0-9A-Z]{5}$/u.test(context.sqlState)
+  ) {
+    tags.sqlState = context.sqlState;
+  }
+  if (
+    typeof context.errorType === "string" &&
+    errorTypes.has(context.errorType)
+  ) {
+    tags.errorType = context.errorType;
+  }
+
+  let current = error;
+  const seen = new Set<unknown>();
+  while (isErrorLike(current) && !seen.has(current) && seen.size < 8) {
+    seen.add(current);
+    if (
+      context.errorType === undefined &&
+      typeof current.name === "string" &&
+      errorTypes.has(current.name)
+    ) {
+      tags.errorType = current.name;
+    }
+    const status: unknown =
+      Reflect.get(current, "statusCode") ?? Reflect.get(current, "status");
+    if (
+      typeof status === "number" &&
+      Number.isInteger(status) &&
+      status >= 400 &&
+      status <= 599
+    ) {
+      tags.statusCode ??= status;
+    }
+    const retryable: unknown =
+      Reflect.get(current, "isRetryable") ?? Reflect.get(current, "retryable");
+    if (typeof retryable === "boolean") {
+      tags.retryable ??= retryable;
+    }
+    if (typeof current.code === "string") {
+      if (
+        current.name === "PostgresError" &&
+        /^[0-9A-Z]{5}$/u.test(current.code)
+      ) {
+        tags.sqlState = current.code;
+      } else if (connectionCodes.has(current.code)) {
+        tags.connectionCode = current.code;
+      }
+    }
+    if (current.message === "Egress connection severed outside of Hyperdrive") {
+      tags.connectionCode = "HYPERDRIVE_DISCONNECT";
+    } else if (current.message === "Network connection lost.") {
+      tags.connectionCode = "NETWORK_DISCONNECT";
+    }
+    current =
+      ("lastError" in current ? current.lastError : undefined) ?? current.cause;
+  }
+  return tags;
+};
 
 const isExpectedReportedError = (error: unknown, event: ReportedEvent) => {
   let current: unknown = error;
@@ -105,6 +254,7 @@ export const prepareReportedEvent = <Event extends ReportedEvent>(
     current = current.cause;
   }
 
+  event.tags = { ...getErrorTags(originalException), ...event.tags };
   delete event.breadcrumbs;
   delete event.contexts;
   delete event.extra;
@@ -113,6 +263,17 @@ export const prepareReportedEvent = <Event extends ReportedEvent>(
   delete event.user;
 
   const reported = event as ReportedEvent;
+  // Authentication providers can include submitted credentials in errors and nested causes.
+  if (event.tags.boundary === "auth") {
+    delete reported.message;
+    for (const exception of reported.exception?.values ?? []) {
+      exception.value = "Authentication service failed.";
+      if (exception.type !== undefined && !errorTypes.has(exception.type)) {
+        exception.type = "Error";
+      }
+    }
+    return event;
+  }
   if (redactStructuredOutput && reported.message !== undefined) {
     reported.message = structuredOutputErrorMessage;
   } else if (

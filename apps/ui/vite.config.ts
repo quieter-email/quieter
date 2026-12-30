@@ -3,9 +3,11 @@ import react from "@vitejs/plugin-react";
 import { wgslVitePlugin } from "vgpu/client";
 import { defineConfig } from "vite-plus";
 
+import { referenceHeaders } from "../../scripts/reference-headers";
+
 export default defineConfig({
-  envPrefix: [],
-  plugins: [wgslVitePlugin(), react(), tailwindcss()],
+  envPrefix: ["VITE_SENTRY_DSN"],
+  plugins: [referenceHeaders(), wgslVitePlugin(), react(), tailwindcss()],
   resolve: {
     dedupe: [
       "@tanstack/react-query",

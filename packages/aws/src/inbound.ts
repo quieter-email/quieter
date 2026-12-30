@@ -155,7 +155,12 @@ export const handler = async (
           receivedAt,
         });
       } catch (error) {
-        await deleteMailObjectUnlessTracked(canonical);
+        try {
+          await deleteMailObjectUnlessTracked(canonical);
+        } catch (cleanupError) {
+          reportAwsError(error, "MailIngress");
+          throw cleanupError;
+        }
         throw error;
       }
       const stored = await deleteMailObjectUnlessTracked(canonical);

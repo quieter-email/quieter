@@ -51,7 +51,7 @@ export const describeActionError = (
 
 export const reportActionError = (
   error: unknown,
-  { boundary }: { boundary?: string } = {}
+  { boundary, operation }: { boundary?: string; operation?: string } = {}
 ) => {
   if (
     (error instanceof DOMException && error.name === "AbortError") ||
@@ -62,7 +62,7 @@ export const reportActionError = (
   }
   Sentry.captureException(
     error,
-    ...(boundary === undefined ? [] : [{ tags: { boundary } }])
+    ...(boundary === undefined ? [] : [{ tags: { boundary, operation } }])
   );
 };
 

@@ -1,6 +1,9 @@
+import { clientEnv } from "@quieter/app/env";
 import { withDocumentSecurityHeaders } from "@quieter/env/http";
 import { DOCS_ORIGIN } from "@quieter/env/public";
+import { prepareReportedEvent } from "@quieter/observability";
 import { ColorModeScript } from "@quieter/ui/color-mode";
+import * as Sentry from "@sentry/cloudflare";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 
 import { Documentation } from "./documentation";
@@ -9,7 +12,7 @@ import { findPage, pages } from "./pages";
 
 type Bindings = { ASSETS: { fetch: (url: URL) => Promise<Response> } };
 
-export default {
+const docs = {
   async fetch(request: Request, env: Bindings) {
     const url = new URL(request.url);
     const page = findPage(url.pathname);
@@ -66,6 +69,9 @@ export default {
 
     const template = await env.ASSETS.fetch(new URL("/index.html", url));
     if (!template.ok) {
+      Sentry.captureException(new Error("Documentation template unavailable"), {
+        tags: { operation: "docs-template", statusCode: template.status },
+      });
       return new Response("Documentation unavailable", { status: 503 });
     }
     const metadata = renderToStaticMarkup(
@@ -86,3 +92,17 @@ export default {
     return withDocumentSecurityHeaders(new Response(html, { headers }));
   },
 };
+
+export default Sentry.withSentry(
+  () => ({
+    beforeSend: (event, hint) =>
+      prepareReportedEvent(event, hint.originalException),
+    dsn: clientEnv.VITE_SENTRY_DSN,
+    enableDedupe: false,
+    enabled: !import.meta.env.DEV && !!clientEnv.VITE_SENTRY_DSN,
+    environment: import.meta.env.MODE,
+    initialScope: { tags: { runtime: "docs-server" } },
+    tracesSampleRate: 0,
+  }),
+  docs
+);

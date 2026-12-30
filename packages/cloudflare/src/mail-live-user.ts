@@ -5,12 +5,13 @@ import {
 } from "@quieter/mail/updates";
 import { DurableObject } from "cloudflare:workers";
 
+import { withDurableObjectReporting } from "./durable-object";
 import { readLinkedSecret } from "./worker-runtime";
 
 const SESSION_MS = 5 * 60_000;
 const MAX_MCP_CONNECTIONS = 60;
 
-export class MailLiveUser extends DurableObject<Env> {
+class MailLiveUserBase extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(
@@ -101,3 +102,10 @@ export class MailLiveUser extends DurableObject<Env> {
     return new Response(null, { status: 204 });
   }
 }
+
+const ReportedMailLiveUser = withDurableObjectReporting(
+  "MailLiveUser",
+  MailLiveUserBase
+);
+export type MailLiveUser = MailLiveUserBase;
+export { ReportedMailLiveUser as MailLiveUser };
