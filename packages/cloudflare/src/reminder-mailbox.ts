@@ -3,11 +3,12 @@ import { reminderWakeSchema } from "@quieter/mail/reminders";
 import { advanceReminderScope } from "@quieter/orpc/reminders/clock";
 import { DurableObject } from "cloudflare:workers";
 
+import { withDurableObjectReporting } from "./durable-object";
 import { reportWorkerError } from "./worker-runtime";
 
 const scopeSchema = reminderWakeSchema.omit({ expiresAt: true, purpose: true });
 
-export class ReminderMailbox extends DurableObject<Env> {
+class ReminderMailboxBase extends DurableObject<Env> {
   async fetch(request: Request) {
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
@@ -52,3 +53,10 @@ export class ReminderMailbox extends DurableObject<Env> {
     }
   }
 }
+
+const ReportedReminderMailbox = withDurableObjectReporting(
+  "ReminderMailbox",
+  ReminderMailboxBase
+);
+export type ReminderMailbox = ReminderMailboxBase;
+export { ReportedReminderMailbox as ReminderMailbox };

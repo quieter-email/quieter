@@ -382,6 +382,8 @@
     "./features/calendar/components/calendar-workspace": "./src/features/calendar/components/calendar-workspace.tsx",
     "./features/calendar/domain/calendar-preview": "./src/features/calendar/domain/calendar-preview.ts",
     "./features/calendar/domain/calendar-schedule": "./src/features/calendar/domain/calendar-schedule.ts",
+    "./lib/query-errors": "./src/lib/query-errors.ts",
+    "./lib/browser-error-reporting": "./src/lib/browser-error-reporting.ts",
     "./lib/calendar-query": "./src/lib/calendar-query.ts",
     "./lib/calendar-cache-lifecycle": "./src/lib/calendar-cache-lifecycle.ts",
     "./features/reminders/reminder-actions": "./src/features/reminders/reminder-actions.tsx",

@@ -56,10 +56,9 @@ export const handlePolarWebhookRequest = async (request: Request) => {
     return new Response("Request body too large", { status: 413 });
   }
 
-  let body = "";
+  const chunks: Uint8Array[] = [];
   if (request.body !== null) {
     const reader = request.body.getReader();
-    const decoder = new TextDecoder();
     let totalBytes = 0;
     try {
       while (true) {
@@ -77,9 +76,8 @@ export const handlePolarWebhookRequest = async (request: Request) => {
           }
           return new Response("Request body too large", { status: 413 });
         }
-        body += decoder.decode(value, { stream: true });
+        chunks.push(value);
       }
-      body += decoder.decode();
     } finally {
       reader.releaseLock();
     }
@@ -87,16 +85,9 @@ export const handlePolarWebhookRequest = async (request: Request) => {
   const headers = Object.fromEntries(request.headers);
   let payload: unknown;
   try {
-    payload = new Webhook(secret).verify(body, headers);
+    payload = new Webhook(secret).verify(Buffer.concat(chunks), headers);
   } catch {
-    // Secrets created before 2026-09-08 sign with the entire UTF-8 secret.
-    try {
-      payload = new Webhook(
-        Buffer.from(secret, "utf-8").toString("base64")
-      ).verify(body, headers);
-    } catch {
-      return new Response("Invalid webhook signature", { status: 403 });
-    }
+    return new Response("Invalid webhook signature", { status: 403 });
   }
 
   const parsedPayload = webhookPayloadSchema.safeParse(payload);

@@ -1,7 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 
+import { withDurableObjectReporting } from "./durable-object";
+
 // Keep the deployed class so hibernated legacy sockets fail closed after upgrade.
-export class GmailLiveSyncMailboxV2 extends DurableObject<Env> {
+class GmailLiveSyncMailboxV2Base extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse();
@@ -22,3 +24,10 @@ export class GmailLiveSyncMailboxV2 extends DurableObject<Env> {
     return new Response(null, { status: 410 });
   }
 }
+
+const ReportedGmailLiveSyncMailboxV2 = withDurableObjectReporting(
+  "GmailLiveSyncMailboxV2",
+  GmailLiveSyncMailboxV2Base
+);
+export type GmailLiveSyncMailboxV2 = GmailLiveSyncMailboxV2Base;
+export { ReportedGmailLiveSyncMailboxV2 as GmailLiveSyncMailboxV2 };

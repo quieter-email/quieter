@@ -12,7 +12,11 @@ import type {
 import { reportAiUsage } from "@quieter/billing";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
-import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
+import type { DatabaseTransaction } from "@quieter/database/client";
+import {
+  isDatabaseConnectionError,
+  retryIdempotentDatabaseQuery,
+} from "@quieter/database/retry";
 import {
   aiMemory,
   chat,
@@ -543,7 +547,8 @@ const runSemanticPreparation = async (
       }
       if (pending.length > 0) {
         recordStage("persist");
-        await db.transaction(async (tx) => {
+        let readyToCommit = false;
+        const persist = async (tx: DatabaseTransaction) => {
           // User memories can be shared across mailbox leases. Match the lock order of memory edits.
           if (input.kind === "memory") {
             await tx
@@ -654,7 +659,20 @@ const runSemanticPreparation = async (
             on conflict ("sourceKey", model, "chunkIndex") do update set
               "sourceRevision" = excluded."sourceRevision", "searchText" = excluded."searchText", embedding = excluded.embedding, "createdAt" = excluded."createdAt"`);
           }
-        });
+          readyToCommit = true;
+        };
+        try {
+          await db.transaction(persist);
+        } catch (error) {
+          // A lost commit response leaves the outcome unknown. Only restart interrupted writes.
+          if (readyToCommit || !isDatabaseConnectionError(error)) {
+            throw error;
+          }
+          input.signal?.throwIfAborted();
+          await assertAccessibleMailbox(input);
+          input.signal?.throwIfAborted();
+          await db.transaction(persist);
+        }
         recordStage(null);
       }
       recordStage("authorization");

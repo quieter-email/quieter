@@ -50,9 +50,11 @@ func (idx *messageIndex) close() {
 func (idx *messageIndex) writePage(number int, page *indexPage) error {
 	var buf [pageBytes]byte
 	if _, err := binary.Encode(buf[:], binary.LittleEndian, page); err != nil {
+		reportFailure("index", "encode", 0)
 		return unavailable
 	}
 	if _, err := idx.spill.WriteAt(buf[:], int64(number)*pageBytes); err != nil {
+		reportFailure("index", "write", 0)
 		return unavailable
 	}
 	return nil
@@ -78,9 +80,11 @@ func (idx *messageIndex) at(i int, write bool) (*indexRecord, error) {
 			}
 			var buf [pageBytes]byte
 			if _, err := idx.spill.ReadAt(buf[:], int64(number)*pageBytes); err != nil {
+				reportFailure("index", "read", 0)
 				return nil, unavailable
 			}
 			if _, err := binary.Decode(buf[:], binary.LittleEndian, &slot.rows); err != nil {
+				reportFailure("index", "decode", 0)
 				return nil, unavailable
 			}
 			slot.number = number
@@ -139,10 +143,12 @@ func (idx *messageIndex) appendPage(messages []message) error {
 		if idx.spill == nil {
 			file, err := os.CreateTemp("", "quieter-imap-*")
 			if err != nil {
+				reportFailure("index", "create-temp-file", 0)
 				return unavailable
 			}
 			// Unlink immediately so the file is private and disappears even on crash.
 			if err := os.Remove(file.Name()); err != nil {
+				reportFailure("index", "unlink-temp-file", 0)
 				file.Close()
 				return unavailable
 			}

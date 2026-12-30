@@ -7,6 +7,7 @@ import {
 } from "@quieter/orpc/gmail-work";
 import { DurableObject } from "cloudflare:workers";
 
+import { withDurableObjectReporting } from "./durable-object";
 import { gmailDispatchUsesFreshQueue } from "./gmail-mailbox-scheduler";
 import type { GmailDispatch } from "./gmail-mailbox-scheduler";
 import { reportWorkerError } from "./worker-runtime";
@@ -135,7 +136,7 @@ const updateBulkQuotaCharge = (
   return units > 0 ? [...otherCharges, { expiresAt, units }] : otherCharges;
 };
 
-export class GmailProjectQuota extends DurableObject<Env> {
+class GmailProjectQuotaBase extends DurableObject<Env> {
   #acquire(input: {
     bucket: QuotaLane | "model";
     burst: number;
@@ -397,6 +398,13 @@ export class GmailProjectQuota extends DurableObject<Env> {
   }
 }
 
+const ReportedGmailProjectQuota = withDurableObjectReporting(
+  "GmailProjectQuota",
+  GmailProjectQuotaBase
+);
+export type GmailProjectQuota = GmailProjectQuotaBase;
+export { ReportedGmailProjectQuota as GmailProjectQuota };
+
 const workerCredits = new Map<string, Credit>();
 const observedPause = new Map<"gmail" | "model", number>();
 
@@ -414,7 +422,21 @@ const consumeQuota = async (input: {
     balance.units -= input.needed;
     return null;
   }
-  const result = await input.acquire();
+  let result: QuotaDecision;
+  try {
+    result = await input.acquire();
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      error.message !== "Network connection lost." ||
+      ("overloaded" in error && error.overloaded === true)
+    ) {
+      throw error;
+    }
+    // A lost grant still counts against the pool. Let it expire and use only confirmed credit.
+    await scheduler.wait(CREDIT_TTL_MS);
+    result = await input.acquire();
+  }
   if (result.kind === "deferred") {
     return result.retryAt;
   }

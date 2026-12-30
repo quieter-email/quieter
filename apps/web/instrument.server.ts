@@ -42,8 +42,10 @@ export const createServerSentryOptions = (
       userInfo: false,
     },
     dsn,
+    enableDedupe: false,
     enabled,
     environment,
+    initialScope: { tags: { runtime: "web-server" } },
     release:
       typeof __QUIETER_BUILD_ID__ === "string"
         ? __QUIETER_BUILD_ID__

@@ -546,6 +546,17 @@ export const auth = lazyAuth(
           }
         }),
       },
+      onAPIError:
+        serverEnv.QUIETER_DEPLOYMENT_ENV === "local"
+          ? undefined
+          : {
+              onError(error) {
+                if (error instanceof APIError && error.statusCode < 500) {
+                  return;
+                }
+                reportError(error, { boundary: "auth" });
+              },
+            },
       plugins: [
         electron({
           clientID: DESKTOP_AUTH_CLIENT_ID,

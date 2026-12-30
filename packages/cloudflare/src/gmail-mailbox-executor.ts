@@ -266,6 +266,10 @@ export const executeGmailMailboxDispatch = async (
     batch.messages.map(async (message) => {
       const parsed = gmailDispatchSchema.safeParse(message.body);
       if (!parsed.success) {
+        reportWorkerError(new Error("Invalid Gmail dispatch job"), {
+          category: "gmail_mailbox_dispatch_invalid",
+          route: "queue",
+        });
         message.retry();
         return;
       }
@@ -302,6 +306,7 @@ export const executeGmailMailboxDispatch = async (
           } else {
             reportWorkerError(error, {
               category: "gmail_mailbox_execution_failed",
+              operation: dispatch.task,
               route: "queue",
             });
             const retryAt =
@@ -337,6 +342,7 @@ export const executeGmailMailboxDispatch = async (
       } catch (error) {
         reportWorkerError(error, {
           category: "gmail_mailbox_completion_failed",
+          operation: dispatch.task,
           route: "queue",
         });
         message.retry();

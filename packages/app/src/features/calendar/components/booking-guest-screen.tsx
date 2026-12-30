@@ -20,6 +20,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { createReportedQueryCaches } from "../../../lib/query-errors";
 import {
   readBookingGuestReceipt,
   writeBookingGuestReceipt,
@@ -512,6 +513,7 @@ const BookingGuestSession = ({
     const requestId = readBookingGuestReceipt({ capabilityHash, storage });
     return {
       client: new QueryClient({
+        ...createReportedQueryCaches(),
         defaultOptions: {
           mutations: { gcTime: 0, retry: false },
           queries: { gcTime: 0, retry: false, staleTime: 0 },

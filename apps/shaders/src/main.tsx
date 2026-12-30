@@ -1,3 +1,7 @@
+import {
+  initBrowserReporting,
+  reactErrorHandlers,
+} from "@quieter/app/lib/browser-error-reporting";
 import { ColorModeProvider } from "@quieter/ui/color-mode";
 import { FocusIndicators } from "@quieter/ui/focus-indicators";
 import { Toaster } from "@quieter/ui/toaster";
@@ -24,12 +28,13 @@ const studioRoute = createRoute({
 const router = createRouter({
   routeTree: rootRoute.addChildren([studioRoute]),
 });
+initBrowserReporting({ runtime: "shaders" });
 const root = document.querySelector("#root");
 if (root === null) {
   throw new Error("Missing studio root element.");
 }
 
-createRoot(root).render(
+createRoot(root, reactErrorHandlers).render(
   <ColorModeProvider forcedTheme="dark">
     <FocusIndicators />
     <MotionConfig reducedMotion="user">

@@ -1,25 +1,22 @@
+import { createHmac } from "node:crypto";
+
 import type * as SubscriptionSyncModule from "@quieter/billing/subscription-sync";
-import type * as ServerEnvModule from "@quieter/env/server";
+import { configureServerEnv } from "@quieter/env/server";
 import { Webhook } from "standardwebhooks";
-import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vite-plus/test";
 
 import { handlePolarWebhookRequest } from "../src/polar-webhooks";
 
 const mocks = vi.hoisted(() => ({
-  secret: `whsec_${Buffer.from("test-webhook-signing-material").toString("base64")}`,
   sync: vi.fn<typeof SubscriptionSyncModule.syncBillingSubscription>(),
 }));
-
-vi.mock(import("@quieter/env/server"), async (importOriginal) => {
-  const actual = await importOriginal<typeof ServerEnvModule>();
-  return {
-    ...actual,
-    serverEnv: actual.createServerEnv({
-      NODE_ENV: "test",
-      POLAR_WEBHOOK_SECRET: mocks.secret,
-    }),
-  };
-});
 
 vi.mock(
   import("@quieter/billing/subscription-sync"),
@@ -107,23 +104,37 @@ const subscription = {
   trial_start: null,
 };
 
+const sandboxKey = Buffer.from("sandbox-webhook-signing-material");
+const productionKey = Buffer.from("production-webhook-signing-material");
+const sandboxEnv = {
+  POLAR_SANDBOX: "true",
+  POLAR_WEBHOOK_SECRET: `whsec_${sandboxKey.toString("base64")}`,
+  QUIETER_DEPLOYMENT_ENV: "staging",
+};
+const productionEnv = {
+  POLAR_SANDBOX: "false",
+  POLAR_WEBHOOK_SECRET: `whsec_${productionKey.toString("base64")}`,
+  QUIETER_DEPLOYMENT_ENV: "production",
+};
+const update = { data: subscription, type: "subscription.updated" };
+
 const signedRequest = (
   payload: unknown,
-  options: { legacy?: boolean; timestamp?: Date; tamper?: boolean } = {}
+  options: { key?: Buffer; timestamp?: Date; unsignedPrefix?: string } = {}
 ) => {
   const body = JSON.stringify(payload);
-  const timestamp = options.timestamp ?? new Date();
-  const signer = new Webhook(
-    options.legacy === true
-      ? Buffer.from(mocks.secret).toString("base64")
-      : mocks.secret
+  const timestamp = Math.floor(
+    (options.timestamp?.getTime() ?? Date.now()) / 1000
   );
+  const signature = createHmac("sha256", options.key ?? sandboxKey)
+    .update(`event-a.${timestamp}.${body}`)
+    .digest("base64");
   return new Request("https://quieter.email/api/auth/polar/webhooks", {
-    body: options.tamper === true ? `${body} ` : body,
+    body: (options.unsignedPrefix ?? "") + body,
     headers: {
       "webhook-id": "event-a",
-      "webhook-signature": signer.sign("event-a", timestamp, body),
-      "webhook-timestamp": String(Math.floor(timestamp.getTime() / 1000)),
+      "webhook-signature": `v1,${signature}`,
+      "webhook-timestamp": String(timestamp),
     },
     method: "POST",
   });
@@ -131,8 +142,13 @@ const signedRequest = (
 
 describe("Polar webhook receiver", () => {
   beforeEach(() => {
+    configureServerEnv(sandboxEnv);
     vi.clearAllMocks();
     mocks.sync.mockResolvedValue({ synced: true });
+  });
+
+  afterEach(() => {
+    configureServerEnv({});
   });
 
   test("bounds streamed bytes when the declared size is too small", async () => {
@@ -200,7 +216,7 @@ describe("Polar webhook receiver", () => {
       type: "customer.updated",
     });
     const body = `${payload}${" ".repeat(1_048_576 - Buffer.byteLength(payload))}`;
-    const signer = new Webhook(mocks.secret);
+    const signer = new Webhook(sandboxEnv.POLAR_WEBHOOK_SECRET);
     const timestamp = new Date();
     const bytes = new TextEncoder().encode(body);
     let offset = 0;
@@ -232,36 +248,78 @@ describe("Polar webhook receiver", () => {
     expect(mocks.sync).not.toHaveBeenCalled();
   });
 
-  test.each([false, true])(
-    "accepts signed subscription updates, legacy=%s",
-    async (legacy) => {
+  describe.each([
+    {
+      env: sandboxEnv,
+      key: sandboxKey,
+      name: "sandbox",
+      otherKey: productionKey,
+    },
+    {
+      env: productionEnv,
+      key: productionKey,
+      name: "production",
+      otherKey: sandboxKey,
+    },
+  ])("$name", ({ env, key, otherKey }) => {
+    beforeEach(() => {
+      configureServerEnv(env);
+    });
+
+    test("synchronizes a Standard Webhooks delivery once", async () => {
       const response = await handlePolarWebhookRequest(
-        signedRequest(
-          { data: subscription, type: "subscription.updated" },
-          { legacy }
-        )
+        signedRequest(update, { key })
       );
       expect(response.status).toBe(200);
-      expect(mocks.sync).toHaveBeenCalledWith(
+      expect(mocks.sync).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           current_period_end: subscription.current_period_end,
           id: "subscription-a",
           status: "active",
         })
       );
+    });
+
+    test.each([
+      ["a legacy Polar signature", Buffer.from(env.POLAR_WEBHOOK_SECRET)],
+      ["the other environment's signature", otherKey],
+    ] as const)("rejects %s before synchronization", async (_, signingKey) => {
+      const response = await handlePolarWebhookRequest(
+        signedRequest(update, { key: signingKey })
+      );
+      expect(response.status).toBe(403);
+      expect(mocks.sync).not.toHaveBeenCalled();
+    });
+  });
+
+  test("disables the receiver without a signing secret", async () => {
+    configureServerEnv({ POLAR_WEBHOOK_SECRET: "" });
+    const response = await handlePolarWebhookRequest(signedRequest(update));
+    expect(response.status).toBe(404);
+    expect(mocks.sync).not.toHaveBeenCalled();
+  });
+
+  test.each(["webhook-id", "webhook-signature", "webhook-timestamp"])(
+    "rejects a missing %s header",
+    async (header) => {
+      const request = signedRequest(update);
+      request.headers.delete(header);
+      const response = await handlePolarWebhookRequest(request);
+      expect(response.status).toBe(403);
+      expect(mocks.sync).not.toHaveBeenCalled();
     }
   );
 
-  test("rejects tampered payloads before synchronization", async () => {
-    const response = await handlePolarWebhookRequest(
-      signedRequest(
-        { data: subscription, type: "subscription.updated" },
-        { tamper: true }
-      )
-    );
-    expect(response.status).toBe(403);
-    expect(mocks.sync).not.toHaveBeenCalled();
-  });
+  test.each([" ", "\uFEFF"])(
+    "rejects an unsigned prefix %j",
+    async (prefix) => {
+      const response = await handlePolarWebhookRequest(
+        signedRequest(update, { unsignedPrefix: prefix })
+      );
+      expect(response.status).toBe(403);
+      expect(mocks.sync).not.toHaveBeenCalled();
+    }
+  );
 
   test("does not synchronize a signed subscription without billing fields", async () => {
     const response = await handlePolarWebhookRequest(
@@ -276,10 +334,7 @@ describe("Polar webhook receiver", () => {
 
   test("rejects stale signatures", async () => {
     const response = await handlePolarWebhookRequest(
-      signedRequest(
-        { data: subscription, type: "subscription.updated" },
-        { timestamp: new Date(Date.now() - 600_000) }
-      )
+      signedRequest(update, { timestamp: new Date(Date.now() - 600_000) })
     );
     expect(response.status).toBe(403);
     expect(mocks.sync).not.toHaveBeenCalled();
@@ -287,17 +342,13 @@ describe("Polar webhook receiver", () => {
 
   test("returns a retryable failure when synchronization cannot apply the subscription", async () => {
     mocks.sync.mockResolvedValue({ synced: false });
-    const response = await handlePolarWebhookRequest(
-      signedRequest({ data: subscription, type: "subscription.updated" })
-    );
+    const response = await handlePolarWebhookRequest(signedRequest(update));
     expect(response.status).toBe(500);
   });
 
   test("returns a retryable failure after a database error", async () => {
     mocks.sync.mockRejectedValue(new Error("Database unavailable"));
-    const response = await handlePolarWebhookRequest(
-      signedRequest({ data: subscription, type: "subscription.updated" })
-    );
+    const response = await handlePolarWebhookRequest(signedRequest(update));
     expect(response.status).toBe(500);
   });
 });

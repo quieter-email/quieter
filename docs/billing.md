@@ -111,9 +111,18 @@ Store the endpoint's signing secret in the production SST secret `PolarWebhookSe
 
 Deploy through `.github/workflows/sst-deploy.yml`, which applies migrations before publishing the application. Verify a signed delivery receives HTTP 200 and updates the correct payer account's billing state. Unsigned, tampered, and stale signatures must be rejected. A missing signing secret returns 404. Synchronization failures return 500 so Polar retries; monitor failed deliveries and Sentry, and re-enable an endpoint if Polar has disabled it after repeated failures.
 
-The receiver verifies both Standard Webhooks signatures and Polar's older scheme. [Polar switches new and reset secrets on September 8, 2026](https://polar.sh/docs/integrate/webhooks/delivery). Older secrets use the UTF-8 bytes of the entire secret as the signing key. New secrets use the decoded Standard Webhooks key. Keep both verification paths while either kind can be configured, and always verify before parsing or applying subscription data.
+Sandbox and production accept only [Standard Webhooks signatures](https://polar.sh/docs/integrate/webhooks/delivery#custom-validation). Store each endpoint's `whsec_` value unchanged in its own SST stage. The receiver verifies the raw request bytes before it parses the event. Legacy signatures return HTTP 403.
 
-The private site-password gate already exempts this exact endpoint. It must remain reachable without a browser session; webhook signatures provide authentication.
+The site-password gate exempts this endpoint so Polar can deliver events without a browser session.
+
+### Migrate a legacy Polar endpoint
+
+Check the sandbox endpoint before merging to `main`, which triggers the staging deployment. Check production separately before release. [Polar uses Standard Webhooks](https://polar.sh/docs/changelog/api) for secrets it generated on or after September 8, 2026 at 00:00 UTC. Older secrets and user-provided secrets use legacy signing. Both schemes can have the same prefix.
+
+1. Check the signing scheme in Polar's endpoint settings or the API's `uses_standard_webhook_signature` field. Keep the existing secret if the endpoint already uses Standard Webhooks.
+2. For a legacy endpoint, obtain approval for the reset and deployment. Keep the endpoint disabled during the reset. Save the new value directly in the matching SST stage as `PolarWebhookSecret` when Polar displays it. Never log the secret.
+3. Deploy the updated binding through the protected workflow. Verify the signature check before enabling delivery.
+4. Verify a signed subscription event returns HTTP 200 and updates the intended account. Redeliver failed events and reconcile changes made while the endpoint was disabled. Polar does not record events during that interval.
 
 ## Active subscription with an overdue renewal
 
@@ -151,8 +160,6 @@ The code fix prevents new invalid amounts after release; it does not rewrite exi
 The `Repair billing credit overage` workflow runs only from protected `prod` after that exact revision has deployed successfully. It locks the ledger while saving the affected amounts to an encrypted object in the production SST state bucket, then clears invalid overage only for affected organizations whose entire lifetime usage is below the smallest paid allowance. It refuses larger balances and rolls back if the snapshot fails. This is a bounded repair for the observed corruption, not a general historical invoice recalculation. Its database integration tests cover rollback, valid overage preservation, idempotence, and the allowance guard.
 
 After that repair, reconcile the local ledger against Polar events by external ID. Polar events are immutable, and duplicate external IDs do not overwrite incorrect metadata. The retry path preserves original event timestamps, removes duplicate subscription joins, and excludes ended subscription periods. Polar bills late events in the cycle when they are received, regardless of the supplied timestamp. Automatic reporting stops in the final minute of the confirmed billing period. Treat the remaining events as an invoice-reconciliation queue. Do not automatically replay usage from closed cycles. See [event ingestion](https://polar.sh/docs/features/usage-based-billing/event-ingestion).
-
-For webhook rotation, keep the endpoint disabled while resetting its secret. Transfer the new value to the production GitHub environment secret `POLAR_WEBHOOK_SECRET`. The protected SST deployment copies it into the linked `PolarWebhookSecret` resource. Verify the deployed signature check before enabling delivery, then verify a real subscription event. Never print the secret or reuse an exposed value.
 
 ## AI admission and interrupted requests
 

@@ -1,4 +1,5 @@
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import {
   oauthAccessToken,
   oauthClient,
@@ -228,7 +229,7 @@ export const getMcpEventGrant = async (consentId: string) => {
               and(
                 eq(oauthRefreshToken.clientId, oauthConsent.clientId),
                 eq(oauthRefreshToken.userId, oauthConsent.userId),
-                isNull(oauthRefreshToken.referenceId),
+                sql`${oauthRefreshToken.referenceId} is not distinct from ${oauthConsent.referenceId}`,
                 isNull(oauthRefreshToken.revoked),
                 gt(oauthRefreshToken.expiresAt, new Date()),
                 sql`${oauthRefreshToken.scopes} ? ${MCP_OFFLINE_SCOPE}`,
@@ -237,7 +238,6 @@ export const getMcpEventGrant = async (consentId: string) => {
               )
             )
         ),
-        isNull(oauthConsent.referenceId),
         eq(
           oauthConsent.id,
           db
@@ -246,8 +246,7 @@ export const getMcpEventGrant = async (consentId: string) => {
             .where(
               and(
                 eq(latest.clientId, oauthConsent.clientId),
-                eq(latest.userId, oauthConsent.userId),
-                isNull(latest.referenceId)
+                eq(latest.userId, oauthConsent.userId)
               )
             )
             .orderBy(desc(latest.updatedAt))
@@ -297,6 +296,36 @@ export const listMcpConnections = async (
   }));
 };
 
+export const revokeMcpGrant = async (
+  transaction: DatabaseTransaction,
+  clientId: string,
+  userId: string
+) => {
+  const [consent] = await transaction
+    .delete(oauthConsent)
+    .where(
+      and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, userId))
+    )
+    .returning({ clientId: oauthConsent.clientId });
+  await transaction
+    .delete(oauthRefreshToken)
+    .where(
+      and(
+        eq(oauthRefreshToken.clientId, clientId),
+        eq(oauthRefreshToken.userId, userId)
+      )
+    );
+  await transaction
+    .delete(oauthAccessToken)
+    .where(
+      and(
+        eq(oauthAccessToken.clientId, clientId),
+        eq(oauthAccessToken.userId, userId)
+      )
+    );
+  return consent;
+};
+
 export const disconnectMcpClient = async ({
   clientId,
   userId,
@@ -309,37 +338,13 @@ export const disconnectMcpClient = async ({
       .select({ id: oauthClient.id })
       .from(oauthClient)
       .where(eq(oauthClient.clientId, clientId))
-      .for("update");
-    const [consent] = await transaction
-      .delete(oauthConsent)
-      .where(
-        and(
-          eq(oauthConsent.clientId, clientId),
-          eq(oauthConsent.userId, userId)
-        )
-      )
-      .returning({ clientId: oauthConsent.clientId });
+      .for("no key update");
+    const consent = await revokeMcpGrant(transaction, clientId, userId);
     if (consent !== undefined) {
       await transaction
         .update(oauthClient)
         .set({ updatedAt: new Date() })
         .where(eq(oauthClient.clientId, consent.clientId));
     }
-    await transaction
-      .delete(oauthRefreshToken)
-      .where(
-        and(
-          eq(oauthRefreshToken.clientId, clientId),
-          eq(oauthRefreshToken.userId, userId)
-        )
-      );
-    await transaction
-      .delete(oauthAccessToken)
-      .where(
-        and(
-          eq(oauthAccessToken.clientId, clientId),
-          eq(oauthAccessToken.userId, userId)
-        )
-      );
   });
 };

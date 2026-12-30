@@ -203,8 +203,8 @@ For local verification, start `vp dev apps/web --port 3001 --configLoader native
 c15t runs in offline mode. Consent preferences stay in the browser and do not require an API route, database tables, or migrations.
 
 - PostHog and Speed Insights load only after `measurement` consent.
-- Client Sentry remains enabled in production and is disclosed in the privacy policy.
-- Server-side unexpected failures from the web worker, all Cloudflare background workers, and AWS functions are reported to Sentry; expected user and authorization states are filtered before capture.
+- Browser and desktop builds report unexpected errors when a Sentry DSN is configured. Browser reports include the route template, failure category, trusted bundle locations and an approved query or mutation name when available. They exclude raw messages, query keys, private URLs and breadcrumbs.
+- The web server, routing Worker, background Workers, Durable Objects, AWS functions and hosted IMAP gateway report unexpected failures to Sentry. Use the runtime and operation tags to identify the failing procedure or scheduled job. Database failures can include SQLSTATE and connection error codes. Keep identifiers, message content and credentials out of reporting context.
 - Signup acceptance of Terms and Privacy is separate from analytics consent.
 
 ## Billing

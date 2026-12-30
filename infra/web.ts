@@ -374,6 +374,8 @@ export const createWeb = (
                   ...bindings.filter(
                     (binding) =>
                       binding.type === "service" ||
+                      binding.name === "SST_RESOURCE_SentryDsn" ||
+                      binding.name === "SENTRY_ENVIRONMENT" ||
                       binding.name === "QUIETER_WEB_DEPLOYMENT" ||
                       binding.name === "SST_RESOURCE_App"
                   ),
@@ -418,12 +420,13 @@ export const createWeb = (
           args.link =
             deployment.manifest.previous === null &&
             deployment.updateSlot !== null
-              ? links
-              : [];
+              ? [...links, nativeBindings.sentrySecret]
+              : [nativeBindings.sentrySecret];
           args.environment = {
             // SST resolves compatibility before buildPlan creates the releases.
             QUIETER_WEB_DEPLOYMENT:
               promotionManifest ?? JSON.stringify(deployment.manifest),
+            SENTRY_ENVIRONMENT: sentryEnvironment,
           };
         }
       },
