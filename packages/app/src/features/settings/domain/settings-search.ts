@@ -1,51 +1,40 @@
 import type {
   MailboxSettingsSection,
+  SettingsControlId,
   SettingsDestination,
 } from "@quieter/app/features/settings/domain/settings-destination";
+import { SETTINGS_TITLES } from "@quieter/app/features/settings/domain/settings-navigation";
 
-export type SettingsSearchEntry = SettingsDestination & {
-  id: string;
-  title: string;
-  description: string;
-  keywords: string;
-} & (
-    | { scope: "personal"; developmentOnly?: boolean; webOnly?: boolean }
-    | { scope: "team"; developmentOnly?: never }
+type SearchTerms = { title: string; keywords: string };
+
+/** A setting that can be changed directly in the search results. */
+export type SettingsControlEntry = SearchTerms & {
+  control: SettingsControlId;
+  scope: "personal";
+  tab: "ai" | "appearance" | "overview";
+  webOnly?: boolean;
+};
+
+/** A page, or part of one, that opens from the search results. */
+export type SettingsPageEntry = SearchTerms &
+  SettingsDestination & {
+    control?: never;
+    description: string;
+    id: string;
+  } & (
+    | { scope: "personal"; developmentOnly?: boolean }
+    | { scope: "team"; teamName?: string }
     | {
         scope: "mailbox";
-        developmentOnly?: never;
         section: MailboxSettingsSection;
+        teamName?: string;
       }
   );
 
+export type SettingsSearchEntry = SettingsControlEntry | SettingsPageEntry;
+
+/** Listed in the order the settings appear on their pages. */
 export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
-  {
-    description: "Preferences / Date and time",
-    id: "time-format",
-    keywords: "time format 12 24 hour clock am pm regional calendar",
-    scope: "personal",
-    section: "time-format",
-    tab: "overview",
-    title: "Time format",
-  },
-  {
-    description: "Preferences / Date and time",
-    id: "start-of-week",
-    keywords: "calendar first start week monday sunday day regional",
-    scope: "personal",
-    section: "start-of-week",
-    tab: "overview",
-    title: "Start of week",
-  },
-  {
-    description: "Preferences / Sending",
-    id: "undo-send",
-    keywords: "undo send unsend recall delay hold cancel mistake sending",
-    scope: "personal",
-    section: "undo-send",
-    tab: "overview",
-    title: "Undo Send",
-  },
   {
     description: "Profile and account security",
     id: "account",
@@ -56,168 +45,12 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Account",
   },
   {
-    description: "Preferences / Workspace",
-    id: "workspace",
-    keywords: "default startup mail console home workspace",
+    description: "Plan, shared usage balance and payments",
+    id: "billing",
+    keywords: "billing plan invoice receipt seats credits subscription payment",
     scope: "personal",
-    section: "workspace",
-    tab: "overview",
-    title: "Open on startup",
-  },
-  {
-    description: "Preferences / Workspace",
-    id: "workspace-shortcut",
-    keywords: "mail console switch sidebar pin",
-    scope: "personal",
-    section: "workspace-shortcut",
-    tab: "overview",
-    title: "Workspace shortcut",
-  },
-  {
-    description: "Preferences / Default view",
-    id: "default-view",
-    keywords:
-      "default view startup opening start inbox important unread calendar compose",
-    scope: "personal",
-    section: "default-view",
-    tab: "overview",
-    title: "Default view",
-  },
-  {
-    description: "Preferences / Default mailbox",
-    id: "default-mailbox",
-    keywords: "default mailbox inbox all inboxes startup opening start",
-    scope: "personal",
-    section: "default-mailbox",
-    tab: "overview",
-    title: "Default mailbox",
-  },
-  {
-    description: "Appearance / Theme",
-    id: "theme",
-    keywords:
-      "dark mode light theme system device colors obsidian paper atmosphere porcelain blue hour aurora ember lilac haze silver sand caustic eclipse",
-    scope: "personal",
-    section: "theme",
-    tab: "appearance",
-    title: "Theme",
-  },
-  {
-    description: "Appearance / Mail layout",
-    id: "mail-layout",
-    keywords: "mail layout one two panels full split view reading inbox list",
-    scope: "personal",
-    section: "mail-layout",
-    tab: "appearance",
-    title: "Mail layout",
-  },
-  {
-    description: "Appearance / Include Sent in Inbox",
-    id: "include-sent-in-inbox",
-    keywords: "sent outgoing mail inbox all inboxes messages replies",
-    scope: "personal",
-    section: "include-sent-in-inbox",
-    tab: "appearance",
-    title: "Include Sent in Inbox",
-  },
-  {
-    description: "Appearance / Mobile Done action",
-    id: "mobile-done-action",
-    keywords: "mobile phone swipe touch gesture button archive mark done inbox",
-    scope: "personal",
-    section: "mobile-done-action",
-    tab: "appearance",
-    title: "Mobile Done action",
-  },
-  {
-    description: "Appearance / Label style",
-    id: "label-style",
-    keywords: "label labels pill chip tag outline filled style color look",
-    scope: "personal",
-    section: "label-style",
-    tab: "appearance",
-    title: "Label style",
-  },
-  {
-    description: "Preferences / Allow external images",
-    id: "reading",
-    keywords: "remote external images messages",
-    scope: "personal",
-    section: "allow-external-images",
-    tab: "reading",
-    title: "Reading",
-  },
-  {
-    description: "Appearance / Show shortcut hints",
-    id: "shortcut-hints",
-    keywords:
-      "keyboard keybind hotkeys hints buttons sidebar show hide display",
-    scope: "personal",
-    section: "show-shortcut-hints",
-    tab: "appearance",
-    title: "Show shortcut hints",
-  },
-  {
-    description: "Appearance / Character shortcuts",
-    id: "character-shortcuts",
-    keywords:
-      "single key letter number punctuation hotkeys keyboard enable disable",
-    scope: "personal",
-    section: "character-shortcuts",
-    tab: "appearance",
-    title: "Character shortcuts",
-  },
-  {
-    description: "Appearance / Keyboard shortcuts",
-    id: "shortcuts",
-    keywords: "hotkeys keyboard bindings",
-    scope: "personal",
-    section: "keyboard-shortcuts",
-    tab: "shortcuts",
-    title: "Keyboard shortcuts",
-  },
-  {
-    description: "Preferences / Privacy",
-    id: "privacy",
-    keywords: "privacy consent tracking cookies analytics",
-    scope: "personal",
-    section: "cookie-and-analytics-preferences",
-    tab: "privacy",
-    title: "Cookie and analytics preferences",
-    webOnly: true,
-  },
-  {
-    description: "AI and memories",
-    id: "ai-privacy",
-    keywords: "privacy data model training opt out zero retention zdr",
-    scope: "personal",
-    tab: "ai",
-    title: "Allow safety retention",
-  },
-  {
-    description: "AI and memories",
-    id: "view-memory",
-    keywords:
-      "view search add edit delete saved memories knowledge context personalization tone style people",
-    scope: "personal",
-    tab: "ai",
-    title: "Memories",
-  },
-  {
-    description: "AI and memories",
-    id: "learn-from-mail",
-    keywords: "learn recent received sent mail writing style onboarding retry",
-    scope: "personal",
-    tab: "ai",
-    title: "Automatic learning",
-  },
-  {
-    description: "AI and memories",
-    id: "memory",
-    keywords: "forget memory knowledge reset personalization",
-    scope: "personal",
-    tab: "ai",
-    title: "Delete all memories",
+    tab: "billing",
+    title: "Billing",
   },
   {
     description: "Connected services for chat",
@@ -238,25 +71,180 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Development",
   },
   {
-    description: "General / Team name and address",
+    control: "workspace",
+    keywords: "default startup mail console home workspace",
+    scope: "personal",
+    tab: "overview",
+    title: "Open on startup",
+  },
+  {
+    control: "workspace-shortcut",
+    keywords: "mail console switch sidebar pin",
+    scope: "personal",
+    tab: "overview",
+    title: "Workspace shortcut",
+  },
+  {
+    control: "default-view",
+    keywords:
+      "default view startup opening start inbox important unread calendar compose",
+    scope: "personal",
+    tab: "overview",
+    title: "Default view",
+  },
+  {
+    control: "default-mailbox",
+    keywords: "default mailbox inbox all inboxes startup opening start",
+    scope: "personal",
+    tab: "overview",
+    title: "Default mailbox",
+  },
+  {
+    control: "time-format",
+    keywords: "date time format 12 24 hour clock am pm regional calendar",
+    scope: "personal",
+    tab: "overview",
+    title: "Time format",
+  },
+  {
+    control: "start-of-week",
+    keywords: "date time calendar first start week monday sunday day regional",
+    scope: "personal",
+    tab: "overview",
+    title: "Start of week",
+  },
+  {
+    control: "undo-send",
+    keywords: "undo send unsend recall delay hold cancel mistake sending",
+    scope: "personal",
+    tab: "overview",
+    title: "Undo Send",
+  },
+  {
+    control: "allow-external-images",
+    keywords: "reading remote external images messages",
+    scope: "personal",
+    tab: "overview",
+    title: "Allow external images",
+  },
+  {
+    control: "cookie-and-analytics-preferences",
+    keywords: "privacy consent tracking cookies analytics",
+    scope: "personal",
+    tab: "overview",
+    title: "Cookie and analytics preferences",
+    webOnly: true,
+  },
+  {
+    control: "theme",
+    keywords:
+      "dark mode light theme system device colors obsidian paper atmosphere porcelain blue hour aurora ember lilac haze silver sand caustic eclipse",
+    scope: "personal",
+    tab: "appearance",
+    title: "Theme",
+  },
+  {
+    control: "mail-layout",
+    keywords: "mail layout one two panels full split view reading inbox list",
+    scope: "personal",
+    tab: "appearance",
+    title: "Mail layout",
+  },
+  {
+    control: "include-sent-in-inbox",
+    keywords: "sent outgoing mail inbox all inboxes messages replies",
+    scope: "personal",
+    tab: "appearance",
+    title: "Include Sent in Inbox",
+  },
+  {
+    control: "mobile-done-action",
+    keywords: "mobile phone swipe touch gesture button archive mark done inbox",
+    scope: "personal",
+    tab: "appearance",
+    title: "Mobile Done action",
+  },
+  {
+    control: "label-style",
+    keywords: "label labels pill chip tag outline filled style color look",
+    scope: "personal",
+    tab: "appearance",
+    title: "Label style",
+  },
+  {
+    control: "show-shortcut-hints",
+    keywords:
+      "keyboard keybind hotkeys hints buttons sidebar show hide display",
+    scope: "personal",
+    tab: "appearance",
+    title: "Show shortcut hints",
+  },
+  {
+    control: "character-shortcuts",
+    keywords:
+      "single key letter number punctuation hotkeys keyboard enable disable",
+    scope: "personal",
+    tab: "appearance",
+    title: "Character shortcuts",
+  },
+  {
+    control: "keyboard-shortcuts",
+    keywords: "hotkeys keyboard bindings",
+    scope: "personal",
+    tab: "appearance",
+    title: "Keyboard shortcuts",
+  },
+  {
+    control: "safety-retention",
+    keywords: "privacy data model training opt out zero retention zdr",
+    scope: "personal",
+    tab: "ai",
+    title: "Allow safety retention",
+  },
+  {
+    control: "automatic-learning",
+    keywords:
+      "automatic learning recent received sent mail writing style onboarding retry",
+    scope: "personal",
+    tab: "ai",
+    title: "Learn automatically",
+  },
+  {
+    description: "Search, edit and delete saved memories",
+    id: "view-memory",
+    keywords: "view add knowledge context personalization tone style people",
+    scope: "personal",
+    tab: "ai",
+    title: "Memories",
+  },
+  {
+    description: "Remove everything saved so far",
+    id: "memory",
+    keywords: "forget memory knowledge reset personalization",
+    scope: "personal",
+    tab: "ai",
+    title: "Delete all memories",
+  },
+  {
+    description: "Team name and address",
     id: "general",
-    keywords: "team name slug picture avatar logo photo upload leave delete",
+    keywords: "general slug picture avatar logo photo upload leave delete",
     organizationView: "overview",
     scope: "team",
     tab: "organization",
     title: "Team details",
   },
   {
-    description: "Members & invitations",
+    description: "People in the team and their roles",
     id: "members",
-    keywords: "invite teammate people invitation role",
+    keywords: "members & invitations invite teammate people invitation role",
     organizationView: "members",
     scope: "team",
     tab: "organization",
     title: "Members and invitations",
   },
   {
-    description: "Mailbox access",
+    description: "Mailbox access for groups of people",
     id: "divisions",
     keywords: "division groups permissions mailbox members",
     organizationView: "divisions",
@@ -265,7 +253,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Divisions",
   },
   {
-    description: "Console / Mail routing and setup",
+    description: "Mail routing and setup in Console",
     id: "domains",
     keywords: "dns domain routing verification",
     organizationView: "domains",
@@ -274,7 +262,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Domains",
   },
   {
-    description: "Mailboxes / Tracking & metrics",
+    description: "Tracking and metrics",
     id: "delivery",
     keywords: "tracking metrics delivery analytics mailbox activity",
     organizationView: "delivery",
@@ -283,7 +271,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Mailbox activity",
   },
   {
-    description: "Console / Blocked recipients",
+    description: "Bounces and complaints in Console",
     id: "blocked",
     keywords: "bounces complaints spam suppressions",
     organizationView: "suppressions",
@@ -292,15 +280,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Blocked recipients",
   },
   {
-    description: "Personal / Plan, shared usage balance and payments",
-    id: "billing",
-    keywords: "billing plan invoice receipt seats credits subscription payment",
-    scope: "personal",
-    tab: "billing",
-    title: "Billing",
-  },
-  {
-    description: "Usage & limits / Team safety limits",
+    description: "Team safety limits",
     id: "usage",
     keywords: "sending usage limits overage",
     organizationView: "billing",
@@ -310,7 +290,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Usage & limits",
   },
   {
-    description: "Console / API keys",
+    description: "Keys for sending with the API in Console",
     id: "keys",
     keywords: "api keys tokens",
     organizationView: "api-keys",
@@ -319,7 +299,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "API keys",
   },
   {
-    description: "Agent inboxes",
+    description: "Addresses and keys for agents",
     id: "agent-inboxes",
     keywords: "agents ai inboxes addresses keys automation",
     organizationView: "agent-inboxes",
@@ -328,7 +308,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Agent inboxes",
   },
   {
-    description: "Mailboxes / Connections and access",
+    description: "Connections and access",
     id: "mailboxes",
     keywords: "gmail mailbox inbox picture avatar photo upload add connect",
     scope: "team",
@@ -336,7 +316,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Mailboxes",
   },
   {
-    description: "Mailboxes / Mailbox defaults",
+    description: "Preferences for mailboxes that use the team default",
     id: "mailbox-defaults",
     keywords:
       "default preferences important mail auto label verification codes api messages team mailboxes gmail",
@@ -346,26 +326,58 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Mailbox defaults",
   },
   {
-    description: "Mailboxes / Intelligence",
+    description: "Automatic labels and important mail",
     id: "intelligence",
     keywords:
-      "automatic labels auto labeling automation important mail priority",
+      "automatic labels auto labeling automation important mail priority mailboxes",
     scope: "mailbox",
     section: "intelligence",
     tab: "mailboxes",
     title: "Mailbox intelligence",
   },
   {
-    description: "Mailboxes / Email apps",
+    description: "Connect other mail apps",
     id: "email-apps",
     keywords:
-      "imap app password external mail client connect phone desktop server port",
+      "imap app password external mail client connect phone desktop server port mailboxes",
     scope: "mailbox",
     section: "email-apps",
     tab: "mailboxes",
     title: "Email apps",
   },
 ];
+
+export type SettingsSearchGroup = {
+  entries: SettingsSearchEntry[];
+  id: string;
+  title: string;
+};
+
+const settingsEntryGroup = (entry: SettingsSearchEntry) => {
+  if (entry.scope !== "personal") {
+    return { id: `team-${entry.organizationId}`, title: entry.teamName ?? "" };
+  }
+  return entry.control !== undefined || entry.tab === "ai"
+    ? { id: entry.tab, title: SETTINGS_TITLES[entry.tab] }
+    : { id: "account", title: "Your account" };
+};
+
+/** Groups follow their best match, so the closest result stays on top. */
+export const groupSettingsEntries = (
+  entries: readonly SettingsSearchEntry[]
+): SettingsSearchGroup[] => {
+  const groups = new Map<string, SettingsSearchGroup>();
+  for (const entry of entries) {
+    const { id, title } = settingsEntryGroup(entry);
+    const group = groups.get(id);
+    if (group) {
+      group.entries.push(entry);
+    } else {
+      groups.set(id, { entries: [entry], id, title });
+    }
+  }
+  return [...groups.values()];
+};
 
 const editDistance = (left: string, right: string) => {
   let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
@@ -396,9 +408,13 @@ export const matchSettingsEntries = (
     return [];
   }
   const tokens = normalized.split(/\s+/u);
-  return entries
+  const matches = entries
     .flatMap((entry) => {
-      if (!includeDevelopment && entry.developmentOnly === true) {
+      if (
+        !includeDevelopment &&
+        "developmentOnly" in entry &&
+        entry.developmentOnly === true
+      ) {
         return [];
       }
       const title = entry.title.toLowerCase();
@@ -408,9 +424,11 @@ export const matchSettingsEntries = (
       if (title.startsWith(normalized)) {
         return [{ entry, score: -1 }];
       }
-      const words = `${title} ${entry.keywords} ${entry.description}`
-        .toLowerCase()
-        .split(/\s+/u);
+      const description = entry.control === undefined ? entry.description : "";
+      const words =
+        `${title} ${entry.keywords} ${description} ${settingsEntryGroup(entry).title}`
+          .toLowerCase()
+          .split(/\s+/u);
       let score = 0;
       for (const token of tokens) {
         const distance = Math.min(
@@ -425,10 +443,10 @@ export const matchSettingsEntries = (
       }
       return [{ entry, score }];
     })
-    .toSorted(
-      (left, right) =>
-        left.score - right.score ||
-        left.entry.title.localeCompare(right.entry.title)
-    )
-    .map(({ entry }) => entry);
+    .toSorted((left, right) => left.score - right.score);
+  // Close spellings only help when nothing matches the query as typed.
+  const hasExactMatch = matches.some(({ score }) => score <= 0);
+  return matches.flatMap(({ entry, score }) =>
+    hasExactMatch && score > 0 ? [] : [entry]
+  );
 };

@@ -31,7 +31,6 @@ export const buttonVariants = cva(
           "destructive",
           "ghost",
           "outline",
-          "result",
           "row-tile",
           "secondary",
         ],
@@ -159,10 +158,6 @@ export const buttonVariants = cva(
         option:
           "bg-transparent text-muted-fg hover:bg-muted hover:text-fg active:scale-100 aria-pressed:bg-selection aria-pressed:text-fg aria-pressed:shadow-sm",
         outline: "border-fg/15 bg-transparent text-fg hover:bg-control-hover",
-        // Full-width result row, e.g. settings search. The active look
-        // follows data-active so callers only pass the state.
-        result:
-          "h-auto w-full justify-start bg-transparent py-4 text-left font-normal whitespace-normal text-muted-fg hover:bg-muted hover:text-fg data-[active=true]:bg-accent",
         // Action chip revealed on a mail row. It shares the xs Pill box so it
         // lines up with the row's metadata and label pills; translucent fills
         // keep contrast on hovered, active and selected row surfaces.
