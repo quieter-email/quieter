@@ -1,6 +1,10 @@
 "use client";
 
-import { Loading03Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import {
+  Loading03Icon,
+  MoreHorizontalIcon,
+  Search01Icon,
+} from "@hugeicons/core-free-icons";
 import { runDetached } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import {
   SettingsErrorState,
@@ -43,6 +47,8 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { Input } from "@quieter/ui/input";
+import { InputAddon, InputGroup } from "@quieter/ui/input-group";
 import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
@@ -71,6 +77,19 @@ const getAccountLabel = (account: ConnectorAccount) => {
       )
       .join(", ") || "Connected account"
   );
+};
+
+const searchConnectors = (connectors: Connector[], search: string) => {
+  const query = search.trim().toLowerCase();
+  const byName = connectors.filter(({ displayName }) =>
+    displayName.toLowerCase().includes(query)
+  );
+  // Descriptions share common words, so they only count when no name matches.
+  return byName.length > 0
+    ? byName
+    : connectors.filter(({ description }) =>
+        description.toLowerCase().includes(query)
+      );
 };
 
 const ConnectorIcon = ({ provider }: { provider: ConnectorProvider }) => {
@@ -505,17 +524,19 @@ export const ConnectorsSettingsPanel = () => {
   const { data, error, isError, isLoading, refetch } = useQuery(
     connectorsQueryOptions()
   );
+  const [search, setSearch] = useState("");
   const connectors = data?.connectors ?? [];
+  const matches = searchConnectors(connectors, search);
   const selectedConnector = connectors.find(
     (connector) => connector.provider === connectorProvider
   );
-  const connected = connectors.filter(
+  const connected = matches.filter(
     (connector) => connector.accounts.length > 0
   );
-  const available = connectors.filter(
+  const available = matches.filter(
     (connector) => connector.accounts.length === 0 && connector.isConfigured
   );
-  const unavailable = connectors.filter(
+  const unavailable = matches.filter(
     (connector) => connector.accounts.length === 0 && !connector.isConfigured
   );
 
@@ -526,6 +547,35 @@ export const ConnectorsSettingsPanel = () => {
           Manage the apps you use with Quieter. Your connected accounts are
           private to you.
         </SettingsPageHeader>
+      )}
+      {!selectedConnector && connectors.length > 0 && (
+        <InputGroup>
+          <InputAddon aria-hidden className="ms-3 flex shrink-0 items-center">
+            <Icon icon={Search01Icon} size={14} tone="muted" />
+          </InputAddon>
+          <Input
+            aria-label="Search apps"
+            autoComplete="off"
+            chrome="attached"
+            onChange={(event) => {
+              setSearch(event.currentTarget.value);
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Escape" &&
+                search &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                setSearch("");
+              }
+            }}
+            placeholder="Search apps"
+            type="search"
+            value={search}
+          />
+        </InputGroup>
       )}
       {isError && (
         <SettingsErrorState
@@ -592,6 +642,11 @@ export const ConnectorsSettingsPanel = () => {
               </SettingsSection>
             )
         )
+      )}
+      {!selectedConnector && connectors.length > 0 && matches.length === 0 && (
+        <output className="block text-body-sm wrap-anywhere text-muted-fg">
+          No apps match “{search.trim()}”.
+        </output>
       )}
       {!isLoading && !isError && connectors.length === 0 && (
         <SettingsRows>
