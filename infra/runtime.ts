@@ -51,6 +51,10 @@ const createGmailPubSubEnvironment = (env: SstEnvironment) => ({
   GMAIL_PUBSUB_TOPIC: env.GMAIL_PUBSUB_TOPIC ?? "",
 });
 
+export const gmailLiveEnvironment: Record<string, string> = staging
+  ? { QUIETER_GMAIL_LIVE_URL: "https://dispatch.quieter.email/gmail/live" }
+  : {};
+
 export const createDeploymentContext = (secretResources: SecretResources) => {
   const env = createSstConfigEnv({ environment: deploymentEnvironment });
   const { QUIETER_ACTION_CUTOVER_BUILD_ID, QUIETER_BUILD_ID } =
@@ -61,9 +65,6 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
   ) {
     throw new Error("The cutover build ID must match the production release.");
   }
-  const gmailLiveEnvironment: Record<string, string> = staging
-    ? { QUIETER_GMAIL_LIVE_URL: "https://dispatch.quieter.email/gmail/live" }
-    : {};
   const mailAutomationAiEnabled = String(
     env.QUIETER_GMAIL_AI_AUTOMATION_ENABLED ?? production
   );

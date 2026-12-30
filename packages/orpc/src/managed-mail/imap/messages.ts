@@ -348,7 +348,10 @@ export const readImapHeaders = async (
   }
   await countImapDownload(
     actor.mailboxId,
-    messages.reduce((total, { header }) => total + header.length, 0)
+    messages.reduce(
+      (total, { header }) => total + Buffer.byteLength(header, "base64"),
+      0
+    )
   );
   return { messages };
 };
@@ -403,6 +406,13 @@ export const readImapMime = async (
     kind: "bounded",
     maxBytes: maxImapMessageBytes,
   });
+  if (record.rawSizeBytes === null) {
+    // Old messages have no stored size, so the rest is only known now.
+    await countImapDownload(
+      actor.mailboxId,
+      Math.min(raw.byteLength, input.deliveredBytes ?? 0) - downloadBytes
+    );
+  }
   return input.folder === "Drafts" ? stripPrivateDraftHeaders(raw) : raw;
 };
 

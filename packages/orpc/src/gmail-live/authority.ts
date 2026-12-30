@@ -10,6 +10,7 @@ import {
   gmailLivePermit,
   mailbox,
   platformAdmin,
+  teamEnvironment,
 } from "@quieter/database/schema";
 import { and, eq, gt, lt, lte, max, sql } from "drizzle-orm";
 
@@ -52,7 +53,10 @@ export const decideHolder = (
   return owner === "customer" ? "production" : "staging";
 };
 
-const productionAccount = async (tx: DatabaseExecutor, subject: string) => {
+export const productionAccount = async (
+  tx: DatabaseExecutor,
+  subject: string
+) => {
   // A staging-only account can have a holder without a production credential.
   const [record] = await tx
     .select({
@@ -60,7 +64,9 @@ const productionAccount = async (tx: DatabaseExecutor, subject: string) => {
       epoch: gmailLive.epoch,
       holder: gmailLive.holder,
       now: sql`clock_timestamp()`.mapWith(gmailLive.movedAt),
+      organizationId: mailbox.organizationId,
       prodMailboxId: mailbox.id,
+      teamHolder: teamEnvironment.holder,
     })
     .from(sql`(select ${subject}::text as subject) as account`)
     .leftJoin(
@@ -69,12 +75,23 @@ const productionAccount = async (tx: DatabaseExecutor, subject: string) => {
     )
     .leftJoin(mailbox, eq(mailbox.id, gmailCredential.mailboxId))
     .leftJoin(platformAdmin, eq(platformAdmin.userId, mailbox.ownerUserId))
+    .leftJoin(
+      teamEnvironment,
+      eq(teamEnvironment.organizationId, mailbox.organizationId)
+    )
     .leftJoin(gmailLive, eq(gmailLive.googleSubject, sql`account.subject`));
   let owner: ProductionOwner = "none";
   if (record.prodMailboxId !== null) {
     owner = record.adminGrantedAt ? "operator" : "customer";
   }
-  return { owner, subject, ...record };
+  return {
+    owner,
+    subject,
+    ...record,
+    teamHolder: record.organizationId
+      ? (record.teamHolder ?? "production")
+      : null,
+  };
 };
 
 export const lockGmailLiveSubject = async (
@@ -90,7 +107,7 @@ type Account = Awaited<ReturnType<typeof productionAccount>>;
 type Holder = Account & { holder: HostedEnvironment; epoch: number };
 type ProductionWake = (mailboxId: string) => void | Promise<void>;
 
-const settleHolder = async (
+export const settleHolder = async (
   tx: DatabaseTransaction,
   account: Account,
   to?: HostedEnvironment
@@ -103,7 +120,7 @@ const settleHolder = async (
     throw new ORPCError("BAD_REQUEST");
   }
   const previous = account.holder ?? decideHolder(owner, null);
-  const holder = decideHolder(owner, to ?? previous);
+  const holder = decideHolder(owner, to ?? account.teamHolder ?? previous);
   const moved = previous !== holder;
   // A first staging grant can follow an untracked production disconnect, so start
   // at epoch 1 to establish a fresh local history floor before syncing.
@@ -155,6 +172,9 @@ const withLockedHolder = async <T>(
     ) {
       return { value: untouchedCustomer, wake: null };
     }
+    if (to && account.organizationId) {
+      throw new ORPCError("FORBIDDEN");
+    }
     const settled = await settleHolder(tx, account, to);
     return { value: await run(tx, settled.state), wake: settled.wake };
   });
@@ -192,14 +212,17 @@ const status = async (
   tx: DatabaseExecutor,
   account: Account
 ): Promise<AuthorityStatus> => {
-  const holder = decideHolder(account.owner, account.holder);
+  const holder = decideHolder(
+    account.owner,
+    account.teamHolder ?? account.holder
+  );
   const epoch = account.epoch ?? (holder === "staging" ? 1 : 0);
   const deadline =
     account.holder === null
       ? null
       : await drainDeadline(tx, { ...account, epoch, holder });
   return {
-    canMove: account.owner === "operator",
+    canMove: account.owner === "operator" && !account.organizationId,
     epoch,
     finishingBy: deadline === null ? null : new Date(deadline).toISOString(),
     holder,
@@ -213,6 +236,9 @@ export const databaseAuthority = (
   async enter({ subject, permitId }) {
     if (caller === "production") {
       const account = await productionAccount(db, subject);
+      if (account.teamHolder === "staging" && account.owner === "customer") {
+        return { kind: "elsewhere" };
+      }
       if (account.owner === "customer" && !account.holder) {
         return { kind: "untracked" };
       }
@@ -277,7 +303,8 @@ export const databaseAuthority = (
     const account = await productionAccount(db, subject);
     if (
       account.holder !== null &&
-      decideHolder(account.owner, account.holder) !== account.holder
+      decideHolder(account.owner, account.teamHolder ?? account.holder) !==
+        account.holder
     ) {
       return await withLockedHolder({ onProductionWake, subject }, status);
     }

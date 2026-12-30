@@ -10,6 +10,8 @@ import { z } from "zod";
 
 import { databaseAuthority } from "./authority";
 import type { Authority } from "./authority";
+import { productionTeamEnvironment } from "./team-authority";
+import type { TeamRequest, TeamStatus } from "./team-authority";
 
 export const GMAIL_LIVE_PATH = "/gmail/live";
 const environment = z.enum(["production", "staging"]);
@@ -29,6 +31,14 @@ const requestSchema = z.discriminatedUnion("call", [
   z.strictObject({ ...envelope, call: z.literal("read"), subject }),
   z.strictObject({
     ...envelope,
+    actorEmail: z.email().max(320).nullable(),
+    call: z.literal("team"),
+    organizationId: z.string().min(1).max(255),
+    subjects: z.array(subject).max(1000),
+    to: environment.optional(),
+  }),
+  z.strictObject({
+    ...envelope,
     call: z.literal("move"),
     subject,
     to: environment,
@@ -46,6 +56,15 @@ const wireStatus = z.strictObject({
   holder: environment,
 });
 
+const teamStatus = wireStatus
+  .omit({ epoch: true })
+  .extend({
+    epochs: z.array(z.strictObject({ epoch: z.int().nonnegative(), subject })),
+  })
+  .nullable();
+const TEAM_BODY_LIMIT = 64 * 1024;
+const LEGACY_PROBE = "quieter:team-environment:probe";
+
 export const answerGmailLiveCall = async (
   request: Request,
   secret?: string,
@@ -61,7 +80,10 @@ export const answerGmailLiveCall = async (
     return new Response(null, { status: 405 });
   }
   try {
-    const body = await readLimitedJsonRequest(request, 4096);
+    const body = await readLimitedJsonRequest(
+      request,
+      request.headers.get("x-mail-scope") === "team" ? TEAM_BODY_LIMIT : 4096
+    );
     if (
       !(await verifyMailPayload(
         JSON.stringify(body),
@@ -91,7 +113,21 @@ export const answerGmailLiveCall = async (
           await authority.leave(input);
           return Response.json(null);
         }
+        case "team": {
+          return Response.json(
+            teamStatus.parse(
+              await productionTeamEnvironment(
+                "staging",
+                input,
+                options?.onProductionWake
+              )
+            )
+          );
+        }
         case "read": {
+          if (input.subject === LEGACY_PROBE) {
+            return new Response(null, { status: 409 });
+          }
           return Response.json(wireStatus.parse(await authority.read(input)));
         }
         case "move": {
@@ -125,8 +161,10 @@ export const productionAuthority = ({
 }: {
   url: string;
   secret: string;
-}): Authority => {
-  const send = async (input: Record<string, string>) => {
+}): Authority & {
+  team: (input: TeamRequest) => Promise<TeamStatus | null>;
+} => {
+  const send = async (input: Record<string, unknown>) => {
     const body = JSON.stringify(
       requestSchema.parse({
         ...input,
@@ -138,6 +176,7 @@ export const productionAuthority = ({
       body,
       headers: {
         "content-type": "application/json",
+        ...(input.call === "team" ? { "x-mail-scope": "team" } : {}),
         "x-mail-signature": await signMailPayload(body, secret),
       },
       method: "POST",
@@ -153,7 +192,10 @@ export const productionAuthority = ({
       }
       throw new ORPCError("SERVICE_UNAVAILABLE");
     }
-    return await readLimitedJsonRequest(response, 4096);
+    return await readLimitedJsonRequest(
+      response,
+      input.call === "team" ? TEAM_BODY_LIMIT : 4096
+    );
   };
   return {
     async enter(input) {
@@ -167,6 +209,41 @@ export const productionAuthority = ({
     },
     async read(input) {
       return wireStatus.parse(await send({ call: "read", ...input }));
+    },
+    async team(input) {
+      try {
+        return teamStatus.parse(await send({ call: "team", ...input }));
+      } catch (error) {
+        if (
+          input.to ||
+          !(error instanceof ORPCError && error.code === "BAD_REQUEST")
+        ) {
+          throw error;
+        }
+        // During the first rollout only the old dispatch Worker accepts this
+        // reserved subject. Require it to confirm every account before access.
+        const probe = wireStatus.parse(
+          await send({ call: "read", subject: LEGACY_PROBE })
+        );
+        if (probe.holder !== "staging" || probe.canMove) {
+          throw error;
+        }
+        const states = await Promise.all(
+          input.subjects.map(async (googleSubject) =>
+            wireStatus.parse(
+              await send({ call: "read", subject: googleSubject })
+            )
+          )
+        );
+        return {
+          canMove: false,
+          epochs: [],
+          finishingBy: null,
+          holder: states.every((row) => row.holder === "staging")
+            ? "staging"
+            : "production",
+        };
+      }
     },
   };
 };

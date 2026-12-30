@@ -76,6 +76,7 @@ describe("Gmail chat search and batch actions", () => {
         encryptedAccessToken: null,
         encryptedRefreshToken: null,
         id: mailbox.mailboxId,
+        organizationId: null,
         scopes: "",
         status: "connected" as const,
       },

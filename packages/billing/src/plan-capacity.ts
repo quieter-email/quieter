@@ -576,12 +576,10 @@ export const assertDetachedGmailAllowance = async (
 
 const DAY_MS = 86_400_000;
 
-const getInvitationEmailKey = (payerUserId: string) =>
-  `invitation-email:${payerUserId}`;
-
 /**
  * Counted per bill rather than from invitation rows, which disappear with their
- * team. Every delivery attempt costs money, so resends count too.
+ * team. Every delivery attempt costs money, so resends count too. Returns the
+ * count to give back when no email goes out, even if the payer changes until then.
  */
 export const consumeInvitationEmail = async (
   organizationId: string,
@@ -596,22 +594,17 @@ export const consumeInvitationEmail = async (
   }
   const plan = await getStoredAccountPlan(payerUserId, database);
   const limit = PLAN_LIMITS[plan].invitationEmailsPerDay;
+  const key = `invitation-email:${payerUserId}`;
   const result = await consumeRateLimit({
-    key: getInvitationEmailKey(payerUserId),
+    key,
     limit,
     windowMs: DAY_MS,
   });
   if (!result.allowed) {
+    await refundRateLimit(key);
     throw new ORPCError("TOO_MANY_REQUESTS", {
       message: `This plan can send ${limit} team invitations a day. Try again tomorrow.`,
     });
   }
-};
-
-/** For an invitation that was refused, so no email went out. */
-export const refundInvitationEmail = async (organizationId: string) => {
-  const payerUserId = await getOrganizationBillingOwnerId(organizationId, db);
-  if (payerUserId !== null) {
-    await refundRateLimit(getInvitationEmailKey(payerUserId));
-  }
+  return key;
 };

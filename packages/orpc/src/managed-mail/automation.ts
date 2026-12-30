@@ -45,6 +45,7 @@ import {
 } from "../ai-memory";
 import type { AiAgentMemoryCandidates } from "../ai-memory";
 import { getMailboxMemoryActor } from "../ai-memory-capture";
+import { isTeamActive } from "../gmail-live/team";
 import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
 import {
   AUTO_LABEL_BUDGET_RETRY_MS,
@@ -205,7 +206,11 @@ const getAutomationOwner = async (mailboxId: string) => {
     .where(eq(mailbox.id, mailboxId))
     .limit(1);
 
-  if (record === undefined || !record.billingOwnerUserId) {
+  if (
+    record === undefined ||
+    !record.billingOwnerUserId ||
+    !(await isTeamActive(record.organizationId))
+  ) {
     return null;
   }
   return {

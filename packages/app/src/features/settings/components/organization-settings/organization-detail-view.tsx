@@ -38,10 +38,13 @@ import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
 import { useQuery } from "@tanstack/react-query";
 
 import { PictureSettingsRow } from "../picture-settings-row";
+import { TeamEnvironmentRow } from "./team-environment";
+import type { TeamEnvironment } from "./team-environment";
 
 export const OrganizationDetailView = ({
   consoleMode = false,
   domainId,
+  environment,
   onBackToList,
   onBackToOrganization,
   onOpenDomains,
@@ -52,6 +55,7 @@ export const OrganizationDetailView = ({
 }: {
   consoleMode?: boolean;
   domainId: string;
+  environment?: TeamEnvironment;
   onBackToList: () => void;
   onBackToOrganization: () => void;
   onOpenDomains: () => void;
@@ -279,6 +283,12 @@ export const OrganizationDetailView = ({
         <SettingsRow title="Team address">
           <div className="wrap-anywhere">{fullOrganization.slug}</div>
         </SettingsRow>
+        {environment && (
+          <TeamEnvironmentRow
+            organizationId={organization.id}
+            status={environment}
+          />
+        )}
       </SettingsCard>
       <OrganizationDangerView
         activeRole={activeRole}

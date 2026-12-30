@@ -498,7 +498,7 @@ export const withOrganizationDeletion = async <Result>(
     .from(organization)
     .where(eq(organization.id, organizationId));
   return await db.transaction(async (transaction) => {
-    await lockOrganizationMailboxAccess(transaction, organizationId);
+    // The same order as everything that adds to a bill: payer, team, mailboxes.
     if (initialTeam?.payerId) {
       await transaction
         .select({ id: user.id })
@@ -511,6 +511,7 @@ export const withOrganizationDeletion = async <Result>(
       .from(organization)
       .where(eq(organization.id, organizationId))
       .for("update");
+    await lockOrganizationMailboxAccess(transaction, organizationId);
     if (team === undefined) {
       return {
         resources: await deleteResources(transaction),

@@ -10,6 +10,7 @@ import {
   organizationDivision,
   organizationDivisionMember,
 } from "@quieter/database/schema";
+import { reportError } from "@quieter/observability";
 import {
   and,
   eq,
@@ -20,6 +21,8 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+
+import { assertTeamActive, isTeamActive } from "../gmail-live/team";
 
 export const MAILBOX_PROVIDER_GMAIL = "gmail" as const;
 export const MAILBOX_PROVIDER_MANAGED = "managed" as const;
@@ -105,6 +108,7 @@ export const assertOwnedGmailMailbox = async (input: {
   if (gmailMailbox === undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
   }
+  await assertTeamActive(gmailMailbox.organizationId);
   return gmailMailbox;
 };
 
@@ -207,11 +211,39 @@ export const getAuthorizedManagedMailbox = async (
     throw new ORPCError("NOT_FOUND", { message: "Managed mailbox not found." });
   }
 
+  await assertTeamActive(direct.organizationId, database);
   return {
     ...selectedMailbox,
     organizationId: direct.organizationId,
     role: effectiveRole,
   };
+};
+
+export const filterActiveTeamMailboxes = async <
+  T extends { organizationId: string | null },
+>(
+  rows: T[],
+  database: Pick<typeof db, "select"> = db
+) => {
+  const teams = new Set(rows.map(({ organizationId }) => organizationId));
+  const active = new Map(
+    await Promise.all(
+      Array.from(teams, async (id) => {
+        const allowed = await isTeamActive(id, database).catch(
+          (error: unknown) => {
+            if (!(error instanceof ORPCError && error.code === "FORBIDDEN")) {
+              reportError(error, { operation: "mailbox:team-access" });
+            }
+            return false;
+          }
+        );
+        return [id, allowed] as const;
+      })
+    )
+  );
+  return rows.filter(
+    ({ organizationId }) => active.get(organizationId) === true
+  );
 };
 
 /** The set form of getAuthorizedManagedMailbox, for reads that need no role. */
@@ -243,7 +275,7 @@ export const listAuthorizedManagedMailboxIds = async (input: {
       )
     );
   const rows = await db
-    .select({ id: mailbox.id })
+    .select({ id: mailbox.id, organizationId: mailbox.organizationId })
     .from(mailbox)
     .innerJoin(
       member,
@@ -274,5 +306,6 @@ export const listAuthorizedManagedMailboxIds = async (input: {
         )
       )
     );
-  return rows.map(({ id }) => id);
+  const active = await filterActiveTeamMailboxes(rows);
+  return active.map(({ id }) => id);
 };
