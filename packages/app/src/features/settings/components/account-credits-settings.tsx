@@ -158,7 +158,22 @@ const AddCredits = ({ topUps }: { topUps: TopUps }) => {
   );
 };
 
-const AutoTopUp = ({ topUps }: { topUps: TopUps }) => {
+const getAutoTopUpHint = (auto: TopUps["auto"], hasPlan: boolean) => {
+  if (!hasPlan) {
+    return "Paused while you have no plan. It starts again with your next plan unless you turn it off.";
+  }
+  return auto.isAvailable || auto.enabled
+    ? "Charge your saved card when your credits run low. We turn this off if a payment fails."
+    : "Available after you add credits once yourself.";
+};
+
+const AutoTopUp = ({
+  hasPlan,
+  topUps,
+}: {
+  hasPlan: boolean;
+  topUps: TopUps;
+}) => {
   const { auto } = topUps;
   const queryClient = useQueryClient();
   const saved = {
@@ -208,9 +223,7 @@ const AutoTopUp = ({ topUps }: { topUps: TopUps }) => {
                 <label htmlFor="auto-top-up-toggle">Automatic top-up</label>
               }
             >
-              {auto.isAvailable || auto.enabled
-                ? "Charge your saved card when your credits run low. We turn this off if a payment fails."
-                : "Available after you add credits once yourself."}
+              {getAutoTopUpHint(auto, hasPlan)}
             </SettingsRowText>
             <Switch
               checked={enabled}
@@ -336,7 +349,7 @@ export const AccountCreditsSettings = ({
   topUps: TopUps;
 }) => {
   const canBuy = topUps.isAvailable && hasPlan && !topUps.isBlocked;
-  if (!canBuy && topUps.history.length === 0) {
+  if (!canBuy && !topUps.auto.enabled && topUps.history.length === 0) {
     return null;
   }
   return (
@@ -378,8 +391,10 @@ export const AccountCreditsSettings = ({
           {canBuy && <AddCredits topUps={topUps} />}
         </SettingsInsetRows>
       </SettingsCard>
-      {canBuy && (topUps.auto.isOffered || topUps.auto.enabled) && (
+      {/* Turning it off must work even when nothing can be bought. */}
+      {(topUps.auto.enabled || (canBuy && topUps.auto.isOffered)) && (
         <AutoTopUp
+          hasPlan={hasPlan}
           key={`${topUps.auto.enabled}-${topUps.auto.amountCents}-${topUps.auto.monthlyLimitCents}-${topUps.auto.thresholdCents}`}
           topUps={topUps}
         />
