@@ -30,6 +30,7 @@ const receiptNotification = z.object({
   mail: z.object({
     destination: z.array(z.string()).optional(),
     messageId: z.string().trim().min(1),
+    source: z.string().nullish(),
     timestamp: z.string().optional(),
   }),
   receipt: z.object({
@@ -43,9 +44,22 @@ const receiptNotification = z.object({
     }),
     dmarcVerdict: z.object({ status: z.string() }).optional(),
     recipients: z.array(z.string()).optional(),
+    spamVerdict: z.object({ status: z.string() }).optional(),
+    spfVerdict: z.object({ status: z.string() }).optional(),
     timestamp: z.string().optional(),
+    virusVerdict: z.object({ status: z.string() }).optional(),
   }),
 });
+
+/** Returned mail has no sender, so it is never returned again. */
+const canReturnMail = ({
+  mail,
+  receipt,
+}: z.infer<typeof receiptNotification>) =>
+  mail.source?.includes("@") === true &&
+  receipt.spfVerdict?.status === "PASS" &&
+  receipt.spamVerdict?.status !== "FAIL" &&
+  receipt.virusVerdict?.status !== "FAIL";
 
 let s3Client: S3Client | null = null;
 
@@ -89,12 +103,24 @@ const processReceiptRecord = async (message: string | undefined) => {
     );
   }
   const {
+    checkInboundManagedTargets,
     countUndeliveredInboundMail,
-    hasInboundManagedTarget,
     recordInboundManagedMessage,
+    returnStoppedMail,
   } = await import("@quieter/orpc/managed-mail/ingestion");
+  const { hasTarget, stopped } = await checkInboundManagedTargets(
+    recipients,
+    receivedAt
+  );
+  if (stopped.length > 0 && canReturnMail(notification)) {
+    await returnStoppedMail({
+      providerMessageId,
+      receivedAt,
+      recipients: stopped,
+    });
+  }
   // Storing a copy costs money. Mail that nobody receives stays where it landed.
-  if (!(await hasInboundManagedTarget(recipients, receivedAt))) {
+  if (!hasTarget) {
     const { ContentLength } = await getS3Client().send(
       new HeadObjectCommand({ Bucket: Resource.MailBucket.name, Key: s3Key })
     );

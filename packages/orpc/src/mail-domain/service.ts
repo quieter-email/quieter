@@ -13,6 +13,7 @@ import { db } from "@quieter/database/client";
 import { member } from "@quieter/database/schema";
 import type { MailDomainDnsRecord } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import {
   isMailDomainAllowed,
   isMailRegionAllowed,
@@ -485,6 +486,29 @@ export const writeSharedReceiptRule = async (
     await activateReceiptRuleSet(config.ruleSetName);
     await client.send(new CreateReceiptRuleCommand(request));
   }
+};
+
+/** Sends received mail back. The provider allows this for one day. */
+export const returnReceivedMail = async (input: {
+  explanation: string;
+  providerMessageId: string;
+  recipients: string[];
+}) => {
+  assertLocalMailDomain();
+  const { SendBounceCommand } = await import("@aws-sdk/client-ses");
+  const client = await getSesClient();
+  await client.send(
+    new SendBounceCommand({
+      BounceSender: `mailer-daemon@${AGENT_INBOX_DOMAIN}`,
+      BouncedRecipientInfoList: input.recipients.map((recipient) => ({
+        Recipient: recipient,
+        // 5.2.1 means that the mailbox exists but does not accept mail.
+        RecipientDsnFields: { Action: "failed", Status: "5.2.1" },
+      })),
+      Explanation: input.explanation,
+      OriginalMessageId: input.providerMessageId,
+    })
+  );
 };
 
 export const deleteEmailIdentity = async (domain: string) => {
