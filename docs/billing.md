@@ -105,10 +105,8 @@ After reviewing an account, use the `release-top-ups` action in [the protected w
 
 ### Background limits
 
-The removal of old Gmail copies does not run at the moment. It moves to each mailbox, as described in the [cost limits design](cost-limits-design.md).
-
 - A Free account that nobody opens for 30 days stops syncing Gmail. Opening the app resumes it from the last position. Gmail history can expire in the meantime, in which case the normal recovery runs.
-- Free accounts keep stored copies of Gmail messages for about 90 days. Gmail keeps the originals. A plan that ended within the last 30 days still counts as paid here.
+- Free accounts keep stored copies of Gmail messages for about 90 days. Gmail keeps the originals. A plan that ended within the last 30 days still counts as paid here. Each mailbox removes its own old copies when it syncs, which happens at least once a day.
 - Incoming hosted mail stops after warnings, as described in [Domains and mail after access ends](#domains-and-mail-after-access-ends).
 
 ## Gmail connections and live updates
@@ -117,7 +115,7 @@ All plans receive Gmail live updates. The Gmail allowance is shared across team 
 
 Reconnecting an existing mailbox remains allowed after a downgrade; additions and incoming moves stop at the new limit without deleting existing mail. Paid Gmail AI assistance retains its separate entitlement. Watch renewal and notification ingestion do not require that entitlement.
 
-Ordinary paid access requires a confirmed active or trialing subscription with a future period end. An active status alone does not extend an overdue period. Failed reconciliation and unconfirmed renewal deny paid access. Scheduled cancellation retains access only until the confirmed end. Existing Gmail connections and live updates remain subject to the separate rules above. A valid unlimited override is resolved before provider reconciliation.
+Ordinary paid access requires a confirmed active or trialing subscription with a future period end. An active status alone does not extend an overdue period. Webhooks report changes. A plan in use is also looked up at the provider once a day, to find a webhook that got lost. Late payments, late renewals and failed lookups are tried again after five minutes. Failed reconciliation and unconfirmed renewal deny paid access. Scheduled cancellation retains access only until the confirmed end. Existing Gmail connections and live updates remain subject to the separate rules above. A valid unlimited override is resolved before provider reconciliation.
 
 Persisted billing snapshots keep their original subscription and admitted period. Historical work does not acquire the current account's allowance or reporting destination. Closed or unconfirmed periods are deferred for reconciliation rather than replayed into a later invoice cycle.
 
