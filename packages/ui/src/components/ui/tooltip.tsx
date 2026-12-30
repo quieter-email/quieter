@@ -56,9 +56,21 @@ export const useSharedTooltip = <Payload,>() =>
  * Opens a `SharedTooltip` right away. The short close delay bridges the gap to
  * the next trigger.
  */
-export const SharedTooltipTrigger = <Payload,>(
-  props: TooltipPrimitive.Trigger.Props<Payload>
-) => <TooltipTrigger closeDelay={80} delay={0} {...props} />;
+export const SharedTooltipTrigger = <Payload,>({
+  variant,
+  ...props
+}: TooltipPrimitive.Trigger.Props<Payload> & { variant?: "bar" }) => (
+  <TooltipTrigger
+    closeDelay={80}
+    delay={0}
+    className={
+      variant === "bar"
+        ? "group/bar flex h-full min-w-0 items-end justify-center rounded-xs focus-visible:outline-1 focus-visible:outline-ring"
+        : undefined
+    }
+    {...props}
+  />
+);
 
 /**
  * One tooltip for a row of triggers, such as the columns of a chart. Give every

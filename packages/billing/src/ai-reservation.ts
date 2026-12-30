@@ -19,7 +19,17 @@ import { lockBillingAccount, recordBillingCreditUsage } from "./credits.ts";
 import type { BillingUsageKind } from "./credits.ts";
 import { hasUserBillingFeature } from "./entitlements.ts";
 import type { BillingAccount } from "./entitlements.ts";
+import {
+  lockMailHistoryRun,
+  MAIL_HISTORY_LIMIT_MESSAGE,
+  readMailHistoryUsage,
+} from "./mail-history-budget.ts";
 import { isPersonalGmailUsage } from "./personal-gmail.ts";
+
+export {
+  readMailHistoryUsage,
+  MAIL_HISTORY_LIMIT_MESSAGE,
+} from "./mail-history-budget.ts";
 
 export type AiBillingContext =
   | { kind: "development" }
@@ -30,6 +40,11 @@ export type AiBillingContext =
       admittedAt: Date;
       groupId: string;
       includedOnly?: boolean;
+      mailboxId?: string;
+      mailHistoryChunks?: string[];
+      mailHistoryLeaseToken?: string;
+      mailHistoryRunId?: string;
+      mailStarter?: boolean;
       organizationId: string;
       strictAiPrivacy?: boolean;
       usageKind: BillingUsageKind;
@@ -48,9 +63,14 @@ export const getStrictAiPrivacy = async (userId: string): Promise<boolean> => {
 };
 
 export const createMailboxAiBillingContext = async (input: {
+  chatPreparation?: boolean;
   externalId: string;
-  mailboxId: string;
   includedOnly?: boolean;
+  mailboxId: string;
+  mailHistoryChunks?: string[];
+  mailHistoryLeaseToken?: string;
+  mailHistoryRunId?: string;
+  mailStarter?: boolean;
   subscriptionSource?: "stored";
   usageKind: BillingUsageKind;
   userId: string;
@@ -95,6 +115,11 @@ export const createMailboxAiBillingContext = async (input: {
     groupId: input.externalId,
     includedOnly: input.includedOnly,
     kind: "team",
+    mailHistoryChunks: input.mailHistoryChunks,
+    mailHistoryLeaseToken: input.mailHistoryLeaseToken,
+    mailHistoryRunId: input.mailHistoryRunId,
+    mailStarter: input.mailStarter,
+    mailboxId: input.chatPreparation === true ? undefined : input.mailboxId,
     organizationId: row.organizationId,
     strictAiPrivacy: row.strictAiPrivacy ?? false,
     usageKind: input.usageKind,
@@ -102,8 +127,19 @@ export const createMailboxAiBillingContext = async (input: {
 };
 
 const generationLookupDelayMs = 60_000;
-/** Held for a request whose maximum is unknown, such as during a price outage. */
 const UNKNOWN_MAXIMUM_MICRO_CENTS = 1_000_000_000;
+// Leave room for live mail when the background request has no price bound.
+const historyOpenHoldMicroCents = 1_000_000;
+
+// After the worker's retry window Quieter bears any late provider cost.
+// Keep the provider ID for audit. A recorded cost always goes to settlement.
+const abandonedHistoryHold = () =>
+  and(
+    isNotNull(aiCreditReservation.mailHistoryRunId),
+    eq(aiCreditReservation.status, "reserved"),
+    isNull(aiCreditReservation.actualCostMicroCents),
+    lt(aiCreditReservation.createdAt, new Date(Date.now() - 15 * 60_000))
+  );
 
 export const reserveAiCreditUsage = async (
   context: AiBillingContext,
@@ -134,30 +170,110 @@ export const reserveAiCreditUsage = async (
       message: "Your AI privacy settings changed. Please try again.",
     });
   }
-  const { account } = context;
-  if (account === null) {
-    const id = crypto.randomUUID();
-    await db.insert(aiCreditReservation).values({
-      account: null,
-      createdAt: context.admittedAt,
-      groupId: context.groupId,
-      id,
-      organizationId: context.organizationId,
-      reservedCostMicroCents: 0,
-      status: "settled",
-      strictAiPrivacy: context.strictAiPrivacy,
-      usageKind: context.usageKind,
-    });
-    return id;
+  const { account, mailHistoryRunId, mailStarter = false, usageKind } = context;
+  const mailboxId =
+    usageKind === "searchPreparation" ||
+    usageKind === "autoLabel" ||
+    usageKind === "importance"
+      ? context.mailboxId
+      : undefined;
+  if (
+    (mailStarter &&
+      (usageKind !== "searchPreparation" || mailHistoryRunId !== undefined)) ||
+    ((mailStarter || mailHistoryRunId !== undefined) && mailboxId === undefined)
+  ) {
+    throw new Error("Invalid older mail billing request.");
   }
   return await db.transaction(async (tx) => {
+    const recordFreeRequest = async () => {
+      const id = mailStarter
+        ? `mail-starter:${crypto.randomUUID()}`
+        : crypto.randomUUID();
+      await tx.insert(aiCreditReservation).values({
+        account: null,
+        createdAt: context.admittedAt,
+        groupId: context.groupId,
+        id,
+        mailHistoryRunId,
+        mailboxId,
+        organizationId: context.organizationId,
+        reservedCostMicroCents: 0,
+        status: "settled",
+        strictAiPrivacy: context.strictAiPrivacy,
+        usageKind,
+      });
+      return id;
+    };
+    if (account === null || mailStarter) {
+      if (mailHistoryRunId !== undefined) {
+        await lockMailHistoryRun(tx, context, mailHistoryRunId);
+      }
+      return await recordFreeRequest();
+    }
     await lockBillingAccount(account, tx, { admission: true });
+    let history;
+    if (mailHistoryRunId !== undefined) {
+      const maximum = await lockMailHistoryRun(tx, context, mailHistoryRunId);
+      await tx
+        .update(aiCreditReservation)
+        .set({ status: "released" })
+        .where(
+          and(
+            eq(aiCreditReservation.mailHistoryRunId, mailHistoryRunId),
+            abandonedHistoryHold()
+          )
+        );
+      const [prior] = await tx
+        .select({ status: aiCreditReservation.status })
+        .from(aiCreditReservation)
+        .where(
+          and(
+            eq(aiCreditReservation.mailHistoryRunId, mailHistoryRunId),
+            eq(aiCreditReservation.usageKind, usageKind),
+            // Deleting a message can change the batch between attempts.
+            // If any chunk was paid for, absorb the entire retry.
+            context.mailHistoryChunks === undefined
+              ? eq(aiCreditReservation.groupId, context.groupId)
+              : sql`(${aiCreditReservation.account}->'mailHistoryChunks') ?| ${sql.param(context.mailHistoryChunks)}::text[]`,
+            inArray(aiCreditReservation.status, ["reserved", "settled"])
+          )
+        )
+        .limit(1);
+      if (prior?.status === "reserved") {
+        throw new AiCreditAdmissionBusyError();
+      }
+      if (prior?.status === "settled") {
+        // A retry after settlement but before saving the result is on us.
+        return await recordFreeRequest();
+      }
+      const usage = await readMailHistoryUsage(tx, context, mailHistoryRunId);
+      if (usage.spent >= maximum.max) {
+        throw new ORPCError("FORBIDDEN", {
+          message: MAIL_HISTORY_LIMIT_MESSAGE,
+        });
+      }
+      history = {
+        added: Math.max(0, maximum.added - usage.added),
+        remaining: Math.max(0, maximum.max - usage.spent - usage.held),
+      };
+    }
     const budget = await getBillingBudget(account, tx);
-    const authorizedCostMicroCents =
+    let authorizedCostMicroCents =
       context.includedOnly === true
         ? budget.includedRemainingMicroCents
         : budget.authorizedCostMicroCents;
-    const holdMicroCents = maximumCostMicroCents ?? UNKNOWN_MAXIMUM_MICRO_CENTS;
+    const holdMicroCents =
+      maximumCostMicroCents ??
+      (history === undefined
+        ? UNKNOWN_MAXIMUM_MICRO_CENTS
+        : historyOpenHoldMicroCents);
+    if (history !== undefined) {
+      authorizedCostMicroCents = Math.min(
+        authorizedCostMicroCents,
+        budget.includedRemainingMicroCents + history.added,
+        history.remaining
+      );
+    }
     if (
       holdMicroCents > authorizedCostMicroCents &&
       budget.pendingMicroCents > 0 &&
@@ -171,6 +287,11 @@ export const reserveAiCreditUsage = async (
       throw new AiCreditAdmissionBusyError();
     }
     if (authorizedCostMicroCents === 0) {
+      if (mailHistoryRunId !== undefined) {
+        throw new ORPCError("FORBIDDEN", {
+          message: MAIL_HISTORY_LIMIT_MESSAGE,
+        });
+      }
       throw new ORPCError("FORBIDDEN", {
         message:
           context.includedOnly === true
@@ -195,6 +316,7 @@ export const reserveAiCreditUsage = async (
         // lowered while the request runs does not make it free.
         includedOnly:
           context.includedOnly === true || budget.isPlanOnly ? true : undefined,
+        mailHistoryChunks: context.mailHistoryChunks,
         topUpReservedMicroCents: Math.max(
           0,
           reservedCostMicroCents - budget.includedRemainingMicroCents
@@ -204,6 +326,8 @@ export const reserveAiCreditUsage = async (
       createdAt: context.admittedAt,
       groupId: context.groupId,
       id,
+      mailHistoryRunId,
+      mailboxId,
       organizationId: account.organizationId,
       reservedCostMicroCents,
       status: "reserved",
@@ -417,6 +541,25 @@ const settleKnownAiCosts = async (input: {
 export const reconcileAiCreditReservations = async (
   input: { limit?: number; reservationId?: string } = {}
 ) => {
+  const abandoned = and(
+    input.reservationId === undefined
+      ? undefined
+      : eq(aiCreditReservation.id, input.reservationId),
+    abandonedHistoryHold()
+  );
+  const stale = await db
+    .select({ id: aiCreditReservation.id })
+    .from(aiCreditReservation)
+    .where(abandoned)
+    .limit(input.limit ?? 100);
+  for (const { id } of stale) {
+    await withLockedAiReservation(id, async (_row, tx) => {
+      await tx
+        .update(aiCreditReservation)
+        .set({ status: "released" })
+        .where(and(eq(aiCreditReservation.id, id), abandoned));
+    });
+  }
   if (serverEnv.OPENROUTER_API_KEY || serverEnv.OPENROUTER_STRICT_API_KEY) {
     const unknown = await retryIdempotentDatabaseQuery(
       async () =>
@@ -529,7 +672,10 @@ export const settleAiCreditUsage = async (input: {
     throw new Error("AI provider cost must be finite and nonnegative.");
   }
   const { reservationId } = input;
-  if (input.billing.kind === "team" && input.billing.account === null) {
+  if (
+    input.billing.kind === "team" &&
+    (input.billing.account === null || input.billing.mailStarter === true)
+  ) {
     const actualCostMicroCents =
       input.costUsd === 0 ? 0 : getAiUsageCostMicroCents(input.costUsd);
     assertBillingMoney(actualCostMicroCents);

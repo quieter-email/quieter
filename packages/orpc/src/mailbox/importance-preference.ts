@@ -49,7 +49,7 @@ export const isMailboxImportanceEnabled = async (
   return preference?.enabled;
 };
 
-export const enqueueImportanceBackfill = async (
+export const resumePendingImportance = async (
   database: DatabaseExecutor,
   scope: { mailboxId: string } | { organizationId: string }
 ) => {

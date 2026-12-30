@@ -72,7 +72,11 @@ const sanitizePolarEventMetadata = (
 ) =>
   Object.fromEntries(
     Object.entries(metadata).filter(
-      ([key, value]) => value !== "" && !key.startsWith("recovery")
+      ([key, value]) =>
+        value !== "" &&
+        !key.startsWith("recovery") &&
+        key !== "mailboxId" &&
+        key !== "mailHistoryRunId"
     )
   );
 
@@ -89,6 +93,10 @@ export const createPolarCreditUsageEvent = (input: {
   externalId: `credit-usage:${input.eventId}`,
   metadata: {
     ...sanitizePolarEventMetadata(input.metadata),
+    ...(typeof input.metadata.usageKind === "string" &&
+    input.metadata.usageKind.startsWith("olderMail/")
+      ? { usageKind: input.metadata.usageKind.slice("olderMail/".length) }
+      : {}),
     billableCostCents: input.billableCostMicroCents / MICROCENTS_PER_CENT,
     category: input.category,
     creditUsageEventId: input.eventId,
@@ -213,23 +221,31 @@ export const lockBillingAccount = async (
   return team;
 };
 
+export const ledgerUsageKind = sql<string>`replace(${billingCreditUsageEvent.metadata}->>'usageKind', 'olderMail/', '')`;
+
 export const billingCreditUsageKind = sql<BillingUsageKind>`case
     when ${and(eq(billingCreditUsageEvent.category, "mail"), eq(sql`${billingCreditUsageEvent.metadata}->>'direction'`, "inbound"))} then 'inboundMail'
     when ${and(eq(billingCreditUsageEvent.category, "mail"), eq(sql`${billingCreditUsageEvent.metadata}->>'direction'`, "outbound"))} then 'outboundMail'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "importance"))} then 'importance'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "autoLabel"))} then 'autoLabel'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "aiMemory"))} then 'aiMemory'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "mailAction"))} then 'mailAction'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "usefulDetails"))} then 'usefulDetails'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "verificationCode"))} then 'verificationCode'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "reminderSuggestion"))} then 'reminderSuggestion'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "dictation"))} then 'dictation'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "replySuggestion"))} then 'replySuggestion'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "semanticSearch"))} then 'semanticSearch'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "searchPreparation"))} then 'searchPreparation'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "importance"))} then 'importance'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "autoLabel"))} then 'autoLabel'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "aiMemory"))} then 'aiMemory'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "mailAction"))} then 'mailAction'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "usefulDetails"))} then 'usefulDetails'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "verificationCode"))} then 'verificationCode'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "reminderSuggestion"))} then 'reminderSuggestion'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "dictation"))} then 'dictation'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "replySuggestion"))} then 'replySuggestion'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "semanticSearch"))} then 'semanticSearch'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "searchPreparation"))} then 'searchPreparation'
     when ${eq(billingCreditUsageEvent.category, "ai")} then 'aiChat'
     else 'other'
   end`;
+
+export const customerUsageTotal = sql`coalesce(sum(case
+  when ${billingCreditUsageEvent.metadata}->>'mailHistoryRunId' is not null
+    then ${billingCreditUsageEvent.chargeableCostMicroCents}
+  else ${billingCreditUsageEvent.costMicroCents}
+end), 0)`.mapWith(Number);
 
 /** Whether a new request can still be paid from the plan or from added credits. */
 export const hasUsageBalance = async (account: BillingAccount) => {
@@ -292,10 +308,14 @@ export const getBillingCreditUsage = async (
       organizationName: row.organizationName ?? "Deleted team",
     };
     teams.set(row.organizationId, team);
-    const kind = getUsageKind(row.category, row.kind);
+    const olderMail = row.kind.startsWith("olderMail/");
+    const kind = getUsageKind(
+      row.category,
+      row.kind.replace(/^olderMail\//u, "")
+    );
     // The plan covers incoming mail up to its own allowance, outside the balance.
     const costMicroCents =
-      kind === "inboundMail"
+      olderMail || kind === "inboundMail"
         ? row.chargeableCostMicroCents
         : row.costMicroCents;
     for (const target of [total, team]) {
@@ -548,7 +568,10 @@ export const reportBillingCreditUsageEvent = async (eventId: string) => {
             account: { externalCustomerId },
             billableCostMicroCents: row.billableCostMicroCents,
             category: row.category,
-            costMicroCents: row.costMicroCents,
+            costMicroCents:
+              row.metadata?.mailHistoryRunId === undefined
+                ? row.costMicroCents
+                : (row.chargeableCostMicroCents ?? 0),
             createdAt: row.createdAt,
             eventId: row.id,
             metadata: row.metadata ?? {},
@@ -585,6 +608,9 @@ export const recordBillingCreditUsage = async (
   assertBillingMoney(input.costMicroCents);
   const persist = async (transaction: DatabaseTransaction) => {
     let { account } = input;
+    const metadata = { ...input.metadata };
+    let historyLimitMicroCents: number | undefined;
+    let historyTopUpMicroCents = 0;
     if (
       input.aiReservationId !== undefined &&
       account.billingOwnerUserId === undefined
@@ -611,6 +637,8 @@ export const recordBillingCreditUsage = async (
         .select({
           account: aiCreditReservation.account,
           billingUserId: aiCreditReservation.billingUserId,
+          mailHistoryRunId: aiCreditReservation.mailHistoryRunId,
+          mailboxId: aiCreditReservation.mailboxId,
           reservedCostMicroCents: aiCreditReservation.reservedCostMicroCents,
           status: aiCreditReservation.status,
         })
@@ -630,6 +658,24 @@ export const recordBillingCreditUsage = async (
           undefined) !== account.billingOwnerUserId
       ) {
         throw new Error("The AI billing reservation is unavailable.");
+      }
+      if (reservation.mailboxId !== null) {
+        metadata.mailboxId = reservation.mailboxId;
+      }
+      if (reservation.mailHistoryRunId !== null) {
+        if (
+          reservation.account === null ||
+          input.dedupeKey !== `ai:reservation:${input.aiReservationId}`
+        ) {
+          throw new Error("The older mail reservation is unavailable.");
+        }
+        historyLimitMicroCents = reservation.reservedCostMicroCents;
+        historyTopUpMicroCents =
+          reservation.account.topUpReservedMicroCents ?? 0;
+        metadata.mailHistoryRunId = reservation.mailHistoryRunId;
+        // Keep history separate in the per-kind totals so customer usage
+        // excludes any cost above the approved amount.
+        metadata.usageKind = `olderMail/${metadata.usageKind}`;
       }
       if (reservation.account !== null) {
         isIncludedOnly = reservation.account.includedOnly === true;
@@ -755,7 +801,7 @@ export const recordBillingCreditUsage = async (
     // What admission held stays payable, so lowering the team limit while a
     // request runs cannot make it free. Holds of other requests stay untouched.
     const isAdmitted = account.authorizedCostMicroCents !== undefined;
-    const topUpRemainingMicroCents = isIncludedOnly
+    let topUpRemainingMicroCents = isIncludedOnly
       ? 0
       : Math.max(
           budget.topUpRemainingMicroCents,
@@ -764,9 +810,16 @@ export const recordBillingCreditUsage = async (
             budget.unheldTopUpMicroCents
           )
         );
+    if (historyLimitMicroCents !== undefined) {
+      topUpRemainingMicroCents = Math.min(
+        historyTopUpMicroCents,
+        topUpRemainingMicroCents
+      );
+    }
     const { chargeableCostMicroCents, topUpCostMicroCents } =
       calculateBillingLiability({
-        authorizedCostMicroCents: isAdmitted ? null : defaultAuthorization,
+        authorizedCostMicroCents:
+          historyLimitMicroCents ?? (isAdmitted ? null : defaultAuthorization),
         costMicroCents: input.costMicroCents,
         includedRemainingMicroCents: budget.includedRemainingMicroCents,
         topUpRemainingMicroCents,
@@ -786,7 +839,7 @@ export const recordBillingCreditUsage = async (
         dedupeKey: input.dedupeKey,
         externalCustomerId: account.externalCustomerId,
         id: crypto.randomUUID(),
-        metadata: input.metadata ?? {},
+        metadata,
         organizationId: input.account.organizationId,
         providerSubscriptionId: account.providerSubscriptionId ?? null,
         scope: account.scope ?? "team",
@@ -843,7 +896,7 @@ export const recordBillingCreditUsage = async (
       createdAt,
       eventId: event?.id ?? null,
       externalCustomerId: account.externalCustomerId,
-      metadata: input.metadata ?? {},
+      metadata,
       polarEventDeferredReason: null,
       polarEventReportedAt: null,
     };

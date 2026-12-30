@@ -3,14 +3,12 @@
 import { MailboxPreferenceOverrideRow } from "@quieter/app/features/settings/components/mailbox-preference-controls";
 import { MailboxRemovalSettings } from "@quieter/app/features/settings/components/mailbox-removal-settings";
 import {
-  SettingsCard,
   SettingsInlineLoading,
   SettingsInsetRow,
-  SettingsInsetRows,
   SettingsRow,
   SettingsRowText,
-  SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { INTELLIGENCE_PREFERENCES } from "@quieter/app/features/settings/domain/mailbox-preferences";
 import { authClient } from "@quieter/app/lib/auth";
 import { calendarAccountsQueryOptions } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
@@ -21,6 +19,11 @@ import { Button } from "@quieter/ui/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
+
+import {
+  MailboxIntelligenceSection,
+  useFeatureCoverageLabel,
+} from "./mailbox-intelligence-section";
 
 export const GmailCalendarConnectionRow = ({
   connectionStatus,
@@ -161,6 +164,10 @@ const GmailMailboxIntelligenceRows = ({
     input: { mailboxId },
   });
   const preferences = useQuery(preferencesQuery);
+  const getCoverageLabel = useFeatureCoverageLabel(
+    mailboxId,
+    hasAutomationAccess && connectionStatus === "connected"
+  );
   const update = useMutation(
     orpc.mail.setGmailMailboxPreference.mutationOptions({
       mutationKey: ["mail", "set-gmail-mailbox-preference", mailboxId],
@@ -206,17 +213,12 @@ const GmailMailboxIntelligenceRows = ({
       </SettingsInsetRow>
     );
   }
-  return (
-    [
-      "importantMailEnabled",
-      "autoLabelEnabled",
-      "verificationCodeExtraction",
-    ] as const
-  ).map((key) => (
+  return INTELLIGENCE_PREFERENCES.map(({ feature, key }) => (
     <MailboxPreferenceOverrideRow
       canTurnOn={
         key === "importantMailEnabled" || connectionStatus === "connected"
       }
+      coverage={feature && getCoverageLabel(feature)}
       description={GMAIL_PREFERENCE_DESCRIPTIONS[key]}
       emailAddress={emailAddress}
       hasAutomationAccess={hasAutomationAccess}
@@ -238,6 +240,7 @@ export const GmailMailboxDetailSections = ({
   hasAutomationAccess,
   mailboxId,
   onDisconnect,
+  shared,
 }: {
   connectionStatus: string;
   disconnectPending: boolean;
@@ -245,25 +248,23 @@ export const GmailMailboxDetailSections = ({
   hasAutomationAccess: boolean;
   mailboxId: string;
   onDisconnect: () => void;
+  shared: boolean;
 }) => (
   <>
-    <SettingsSection
-      description="Organize new Inbox mail with your labels."
-      anchor="intelligence"
-      title="Intelligence"
+    <MailboxIntelligenceSection
+      connected={connectionStatus === "connected"}
+      hasAutomationAccess={hasAutomationAccess}
+      mailboxId={mailboxId}
+      shared={shared}
     >
-      <SettingsCard>
-        <SettingsInsetRows>
-          <GmailMailboxIntelligenceRows
-            connectionStatus={connectionStatus}
-            emailAddress={emailAddress}
-            hasAutomationAccess={hasAutomationAccess}
-            key={mailboxId}
-            mailboxId={mailboxId}
-          />
-        </SettingsInsetRows>
-      </SettingsCard>
-    </SettingsSection>
+      <GmailMailboxIntelligenceRows
+        connectionStatus={connectionStatus}
+        emailAddress={emailAddress}
+        hasAutomationAccess={hasAutomationAccess}
+        key={mailboxId}
+        mailboxId={mailboxId}
+      />
+    </MailboxIntelligenceSection>
     <MailboxRemovalSettings
       key={emailAddress}
       emailAddress={emailAddress}

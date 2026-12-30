@@ -184,7 +184,9 @@ export const writeGmailCapturedMessage = async (input: {
           deletedAt: null,
           providerRevision: snapshot.providerRevision,
           snapshot: sql`excluded.snapshot`,
-          source: input.source,
+          source: sql`case when excluded.source='search'
+            or (${gmailCapturedMessage.source} in ('history','recovery') and excluded.source not in ('history','recovery'))
+            then ${gmailCapturedMessage.source} else excluded.source end`,
           updatedAt: now,
         },
         setWhere: sql`${gmailCapturedMessage.providerRevision}::numeric < excluded."providerRevision"::numeric
@@ -200,6 +202,7 @@ export const writeGmailCapturedMessage = async (input: {
                     is distinct from gmail_capture_html_digest(excluded.snapshot, excluded."bodyObject")
               end
               or (${gmailCapturedMessage.source} = 'search' and excluded.source <> 'search')
+              or (${gmailCapturedMessage.source} not in ('history','recovery') and excluded.source in ('history','recovery'))
             ))`,
         target: [
           gmailCapturedMessage.mailboxId,
@@ -233,7 +236,11 @@ export const writeGmailCapturedMessage = async (input: {
         });
       }
     }
-    if (accepted[0]?.allowImportance && !snapshot.labelIds.includes("SENT")) {
+    if (
+      input.source !== "search" &&
+      accepted[0]?.allowImportance &&
+      !snapshot.labelIds.includes("SENT")
+    ) {
       await ensureMailImportanceWork(tx, {
         mailboxId: input.mailboxId,
         message: snapshot,
@@ -393,7 +400,9 @@ const captureMessage = async (input: {
           and(
             eq(gmailCapturedMessage.mailboxId, input.mailboxId),
             eq(gmailCapturedMessage.messageId, input.messageId),
-            ne(gmailCapturedMessage.source, "search"),
+            input.source === "history" || input.source === "recovery"
+              ? inArray(gmailCapturedMessage.source, ["history", "recovery"])
+              : ne(gmailCapturedMessage.source, "search"),
             sql`${gmailCapturedMessage.providerRevision}::numeric >= ${input.providerRevision}::numeric`
           )
         )

@@ -92,7 +92,6 @@ import {
 import { discoverFreshGmailMessages } from "../src/gmail-sync/work";
 import { writeGmailCapturedMessage } from "../src/mail-capture";
 import type { processGmailMailCapture } from "../src/mail-capture";
-import { backfillMissingMailImportanceWork } from "../src/mail-importance";
 import type { publishMailUpdate } from "../src/mail-updates";
 import { queriesMailOperations } from "../src/mail/queries";
 import { getGmailMailboxAutomationWake } from "../src/mailbox/automation-readiness";
@@ -805,7 +804,7 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
     ).resolves.toMatchObject([{ triggerActions: false }]);
   });
 
-  test("history capture and importance backfill both skip mail from the inactive period", async () => {
+  test("history capture skips importance work for mail from the inactive period", async () => {
     await connect();
     const sql = postgres.client;
     const since = new Date();
@@ -838,9 +837,6 @@ describe.skipIf(!canRunTestPostgres())("Gmail live handoff", () => {
     await expect(
       sql`select * from "gmailCapturedMessage"`
     ).resolves.toHaveLength(2);
-    await expect(
-      backfillMissingMailImportanceWork({ mailboxId })
-    ).resolves.toBe(0);
     await expect(
       sql`select "messageId" from "mailMessageImportance"`
     ).resolves.toMatchObject([{ messageId: "current" }]);

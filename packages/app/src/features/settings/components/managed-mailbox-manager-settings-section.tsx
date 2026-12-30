@@ -19,6 +19,7 @@ type ManagedMailboxDetails = RouterOutputs["mail"]["getManagedMailboxDetails"];
 
 export const ManagedMailboxManagerSettingsSection = ({
   changeManagedMailboxAccessMutation,
+  connected,
   detailManagedDivisions,
   detailManagedMembers,
   emailAddress,
@@ -28,9 +29,11 @@ export const ManagedMailboxManagerSettingsSection = ({
   mailboxId,
   managedMailboxQuery,
   setManagedMailboxPreferenceMutation,
+  shared,
   updateManagedMailboxMutation,
 }: {
   changeManagedMailboxAccessMutation: SettingsMutation<ManagedMailboxAccessChangeInput>;
+  connected: boolean;
   detailManagedDivisions: { id: string; name: string }[];
   detailManagedMembers: {
     id: string;
@@ -47,6 +50,7 @@ export const ManagedMailboxManagerSettingsSection = ({
     "data" | "error"
   >;
   setManagedMailboxPreferenceMutation: SettingsMutation<ManagedMailboxPreferenceInput>;
+  shared: boolean;
   updateManagedMailboxMutation: SettingsMutation<ManagedMailboxUpdateInput>;
 }) => {
   if (managedMailboxQuery.data === undefined) {
@@ -67,6 +71,7 @@ export const ManagedMailboxManagerSettingsSection = ({
 
   return (
     <ManagedMailboxDetailSettings
+      connected={connected}
       detailManagedDivisions={detailManagedDivisions}
       detailManagedMembers={detailManagedMembers}
       details={managedMailboxQuery.data}
@@ -90,6 +95,7 @@ export const ManagedMailboxManagerSettingsSection = ({
           { onSettled }
         );
       }}
+      shared={shared}
     />
   );
 };
