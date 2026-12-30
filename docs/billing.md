@@ -45,7 +45,7 @@ The payer gets an email when 60% of the allowance and the limit together are use
 
 ### Due dates
 
-`accountDeadline` lists what has to be looked at again, and when. A row is written in the same transaction as its reason, for example by the message that uses up an allowance. The `account-deadlines` maintenance task claims due rows with `FOR UPDATE SKIP LOCKED` once a minute. With nothing due, that is one indexed read, however many accounts there are. Each handler reads the stored state again and brings the account in line with it, so a repeated or interrupted run is harmless. A failed run is repeated after one minute, then after twice as long each time, up to six hours. Never add a job that visits every account. Write a due date instead.
+`accountDeadline` lists what has to be looked at again, and when. A row is written in the same transaction as its reason, for example by the message that uses up an allowance. The `account-deadlines` maintenance task claims due rows with `FOR UPDATE SKIP LOCKED` once a minute. With nothing due, that is one indexed read, however many accounts there are. The `billing-recovery` task starts it again every five minutes if it is not running. Each handler reads the stored state again and brings the account in line with it, so a repeated or interrupted run is harmless. A failed run is repeated after one minute, then after twice as long each time, up to six hours. Never add a job that visits every account. Write a due date instead.
 
 | Kind | Written by | What it does |
 | --- | --- | --- |
@@ -105,10 +105,8 @@ After reviewing an account, use the `release-top-ups` action in [the protected w
 
 ### Background limits
 
-The removal of old Gmail copies does not run at the moment. It moves to each mailbox, as described in the [cost limits design](cost-limits-design.md).
-
 - A Free account that nobody opens for 30 days stops syncing Gmail. Opening the app resumes it from the last position. Gmail history can expire in the meantime, in which case the normal recovery runs.
-- Free accounts keep stored copies of Gmail messages for about 90 days. Gmail keeps the originals. A plan that ended within the last 30 days still counts as paid here.
+- Free accounts keep stored copies of Gmail messages for about 90 days. Gmail keeps the originals. A plan that ended within the last 30 days still counts as paid here. Each mailbox removes its own old copies when it syncs, which happens at least once a day.
 - Incoming hosted mail stops after warnings, as described in [Domains and mail after access ends](#domains-and-mail-after-access-ends).
 
 ## Gmail connections and live updates
@@ -117,7 +115,7 @@ All plans receive Gmail live updates. The Gmail allowance is shared across team 
 
 Reconnecting an existing mailbox remains allowed after a downgrade; additions and incoming moves stop at the new limit without deleting existing mail. Paid Gmail AI assistance retains its separate entitlement. Watch renewal and notification ingestion do not require that entitlement.
 
-Ordinary paid access requires a confirmed active or trialing subscription with a future period end. An active status alone does not extend an overdue period. Failed reconciliation and unconfirmed renewal deny paid access. Scheduled cancellation retains access only until the confirmed end. Existing Gmail connections and live updates remain subject to the separate rules above. A valid unlimited override is resolved before provider reconciliation.
+Ordinary paid access requires a confirmed active or trialing subscription with a future period end. An active status alone does not extend an overdue period. Webhooks report changes. A plan in use is also looked up at the provider once a day, to find a webhook that got lost. Late payments, late renewals and failed lookups are tried again after five minutes. Failed reconciliation and unconfirmed renewal deny paid access. Scheduled cancellation retains access only until the confirmed end. Existing Gmail connections and live updates remain subject to the separate rules above. A valid unlimited override is resolved before provider reconciliation.
 
 Persisted billing snapshots keep their original subscription and admitted period. Historical work does not acquire the current account's allowance or reporting destination. Closed or unconfirmed periods are deferred for reconciliation rather than replayed into a later invoice cycle.
 
@@ -231,7 +229,7 @@ Apply the additive reservation-table migration before deploying the application.
 
 Deletion preflight checks billing blockers before the confirmation. The final request checks again and records closing under the payer and organization locks before destructive cleanup. A refused preflight keeps service available. Shared teams must transfer funding to an accepting owner before the payer deletes their account. Organization deletion and account deletion refuse unresolved AI holds, pending or ambiguous mail submissions, and positive unreported liability.
 
-Account deletion also confirms provider subscriptions and pending checkout state. Scheduled cancellation is not completed cancellation. Provider failure leaves deletion blocked. Personal Billing retains subscription management while the account is closing so the payer can complete cancellation. Resolve financial work, then retry deletion. Personal Billing can reopen an older blocked closure when a subscription remains open. Escalate closures that already reached cleanup to support. Financial payer IDs and immutable source attribution remain available after identity deletion.
+Account deletion also confirms provider subscriptions and pending checkout state. It closes the account before it ends the plan, so no new charge can refuse the deletion once the plan is gone. If the provider fails, the account opens again. Scheduled cancellation is not completed cancellation. Provider failure leaves deletion blocked. Personal Billing retains subscription management while the account is closing so the payer can complete cancellation. Resolve financial work, then retry deletion. Personal Billing can reopen an older blocked closure when a subscription remains open. Escalate closures that already reached cleanup to support. Financial payer IDs and immutable source attribution remain available after identity deletion.
 
 Use the single-reservation procedure below for interrupted AI work. Use the deferred-liability procedure for an authorized waiver of never-attempted charges. Attempted or ambiguous provider reporting requires provider reconciliation before deletion can complete.
 
@@ -365,7 +363,7 @@ Existing mail is retained and stays readable. Domains are never deleted automati
 
 `inboundMailPause` records each reason. In `packages/orpc/src/mail-domain`, `ended-plan.ts` handles the plan, `full-storage.ts` the storage, and `incoming-mail-limit.ts` the allowance. The first two share the warnings and the stop in `stop-steps.ts`. All run from [due dates](#due-dates).
 
-A stop or a restart queues the team's domains in `mailDomainCleanup`. The `MailDomainCleanup` job then brings each domain's receipt rule in line with the stored state. Without a rule, senders get a rejection from the provider instead of losing the message silently. Mail that was already accepted is still delivered. Hosted agent addresses share one receipt rule, so mail accepted after the stop is dropped at ingestion. Checking a domain while it is paused does not restore the rule.
+A stop or a restart queues the team's domains in `mailDomainCleanup`. The `MailDomainCleanup` job then brings the provider in line with the stored state. Domains share receipt rules of up to 100 each, because the provider allows 200 rules in total. `mailReceiptRoute` stores which rule lists a domain. Adding, checking and removing a domain use the same queue and apply it right away, and the job repeats what failed. Never save a rule without domains, because it would accept mail for all of them. Domains that still have a rule of their own move to a shared one the next time they are checked or changed. Without a rule, the provider blocks the mail. Mail that was already accepted is still delivered. Hosted agent addresses share one domain, so the provider still accepts their mail after the stop. The receipt worker then returns it to the sender once, when SPF confirms the sender and the mail is not spam. Other mail to them is dropped. Checking a domain while it is paused does not restore the rule.
 
 A subscription event or the first message without a plan starts the check, so an event that got lost is found when it matters. The clock starts once the first notice is out, so teams whose plan ended before this shipped also get 30 days, and a failed email never shortens them. A plan the provider cannot confirm, a renewal that is not confirmed yet, and a payment that is being retried do not count as an ended plan. A new payer gets their own notice. The plan is read again under the payer's lock right before each step. When more than 50 bills would be warned or more than 20 stopped for the same reason within an hour, the rest waits and an error is reported, because a wrong setting is more likely than that many real endings.
 

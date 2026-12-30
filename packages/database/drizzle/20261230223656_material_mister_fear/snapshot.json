@@ -1,0 +1,119 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "277a8c48-3a50-43d8-b009-795a1c725edd",
+  "prevIds": ["d2b5bbed-4ce7-45f7-848b-db1f559283ea"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mailReceiptRoute"],
+      "writes": [
+        "s|tbl|public.mailReceiptRoute",
+        "n|tbl|public.mailReceiptRoute",
+        "e|tbl|public.mailReceiptRoute",
+        "n|rel|public.mailReceiptRoute",
+        "n|type|public.mailReceiptRoute",
+        "n|rel|public.mailReceiptRoute_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailReceiptRoute",
+        "mail_receipt_route_rule_idx"
+      ],
+      "writes": [
+        "s|idx|public.mail_receipt_route_rule_idx",
+        "n|idx|public.mail_receipt_route_rule_idx",
+        "e|idx|public.mail_receipt_route_rule_idx",
+        "n|rel|public.mail_receipt_route_rule_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailReceiptRoute",
+        "n|sch|public",
+        "n|col|public.mailReceiptRoute.rule"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mailReceiptRoute",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailReceiptRoute",
+        "name": "domain",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailReceiptRoute",
+        "name": "rule",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailReceiptRoute",
+        "name": "mail_receipt_route_rule_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "rule",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailReceiptRoute",
+        "name": "mailReceiptRoute_pkey",
+        "columns": ["domain"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

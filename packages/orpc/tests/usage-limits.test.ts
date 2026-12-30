@@ -39,6 +39,7 @@ import {
   pruneFreeGmailCopies,
   recordGmailOwnerActivity,
 } from "../src/gmail-sync/free-usage";
+import { countImapDownload } from "../src/managed-mail/imap/downloads";
 import { assertRoomForHeldSend } from "../src/scheduled-send/storage";
 import {
   getBillingTotalsMigration,
@@ -272,7 +273,10 @@ ${getMailStorageMigration()}`
           VALUES (${owner}, ${messageId}, ${at.toISOString()})`;
       }
     }
-    await pruneFreeGmailCopies(days(100));
+    for (const mailboxId of ["free", "lapsed", "unconfirmed"]) {
+      // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
+      await pruneFreeGmailCopies(mailboxId, days(100));
+    }
     const kept = await database.client<
       { mailboxId: string; messageId: string }[]
     >`SELECT "mailboxId", "messageId" FROM "gmailCapturedMessage" ORDER BY 1, 2`;
@@ -285,5 +289,31 @@ ${getMailStorageMigration()}`
       "unconfirmed:new",
       "unconfirmed:old",
     ]);
+  });
+
+  test("mail app downloads share one limit per bill and have a daily one per mailbox", async () => {
+    await addTeam("one", "payer");
+    await addTeam("two", "payer");
+    await addTeam("other", "someone");
+    await makePro("payer");
+    for (const [id, team] of [
+      ["a", "one"],
+      ["b", "two"],
+      ["c", "other"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
+      await addGmail(id, team);
+    }
+    const gigabyte = 1_000_000_000;
+
+    await expect(countImapDownload("a", 2 * gigabyte)).resolves.toBeNull();
+    await expect(countImapDownload("a", gigabyte)).resolves.toMatch("daily");
+    // The bill also counts what went past the daily limit of one mailbox.
+    await expect(countImapDownload("b", gigabyte)).resolves.toBeNull();
+    await expect(countImapDownload("b", 200 * gigabyte)).resolves.toMatch(
+      "account"
+    );
+    await expect(countImapDownload("a", 1)).resolves.toMatch("account");
+    await expect(countImapDownload("c", 1)).resolves.toBeNull();
   });
 });

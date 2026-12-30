@@ -401,7 +401,11 @@ export const createMailResources = async (
       environment: mailProcessingEnvironment,
       handler: "packages/aws/src/receipt.handler",
       link: mailProcessingLinks,
-      permissions: [sendPermission],
+      permissions: [
+        sendPermission,
+        // Mail to a stopped agent inbox goes back to its sender.
+        { actions: ["ses:SendBounce"], resources: mailSendResources },
+      ],
       timeout: "60 seconds",
     },
     {
