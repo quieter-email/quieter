@@ -26,6 +26,8 @@ import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 import type { QueryClient } from "@tanstack/react-query";
 
+import { olderMailQueryOptions } from "./use-older-mail";
+
 export type MailboxSettingsPrefetchTarget = Pick<
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number],
   "connectionStatus" | "grantRole" | "id" | "organizationId" | "provider"
@@ -205,6 +207,11 @@ export const prefetchMailboxSettingsDetail = async (
         ...semanticIndexStatusQueryOptions("mail", mailbox.id),
         ...RETAINED,
       })
+    );
+  }
+  if ((isGmail || isManager) && mailbox.connectionStatus === "connected") {
+    requests.push(
+      queryClient.query({ ...olderMailQueryOptions(mailbox.id), ...RETAINED })
     );
   }
   if (isGmail || isManager) {

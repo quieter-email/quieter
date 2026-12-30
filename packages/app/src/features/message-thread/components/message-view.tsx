@@ -1166,7 +1166,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             composeDemoMode !== true &&
             composeManagedDemoMode !== true ? (
               <ThreadActionResults
-                key={message.threadId}
+                key={`action-results:${message.threadId}`}
                 mailboxId={mailboxId}
                 onOpenDraft={
                   canComposeFromMailbox
@@ -1205,7 +1205,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
 
             <ThreadMessageList
               mailboxEmail={currentUserEmail}
-              key={reader?.proofMessageId ?? message.threadId}
+              key={`messages:${reader?.proofMessageId ?? message.threadId}`}
               proofMessageId={reader?.proofMessageId}
               focused={focused}
               onReply={
