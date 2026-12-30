@@ -20,6 +20,7 @@ const parent = (location: Partial<SettingsLocation>) =>
 describe("settings location", () => {
   it.each<Partial<SettingsLocation>>([
     { menu: true },
+    { menu: true, organizationId: "team" },
     { tab: "billing" },
     { mailboxId: "a&b=c?d", organizationId: "team", tab: "mailboxes" },
     {

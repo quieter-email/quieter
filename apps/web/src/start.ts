@@ -279,7 +279,8 @@ const sitePasswordMiddleware = createMiddleware().server(
 
     if (
       (requestMethod === "GET" || requestMethod === "HEAD") &&
-      normalizedPath === "/"
+      normalizedPath === "/" &&
+      !requestUrl.searchParams.has("settings")
     ) {
       return Response.redirect(getHomePageUrl(request), 302);
     }

@@ -142,9 +142,10 @@ const readSettingsParam = (value: unknown): unknown => {
   if (tab === "") {
     return undefined;
   }
+  const fields = Object.fromEntries(new URLSearchParams(query.join("?")));
   return tab === SETTINGS_MENU
-    ? { menu: true }
-    : { ...Object.fromEntries(new URLSearchParams(query.join("?"))), tab };
+    ? { menu: true, organizationId: fields.organizationId }
+    : { ...fields, tab };
 };
 
 export const settingsLocationSchema = z.object({
@@ -183,10 +184,10 @@ export const writeSettingsParam = (value: unknown): unknown => {
   if (value === undefined || value === null || !parsed.success) {
     return undefined;
   }
-  const { menu, tab, ...fields } = parsed.data;
-  if (menu) {
-    return SETTINGS_MENU;
-  }
+  const { menu, tab, ...location } = parsed.data;
+  // The list of pages belongs to a team, but not to anything else.
+  const fields = menu ? { organizationId: location.organizationId } : location;
+  const page = menu ? SETTINGS_MENU : tab;
   const query = new URLSearchParams();
   for (const [key, field] of Object.entries(fields)) {
     if (
@@ -196,7 +197,7 @@ export const writeSettingsParam = (value: unknown): unknown => {
       query.set(key, field);
     }
   }
-  return query.size === 0 ? tab : `${tab}?${query}`;
+  return query.size === 0 ? page : `${page}?${query}`;
 };
 
 /** Search params shared by every page that settings can open over. */
