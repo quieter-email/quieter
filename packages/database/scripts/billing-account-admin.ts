@@ -367,6 +367,12 @@ try {
           `;
           }
           grantChanged = true;
+          // Restarts incoming mail that stopped, and looks again when this ends.
+          await transaction`
+            INSERT INTO "accountDeadline" (kind, "subjectId", "dueAt")
+            VALUES ('plan', ${userId}, now()), ('incomingMail', ${userId}, now())
+            ON CONFLICT (kind, "subjectId") DO UPDATE
+            SET attempts = 0, "dueAt" = least("accountDeadline"."dueAt", excluded."dueAt")`;
         }
         if (retained !== undefined && fundedOrganizations > 0) {
           await transaction`

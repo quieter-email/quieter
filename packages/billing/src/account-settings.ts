@@ -105,7 +105,11 @@ export const takeOverOrganizationBilling = async (input: {
         updatedAt: now,
       })
       .where(eq(organization.id, input.organizationId));
-    // The team now follows the allowance of its new payer.
+    // The team now follows the plan and the allowance of its new payer.
+    await scheduleAccountDeadline(transaction, {
+      kind: "plan",
+      subjectId: input.userId,
+    });
     await scheduleAccountDeadline(transaction, {
       kind: "incomingMail",
       subjectId: input.userId,

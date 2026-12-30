@@ -388,6 +388,10 @@ export const syncBillingSubscription = async (
         kind: "incomingMail",
         subjectId: userId,
       });
+      await scheduleAccountDeadline(transaction, {
+        kind: "plan",
+        subjectId: userId,
+      });
     }
 
     if (scope === "account") {

@@ -47,6 +47,16 @@ The payer gets an email when 60% of the allowance and the limit together are use
 
 `accountDeadline` lists what has to be looked at again, and when. A row is written in the same transaction as its reason, for example by the message that uses up an allowance. The `account-deadlines` maintenance task claims due rows with `FOR UPDATE SKIP LOCKED` once a minute. With nothing due, that is one indexed read, however many accounts there are. Each handler reads the stored state again and brings the account in line with it, so a repeated or interrupted run is harmless. A failed run is repeated after one minute, then after twice as long each time, up to six hours. Never add a job that visits every account. Write a due date instead.
 
+| Kind | Written by | What it does |
+| --- | --- | --- |
+| `plan` | A new period, plan, or payment status, a new payer, granted access, the first message that arrives without a plan | Confirms the plan about once a period, and warns and stops [incoming mail](#domains-and-mail-after-access-ends) after it ended |
+| `incomingMail` | The message that reaches a limit, and the changes above | Warns, stops, or starts [incoming mail](#incoming-mail) |
+| `autoTopUp` | Usage that takes the balance below the trigger, and new settings | Charges one [automatic top-up](#top-up-credits) |
+| `topUpCheck` | A checkout or a payment | Looks up one purchase at the provider |
+| `incomingMailNotice`, `planNotice`, `autoTopUpNotice` | The handlers above | Send one email that says what is true at that time |
+
+The subject is the payer. Teams that nobody pays for use `team:` and the team ID. A change made outside the app, for example a script that changes a plan, has to write the same rows.
+
 ### Who can spend added credits
 
 Only the payer can raise what a team may use of the added credits. Other team admins can lower it or turn it off.
@@ -94,7 +104,7 @@ After reviewing an account, use the `release-top-ups` action in [the protected w
 
 ### Background limits
 
-Only the first of these limits runs today. The other two are waiting for the due date worker described in the [cost limits design](cost-limits-design.md):
+The removal of old Gmail copies does not run at the moment. It moves to each mailbox, as described in the [cost limits design](cost-limits-design.md).
 
 - A Free account that nobody opens for 30 days stops syncing Gmail. Opening the app resumes it from the last position. Gmail history can expire in the meantime, in which case the normal recovery runs.
 - Free accounts keep stored copies of Gmail messages for about 90 days. Gmail keeps the originals. A plan that ended within the last 30 days still counts as paid here.
@@ -352,11 +362,13 @@ Existing mail is retained and stays readable. Domains are never deleted automati
 | Hosted mail over the storage limit | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
 | [Allowance for incoming mail](#incoming-mail) | At 60% of the allowance and limit | None | When both are used up |
 
-`inboundMailPause` records each reason. `packages/orpc/src/mail-domain/incoming-mail-limit.ts` handles the allowance, and `inbound-pause.ts` the plan and the storage. The plan and storage checks do not run at the moment. They are moving to [due dates](#due-dates), and production must not be released before that.
+`inboundMailPause` records each reason. `packages/orpc/src/mail-domain/ended-plan.ts` handles the plan, and `incoming-mail-limit.ts` the allowance. Both run from [due dates](#due-dates). The storage check does not run at the moment, and production must not be released before it does.
 
 A stop or a restart queues the team's domains in `mailDomainCleanup`. The `MailDomainCleanup` job then brings each domain's receipt rule in line with the stored state. Without a rule, senders get a rejection from the provider instead of losing the message silently. Mail that was already accepted is still delivered. Hosted agent addresses share one receipt rule, so mail accepted after the stop is dropped at ingestion. Checking a domain while it is paused does not restore the rule.
 
-The clock starts at the first notice, so teams whose plan ended before this shipped also get 30 days. A plan the provider cannot confirm, a renewal that is not confirmed yet, and a payment that is being retried do not count as an ended plan. A renewal that is not confirmed yet also does not start the unpaid mail notice below $25. Unpaid mail stays with the payer it arrived under. A new payer gets their own notice, and a stop for the previous payer's unpaid mail ends. Mail received during unlimited access is never counted. Each bill is checked again under the payer's lock right before a stop. If one run would warn more than 25 bills or stop more than 10 for an ended plan, the job stops that step and reports an error, because a wrong setting is more likely than that many real endings.
+A subscription event or the first message without a plan starts the check, so an event that got lost is found when it matters. The clock starts once the first notice is out, so teams whose plan ended before this shipped also get 30 days, and a failed email never shortens them. A plan the provider cannot confirm, a renewal that is not confirmed yet, and a payment that is being retried do not count as an ended plan. A new payer gets their own notice. The plan is read again under the payer's lock right before each step. When more than 50 bills would be warned or more than 20 stopped within an hour, the rest waits and an error is reported, because a wrong setting is more likely than that many real endings.
+
+Without a plan there is no allowance, so `unpaidIncomingMail` counts what arrives for each bill at customer prices. The payer gets a warning at $5, and mail stops at $10, also while a renewal is not confirmed. The next plan removes the count. It stays with the payer it arrived under, so a new payer starts at zero. Mail received during unlimited access is never counted.
 
 Over the storage limit, new mailboxes, agent inboxes, and drafts with large attachments are refused. Text drafts still work, up to 100 new ones per person a day. Mailbox managers free space by deleting mail permanently from Trash or Spam. Email sent through the API counts toward storage but cannot be deleted. When hosted mail alone is within the limit, the payer gets one notice and mail keeps arriving. If hosted mail later goes over the limit too, a new notice starts the 30 days. A message in several mailboxes, or copied in a mail app, stores its file once and its text each time, and both count.
 
