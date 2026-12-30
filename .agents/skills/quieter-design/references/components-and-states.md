@@ -41,7 +41,6 @@ The catalog below describes each family's design job. Variant names are examples
 | Thread navigation | `ThreadRail` on current main | Shared proximity, drag, highlight, keyboard, and reduced-motion behavior |
 | Shortcut | `Kbd` | Static key notation; buttons show their shortcut through the app's shortcut hint |
 | Disclosure | `Accordion`, `Collapsible` | Preserve expansion semantics and layout behavior |
-| Hierarchy | `Breadcrumbs` | Use navigable hierarchy, not decorative chip rows |
 | Visual separation | `Separator` | Use for a meaningful division, not after every row |
 | Data | `BarChart`, `Progress` | Reuse established chart/track treatment and accessible values |
 | Feedback | toast/toaster, `SpinnerIcon` | Use transient feedback where it explains real state |

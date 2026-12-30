@@ -12,7 +12,6 @@ import { createContext, use } from "react";
 export const AssistantSidebarContext = createContext<{
   mounted?: boolean;
   onOpen: (trigger: HTMLButtonElement) => void;
-  onPreload?: () => void;
   onOpenReminders: (
     trigger?: HTMLButtonElement,
     mailboxId?: string,
@@ -58,12 +57,6 @@ export const AssistantSidebarTrigger = ({
           focusRing="inset"
           onClick={(event) => {
             sidebar.onOpen(event.currentTarget);
-          }}
-          onFocus={() => {
-            sidebar.onPreload?.();
-          }}
-          onMouseEnter={() => {
-            sidebar.onPreload?.();
           }}
           size={size}
           type="button"

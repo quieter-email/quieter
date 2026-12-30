@@ -126,8 +126,8 @@ describe("desktop renderer isolation", () => {
       expect(getExternalURL(input)).toBeNull();
     }
     expect(
-      getExternalURL("/settings?tab=account", "https://quieter.example")
-    ).toBe("https://quieter.example/settings?tab=account");
+      getExternalURL("/?settings=account", "https://quieter.example")
+    ).toBe("https://quieter.example/?settings=account");
     expect(
       getExternalURL("quieter-app://app/api/openapi", "https://quieter.example")
     ).toBe("https://quieter.example/api/openapi");

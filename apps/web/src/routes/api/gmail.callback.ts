@@ -1,5 +1,4 @@
 import { ORPCError } from "@orpc/server";
-import { getSettingsReturnTo } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import { GOOGLE_MAILBOX_SIGN_IN_CALLBACK } from "@quieter/auth/google-scopes";
 import type { ConnectionResult } from "@quieter/orpc/desktop-setup-contracts";
 import { createFileRoute } from "@tanstack/react-router";
@@ -63,7 +62,7 @@ export const Route = createFileRoute("/api/gmail/callback")({
             await recordDesktopSetupResult(request.headers, returnTo, result);
           }
         };
-        let failureReturnTo = getSettingsReturnTo();
+        let failureReturnTo = "/?settings=mailboxes";
         let failureStatus: "calendar_error" | "error" = "error";
         try {
           const { completeGmailOAuth, getGmailOAuthCallbackContext } =

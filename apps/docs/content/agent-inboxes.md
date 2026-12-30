@@ -6,7 +6,7 @@ Give an agent an address for test emails or verification codes. Its key can acce
 
 Team owners and admins on Managed or Pro can issue keys.
 
-1. In [Settings](https://quieter.email/settings), open your team's **Agent inboxes** and select **Create key**.
+1. In [Settings](https://quieter.email/?settings=organization), open your team's **Agent inboxes** and select **Create key**.
 2. Name the agent. Choose a [verified domain](/domains) with sending and receiving enabled and catch-all delivery off.
 3. Leave **Allow sending** off for a receive-only agent. Select **Create key** and save `QUIETER_AGENT_KEY` on your server.
 

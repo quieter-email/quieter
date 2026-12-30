@@ -1,5 +1,4 @@
 import { LoadingState } from "@quieter/app/components/loading-page";
-import { Skeleton } from "@quieter/ui/skeleton";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import type { ReactNode } from "react";
 
@@ -25,12 +24,6 @@ export const SettingsContentFrame = ({
       </div>
     </WorkspaceSection>
   </main>
-);
-
-export const SettingsBreadcrumbSkeleton = () => (
-  <div aria-hidden className="flex h-lh items-center text-caption">
-    <Skeleton className="h-2 w-32" />
-  </div>
 );
 
 export const SettingsPanelLoading = ({ label }: { label: string }) => (

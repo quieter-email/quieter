@@ -390,9 +390,8 @@ export const auth = lazyAuth(
                 lte(invitation.expiresAt, new Date())
               )
             );
-          const url = new URL("/settings", baseURL);
-          url.searchParams.set("tab", "organization");
-          url.searchParams.set("invitationId", id);
+          const url = new URL("/", baseURL);
+          url.searchParams.set("settings", `organization?invitationId=${id}`);
           let delivery: "sent" | "logged" | "failed" = "failed";
           try {
             const { sendOrganizationInvitationEmail } = await import("./email");

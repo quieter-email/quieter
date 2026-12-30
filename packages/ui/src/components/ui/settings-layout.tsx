@@ -2,10 +2,13 @@
 
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { cva } from "class-variance-authority";
+import { createContext, use } from "react";
 import type { ReactNode, Ref } from "react";
+import { createPortal } from "react-dom";
 
 import { cn } from "../../lib/cn";
 import { Icon } from "./icon";
+import { Skeleton } from "./skeleton";
 import { Text } from "./text";
 
 export const settingsSurfaceVariants = cva("", {
@@ -27,6 +30,15 @@ export const settingsSurfaceVariants = cva("", {
   },
 });
 
+/**
+ * Places for a page's title and action in a fixed header. A null place keeps
+ * that part out of the header.
+ */
+export const SettingsPageHeaderSlots = createContext<{
+  action: HTMLElement | null;
+  title: HTMLElement | null;
+} | null>(null);
+
 export const SettingsPageHeader = ({
   action,
   children,
@@ -35,25 +47,41 @@ export const SettingsPageHeader = ({
   action?: ReactNode;
   children?: ReactNode;
   title: string;
-}) => (
-  <div className="@container">
-    <header className="flex flex-col gap-3 @md:flex-row @md:items-end @md:justify-between">
-      <div className="min-w-0">
-        <Text as="h1" className="wrap-anywhere" size="title" weight="medium">
-          {title}
-        </Text>
+}) => {
+  const slots = use(SettingsPageHeaderSlots);
+  if (slots !== null) {
+    return (
+      <>
+        {slots.title && createPortal(title, slots.title)}
+        {slots.action && createPortal(action, slots.action)}
         {children !== undefined && children !== null ? (
-          <div className="mt-2 max-w-2xl text-body-sm/5 text-muted-fg">
+          <div className="max-w-2xl text-body-sm/5 text-muted-fg">
             {children}
           </div>
         ) : null}
-      </div>
-      {action !== undefined && action !== null ? (
-        <div className="shrink-0">{action}</div>
-      ) : null}
-    </header>
-  </div>
-);
+      </>
+    );
+  }
+  return (
+    <div className="@container">
+      <header className="flex flex-col gap-3 @md:flex-row @md:items-end @md:justify-between">
+        <div className="min-w-0">
+          <Text as="h1" className="wrap-anywhere" size="title" weight="medium">
+            {title}
+          </Text>
+          {children !== undefined && children !== null ? (
+            <div className="mt-2 max-w-2xl text-body-sm/5 text-muted-fg">
+              {children}
+            </div>
+          ) : null}
+        </div>
+        {action !== undefined && action !== null ? (
+          <div className="shrink-0">{action}</div>
+        ) : null}
+      </header>
+    </div>
+  );
+};
 
 export const SettingsSectionLayout = ({
   action,
@@ -378,6 +406,54 @@ export const SettingsInlineLoading = ({ label }: { label: string }) => (
       aria-hidden
       className="h-2 w-10 animate-pulse rounded-full bg-muted motion-reduce:animate-none"
     />
+    <span className="sr-only">{label}</span>
+  </output>
+);
+
+/** Holds the place of rows that are still loading, at the height they will have. */
+export const SettingsRowsLoading = ({
+  intro = false,
+  label,
+  rows = 3,
+}: {
+  /** Leaves room for the line of text some pages have under their title. */
+  intro?: boolean;
+  label: string;
+  rows?: number;
+}) => (
+  <output aria-label={label} aria-live="polite" className="block">
+    {intro ? (
+      <div className="mb-6 flex h-5 items-center">
+        <Skeleton className="h-2.5 w-80 max-w-full" />
+      </div>
+    ) : null}
+    <SettingsCard>
+      {Array.from({ length: rows }, (_, index) => (
+        <div
+          className={settingsSurfaceVariants({ variant: "insetRow" })}
+          key={index}
+        >
+          <div className="min-w-0 flex-1">
+            <div
+              className={cn(
+                settingsSurfaceVariants({ variant: "title" }),
+                "flex h-lh items-center"
+              )}
+            >
+              <Skeleton className="h-2.5 w-32" />
+            </div>
+            <div
+              className={cn(
+                settingsSurfaceVariants({ variant: "value" }),
+                "mt-0.5 flex h-lh items-center"
+              )}
+            >
+              <Skeleton className="h-2 w-56 max-w-full" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </SettingsCard>
     <span className="sr-only">{label}</span>
   </output>
 );

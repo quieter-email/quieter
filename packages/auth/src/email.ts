@@ -212,7 +212,7 @@ const describeInboundMailStop = (
 
 const getBillingUrl = () =>
   new URL(
-    "/settings?tab=billing",
+    "/?settings=billing",
     serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000"
   ).href;
 

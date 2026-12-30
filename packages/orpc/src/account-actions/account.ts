@@ -708,11 +708,9 @@ export const createAccountActionRunner = (
         }
         if (args.action === "connectors.startConnection") {
           const { provider } = z.object({ provider: z.string() }).parse(parsed);
-          const url = new URL("/settings", webOrigin);
-          url.search = new URLSearchParams({
-            connectorProvider: provider,
-            tab: "connectors",
-          }).toString();
+          const url = new URL("/", webOrigin);
+          const page = new URLSearchParams({ connectorProvider: provider });
+          url.searchParams.set("settings", `connectors?${page}`);
           return toResult({
             authorizationUrl: url.href,
             completeInBrowser: true,
@@ -739,13 +737,13 @@ export const createAccountActionRunner = (
           const { organizationId } = z
             .object({ organizationId: z.string() })
             .parse(parsed);
-          const url = new URL("/settings", webOrigin);
-          url.search = new URLSearchParams({
+          const url = new URL("/", webOrigin);
+          const page = new URLSearchParams({
             agentKeyId: credentialId,
             organizationId,
             organizationView: "agent-inboxes",
-            tab: "organization",
-          }).toString();
+          });
+          url.searchParams.set("settings", `organization?${page}`);
           return toResult({ credentialId, webUrl: url.href });
         }
         if (args.action === "mail.getAttachment") {

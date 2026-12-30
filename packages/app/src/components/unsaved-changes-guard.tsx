@@ -1,6 +1,7 @@
 "use client";
 
 import { useMailboxNavigationBlocker } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import { workspaceSearchSchema } from "@quieter/app/route-search";
 import {
   AlertDialog,
   AlertDialogCloseButton,
@@ -11,19 +12,24 @@ import {
   AlertDialogTitle,
 } from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
+import { deepEqual } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-const editorRouteKeys = {
-  mailbox: ["mailboxId", "mailbox", "workspace", "view"],
-  settings: ["tab", "organizationId", "mailboxId"],
-} as const;
+const editorPlace = {
+  mailbox: ({ mailbox, mailboxId, view, workspace }: Record<string, unknown>) =>
+    [mailboxId, mailbox, workspace, view].map((value) => value ?? ""),
+  settings: ({ settings }: Record<string, unknown>) => {
+    const location = workspaceSearchSchema.parse({ settings }).settings;
+    return [location?.tab, location?.organizationId, location?.mailboxId];
+  },
+};
 
 export const useUnsavedChangesGuard = ({
   dirty,
   scope = "mailbox",
 }: {
   dirty: boolean;
-  scope?: keyof typeof editorRouteKeys;
+  scope?: keyof typeof editorPlace;
 }) => {
   const [open, setOpen] = useState(false);
   const pending = useRef<((block: boolean) => void) | null>(null);
@@ -57,8 +63,9 @@ export const useUnsavedChangesGuard = ({
       if (
         !dirty ||
         (current.pathname === next.pathname &&
-          editorRouteKeys[scope].every(
-            (key) => (current.search[key] ?? "") === (next.search[key] ?? "")
+          deepEqual(
+            editorPlace[scope](current.search),
+            editorPlace[scope](next.search)
           ))
       ) {
         return false;

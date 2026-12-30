@@ -11,6 +11,7 @@ import {
   USER_BILLING_QUERY_KEY,
 } from "@quieter/app/features/settings/domain/billing";
 import type { UserBillingOverview } from "@quieter/app/features/settings/domain/billing";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { PLAN_LIMITS } from "@quieter/billing/plans";
@@ -28,8 +29,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { useTeamSettingsOrigin } from "./use-team-settings-origin";
-
 export const OrganizationBillingSettings = ({
   billing,
   billingAccessUnknown,
@@ -39,7 +38,6 @@ export const OrganizationBillingSettings = ({
   billingAccessUnknown: boolean;
   billingPending: boolean;
 }) => {
-  const from = useTeamSettingsOrigin();
   const queryClient = useQueryClient();
   const [confirmTakeover, setConfirmTakeover] = useState(false);
   const takeover = useMutation({
@@ -92,7 +90,7 @@ export const OrganizationBillingSettings = ({
             nativeButton={false}
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
             role="link"
-            render={<Link to="/settings" search={{ from, tab: "billing" }} />}
+            render={<Link to="." search={openSettings({ tab: "billing" })} />}
             size="sm"
             variant="subtle-link"
           >

@@ -296,7 +296,7 @@ const AccountEmailSettings = ({ currentEmail }: { currentEmail: string }) => {
 
       try {
         await changeEmailMutation.mutateAsync({
-          callbackURL: "/settings?tab=account",
+          callbackURL: "/?settings=account",
           newEmail: value.email.trim().toLowerCase(),
         });
       } catch (mutationError) {
@@ -639,7 +639,7 @@ const DeleteAccountDialog = () => {
       toastError(error, { boundary: "account-deletion-sign-in" });
     },
     onSuccess: async (deviceCleanup) => {
-      const search = new URLSearchParams({ returnTo: "/settings?tab=account" });
+      const search = new URLSearchParams({ returnTo: "/?settings=account" });
       if (deviceCleanup === "unavailable") {
         search.set("deviceCleanup", deviceCleanup);
       }
@@ -902,7 +902,7 @@ const DeleteAccountDialog = () => {
 
 const handleManagePasskeys = async () => {
   try {
-    await openExternalUrl("/settings?tab=account");
+    await openExternalUrl("/?settings=account");
   } catch (error) {
     toastError(error, { boundary: "account-passkeys" });
   }

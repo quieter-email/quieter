@@ -1,17 +1,19 @@
-import { getSettingsReturnTo } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
-import { settingsDestinationSearch } from "@quieter/app/features/settings/domain/settings-destination";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
+import { useOptionalSettingsLocation } from "@quieter/app/features/settings/components/settings-location-context";
+import { settingsDestination } from "@quieter/app/features/settings/domain/settings-destination";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 
+/** Mailbox pages appear in the settings dialog and, on their own, in Console. */
 export const useMailboxRoute = () => {
   const consoleSearch = useSearch({
     from: "/_app/console",
     shouldThrow: false,
   });
-  const settings = settingsRouteApi.useSearch({ shouldThrow: false });
+  const gmail = useSearch({ select: (search) => search.gmail, strict: false });
+  const settings = useOptionalSettingsLocation();
   const navigate = useNavigate();
   const router = useRouter();
-  const search = consoleSearch ?? settings;
+  const search = settings ?? consoleSearch;
   const organizationId = search?.organizationId ?? "";
   const mailboxView = search?.mailboxView ?? "list";
   const mailboxId = mailboxView === "list" ? (search?.mailboxId ?? "") : "";
@@ -25,7 +27,7 @@ export const useMailboxRoute = () => {
     mailboxId?: string;
     mailboxView?: "add" | "defaults";
   }) => {
-    if (consoleSearch) {
+    if (settings === null) {
       return {
         search: {
           mailboxId: id,
@@ -36,22 +38,22 @@ export const useMailboxRoute = () => {
         to: "/console",
       } as const;
     }
-    const destination =
-      view === "defaults"
-        ? settingsDestinationSearch(
-            { organizationView: "mailbox-defaults", tab: "organization" },
-            teamId
-          )
-        : {
-            ...settingsDestinationSearch(
-              { mailboxId: id, tab: "mailboxes" },
-              teamId
-            ),
-            mailboxView: view ?? ("list" as const),
-          };
     return {
-      search: { ...settings, ...destination },
-      to: "/settings",
+      search: openSettings(
+        view === "defaults"
+          ? settingsDestination(
+              { organizationView: "mailbox-defaults", tab: "organization" },
+              teamId
+            )
+          : {
+              ...settingsDestination(
+                { mailboxId: id, tab: "mailboxes" },
+                teamId
+              ),
+              mailboxView: view ?? "list",
+            }
+      ),
+      to: ".",
     } as const;
   };
 
@@ -59,13 +61,10 @@ export const useMailboxRoute = () => {
     backToMailboxes: async () => {
       await navigate({ ...mailboxLink({}), replace: true });
     },
-    from: settings?.from,
-    gmail: search?.gmail,
+    gmail,
     gmailReturnTo: (id?: string) =>
-      consoleSearch
-        ? router.buildLocation(mailboxLink({ mailboxId: id })).href
-        : getSettingsReturnTo(id, id ? undefined : settings?.from),
-    inConsole: Boolean(consoleSearch),
+      router.buildLocation(mailboxLink({ mailboxId: id })).href,
+    inConsole: settings === null,
     mailboxId,
     mailboxLink,
     mailboxView,

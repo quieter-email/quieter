@@ -22,6 +22,7 @@ import type { InlineComposeBridge } from "@quieter/app/features/chat/components/
 import { AssistantSidebarTrigger } from "@quieter/app/features/chat/components/assistant-sidebar-context";
 import { useAgentWorkspace } from "@quieter/app/features/chat/domain/workspace-context";
 import type { ComposeSurfaceProps } from "@quieter/app/features/compose/components/compose-workspace";
+import { ComposeSurface } from "@quieter/app/features/compose/components/compose-workspace";
 import type { RestoreUndoneDraft } from "@quieter/app/features/compose/components/held-send-toast";
 import {
   buildComposeDraftFromMessageAction,
@@ -32,10 +33,6 @@ import {
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import { hasOpenBlockingOverlay } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
-import {
-  loadComposeWorkspace,
-  useWorkspaceModule,
-} from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import { ConversationLabels } from "@quieter/app/features/message-labels/components/conversation-labels";
 import { ConversationPlacementAction } from "@quieter/app/features/message-thread/components/conversation-placement-action";
 import { CorrespondentHistoryAction } from "@quieter/app/features/message-thread/components/correspondent-history-action";
@@ -80,10 +77,7 @@ import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import type { MailSnoozeState } from "@quieter/mail/snooze";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
-import {
-  ComposerActionBar,
-  ComposerEditorFrame,
-} from "@quieter/ui/composer-chrome";
+import { ComposerActionBar } from "@quieter/ui/composer-chrome";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Separator } from "@quieter/ui/separator";
@@ -111,7 +105,6 @@ import { useMessageViewHotkeys } from "./use-message-view-hotkeys";
 const composeReveal = { duration: 320, easing: "ease-in-out" };
 
 const InlineComposeSurface = (props: ComposeSurfaceProps) => {
-  const module = useWorkspaceModule(loadComposeWorkspace);
   const field = useRef<HTMLTextAreaElement>(null);
   const [composing, setComposing] = useState(false);
   const [startingReply, setStartingReply] = useState(
@@ -142,31 +135,20 @@ const InlineComposeSurface = (props: ComposeSurfaceProps) => {
           variant="composer"
         />
       ) : null}
-      {module ? (
-        <module.ComposeSurface
-          {...props}
-          openingReply={
-            startingReply
-              ? {
-                  composing,
-                  field,
-                  finish: () => {
-                    setStartingReply(false);
-                  },
-                }
-              : undefined
-          }
-        />
-      ) : (
-        <ComposerEditorFrame className="min-h-42">
-          <output
-            aria-live="polite"
-            className="grid flex-1 place-items-center text-body-sm text-muted-fg"
-          >
-            Loading composer…
-          </output>
-        </ComposerEditorFrame>
-      )}
+      <ComposeSurface
+        {...props}
+        openingReply={
+          startingReply
+            ? {
+                composing,
+                field,
+                finish: () => {
+                  setStartingReply(false);
+                },
+              }
+            : undefined
+        }
+      />
     </>
   );
 };
@@ -1184,7 +1166,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             composeDemoMode !== true &&
             composeManagedDemoMode !== true ? (
               <ThreadActionResults
-                key={message.threadId}
+                key={`action-results:${message.threadId}`}
                 mailboxId={mailboxId}
                 onOpenDraft={
                   canComposeFromMailbox
@@ -1223,7 +1205,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
 
             <ThreadMessageList
               mailboxEmail={currentUserEmail}
-              key={reader?.proofMessageId ?? message.threadId}
+              key={`messages:${reader?.proofMessageId ?? message.threadId}`}
               proofMessageId={reader?.proofMessageId}
               focused={focused}
               onReply={
@@ -1307,14 +1289,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                     inert={!!inlineDraft}
                     ref={replyBarRef}
                   >
-                    <ComposerActionBar
-                      onFocus={() => {
-                        void loadComposeWorkspace();
-                      }}
-                      onPointerEnter={() => {
-                        void loadComposeWorkspace();
-                      }}
-                    >
+                    <ComposerActionBar>
                       <Button
                         chrome="toolbar"
                         disabled={

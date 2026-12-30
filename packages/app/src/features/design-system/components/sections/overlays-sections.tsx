@@ -8,7 +8,10 @@ import {
   Search01Icon,
   Refresh01Icon,
 } from "@hugeicons/core-free-icons";
-import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import {
+  SidebarMode,
+  SidebarNavItem,
+} from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { ReminderEditor } from "@quieter/app/features/reminders/reminder-editor";
 import {
   Accordion,
@@ -74,6 +77,13 @@ import {
   PopoverTrigger,
 } from "@quieter/ui/popover";
 import { FlowProgress } from "@quieter/ui/progress";
+import {
+  SettingsDialog,
+  SettingsDialogContent,
+  SettingsDialogPage,
+  SettingsDialogSidebar,
+} from "@quieter/ui/settings-dialog";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { Skeleton } from "@quieter/ui/skeleton";
 import {
   Slider,
@@ -90,6 +100,68 @@ import { useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
 import { ShowcaseRow } from "../showcase-layout";
+
+const SETTINGS_PAGES = ["Account", "Billing"] as const;
+
+const SettingsDialogShowcase = () => {
+  const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(true);
+  const [page, setPage] = useState<(typeof SETTINGS_PAGES)[number]>("Account");
+  return (
+    <>
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        Open settings
+      </Button>
+      <SettingsDialog open={open} onOpenChange={setOpen}>
+        <SettingsDialogContent>
+          <SettingsDialogSidebar
+            menuOpen={menuOpen}
+            search={
+              <Input
+                aria-label="Search settings"
+                placeholder="Search settings"
+              />
+            }
+            searching={false}
+          >
+            <SidebarMode value="expanded">
+              {SETTINGS_PAGES.map((title) => (
+                <SidebarNavItem
+                  active={title === page}
+                  key={title}
+                  onClick={() => {
+                    setPage(title);
+                    setMenuOpen(false);
+                  }}
+                >
+                  {title}
+                </SidebarNavItem>
+              ))}
+            </SidebarMode>
+          </SettingsDialogSidebar>
+          <SettingsDialogPage
+            backLabel="Back to settings"
+            menuOpen={menuOpen}
+            nested={false}
+            onBack={() => {
+              setMenuOpen(true);
+            }}
+            results={null}
+            scrollKey={page}
+            title={page}
+          >
+            <SettingsRowsLoading label={`Loading ${page}`} />
+          </SettingsDialogPage>
+        </SettingsDialogContent>
+      </SettingsDialog>
+    </>
+  );
+};
 
 export const DialogsShowcase = () => {
   const workspace = useRef<HTMLDivElement>(null);
@@ -143,6 +215,9 @@ export const DialogsShowcase = () => {
             </FullPageDialogContent>
           </FullPageDialog>
         </div>
+      </ShowcaseRow>
+      <ShowcaseRow label="Settings dialog">
+        <SettingsDialogShowcase />
       </ShowcaseRow>
       <ShowcaseRow label="Drawer">
         <Drawer>

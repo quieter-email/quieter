@@ -22,7 +22,7 @@ describe("local billing isolation", () => {
   test("does not address an existing deployment's customer or member", () => {
     expect(
       createBillingPortalSession({
-        returnUrl: "http://localhost:3000/settings",
+        returnUrl: "http://localhost:3000/?settings=billing",
         userId: "same-user",
       })
     ).toMatchObject({

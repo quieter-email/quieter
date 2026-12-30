@@ -3,12 +3,12 @@
 import { USER_BILLING_QUERY_KEY } from "@quieter/app/features/settings/domain/billing";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
+import { workspaceRouteApi } from "@quieter/app/lib/route-apis";
 import { BILLING_PRODUCTS } from "@quieter/billing/plans";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export const BillingCheckoutResultNotice = ({
   attempt = 0,
@@ -157,11 +157,26 @@ const TopUpResultNotice = ({
 };
 
 export const BillingCheckoutResult = () => {
-  const navigate = useNavigate({ from: "/settings" });
-  const { billing, checkoutId, topUp } = settingsRouteApi.useSearch();
+  const navigate = useNavigate();
+  const { billing, checkoutId, topUp } = workspaceRouteApi.useSearch();
+  // Mail may replace the URL at the same time and bring the result back, so
+  // every URL change clears it again.
+  const href = useLocation({ select: (location) => location.href });
+  const result = [billing, checkoutId, topUp].join(":");
+  const [dismissedResult, setDismissedResult] = useState<string | null>(null);
+  const isDismissed =
+    dismissedResult === result &&
+    (billing !== undefined || checkoutId !== undefined || topUp !== undefined);
   const onDismiss = useCallback(() => {
+    setDismissedResult(result);
+  }, [result]);
+  useEffect(() => {
+    if (!isDismissed) {
+      return;
+    }
     void navigate({
       replace: true,
+      resetScroll: false,
       search: (previous) => {
         const next = {
           ...previous,
@@ -174,7 +189,7 @@ export const BillingCheckoutResult = () => {
       },
       to: ".",
     });
-  }, [navigate]);
+  }, [href, isDismissed, navigate]);
 
   return (
     <>

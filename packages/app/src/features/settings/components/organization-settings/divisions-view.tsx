@@ -2,7 +2,6 @@
 
 import {
   Add01Icon,
-  ArrowLeft01Icon,
   Delete02Icon,
   Edit01Icon,
   Loading03Icon,
@@ -21,13 +20,14 @@ import { SettingsRow } from "@quieter/app/features/settings/components/organizat
 import {
   SettingsCard,
   SettingsInsetRows,
-  SettingsLoadingState,
   SettingsNavigationRow,
   SettingsPageHeader,
   SettingsRows,
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { useSettingsLocation } from "@quieter/app/features/settings/components/settings-location-context";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { ActionFooter } from "@quieter/ui/action-footer";
@@ -45,11 +45,13 @@ import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { Text } from "@quieter/ui/text";
 import { TextField, TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
@@ -410,7 +412,7 @@ const DeleteDivisionDialog = ({
 };
 
 const DivisionDetailView = ({
-  onBack,
+  onDeleted,
   canManageDivisions,
   division,
   members,
@@ -419,7 +421,7 @@ const DivisionDetailView = ({
   canManageDivisions: boolean;
   division: OrganizationDivision;
   members: OrganizationMember[];
-  onBack: () => void;
+  onDeleted: () => void;
   organization: FullOrganization;
 }) => {
   const queryClient = useQueryClient();
@@ -442,10 +444,6 @@ const DivisionDetailView = ({
   >(null);
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
-      <Button onClick={onBack} variant="subtle-link" size="sm">
-        <Icon aria-hidden icon={ArrowLeft01Icon} />
-        Divisions
-      </Button>
       <SettingsPageHeader title={division.name}>
         {formatCount(division.members.length, "Member")},{" "}
         {formatCount(division.mailboxCount, "Mailbox", "Mailboxes")}
@@ -581,7 +579,7 @@ const DivisionDetailView = ({
               action={
                 <DeleteDivisionDialog
                   division={division}
-                  onDeleted={onBack}
+                  onDeleted={onDeleted}
                   organizationId={organization.id}
                 />
               }
@@ -602,12 +600,22 @@ export const DivisionsView = ({
 }: {
   canManageDivisions: boolean;
   members: OrganizationMember[];
-  onBack: () => void;
   organization: FullOrganization;
 }) => {
-  const [selectedDivisionId, setSelectedDivisionId] = useState<string | null>(
-    null
-  );
+  const navigate = useNavigate();
+  const { divisionId } = useSettingsLocation();
+  const openDivision = (nextDivisionId: string) => {
+    void navigate({
+      resetScroll: false,
+      search: openSettings({
+        divisionId: nextDivisionId,
+        organizationId: organization.id,
+        organizationView: "divisions",
+        tab: "organization",
+      }),
+      to: ".",
+    });
+  };
   const {
     data: divisionsData,
     error: divisionsError,
@@ -617,7 +625,7 @@ export const DivisionsView = ({
   const divisions = divisionsData?.divisions ?? [];
   const [creating, setCreating] = useState(false);
   const selectedDivision =
-    divisions.find((division) => division.id === selectedDivisionId) ?? null;
+    divisions.find((division) => division.id === divisionId) ?? null;
 
   if (selectedDivision) {
     return (
@@ -626,8 +634,8 @@ export const DivisionsView = ({
         division={selectedDivision}
         key={selectedDivision.id}
         members={members}
-        onBack={() => {
-          setSelectedDivisionId(null);
+        onDeleted={() => {
+          openDivision("");
         }}
         organization={organization}
       />
@@ -636,7 +644,7 @@ export const DivisionsView = ({
 
   let divisionsContent: ReactNode;
   if (isDivisionsPending) {
-    divisionsContent = <SettingsLoadingState label="Loading divisions" />;
+    divisionsContent = <SettingsRowsLoading label="Loading divisions" />;
   } else if (isDivisionsError) {
     divisionsContent = (
       <p
@@ -657,7 +665,7 @@ export const DivisionsView = ({
             icon={<Icon aria-hidden icon={UserGroupIcon} />}
             key={division.id}
             onClick={() => {
-              setSelectedDivisionId(division.id);
+              openDivision(division.id);
             }}
             title={division.name}
           />
@@ -703,9 +711,9 @@ export const DivisionsView = ({
           onCancel={() => {
             setCreating(false);
           }}
-          onCreated={(divisionId) => {
+          onCreated={(createdDivisionId) => {
             setCreating(false);
-            setSelectedDivisionId(divisionId);
+            openDivision(createdDivisionId);
           }}
           organizationId={organization.id}
         />

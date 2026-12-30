@@ -8,6 +8,7 @@ import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
+import type { workspaceSearchSchema } from "@quieter/app/route-search";
 import type { CalendarView } from "@quieter/calendar";
 import type { MailCategory } from "@quieter/mail/data-plane";
 import { serializeStructuredSearchState } from "@quieter/mail/search";
@@ -245,7 +246,9 @@ type MailboxSearchOptions = {
   signal?: AbortSignal;
 };
 
-export type MailboxRouteState = {
+export type MailboxRouteState = Partial<
+  z.infer<typeof workspaceSearchSchema>
+> & {
   bulkJobId?: string;
   calendarConnectionId?: string;
   calendarDate?: string;
@@ -259,6 +262,7 @@ export type MailboxRouteState = {
   mailboxId?: string;
   mailto?: string;
   messageId?: string;
+  gmail?: z.infer<typeof mailboxSearchSchema>["gmail"];
   open?: "mail";
   reminderId?: string;
   query: string;
@@ -351,6 +355,16 @@ export const applyMailboxSearchPatch = (
     patch.workspace === undefined ? state.workspace : patch.workspace;
   if (workspace) {
     next.workspace = workspace;
+  }
+  if (state.settings) {
+    // Mail behind the settings dialog must not close it or drop its results.
+    next.settings = state.settings;
+    next.billing = state.billing;
+    next.checkoutId = state.checkoutId;
+    next.connector = state.connector;
+    next.connectorRetry = state.connectorRetry;
+    next.gmail = state.gmail;
+    next.topUp = state.topUp;
   }
   return next;
 };

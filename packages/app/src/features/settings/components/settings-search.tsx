@@ -4,14 +4,16 @@ import {
   canUpdateSettingsTeam,
   fullOrganizationQueryOptions,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
+import { useSettingsLocation } from "@quieter/app/features/settings/components/settings-location-context";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import {
   canAccessMailboxSettingsSection,
   canAccessTeamSettingsView,
-  settingsDestinationSearch,
+  settingsDestination,
   supportsBrowserSettings,
 } from "@quieter/app/features/settings/domain/settings-destination";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import {
   groupSettingsEntries,
   matchSettingsEntries,
@@ -23,7 +25,6 @@ import type {
 } from "@quieter/app/features/settings/domain/settings-search";
 import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { Button } from "@quieter/ui/button";
 import { Input } from "@quieter/ui/input";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -40,7 +41,6 @@ import { SettingsSearchResults } from "./settings-search-results";
 
 export const SettingsSearch = ({
   children,
-  onSelect,
   scope,
 }: {
   children: (search: {
@@ -49,10 +49,9 @@ export const SettingsSearch = ({
     results: ReactNode;
     searching: boolean;
   }) => ReactNode;
-  onSelect: (openResult: () => void) => void;
   scope: string;
 }) => {
-  const { organizationView } = settingsRouteApi.useSearch();
+  const { organizationView } = useSettingsLocation();
   const searchScope = `${scope}:${organizationView}`;
   const [previousSearchScope, setPreviousSearchScope] = useState(searchScope);
   const [query, setQuery] = useState("");
@@ -60,7 +59,7 @@ export const SettingsSearch = ({
   const resultsId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLElement>(null);
-  const navigate = useNavigate({ from: "/settings" });
+  const navigate = useNavigate();
   const { teamId, organizations } = useSettingsTeam();
   const { data } = useQuery(mailboxesQueryOptions());
   const userId = authClient.useSession().data?.user.id;
@@ -146,28 +145,23 @@ export const SettingsSearch = ({
   };
   const open = (entry: SettingsPageEntry) => {
     clear();
-    onSelect(() => {
-      if (isConsoleSetting(entry.organizationView)) {
-        void navigate({
-          search: {
-            organizationId: entry.organizationId,
-            view: entry.organizationView,
-          },
-          to: "/console",
-        });
-        return;
-      }
-      const state: HistoryState & { settingsSearchId: string } = {
-        settingsSearchId: crypto.randomUUID(),
-      };
+    if (isConsoleSetting(entry.organizationView)) {
       void navigate({
-        search: (previous) => ({
-          ...previous,
-          ...settingsDestinationSearch(entry, teamId),
-        }),
-        state,
-        to: ".",
+        search: {
+          organizationId: entry.organizationId,
+          view: entry.organizationView,
+        },
+        to: "/console",
       });
+      return;
+    }
+    const state: HistoryState & { settingsSearchId: string } = {
+      settingsSearchId: crypto.randomUUID(),
+    };
+    void navigate({
+      search: openSettings(settingsDestination(entry, teamId)),
+      state,
+      to: ".",
     });
   };
   const input = (

@@ -16,10 +16,6 @@ import {
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { useMailboxSelection } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-selection";
 import { useWorkspaceUiState } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-workspace-ui-state";
-import {
-  loadComposeWorkspace,
-  loadSnippetWorkspace,
-} from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import {
   isUnifiedMailboxIncluded,
@@ -257,7 +253,6 @@ const useMailboxWorkspaceCompose = ({
     if (isComposeMailbox || (draft === null && !canComposeNew)) {
       return;
     }
-    void loadComposeWorkspace();
     const nextMailboxId =
       draft === null && allInboxesActive ? newComposeMailboxId : draftMailboxId;
     setComposeSession((session) => ({
@@ -774,7 +769,6 @@ const useMailboxWorkspaceActions = ({
   };
 
   const manageSnippets = () => {
-    void loadSnippetWorkspace();
     void setMailboxSearch({
       mailbox: "snippets",
       messageId: null,
@@ -1301,7 +1295,11 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
 
   if (openConsole) {
     return isWorkspaceReady ? (
-      <Navigate replace to="/console" />
+      <Navigate
+        replace
+        search={(previous) => ({ settings: previous.settings })}
+        to="/console"
+      />
     ) : (
       <LoadingPage />
     );

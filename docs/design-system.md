@@ -61,7 +61,7 @@ Before changing a UI, read the relevant component and its closest existing calle
 | Overlay finishing actions | Shared overlay footer or `ActionFooter` |
 | Workspace panel and navigation | `WorkspaceSection`, `WorkspaceSidebar`, `WorkspaceSidebarButton` |
 | Sliding workspace sidebar | `WorkspaceDock` |
-| Settings | Shared `settings-layout` components; app wrappers add anchors |
+| Settings | `SettingsDialog` for the frame, shared `settings-layout` components for the pages; app wrappers add anchors |
 | Composer | `composer-chrome` components, including `ComposerActionBar` for reply actions |
 | Tokenized editor | `TokenField` |
 | Menu, tooltip, popover | Shared menu, tooltip, popover components |
@@ -181,7 +181,7 @@ Reserve `shadow-workspace` for the large workspace surface, `shadow-surface` for
 
 ### Product patterns
 
-- **Settings** uses the anchored `settings-layout` adapter. Use a 20px page title, 14px group headings, regular 13px labels and 12px supporting text. Preserve 20px line spacing for descriptions where supplied. Keep one group for related preferences, let help wrap and align controls along the trailing edge. Compact lists can use the shared 6px vertical spacing.
+- **Settings** opens as `SettingsDialog` over mail or Console, driven by the `settings` search param. Link to it with `openSettings`. The frame depends only on the window size. It must never resize or move between pages, while loading or during search. `SettingsPageHeader` puts the page title and action in the fixed header. It opens at once with no entry animation and leaves with a short scale and fade. Import its pages statically and add new page data to `settings-prefetch.ts`, so no page opens on a loading state. `SettingsRowsLoading` is only the fallback for a cold link. Keep the page order the same while data arrives. Narrow screens show the list of pages first, then one page at a time. Pages use the anchored `settings-layout` adapter. Use a 16px page title in the dialog, 14px group headings, regular 13px labels and 12px supporting text. Preserve 20px line spacing for descriptions where supplied. Keep one group for related preferences, let help wrap and align controls along the trailing edge. Compact lists can use the shared 6px vertical spacing.
 - **Calendar** keeps the month label and date controls stable across ranges. Align weekday headings, all-day cells, hour columns and the time gutter. Let grid lines communicate time. Keep event details beside the schedule only when the current view fits, otherwise open the event dialog. Retain event colors, readable event titles, selection feedback and usable drag and resize targets.
 - **Mail and related tools** use the same open desktop header. Search opens into an editable field with a dropdown. Use a full panel for a new message and a distinct, lightly raised inline reply. Align the subject, message body and reply. Keep empty states concise and anchor them to the same grid as populated content.
 - **Dialogs and drawers** use their own shared chrome. Keep the existing overlay padding, action order and full-width finishing actions. Preserve the mobile safe area and the established navigation pattern.

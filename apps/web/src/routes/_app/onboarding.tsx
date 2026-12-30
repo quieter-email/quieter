@@ -35,9 +35,11 @@ export const Route = createFileRoute("/_app/onboarding")({
             billing: deps.billing,
             checkoutId: deps.checkoutId,
             gmail: deps.gmail,
-            tab: deps.billing === undefined ? "mailboxes" : "billing",
+            settings: {
+              tab: deps.billing === undefined ? "mailboxes" : "billing",
+            },
           },
-          to: "/settings",
+          to: "/",
         });
       }
       throw redirect({ href: deps.returnTo ?? "/" });
