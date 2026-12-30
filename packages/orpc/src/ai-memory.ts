@@ -78,6 +78,7 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 
+import { assertRateLimit } from "./abuse-protection";
 import { assertCanUseAi } from "./ai-access";
 import { serializeAiMemoryProvenance } from "./ai-memory-provenance";
 import { backgroundFailureTags } from "./background-failure";
@@ -3044,6 +3045,9 @@ export const searchAiMemory = async ({
   };
 };
 
+/** Free accounts can save memories, and every change keeps the old version. */
+const DAILY_MEMORY_SAVE_LIMIT = 500;
+
 export const saveAiMemory = async ({
   category,
   content,
@@ -3087,6 +3091,12 @@ export const saveAiMemory = async ({
         "Use valid email addresses for the people this memory applies to.",
     });
   }
+  await assertRateLimit({
+    key: `ai-memory-save:${userId}`,
+    limit: DAILY_MEMORY_SAVE_LIMIT,
+    message: "You saved many memories today. Try again tomorrow.",
+    windowMs: 86_400_000,
+  });
   return await db.transaction(async (tx) => {
     await lockAiMemoryScope(tx, target);
     const [existing] = memoryId

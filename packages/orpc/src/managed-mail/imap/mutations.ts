@@ -10,6 +10,7 @@ import {
   managedMailAttachment,
   managedMailMessage,
   managedMailMessageLabel,
+  organization,
 } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -20,6 +21,7 @@ import { appendManagedMailboxContentChange } from "../changes";
 import { expungeManagedDraft } from "../messages/drafts";
 import { IMAP_COPY_PROVIDER_ID_PREFIX } from "../messages/identity";
 import { patchManagedMessageState } from "../messages/service";
+import { storedTextBytes } from "../messages/stored-text";
 import type { ImapFolder, ImapMailboxActor } from "./folders";
 import {
   assertImapFolderAccess,
@@ -173,7 +175,55 @@ export const storeImapFlags = async (
   return { messages: result.messages };
 };
 
-const DAILY_IMAP_COPY_LIMIT = 20_000;
+/**
+ * A copy shares the original file, but its text and search data are stored in
+ * the database again. The limit is shared by every mailbox on one bill.
+ */
+const DAILY_IMAP_COPY_KILOBYTES = 500_000;
+const MINIMUM_IMAP_COPY_BYTES = 20_000;
+
+const countImapCopies = async (
+  tx: DatabaseTransaction,
+  input: { mailboxId: string; messageIds: string[] }
+) => {
+  const [copied] = await tx
+    .select({
+      kilobytes:
+        sql`ceil(sum(greatest(${MINIMUM_IMAP_COPY_BYTES}, ${storedTextBytes})) / 1000.0)`.mapWith(
+          Number
+        ),
+      payer: organization.billingOwnerUserId,
+      team: mailbox.organizationId,
+    })
+    .from(managedMailMessage)
+    .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
+    .leftJoin(organization, eq(organization.id, mailbox.organizationId))
+    .where(
+      and(
+        eq(managedMailMessage.mailboxId, input.mailboxId),
+        inArray(managedMailMessage.id, input.messageIds)
+      )
+    )
+    .groupBy(organization.billingOwnerUserId, mailbox.organizationId);
+  if (copied === undefined) {
+    return;
+  }
+  const { allowed } = await consumeRateLimit(
+    {
+      cost: copied.kilobytes,
+      key: `imap:copy:${copied.payer ?? copied.team ?? input.mailboxId}`,
+      limit: DAILY_IMAP_COPY_KILOBYTES,
+      windowMs: 86_400_000,
+    },
+    tx
+  );
+  if (!allowed) {
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message:
+        "This account reached its daily limit for copied messages. Move them instead, or try again tomorrow.",
+    });
+  }
+};
 
 export const transferImapMessages = async (
   actor: ImapMailboxActor,
@@ -207,18 +257,6 @@ export const transferImapMessages = async (
       .limit(1);
     if (copied !== undefined && copied.organizationId !== null) {
       await assertHostedStorageRoom(copied.organizationId);
-    }
-    const { allowed } = await consumeRateLimit({
-      cost: Math.max(1, input.uids.length),
-      key: `imap:copy:${actor.mailboxId}`,
-      limit: DAILY_IMAP_COPY_LIMIT,
-      windowMs: 86_400_000,
-    });
-    if (!allowed) {
-      throw new ORPCError("TOO_MANY_REQUESTS", {
-        message:
-          "This mailbox reached its daily limit for copied messages. Move them instead, or try again tomorrow.",
-      });
     }
   }
   await prepareImapMailbox(actor.mailboxId);
@@ -271,6 +309,10 @@ export const transferImapMessages = async (
         changes.push({ kind: "message.labels", messageId: id, threadId });
       }
     } else {
+      await countImapCopies(tx, {
+        mailboxId: current.mailboxId,
+        messageIds: records.map(({ id }) => id),
+      });
       for (const record of records) {
         const [source] = await tx
           .select()

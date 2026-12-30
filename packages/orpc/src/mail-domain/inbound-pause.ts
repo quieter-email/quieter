@@ -44,11 +44,14 @@ import {
   inArray,
   isNotNull,
   isNull,
+  like,
   or,
   sql,
 } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
+import { IMAP_COPY_PROVIDER_ID_PREFIX } from "../managed-mail/messages/identity";
+import { storedTextBytes } from "../managed-mail/messages/stored-text";
 import { isInboundMailPaused } from "./inbound-pause-state";
 import { lockMailDomain } from "./ownership";
 import { deleteMailDomainReceiptRule, ensureReceiptRule } from "./service";
@@ -243,7 +246,8 @@ const getUnpaidInboundMicroCents = async (bill: Bill, now: Date) => {
 
 /**
  * One stored file counts once. It can belong to several messages, for example
- * mail to several mailboxes, a copy, or an API email shown in a mailbox.
+ * mail to several mailboxes, a copy, or an API email shown in a mailbox. A copy
+ * made in a mail app stores the text again, so that part counts on its own.
  */
 const getStoredMailBytes = async (payerUserId: string) => {
   const hosted = db
@@ -272,7 +276,24 @@ const getStoredMailBytes = async (payerUserId: string) => {
       eq(organization.id, organizationApiMailMessage.organizationId)
     )
     .where(eq(organization.billingOwnerUserId, payerUserId));
-  const stored = unionAll(hosted, sent).as("stored");
+  const copies = db
+    .select({
+      bytes: storedTextBytes.as("bytes"),
+      object: sql<string>`${managedMailMessage.providerMessageId}`.as("object"),
+    })
+    .from(managedMailMessage)
+    .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
+    .innerJoin(organization, eq(organization.id, mailbox.organizationId))
+    .where(
+      and(
+        eq(organization.billingOwnerUserId, payerUserId),
+        like(
+          managedMailMessage.providerMessageId,
+          `${IMAP_COPY_PROVIDER_ID_PREFIX}%`
+        )
+      )
+    );
+  const stored = unionAll(hosted, sent, copies).as("stored");
   const files = db
     .select({ bytes: sql<number>`max(${stored.bytes})`.as("bytes") })
     .from(stored)
@@ -341,8 +362,19 @@ const inspectBill = async (
           });
     const status = subscription?.status;
     if (status === "active" || status === "trialing") {
-      // The period ended and the renewal has not been confirmed yet.
-      return { account, findings, plan, unknown: [...REASONS] };
+      // The period ended and the renewal has not been confirmed yet. Only a
+      // flood is acted on, because a stalled renewal must not leave it running.
+      const unpaidMicroCents = await getUnpaidInboundMicroCents(
+        bill,
+        input.now
+      );
+      if (unpaidMicroCents < UNPAID_FLOOD_MICRO_CENTS) {
+        return { account, findings, plan, unknown: [...REASONS] };
+      }
+      findings.usage = new Map(
+        bill.teams.map(({ id }) => [id, { unpaidMicroCents }])
+      );
+      return { account, findings, plan, unknown: ["plan", "storage"] };
     }
     if (status === "past_due") {
       // The payment is still being retried, so the plan has not ended.
@@ -551,6 +583,7 @@ const clearPause = async (pause: Pause) => {
 
 type Change = {
   bill: Bill;
+  isFlood: boolean;
   reason: InboundMailPauseReason;
   step: Step;
   stopsAt: Date | "soon" | null;
@@ -614,9 +647,12 @@ const planChanges = (
       // One email names one date, so teams that stop on other days get their own.
       const day =
         stopsAt instanceof Date ? stopsAt.toISOString().slice(0, 10) : stopsAt;
-      const key = `${reason}:${step}:${day}`;
+      const isFlood =
+        (finding.unpaidMicroCents ?? 0) >= UNPAID_FLOOD_MICRO_CENTS;
+      const key = `${reason}:${step}:${day}:${isFlood}`;
       const change = changes.get(key) ?? {
         bill,
+        isFlood,
         reason,
         step,
         stopsAt,
@@ -686,7 +722,15 @@ const applyChange = async (change: Change, clock: Clock) => {
     await applyPause(change, clock);
     return;
   }
-  await notify(change);
+  try {
+    await notify(change);
+  } catch (error) {
+    if (!change.isFlood) {
+      throw error;
+    }
+    // Email can be down for long. A flood stops on the next run even so.
+    reportError(error, { operation: "mail-domain:inbound-limits" });
+  }
   await db.transaction(async (transaction) => {
     // A team that changed its payer while the email went out was not told.
     const told = await transaction

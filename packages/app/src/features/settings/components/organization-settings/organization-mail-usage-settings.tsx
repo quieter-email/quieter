@@ -538,9 +538,9 @@ export const ManagedUsageSummary = ({
               value={rates.messagesPerThousandUsd}
             />
             <Price
-              label="Attachment data"
+              label="Outgoing message data"
               suffix="/ GB"
-              value={rates.attachmentDataPerGbUsd}
+              value={rates.outgoingDataPerGbUsd}
             />
             <Price
               label="Incoming message data"

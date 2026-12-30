@@ -12,6 +12,7 @@ import type {
 import { and, desc, eq, inArray, not, or } from "drizzle-orm";
 import type { z } from "zod";
 
+import { consumeRateLimit } from "../abuse-protection";
 import { enqueueMailDispatch } from "../mail-dispatch";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import {
@@ -86,6 +87,9 @@ const enqueueBulkMail = async (tx: DatabaseExecutor, mailboxId: string) =>
     task: "bulk-mail-jobs",
   });
 
+/** Jobs keep their selection, and Free accounts can start them too. */
+const DAILY_BULK_SELECTION_KILOBYTES = 20_000;
+
 export const prepareBulkMailJob = async (
   input: BulkMailPrepare & {
     maxAutoStartMatched?: number;
@@ -137,6 +141,8 @@ export const prepareBulkMailJob = async (
     selectedThreads === undefined
       ? input.scope
       : { ...input.scope, selection: "conversations" };
+  const cursor =
+    selectedThreads === undefined ? null : JSON.stringify(selectedThreads);
   return await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(bulkMailJob)
@@ -146,10 +152,7 @@ export const prepareBulkMailJob = async (
         autoStart,
         autoStartLimit: input.maxAutoStartMatched ?? null,
         createdAt: selectedThreads === undefined ? now : submittedAt,
-        cursor:
-          selectedThreads === undefined
-            ? null
-            : JSON.stringify(selectedThreads),
+        cursor,
         gmailHistoryId,
         id: requestId,
         mcpClientId,
@@ -162,6 +165,22 @@ export const prepareBulkMailJob = async (
       .onConflictDoNothing()
       .returning();
     if (created !== undefined) {
+      const { allowed } = await consumeRateLimit(
+        {
+          cost: Math.ceil(
+            (JSON.stringify(scope).length + (cursor?.length ?? 0)) / 1000
+          ),
+          key: `bulk-mail:${userId}`,
+          limit: DAILY_BULK_SELECTION_KILOBYTES,
+          windowMs: 86_400_000,
+        },
+        tx
+      );
+      if (!allowed) {
+        throw new ORPCError("TOO_MANY_REQUESTS", {
+          message: "You started many bulk actions today. Try again tomorrow.",
+        });
+      }
       await enqueueBulkMail(tx, mailboxId);
       return bulkMailJobView(created);
     }

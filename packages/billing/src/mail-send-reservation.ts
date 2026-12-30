@@ -41,9 +41,7 @@ export const reserveOrganizationMailSend = async (input: {
     ),
     bcc: input.snapshot.bcc,
     cc: input.snapshot.cc,
-    html: input.snapshot.bodyHtml,
-    subject: input.snapshot.subject,
-    text: input.snapshot.bodyText,
+    messageSizeBytes: input.snapshot.rawSizeBytes,
     to: input.snapshot.to,
   });
   const estimatedCostMicroCents = applyManagedUsageMarkup({

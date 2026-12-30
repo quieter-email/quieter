@@ -28,7 +28,7 @@ import {
   SES_INBOUND_CHUNK_BYTES,
   SES_INBOUND_CHUNK_MICROCENTS,
   SES_INBOUND_MESSAGE_MICROCENTS,
-  SES_OUTBOUND_ATTACHMENT_DATA_MICROCENTS_PER_GB,
+  SES_OUTBOUND_DATA_MICROCENTS_PER_GB,
   SES_OUTBOUND_MESSAGE_MICROCENTS,
 } from "./ses-pricing.ts";
 import {
@@ -191,12 +191,11 @@ export const updateOrganizationMailUsageSettings = async (input: {
 };
 
 export const estimateOutboundOrganizationMailUsage = (input: {
-  attachmentSizeBytes?: number;
+  attachmentSizeBytes: number;
   bcc?: string[];
   cc?: string[];
-  html?: string;
-  subject: string;
-  text?: string;
+  /** The whole message as it is sent, with headers and attachments. */
+  messageSizeBytes: number;
   to: string[];
 }): OrganizationMailUsageEstimate => {
   const recipientCount = new Set([
@@ -204,26 +203,20 @@ export const estimateOutboundOrganizationMailUsage = (input: {
     ...(input.cc ?? []),
     ...(input.bcc ?? []),
   ]).size;
-  const messageSizeBytes = Buffer.byteLength(
-    `${input.subject}\n${input.text ?? ""}\n${input.html ?? ""}`,
-    "utf-8"
-  );
-  const attachmentSizeBytes = input.attachmentSizeBytes ?? 0;
-  // SES bills one message per recipient, and attachment data for each message.
-  const attachmentDataCostMicroCents =
-    ((attachmentSizeBytes * recipientCount) / 1_073_741_824) *
-    SES_OUTBOUND_ATTACHMENT_DATA_MICROCENTS_PER_GB;
+  // SES bills one message per recipient, and the size of each of them.
+  const dataCostMicroCents =
+    ((input.messageSizeBytes * recipientCount) / 1_073_741_824) *
+    SES_OUTBOUND_DATA_MICROCENTS_PER_GB;
 
   return {
-    attachmentSizeBytes,
+    attachmentSizeBytes: input.attachmentSizeBytes,
     direction: "outbound",
     incomingChunkCount: 0,
     messageCount: recipientCount,
-    messageSizeBytes,
+    messageSizeBytes: input.messageSizeBytes,
     recipientCount,
     sesCostMicroCents: Math.ceil(
-      recipientCount * SES_OUTBOUND_MESSAGE_MICROCENTS +
-        attachmentDataCostMicroCents
+      recipientCount * SES_OUTBOUND_MESSAGE_MICROCENTS + dataCostMicroCents
     ),
   };
 };

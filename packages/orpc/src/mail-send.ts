@@ -105,9 +105,7 @@ const completeMailSend = async (operation: MailSend) => {
         ),
         bcc: snapshot.bcc,
         cc: snapshot.cc,
-        html: snapshot.bodyHtml,
-        subject: snapshot.subject,
-        text: snapshot.bodyText,
+        messageSizeBytes: snapshot.rawSizeBytes,
         to: snapshot.to,
       }),
       billingAccount:

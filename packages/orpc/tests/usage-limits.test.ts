@@ -268,6 +268,37 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     expect(fixture.routes.size).toBe(1);
   });
 
+  test("a flood stops even while warnings cannot be sent", async () => {
+    await addTeam("team", "payer");
+    await addDomain("team", "a.example");
+    fixture.send.mockImplementation(() => {
+      throw new Error("mail is down");
+    });
+    await receive("team", 30, start);
+    await expect(run(start)).rejects.toThrow("Incoming mail limits failed");
+    expect(fixture.routes.size).toBe(1);
+    await expect(run(start)).rejects.toThrow("Incoming mail limits failed");
+    expect(fixture.routes.size).toBe(0);
+  });
+
+  test("a stalled renewal keeps mail arriving until a flood", async () => {
+    await addTeam("team", "payer");
+    await addDomain("team", "a.example");
+    await subscribe("payer", {
+      createdAt: days(-31),
+      periodStart: days(-31),
+      status: "active",
+    });
+    await receive("team", 12, start);
+    await run(start);
+    await run(days(1));
+    expect(fixture.send).not.toHaveBeenCalled();
+    await receive("team", 15, days(1));
+    await run(days(1));
+    await run(days(1));
+    expect(fixture.routes.size).toBe(0);
+  });
+
   test("an address that can never receive the warning does not prevent the stop", async () => {
     await addTeam("team", "payer");
     await addDomain("team", "a.example");
@@ -560,6 +591,28 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     await database.client`
       UPDATE "organizationApiMailMessage" SET "rawObjectKey" = "id"`;
     await run(days(1));
+    expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reason: "storage" })
+    );
+  });
+
+  test("copies made in a mail app count the text they store again", async () => {
+    await addTeam("one", "payer");
+    await addDomain("one", "one.example");
+    await makePro("payer");
+    await database.client`
+      INSERT INTO "mailbox" ("id", "organizationId", "provider") VALUES ('one', 'one', 'managed')`;
+    await database.client`
+      INSERT INTO "managedMailMessage" ("id", "mailboxId", "rawObjectKey", "rawSizeBytes", "providerMessageId", "bodyText")
+      SELECT 'message-' || file, 'one', 'file-' || file, 2000000000 - 1000, 'original:' || file, repeat('a', 1900)
+      FROM generate_series(1, 25) file`;
+    await run(start);
+    expect(fixture.send).not.toHaveBeenCalled();
+    await database.client`
+      INSERT INTO "managedMailMessage" ("id", "mailboxId", "rawObjectKey", "rawSizeBytes", "providerMessageId", "bodyText")
+      SELECT 'copy-' || copy, 'one', 'file-1', 2000000000 - 1000, 'imap-copy:' || copy, repeat('a', 1900)
+      FROM generate_series(1, 20) copy`;
+    await run(start);
     expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ reason: "storage" })
     );
