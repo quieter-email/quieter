@@ -12,7 +12,7 @@ Historical team subscriptions, snapshots, and reporting destinations remain acco
 
 ### Configure the account catalog
 
-Use separate private account Managed and Pro products in production and sandbox. Fixed monthly prices are 1500 cents for Managed and 2500 cents for Pro. New usage never reaches the old `account-usage` overage meter. Keep the meter until every event recorded before credits is reported or written off, and do not attach the old meter-credit benefits. Historical credit events retain their original wire contract and destination.
+Use separate private account Managed and Pro products in production and sandbox. Fixed monthly prices are 1500 cents for Managed and 2500 cents for Pro. Neither product has a metered price, so a subscription never bills usage. New usage never reaches the old `account-usage` overage meter. Keep the meter until every event recorded before credits is reported or written off, and do not attach the old meter-credit benefits. Historical credit events retain their original wire contract and destination.
 
 Stripe merchant activation remains deferred until the user supplies the pending tax ID. Catalog configuration and entitlement grants do not establish payment or renewal capability. Do not invent tax details, enable capabilities by assumption, or manufacture renewal dates.
 
@@ -57,7 +57,11 @@ The monthly plan balance pays first and does not roll over. Top-up credits pay n
 - **Held payments:** a payment that arrives past the limit or while purchases are blocked is held. Its credits do not count until it is released.
 - **Deleting an account:** held purchases, a running automatic top-up, or more than $10 of unused added credits stop the deletion. Refund the unused credits at the provider first. Smaller amounts are given up, and the dialog says that they cannot be refunded afterwards. Credits that come with the plan never count. Confirming the deletion cancels the plan at the provider right away, which needs the `subscriptions:write` scope. If a later step fails, the plan stays canceled and the deletion can be tried again.
 
-To turn purchases on, create a private one-time product for credits in the billing provider, set `POLAR_PRODUCT_CREDITS_ID`, and enable the order and `dispute.*` webhook events. The access token needs the `orders:read`, `orders:write`, and `disputes:read` scopes. Without that variable nothing about credits appears. Automatic top-ups also need the provider's off-session charges. Test them in the sandbox, then set `POLAR_AUTO_TOP_UP_ENABLED=true`.
+To turn purchases on, create a private one-time product for credits in the billing provider, set `POLAR_PRODUCT_CREDITS_ID`, and enable the order and `dispute.*` webhook events. The access token needs the `orders:read`, `orders:write`, and `disputes:read` scopes. Without that variable nothing about credits appears. The product needs a fixed price, because automatic charges refuse other price types. The app replaces the amount for each purchase.
+
+Automatic top-ups also need the provider's off-session charges. In the sandbox, turn on preview access under **Settings → Billing**. Production needs a paid Polar plan. Then set `POLAR_AUTO_TOP_UP_ENABLED=true`.
+
+The organization's tax behavior is `location`. In countries where prices include tax, such as Germany, a $10 purchase stays $10 for the customer and the tax comes out of it. The customer still receives $10 of credits.
 
 After reviewing an account, use the `release-top-ups` action in [the protected workflow](#administer-account-access-through-protected-prod) to lift the block and release held payments. Refund the payment at the provider instead if it looks fraudulent. `inspect` shows whether an account is blocked and how many payments are held or disputed. It also prints `topUpsReviewedAt`. Pass that time as `reviewed_at`, so that a payment held or disputed after the review is not released with the others.
 
@@ -97,6 +101,9 @@ In the production Polar organization, inspect the existing endpoint before creat
 - `subscription.past_due`
 - `subscription.revoked`
 - `subscription.paused` and `subscription.resumed`, when available
+- `subscription.cycled` and `subscription.migrated`
+- `order.paid`, `order.updated`, and `order.refunded`
+- `dispute.created` and `dispute.updated`
 
 If an endpoint is disabled, inspect its delivery responses before re-enabling it. A signature mismatch requires matching the existing endpoint secret to the deployed receiver; resetting only one side will not fix delivery. Subscribe only to events supported by the deployed receiver.
 
