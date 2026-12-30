@@ -436,6 +436,34 @@ describe.skipIf(!canRunTestPostgres())("what stops incoming mail", () => {
     await expect(receive("second")).resolves.toBe(first * 2);
   });
 
+  test("one email to two teams counts for both when it arrives twice", async () => {
+    await setPlan("payer", "canceled", start);
+    await takeOver("two", "second", start);
+    for (const team of ["one", "two"]) {
+      // oxlint-disable-next-line no-await-in-loop -- The second delivery follows the first.
+      await database.client`
+        INSERT INTO "mailbox" ("id", "organizationId", "provider") VALUES (${`hosted-${team}`}, ${team}, 'managed')`;
+      // oxlint-disable-next-line no-await-in-loop -- See above.
+      await database.client`
+        INSERT INTO "managedMailMessage" ("id", "mailboxId", "direction", "providerMessageId", "headers")
+        VALUES (${team}, ${`hosted-${team}`}, 'inbound', 'shared', '[{"name":"to","source":"envelope","value":"a@one.example"}]'::jsonb)`;
+      // oxlint-disable-next-line no-await-in-loop -- See above.
+      await recordInboundOrganizationMailUsage({
+        hasVerifiedReceiptTime: true,
+        mailboxIds: [`hosted-${team}`],
+        messageSizeBytes: 1000,
+        providerMessageId: "shared",
+        receivedAt: new Date(),
+      });
+    }
+    const events = await database.client`
+      SELECT "organizationId" FROM "organizationMailUsageEvent" ORDER BY 1`;
+    expect(events).toMatchObject([
+      { organizationId: "one" },
+      { organizationId: "two" },
+    ]);
+  });
+
   test("the size of a mailbox follows every change to its mail", async () => {
     await store("one", 3);
     await store("two", 2);

@@ -37,6 +37,13 @@ export const deleteManagedMailbox = async (input: {
           message: "Managed mailbox not found.",
         });
       }
+      const now = new Date();
+      // Everything that adds resources locks the payer before the team's
+      // mailboxes. One of these people can be the payer, so they come first.
+      await tx
+        .update(user)
+        .set({ defaultMailboxId: null, updatedAt: now })
+        .where(eq(user.defaultMailboxId, input.mailboxId));
       await lockOrganizationMailboxAccess(tx, target.organizationId);
       const [locked] = await tx
         .select({ id: mailbox.id })
@@ -62,16 +69,11 @@ export const deleteManagedMailbox = async (input: {
         input.mailboxId,
         tx
       );
-      const now = new Date();
       await releaseManagedMailObjects(
         tx,
         eq(managedMailMessage.mailboxId, input.mailboxId),
         now
       );
-      await tx
-        .update(user)
-        .set({ defaultMailboxId: null, updatedAt: now })
-        .where(eq(user.defaultMailboxId, input.mailboxId));
       await tx
         .delete(mailbox)
         .where(
