@@ -50,13 +50,11 @@ import { userBillingQueryOptions } from "@quieter/app/features/settings/domain/b
 import { useMailLayout } from "@quieter/app/features/settings/domain/mail-layout-setting";
 import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { authClient } from "@quieter/app/lib/auth";
-import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { chatQueryOptions } from "@quieter/app/lib/chat-query";
 import type { ChatListHistory } from "@quieter/app/lib/chat-query";
 import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
-import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import { Button, LinkButton } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -407,14 +405,6 @@ const NoMailboxWorkspace = ({
   const setupAvailable =
     inactiveGroups.length === 0 || availableGroups.length > 0;
   const managedSetup = setupAvailable && setupMode === "managed";
-  const queryClient = useQueryClient();
-  const preview = usePreviewPersona();
-  const warmSettings = () => {
-    void warmSettingsDestination({
-      isSandboxMode: preview !== null,
-      queryClient,
-    });
-  };
 
   return (
     <LazyMotion features={domAnimation}>
@@ -440,9 +430,6 @@ const NoMailboxWorkspace = ({
         >
           <LinkButton
             aria-label="Settings"
-            onFocus={warmSettings}
-            onMouseEnter={warmSettings}
-            onPointerDown={warmSettings}
             search={openSettings()}
             to="."
             variant="ghost"

@@ -1,24 +1,18 @@
 "use client";
 
+import { SettingsBackgroundPrefetch } from "@quieter/app/features/settings/components/settings-data-prefetch";
 import { SettingsLocationContext } from "@quieter/app/features/settings/components/settings-location-context";
-import { settingsScreen } from "@quieter/app/features/settings/components/settings-panels";
-import {
-  closeSettings,
-  openSettings,
-} from "@quieter/app/features/settings/domain/settings-location";
-import { settingsTitle } from "@quieter/app/features/settings/domain/settings-title";
+import { SettingsScreen } from "@quieter/app/features/settings/components/settings-screen";
+import { closeSettings } from "@quieter/app/features/settings/domain/settings-location";
+import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { workspaceRouteApi } from "@quieter/app/lib/route-apis";
 import type { SessionUser } from "@quieter/app/session-user";
 import {
   SettingsDialog,
   SettingsDialogContent,
-  SettingsDialogPage,
-  SettingsDialogSidebar,
 } from "@quieter/ui/settings-dialog";
-import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
-import { Skeleton } from "@quieter/ui/skeleton";
 import { useMatches, useNavigate } from "@tanstack/react-router";
-import { Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 /**
@@ -33,6 +27,7 @@ export const SettingsDialogHost = ({
   user: SessionUser | undefined;
 }) => {
   const navigate = useNavigate();
+  const preview = usePreviewPersona();
   const settings = workspaceRouteApi.useSearch({
     select: (search) => search.settings,
   });
@@ -51,68 +46,42 @@ export const SettingsDialogHost = ({
   const handleEscape = useRef<(() => boolean) | null>(null);
 
   return (
-    <SettingsDialog
-      open={settings !== undefined && user !== undefined && isOverWorkspace}
-      onOpenChange={(open, details) => {
-        if (open) {
-          return;
-        }
-        if (
-          details.reason === "escape-key" &&
-          handleEscape.current?.() === true
-        ) {
-          details.cancel();
-          return;
-        }
-        void navigate({
-          resetScroll: false,
-          search: closeSettings,
-          to: ".",
-        });
-      }}
-    >
-      <SettingsDialogContent>
-        {location !== undefined && user !== undefined && (
-          <SettingsLocationContext value={location}>
-            <Suspense
-              fallback={
-                <>
-                  <SettingsDialogSidebar
-                    menuOpen={location.menu}
-                    search={<Skeleton className="h-8 w-full" />}
-                    searching={false}
-                  >
-                    {null}
-                  </SettingsDialogSidebar>
-                  <SettingsDialogPage
-                    backLabel="Back"
-                    menuOpen={location.menu}
-                    nested={false}
-                    onBack={() => {
-                      void navigate({
-                        resetScroll: false,
-                        search: openSettings(),
-                        to: ".",
-                      });
-                    }}
-                    results={null}
-                    scrollKey="loading"
-                    title={settingsTitle(location, undefined)}
-                  >
-                    <SettingsRowsLoading label="Loading settings" />
-                  </SettingsDialogPage>
-                </>
-              }
-            >
-              <settingsScreen.Panel
+    <>
+      {user !== undefined && isOverWorkspace && preview === null && (
+        <SettingsBackgroundPrefetch userId={user.id} />
+      )}
+      <SettingsDialog
+        open={settings !== undefined && user !== undefined && isOverWorkspace}
+        onOpenChange={(open, details) => {
+          if (open) {
+            return;
+          }
+          if (
+            details.reason === "escape-key" &&
+            handleEscape.current?.() === true
+          ) {
+            details.cancel();
+            return;
+          }
+          void navigate({
+            resetScroll: false,
+            search: closeSettings,
+            to: ".",
+          });
+        }}
+      >
+        <SettingsDialogContent>
+          {location !== undefined && user !== undefined && (
+            <SettingsLocationContext value={location}>
+              <SettingsScreen
                 handleEscape={handleEscape}
                 initialUser={user}
                 renderInternalNavigation={renderInternalNavigation}
               />
-            </Suspense>
-          </SettingsLocationContext>
-        )}
-      </SettingsDialogContent>
-    </SettingsDialog>
+            </SettingsLocationContext>
+          )}
+        </SettingsDialogContent>
+      </SettingsDialog>
+    </>
   );
 };

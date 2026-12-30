@@ -24,7 +24,7 @@ export const SettingsDialogContent = ({
   const popupRef = useRef<HTMLDivElement>(null);
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs transition-opacity duration-200 ease-(--app-motion-ease-out) data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0" />
+      <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) data-ending-style:opacity-0" />
       <DialogPrimitive.Popup
         ref={popupRef}
         // A linked setting may already hold focus. Otherwise start on the
@@ -36,7 +36,8 @@ export const SettingsDialogContent = ({
         }
         className={cn(
           "fixed inset-0 top-[var(--desktop-title-bar-height,0px)] z-50 m-auto flex h-auto w-full flex-col overflow-hidden bg-canvas pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] text-fg shadow-lg outline-none! lg:top-0 lg:h-[min(51.25rem,100dvh-3rem)] lg:w-[min(77.5rem,100vw-3rem)] lg:flex-row lg:rounded-[calc(var(--radius-section)+var(--spacing)*2)] lg:border lg:border-fg/5 lg:bg-clip-padding lg:p-2",
-          "transition-[opacity,scale] duration-200 ease-(--app-motion-ease-out) will-change-[opacity,scale] data-ending-style:scale-[0.99] data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:scale-[0.99] data-starting-style:opacity-0 motion-reduce:transition-opacity motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100",
+          // Opens at once and only animates out.
+          "transition-[opacity,scale] duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) data-ending-style:opacity-0 motion-safe:data-ending-style:scale-[0.97]",
           // Dims this dialog in place while a confirmation is open above it.
           "after:pointer-events-none after:absolute after:inset-0 after:z-50 after:bg-black/50 after:opacity-0 after:transition-opacity after:duration-150 data-nested-dialog-open:after:opacity-100"
         )}

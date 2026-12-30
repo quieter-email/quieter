@@ -15,8 +15,6 @@ import {
   SidebarMode,
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
-import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
-import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { appRuntime } from "@quieter/app/runtime";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -30,7 +28,6 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
-import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { m } from "motion/react";
 import type { ReactElement } from "react";
@@ -163,22 +160,11 @@ export const SidebarFooterLinks = ({
 }) => {
   const mode = use(SidebarMode);
   const rail = mode === "rail";
-  const queryClient = useQueryClient();
-  const preview = usePreviewPersona();
-  const warmSettings = () => {
-    void warmSettingsDestination({
-      isSandboxMode: preview !== null,
-      queryClient,
-    });
-  };
   const settings = (
     <SidebarContextMenu>
       <SidebarNavItem
         entry={{ icon: Settings01Icon, label: "Settings" }}
         onClick={onRequestClose}
-        onFocus={warmSettings}
-        onMouseEnter={warmSettings}
-        onPointerDown={warmSettings}
         nativeButton={false}
         render={
           <Link search={openSettings({ menu: true, organizationId })} to="." />

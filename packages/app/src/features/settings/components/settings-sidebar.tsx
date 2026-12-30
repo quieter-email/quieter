@@ -35,8 +35,6 @@ import type { SettingsDestination } from "@quieter/app/features/settings/domain/
 import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { SETTINGS_NAV_TAB } from "@quieter/app/features/settings/domain/settings-navigation";
 import { authClient } from "@quieter/app/lib/auth";
-import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
-import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -46,7 +44,7 @@ import {
   DropdownMenuTrigger,
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
@@ -99,8 +97,6 @@ export const SettingsSidebar = ({
   internalNavigation?: ReactNode;
   searching: boolean;
 }) => {
-  const queryClient = useQueryClient();
-  const preview = usePreviewPersona();
   const [isCreateTeamOpen, setIsCreateTeamOpen] = useState(false);
   const { organizationId, organizationView, section, tab, ...location } =
     useSettingsLocation();
@@ -130,15 +126,6 @@ export const SettingsSidebar = ({
     const disabled =
       !hasResolvedTeam &&
       (destination.tab === "organization" || destination.tab === "mailboxes");
-    const warmDestinationData = () => {
-      if (!disabled) {
-        void warmSettingsDestination({
-          isSandboxMode: preview !== null,
-          queryClient,
-          tab: destination.tab,
-        });
-      }
-    };
     return (
       <SidebarNavItem
         active={selected && !searching}
@@ -148,9 +135,6 @@ export const SettingsSidebar = ({
         key={title}
         aria-current={selected && !searching ? "page" : undefined}
         nativeButton={false}
-        onFocus={warmDestinationData}
-        onMouseEnter={warmDestinationData}
-        onPointerDown={warmDestinationData}
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
         role="link"
         render={

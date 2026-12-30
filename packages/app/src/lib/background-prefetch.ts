@@ -1,8 +1,3 @@
-import {
-  settingsScreen,
-  settingsTabPanels,
-} from "@quieter/app/features/settings/components/settings-panels";
-import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import type { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { QueryClient } from "@tanstack/react-query";
@@ -10,35 +5,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import { subscribeQuerySessionInvalidation } from "./query-persister";
 
 const COMPOSE_SNIPPETS_STALE_MS = 60_000;
-
-export const warmSettingsDestination = async ({
-  isSandboxMode = false,
-  queryClient,
-  signal,
-  tab = "overview",
-}: {
-  isSandboxMode?: boolean;
-  queryClient: QueryClient;
-  signal?: AbortSignal;
-  tab?: SettingsTab;
-}) => {
-  if (signal?.aborted ?? false) {
-    return;
-  }
-  await Promise.allSettled([
-    settingsScreen.preload(),
-    settingsTabPanels[tab].preload(),
-    isSandboxMode
-      ? undefined
-      : (async () => {
-          const { prefetchSettingsTab } =
-            await import("@quieter/app/features/settings/components/settings-prefetch");
-          if (signal?.aborted !== true) {
-            await prefetchSettingsTab(queryClient, tab);
-          }
-        })(),
-  ]);
-};
 
 export const warmComposeDestination = async ({
   isSandboxMode = false,

@@ -18,8 +18,6 @@ import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-regio
 import { TeamEnvironmentRow } from "@quieter/app/features/settings/components/organization-settings/team-environment";
 import type { TeamEnvironment } from "@quieter/app/features/settings/components/organization-settings/team-environment";
 import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
-import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
-import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import {
   moveItem,
   ReorderProvider,
@@ -40,7 +38,6 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
 import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
-import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { use, useRef, useState } from "react";
@@ -355,7 +352,6 @@ export const MailboxSwitcherDropdown = ({
 }: MailboxSwitcherDropdownProps) => {
   const mode = use(SidebarMode);
   const rail = mode === "rail";
-  const queryClient = useQueryClient();
   const mailGroups = allGroups.flatMap((group) => {
     const mailboxes = group.mailboxes.filter(
       (mailbox) => mailbox.provider !== "api"
@@ -392,14 +388,6 @@ export const MailboxSwitcherDropdown = ({
   const currentSecondaryLabel = loadingEmpty
     ? "Loading mailboxes…"
     : selectionDescription;
-  const preview = usePreviewPersona();
-  const warmMailboxSettings = () => {
-    void warmSettingsDestination({
-      isSandboxMode: preview !== null,
-      queryClient,
-      tab: "mailboxes",
-    });
-  };
   const hasOtherUnread = mailboxes.some(
     (mailbox) =>
       hasUnreadMail(mailbox) &&
@@ -928,9 +916,6 @@ export const MailboxSwitcherDropdown = ({
               >
                 <DropdownMenuItem
                   nativeButton={false}
-                  onFocus={warmMailboxSettings}
-                  onMouseEnter={warmMailboxSettings}
-                  onPointerDown={warmMailboxSettings}
                   render={
                     <Link
                       search={openSettings({

@@ -103,11 +103,13 @@ const MailboxesListContent = ({
   groups,
   onNavigateToMailbox,
   queryClient,
+  viewerId,
 }: {
   defaultMailboxId: string | null;
   groups: MailboxGroup[];
   onNavigateToMailbox: (mailboxId: string) => Promise<void>;
   queryClient: QueryClient;
+  viewerId: string;
 }) => {
   if (groups.length === 0) {
     return (
@@ -154,7 +156,11 @@ const MailboxesListContent = ({
                 }}
                 onIntent={() => {
                   runDetached(async () => {
-                    await prefetchMailboxSettingsDetail(queryClient, mailbox);
+                    await prefetchMailboxSettingsDetail(
+                      queryClient,
+                      mailbox,
+                      viewerId
+                    );
                   });
                 }}
                 title={getMailboxDisplayTitle(
@@ -186,7 +192,7 @@ export const MailboxesListSettingsView = ({
     refetch: refetchMailboxes,
   } = useQuery(mailboxesQueryOptions());
   const { teamId, team } = useSettingsTeam();
-  const viewerId = authClient.useSession().data?.user.id;
+  const viewerId = authClient.useSession().data?.user.id ?? "";
   const { data: fullTeam } = useQuery({
     ...fullOrganizationQueryOptions(teamId),
     enabled: team !== undefined,
@@ -245,6 +251,7 @@ export const MailboxesListSettingsView = ({
         groups={groups}
         onNavigateToMailbox={onNavigateToMailbox}
         queryClient={queryClient}
+        viewerId={viewerId}
       />
     );
   };

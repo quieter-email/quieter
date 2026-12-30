@@ -6,7 +6,6 @@ import { GmailConnectionResult } from "@quieter/app/features/settings/components
 import { getMailboxDisplayTitle } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import { SettingsDataPrefetch } from "@quieter/app/features/settings/components/settings-data-prefetch";
 import { useSettingsLocation } from "@quieter/app/features/settings/components/settings-location-context";
-import { SettingsPageLoading } from "@quieter/app/features/settings/components/settings-page-loading";
 import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { SettingsSearch } from "@quieter/app/features/settings/components/settings-search";
 import { SettingsSidebar } from "@quieter/app/features/settings/components/settings-sidebar";
@@ -22,7 +21,7 @@ import {
 } from "@quieter/ui/settings-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useMatches, useNavigate } from "@tanstack/react-router";
-import { Suspense, useImperativeHandle } from "react";
+import { useImperativeHandle } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { isConsoleSetting } from "../../console/domain/console-access";
@@ -68,7 +67,7 @@ const SettingsView = ({
     },
     [clear, searching]
   );
-  const { Panel } = settingsTabPanels[location.tab];
+  const Panel = settingsTabPanels[location.tab];
   const parent = settingsParent(location);
   const mailbox = mailboxes?.groups
     .flatMap((group) => group.mailboxes)
@@ -108,9 +107,7 @@ const SettingsView = ({
         scrollKey={scrollKey}
         title={title}
       >
-        <Suspense fallback={<SettingsPageLoading label={`Loading ${title}`} />}>
-          <Panel initialUser={initialUser} />
-        </Suspense>
+        <Panel initialUser={initialUser} />
       </SettingsDialogPage>
     </>
   );
@@ -147,10 +144,7 @@ export const SettingsScreen = ({
       : `${tab}-${organizationId}-${mailboxId}`;
   return (
     <>
-      {preview === null &&
-        (tab !== "organization" || organizationId !== "") && (
-          <SettingsDataPrefetch tab={tab} />
-        )}
+      {preview === null && <SettingsDataPrefetch userId={initialUser.id} />}
       <BillingCheckoutResult />
       <ConnectorConnectionResult />
       <GmailConnectionResult gmailError={gmailError} userId={initialUser.id} />
