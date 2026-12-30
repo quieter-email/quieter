@@ -13,6 +13,7 @@ import {
   managedMailMessage,
   member,
   organization,
+  organizationApiMailMessage,
   organizationMailUsageEvent,
   session,
   user,
@@ -117,6 +118,7 @@ const tables = [
   managedMailMessage,
   member,
   organization,
+  organizationApiMailMessage,
   organizationMailUsageEvent,
   session,
   user,
@@ -286,6 +288,19 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     expect(fixture.routes.size).toBe(0);
     await run(days(30.1));
     expect(fixture.routes.size).toBe(1);
+  });
+
+  test("one bill with many teams cannot hold up its own stop", async () => {
+    for (let index = 0; index < 12; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
+      await addTeam(`team-${index}`, "payer");
+      // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
+      await addDomain(`team-${index}`, `${index}.example`);
+    }
+    await receive("team-0", 12, start);
+    await run(start);
+    await run(days(0.1));
+    expect(fixture.routes.size).toBe(0);
   });
 
   test("a half-finished stop is undone when the plan comes back", async () => {

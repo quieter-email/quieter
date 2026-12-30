@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import {
   createBillingCheckout,
   createBillingPortal,
@@ -16,6 +17,7 @@ import {
   billingProductIdSchema,
   MAX_OVERAGE_LIMIT_CENTS,
 } from "@quieter/billing/plans";
+import { consumeRateLimit } from "@quieter/database/rate-limit";
 import { z } from "zod";
 
 import { getRequestHeaders } from "../context";
@@ -120,13 +122,24 @@ export const billingRouter = {
 
   takeOverBilling: browserSessionProcedure
     .input(z.object({ organizationId: z.string().trim().min(1) }))
-    .handler(
-      async ({ context, input }) =>
-        await takeOverOrganizationBilling({
-          organizationId: input.organizationId,
-          userId: context.userId,
-        })
-    ),
+    .handler(async ({ context, input }) => {
+      // Each payer gets their own notices, so payers cannot alternate.
+      const { allowed } = await consumeRateLimit({
+        key: `billing:takeover:${input.organizationId}`,
+        limit: 3,
+        windowMs: 86_400_000,
+      });
+      if (!allowed) {
+        throw new ORPCError("TOO_MANY_REQUESTS", {
+          message:
+            "This team's billing changed several times today. Try again tomorrow.",
+        });
+      }
+      return await takeOverOrganizationBilling({
+        organizationId: input.organizationId,
+        userId: context.userId,
+      });
+    }),
 
   updateAccountUsageSettings: browserSessionProcedure
     .input(

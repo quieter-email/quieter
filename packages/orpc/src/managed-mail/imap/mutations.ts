@@ -1,7 +1,9 @@
 import { ORPCError } from "@orpc/server";
+import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
 import {
+  mailbox,
   managedImapEntry,
   managedImapFolder,
   managedMailAttachment,
@@ -194,6 +196,16 @@ export const transferImapMessages = async (
     });
   }
   const mailboxState = imapFolders[destination].state;
+  if (!input.move) {
+    const [copied] = await db
+      .select({ organizationId: mailbox.organizationId })
+      .from(mailbox)
+      .where(eq(mailbox.id, actor.mailboxId))
+      .limit(1);
+    if (copied !== undefined && copied.organizationId !== null) {
+      await assertHostedStorageRoom(copied.organizationId);
+    }
+  }
   await prepareImapMailbox(actor.mailboxId);
   const result = await db.transaction(async (tx) => {
     const current = await authorizeWrite(tx);

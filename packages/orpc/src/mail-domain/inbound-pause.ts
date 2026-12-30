@@ -24,6 +24,7 @@ import {
   managedMailMessage,
   member,
   organization,
+  organizationApiMailMessage,
   organizationMailUsageEvent,
   user,
 } from "@quieter/database/schema";
@@ -60,9 +61,10 @@ const UNPAID_PAUSE_MICRO_CENTS = 10 * DOLLAR_MICRO_CENTS;
 const EMPTY_BUDGET_MICRO_CENTS = DOLLAR_MICRO_CENTS / 100;
 
 // A wrong setting or a provider fault can make every plan look ended at once.
-// Past these sizes a person has to look first.
-const MAX_NEW_PAUSES = 10;
-const MAX_NEW_NOTICES = 25;
+// When this many bills change in one run, a person has to look first. Unpaid
+// volume is measured from received mail, so it always stops.
+const MAX_ENDED_PLANS = 10;
+const MAX_NOTIFIED_BILLS = 25;
 
 const REASONS = ["plan", "storage", "usage"] as const;
 
@@ -227,17 +229,33 @@ const getUnpaidInboundMicroCents = async (bill: Bill, now: Date) => {
 };
 
 const getStoredMailBytes = async (payerUserId: string) => {
-  const [row] = await db
-    .select({
-      bytes: sql`coalesce(sum(${managedMailMessage.rawSizeBytes}), 0)`.mapWith(
-        Number
-      ),
-    })
-    .from(managedMailMessage)
-    .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
-    .innerJoin(organization, eq(organization.id, mailbox.organizationId))
-    .where(eq(organization.billingOwnerUserId, payerUserId));
-  return row?.bytes ?? 0;
+  const [[hosted], [sent]] = await Promise.all([
+    db
+      .select({
+        bytes:
+          sql`coalesce(sum(${managedMailMessage.rawSizeBytes}), 0)`.mapWith(
+            Number
+          ),
+      })
+      .from(managedMailMessage)
+      .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
+      .innerJoin(organization, eq(organization.id, mailbox.organizationId))
+      .where(eq(organization.billingOwnerUserId, payerUserId)),
+    db
+      .select({
+        bytes:
+          sql`coalesce(sum(${organizationApiMailMessage.rawSizeBytes}), 0)`.mapWith(
+            Number
+          ),
+      })
+      .from(organizationApiMailMessage)
+      .innerJoin(
+        organization,
+        eq(organization.id, organizationApiMailMessage.organizationId)
+      )
+      .where(eq(organization.billingOwnerUserId, payerUserId)),
+  ]);
+  return (hosted?.bytes ?? 0) + (sent?.bytes ?? 0);
 };
 
 type Findings = Record<InboundMailPauseReason, Map<string, Finding>>;
@@ -675,14 +693,19 @@ export const enforceInboundMailLimits = async (input: {
       await clearPause(pause);
     });
   }
-  const countTeams = (pausing: boolean) =>
-    changes
-      .filter(({ step }) => (step === "pause") === pausing)
-      .reduce((total, { teams }) => total + teams.length, 0);
-  const allowPauses = countTeams(true) <= MAX_NEW_PAUSES;
-  const allowNotices = countTeams(false) <= MAX_NEW_NOTICES;
+  const isPausing = ({ step }: Change) => step === "pause";
+  const countBills = (selected: Change[]) =>
+    new Set(selected.map(({ bill }) => bill)).size;
+  const checked = changes.filter(({ reason }) => reason !== "usage");
+  const allowPauses = countBills(checked.filter(isPausing)) <= MAX_ENDED_PLANS;
+  const allowNotices =
+    countBills(checked.filter((change) => !isPausing(change))) <=
+    MAX_NOTIFIED_BILLS;
   for (const change of changes) {
-    if (change.step === "pause" ? allowPauses : allowNotices) {
+    if (
+      change.reason === "usage" ||
+      (isPausing(change) ? allowPauses : allowNotices)
+    ) {
       // oxlint-disable-next-line no-await-in-loop -- The provider allows one routing change per second.
       await attempt(async () => {
         await applyChange(change, clock);

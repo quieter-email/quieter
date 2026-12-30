@@ -321,6 +321,18 @@ export const assertHostedStorageRoom = async (
       )
     )
     .limit(1);
+  const payerUserId = await getOrganizationBillingOwnerId(
+    organizationId,
+    database
+  );
+  if (
+    payerUserId === null ||
+    (await getStoredAccountPlan(payerUserId, database)) === "free"
+  ) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "This team needs Managed or Pro to store more mail.",
+    });
+  }
   if (full !== undefined) {
     throw new ORPCError("FORBIDDEN", {
       message:
