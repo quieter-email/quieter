@@ -180,7 +180,7 @@ export const productionAuthority = ({
         "x-mail-signature": await signMailPayload(body, secret),
       },
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {

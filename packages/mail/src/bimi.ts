@@ -913,7 +913,7 @@ export const createBimiResolver = (
         url.searchParams.set("type", "TXT");
         const response = await fetchImpl(url, {
           headers: { accept: "application/dns-json" },
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.timeout(DNS_TIMEOUT_MS),
         });
         if (!response.ok) {
@@ -1002,7 +1002,7 @@ export const createBimiResolver = (
       try {
         const response = await fetchImpl(url, {
           headers: { accept: "image/svg+xml" },
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.timeout(DNS_TIMEOUT_MS),
         });
         const contentType = response.headers
