@@ -32,6 +32,20 @@
 - Shared Gmail accounts need one watch owner and a separate development subscription. Test writes only with a dedicated mailbox or explicit ownership handoff.
 - Check ports and reuse a matching server when possible. Record PIDs and ports. Stop your own process trees after verification and check that ports are free.
 
+## Cloud sandboxes (Boat)
+
+Use a Boat sandbox for builds, tests, untrusted code, Docker, and long jobs. Never run them on this computer.
+Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory.
+
+- Create: `id=$(boat new --json | jq -r 'select(.event=="ready") | .id')`
+- One-shot job: `boat run --push . -- npm test` (new sandbox, run, cost, delete; exits with the test exit code)
+- Run: `boat exec "$id" --cwd my-app "npm test"` (30 s timeout; `--timeout 0` = no limit)
+- Server: `boat exec "$id" --detach "npm run dev"`, then `boat exec "$id" --status <pid>`
+- Copy files: `boat push "$id" ./my-app` (git-tracked files, to /home/user/my-app) or clone the repo inside the sandbox
+- Public URL for a port: `boat ssh "$id" "host 3000 --private"`
+- Always pass the sandbox id. `current` does not work in a non-interactive shell.
+- When done: `boat stop "$id"` (keeps the disk for at least 14 days) or `boat delete "$id" --yes` (erases it)
+
 ## Design system
 
 - Before UI work, read the [design guide](docs/design-system.md) and inspect the shared component in use.
