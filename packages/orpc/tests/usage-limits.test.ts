@@ -600,6 +600,28 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     );
   });
 
+  test("an API email shown in a mailbox counts the text of both rows", async () => {
+    await addTeam("one", "payer");
+    await addDomain("one", "one.example");
+    await makePro("payer");
+    await database.client`
+      INSERT INTO "mailbox" ("id", "organizationId", "provider") VALUES ('one', 'one', 'managed')`;
+    await database.client`
+      INSERT INTO "organizationApiMailMessage" ("id", "organizationId", "rawObjectKey", "rawSizeBytes", "bodyText")
+      SELECT 'sent-' || file, 'one', 'file-' || file, 2000000000 - 1000, repeat('a', 1900)
+      FROM generate_series(1, 25) file`;
+    await run(start);
+    expect(fixture.send).not.toHaveBeenCalled();
+    await database.client`
+      INSERT INTO "managedMailMessage" ("id", "mailboxId", "rawObjectKey", "rawSizeBytes", "providerMessageId", "bodyText")
+      SELECT 'copy-' || file, 'one', 'file-' || file, 2000000000 - 1000, 'copy:' || file, repeat('a', 1900)
+      FROM generate_series(1, 25) file`;
+    await run(start);
+    expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reason: "storage" })
+    );
+  });
+
   test("a bill over its storage counts mail from every team but keeps receiving", async () => {
     await addTeam("one", "payer");
     await addTeam("two", "payer");

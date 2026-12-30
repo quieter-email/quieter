@@ -49,7 +49,10 @@ import {
 } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
-import { storedTextBytes } from "../managed-mail/messages/stored-text";
+import {
+  storedApiTextBytes,
+  storedTextBytes,
+} from "../managed-mail/messages/stored-text";
 import { isInboundMailPaused } from "./inbound-pause-state";
 import { lockMailDomain } from "./ownership";
 import { deleteMailDomainReceiptRule, ensureReceiptRule } from "./service";
@@ -268,7 +271,7 @@ const getStoredMailBytes = async (payerUserId: string) => {
         sql<string>`coalesce(${organizationApiMailMessage.rawObjectKey}, ${organizationApiMailMessage.id})`.as(
           "object"
         ),
-      text: sql<number>`0`.as("text"),
+      text: storedApiTextBytes.as("text"),
     })
     .from(organizationApiMailMessage)
     .innerJoin(
