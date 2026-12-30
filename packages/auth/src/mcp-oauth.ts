@@ -362,6 +362,20 @@ const toPageUrl = (location: string) => {
 const decodeAuthorizationRequest = (request: string) =>
   Buffer.from(request, "base64url").toString("utf-8");
 
+const parseScopes = (scope: string | null) => [
+  ...new Set(scope?.split(" ").filter(Boolean)),
+];
+
+const missingMcpScope = () =>
+  Response.json(
+    {
+      error: "invalid_scope",
+      error_description:
+        "Request mail or account access to connect to Quieter.",
+    },
+    { status: 400 }
+  );
+
 const handleAuthorize = async (request: Request) => {
   const url = new URL(request.url);
   // Client names are self-asserted, so every grant is confirmed by the person.
@@ -376,11 +390,20 @@ const handleAuthorize = async (request: Request) => {
   if (!url.searchParams.has("resource")) {
     url.searchParams.set("resource", mcpResourceUrl());
   }
-  if (url.searchParams.get("scope")?.trim() === "") {
+  const requested = url.searchParams.getAll("scope");
+  if (requested.length > 1) {
+    return Response.json({ error: "invalid_request" }, { status: 400 });
+  }
+  const scopes = parseScopes(requested[0]?.trim() ?? null);
+  if (scopes.length === 0) {
     url.searchParams.delete("scope");
+  } else if (scopes.length === 1 && scopes[0] === MCP_OFFLINE_SCOPE) {
+    return missingMcpScope();
+  } else {
+    url.searchParams.set("scope", scopes.join(" "));
   }
   const response = await createMcpAuth({
-    useDefaultScopes: !url.searchParams.has("scope"),
+    useDefaultScopes: scopes.length === 0,
   }).handler(new Request(url, { headers: request.headers }));
   const location = response.headers.get("location");
   const headers = new Headers(response.headers);
@@ -450,6 +473,10 @@ export const handleMcpConsent = async (
         { status: 400 }
       );
     }
+    const scopes = parseScopes(scope ?? params.get("scope"));
+    if (resolveMcpScope(scopes) === null) {
+      return missingMcpScope();
+    }
     if (access.mailboxes.kind === "selected") {
       const allowed = await listMailboxes(session.user.id);
       const allowedIds = new Set(allowed.map(({ id }) => id));
@@ -471,23 +498,25 @@ export const handleMcpConsent = async (
           eq(oauthConsent.clientId, clientId),
           eq(oauthConsent.userId, session.user.id)
         );
-        const scopes = new Set((scope ?? params.get("scope"))?.split(" "));
         const permissions = sql`${JSON.stringify(access)}::text::jsonb`;
         const previous = await transaction
           .select({
             referenceId: oauthConsent.referenceId,
-            sameAccess: sql<boolean>`${oauthConsent.mcpAccess} @> ${permissions} and ${oauthConsent.mcpAccess} <@ ${permissions}`,
+            sameAccess: sql<
+              boolean | null
+            >`${oauthConsent.mcpAccess} @> ${permissions} and ${oauthConsent.mcpAccess} <@ ${permissions}`,
             scopes: oauthConsent.scopes,
           })
           .from(oauthConsent)
           .where(connection)
           .for("update");
         const [current] = previous;
+        const savedScopes = new Set(current?.scopes.filter(Boolean));
         const unchanged =
           previous.length === 1 &&
-          current.sameAccess &&
-          scopes.size === current.scopes.length &&
-          current.scopes.every((value) => scopes.has(value));
+          current.sameAccess === true &&
+          scopes.length === savedScopes.size &&
+          scopes.every((value) => savedScopes.has(value));
         if (current !== undefined && !unchanged) {
           await revokeMcpGrant(transaction, clientId, session.user.id);
         }
@@ -812,7 +841,7 @@ export const getMcpConsentRequest = async (
   const params = new URLSearchParams(query);
   const clientId = params.get("client_id");
   const redirectUri = params.get("redirect_uri");
-  const scopes = params.get("scope")?.split(" ") ?? [];
+  const scopes = parseScopes(params.get("scope"));
   const scope = resolveMcpScope(scopes);
   if (clientId === null || redirectUri === null || scope === null) {
     return null;
