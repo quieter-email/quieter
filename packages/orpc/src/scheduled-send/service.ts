@@ -517,17 +517,6 @@ const createScheduledSendWithinLock = async (
     }
   }
   const content = new TextEncoder().encode(JSON.stringify(payload));
-  if (
-    selectedMailbox.provider === "managed" &&
-    selectedMailbox.organizationId !== null
-  ) {
-    await assertRoomForHeldSend({
-      bytes: content.byteLength,
-      deliveryKind: input.deliveryKind,
-      organizationId: selectedMailbox.organizationId,
-      userId: input.userId,
-    });
-  }
   await assertCanHoldAnotherSend(input, db);
   // A cancelled message frees its place at once, but its files stay for a day.
   await assertRateLimit({
@@ -543,6 +532,17 @@ const createScheduledSendWithinLock = async (
     message: "You sent many large attachments today. Try again tomorrow.",
     windowMs: 86_400_000,
   });
+  if (
+    selectedMailbox.provider === "managed" &&
+    selectedMailbox.organizationId !== null
+  ) {
+    await assertRoomForHeldSend({
+      bytes: content.byteLength,
+      deliveryKind: input.deliveryKind,
+      organizationId: selectedMailbox.organizationId,
+      userId: input.userId,
+    });
+  }
   const id = crypto.randomUUID();
   const rawObject = await storeRawMailObject(content);
   const sourceDraftId = await resolveComposeSourceDraftId({

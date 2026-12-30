@@ -167,8 +167,13 @@ export const reserveOrganizationMailSend = async (input: {
     }
 
     const now = new Date();
+    // A refused send gave up its stored message. The new one has its own details.
+    const isStoredAgain =
+      existing === undefined || existing.rawObjectKey === null;
     const snapshot = {
-      ...(existing?.snapshot ?? input.snapshot),
+      ...(isStoredAgain
+        ? input.snapshot
+        : (existing.snapshot ?? input.snapshot)),
       billingAccount:
         entitlement.hasUnlimitedAccess || account === null
           ? null
@@ -188,6 +193,18 @@ export const reserveOrganizationMailSend = async (input: {
           createdAt: now,
           estimatedCostMicroCents,
           failureMessage: null,
+          messageHeaderId: isStoredAgain
+            ? input.messageHeaderId
+            : existing.messageHeaderId,
+          rawObjectBucket: isStoredAgain
+            ? input.rawObject.bucket
+            : existing.rawObjectBucket,
+          rawObjectKey: isStoredAgain
+            ? input.rawObject.key
+            : existing.rawObjectKey,
+          rawObjectProvider: isStoredAgain
+            ? input.rawObject.provider
+            : existing.rawObjectProvider,
           snapshot,
           status: "prepared",
           updatedAt: now,

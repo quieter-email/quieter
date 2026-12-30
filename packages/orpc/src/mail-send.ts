@@ -40,6 +40,7 @@ import {
   deleteRawMailObject,
   readRawMailObject,
 } from "./managed-mail/messages/raw-object";
+import type { RawMailObjectReference } from "./managed-mail/messages/raw-object";
 import { storeRawMailObject } from "./managed-mail/messages/raw-object-lifecycle";
 import { recordOrganizationApiMailMessage } from "./organization-api-mail";
 import {
@@ -296,6 +297,55 @@ type PreparedMailInput = {
   snapshot: MailSendSnapshot;
 };
 
+/** Deletes a stored message that no send refers to. A failure is cleaned up later. */
+const discardRawObject = async (object: RawMailObjectReference) => {
+  try {
+    const [reference] = await db
+      .select({ id: organizationMailSendIdempotency.id })
+      .from(organizationMailSendIdempotency)
+      .where(
+        and(
+          eq(
+            organizationMailSendIdempotency.rawObjectProvider,
+            object.provider
+          ),
+          eq(organizationMailSendIdempotency.rawObjectBucket, object.bucket),
+          eq(organizationMailSendIdempotency.rawObjectKey, object.key)
+        )
+      )
+      .limit(1);
+    if (reference === undefined) {
+      await deleteRawMailObject(object);
+      await db
+        .delete(mailObjectCleanup)
+        .where(
+          and(
+            eq(mailObjectCleanup.provider, object.provider),
+            eq(mailObjectCleanup.bucket, object.bucket),
+            eq(mailObjectCleanup.key, object.key)
+          )
+        );
+    }
+  } catch (error) {
+    reportMailFailure(error, "mail:discard-unreserved");
+  }
+};
+
+/** A refused send never goes out, and a retry stores its message again. */
+const RELEASED_RAW_OBJECT = {
+  rawObjectBucket: null,
+  rawObjectKey: null,
+  rawObjectProvider: null,
+};
+const discardRejectedObject = async (
+  send: typeof organizationMailSendIdempotency.$inferSelect
+) => {
+  const { rawObjectBucket: bucket, rawObjectKey: key } = send;
+  if (bucket !== null && key !== null && send.rawObjectProvider !== null) {
+    await discardRawObject({ bucket, key, provider: send.rawObjectProvider });
+  }
+};
+
 /** A refused send still stores its message for a moment, which is not billed. */
 const MAX_REFUSED_SENDS = 100;
 const refusedSendKey = (organizationId: string) =>
@@ -434,39 +484,7 @@ const submitPreparedMail = async (
         }
       }
       if (ownsRawObject) {
-        try {
-          const [reference] = await db
-            .select({ id: organizationMailSendIdempotency.id })
-            .from(organizationMailSendIdempotency)
-            .where(
-              and(
-                eq(
-                  organizationMailSendIdempotency.rawObjectProvider,
-                  rawObject.provider
-                ),
-                eq(
-                  organizationMailSendIdempotency.rawObjectBucket,
-                  rawObject.bucket
-                ),
-                eq(organizationMailSendIdempotency.rawObjectKey, rawObject.key)
-              )
-            )
-            .limit(1);
-          if (reference === undefined) {
-            await deleteRawMailObject(rawObject);
-            await db
-              .delete(mailObjectCleanup)
-              .where(
-                and(
-                  eq(mailObjectCleanup.provider, rawObject.provider),
-                  eq(mailObjectCleanup.bucket, rawObject.bucket),
-                  eq(mailObjectCleanup.key, rawObject.key)
-                )
-              );
-          }
-        } catch (cleanupError) {
-          reportMailFailure(cleanupError, "mail:discard-unreserved");
-        }
+        await discardRawObject(rawObject);
       }
       throw error;
     }
@@ -560,7 +578,11 @@ const submitPreparedMail = async (
         }
         const [rejected] = await transaction
           .update(organizationMailSendIdempotency)
-          .set({ status: "rejected", updatedAt: new Date() })
+          .set({
+            ...RELEASED_RAW_OBJECT,
+            status: "rejected",
+            updatedAt: new Date(),
+          })
           .where(
             and(
               eq(organizationMailSendIdempotency.id, prepared.id),
@@ -604,6 +626,7 @@ const submitPreparedMail = async (
       claimed instanceof OrganizationMailSendError ||
       claimed instanceof ORPCError
     ) {
+      await discardRejectedObject(operation);
       throw claimed;
     }
     if (claimed === undefined || claimed.snapshot === null) {
@@ -661,6 +684,7 @@ const submitPreparedMail = async (
       await db
         .update(organizationMailSendIdempotency)
         .set({
+          ...(rejected ? RELEASED_RAW_OBJECT : {}),
           failureMessage: rejected
             ? "The message could not be sent. Try again."
             : UNCERTAIN_DELIVERY_MESSAGE,
@@ -673,6 +697,9 @@ const submitPreparedMail = async (
             eq(organizationMailSendIdempotency.status, "submitting")
           )
         );
+      if (rejected) {
+        await discardRejectedObject(claimed);
+      }
       throw failure;
     }
     if (messageId === undefined || messageId === "") {

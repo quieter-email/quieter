@@ -172,9 +172,18 @@ export const sendAttachmentListResourcesSchema = z
   )
   .max(MAX_SEND_ATTACHMENTS);
 
+/** What the mail provider accepts. Anything else would be refused later. */
+const sendTagTextSchema = z
+  .string()
+  .trim()
+  .regex(/^[\w-]{0,256}$/u, {
+    message:
+      "Tags can use up to 256 letters, numbers, underscores, and dashes.",
+  });
+
 export const sendTagSchema = z.object({
-  name: z.string().trim().min(1),
-  value: z.string().trim(),
+  name: sendTagTextSchema.min(1),
+  value: sendTagTextSchema,
 });
 
 export const sendMessageInputSchema = z

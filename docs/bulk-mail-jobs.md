@@ -10,7 +10,7 @@ Bulk jobs support Done, Return to Inbox, Mark as important, read state, adding a
 
 ## Execution
 
-Postgres stores the cutoff, action, scope, status, and immutable target batches. Preparation deduplicates messages and commits each page with its cursor. Each maintenance alarm handles one page or write batch under a mailbox-scoped lease. A lease that expires after a possible provider write advances the batch as uncertain. The worker does not blindly repeat that write. Terminal job manifests are pruned after 30 days and the totals remain in activity.
+Postgres stores the cutoff, action, scope, status, and immutable target batches. Preparation deduplicates messages and commits each page with its cursor. Each maintenance alarm handles one page or write batch under a mailbox-scoped lease. A lease that expires after a possible provider write advances the batch as uncertain. The worker does not blindly repeat that write. Terminal job manifests are pruned after 30 days and the totals remain in activity. A job that waits for review or stays paused for 30 days is stopped and pruned too. One person can prepare up to 2,000,000 messages a day, because every target is stored.
 
 The mail dispatch outbox wakes the mailbox maintenance scheduler on creation and control changes. Dispatch repair recovers due jobs when the initial wake was missed. Hosted changes recheck eligibility and commit through bounded database transactions. Gmail admits each slice before the first API call against a rolling project share and account quota. Unused capacity returns after the slice. A quota wait schedules the next wake without counting as a failure.
 
