@@ -91,6 +91,8 @@ export const runBilledAiRequest = async <Result>(input: {
   abortSignal?: AbortSignal;
   billing: AiBillingContext;
   maximumCostUsd?: number;
+  /** The maximum follows from list prices, so passing it only gets reported. */
+  isMaximumEstimated?: boolean;
   onDiagnostics?: (diagnostics: AiRequestDiagnostics) => void;
   onProviderStart?: () => void;
   run: () => Promise<{
@@ -170,7 +172,9 @@ export const runBilledAiRequest = async <Result>(input: {
           maximumCostUsd: input.maximumCostUsd,
           operation: "ai:spending-ceiling",
         });
-        throw error;
+        if (input.isMaximumEstimated !== true) {
+          throw error;
+        }
       }
       return result;
     } catch (error) {
@@ -214,23 +218,19 @@ export const createAiBillingMiddleware = (
   billing: AiBillingContext,
   readCost: (metadata: unknown) => number | undefined,
   onProviderStart?: () => void,
-  maximumCostUsd?:
-    | number
-    | ((
-        params: Parameters<
-          NonNullable<LanguageModelMiddleware["wrapGenerate"]>
-        >[0]["params"]
-      ) => number | undefined)
+  getMaximumCostUsd?: (
+    params: Parameters<
+      NonNullable<LanguageModelMiddleware["wrapGenerate"]>
+    >[0]["params"]
+  ) => Promise<number | undefined>
 ): LanguageModelMiddleware => ({
   specificationVersion: "v4",
   wrapGenerate: async ({ doGenerate, params }) =>
     await runBilledAiRequest({
       abortSignal: params.abortSignal,
       billing,
-      maximumCostUsd:
-        typeof maximumCostUsd === "function"
-          ? maximumCostUsd(params)
-          : maximumCostUsd,
+      isMaximumEstimated: true,
+      maximumCostUsd: await getMaximumCostUsd?.(params),
       onProviderStart,
       run: async () => {
         const result = await doGenerate();
@@ -245,9 +245,7 @@ export const createAiBillingMiddleware = (
     params.abortSignal?.throwIfAborted();
     const reservationId = await reserveAiCreditUsage(
       billing,
-      typeof maximumCostUsd === "function"
-        ? maximumCostUsd(params)
-        : maximumCostUsd
+      await getMaximumCostUsd?.(params)
     );
     if (params.abortSignal?.aborted === true) {
       await releaseAiCreditUsage(reservationId);

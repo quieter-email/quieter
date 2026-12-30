@@ -50,6 +50,7 @@ export const planAutonomousAction = async (input: {
         ? AbortSignal.any([input.signal, timeout])
         : timeout,
       instructions: planInstructions,
+      maxOutputTokens: 4000,
       maxRetries: 0,
       model: createChatModel(model, { billing }),
       onEnd: ({ steps }) => {

@@ -5,18 +5,7 @@ import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import { aiCreditReservation, mailbox, user } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import {
-  and,
-  desc,
-  eq,
-  gte,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { AiCreditAdmissionBusyError } from "./ai-credit-errors.ts";
@@ -113,15 +102,10 @@ export const createMailboxAiBillingContext = async (input: {
 };
 
 const generationLookupDelayMs = 60_000;
-/** After this long, a request without an answer no longer blocks new ones. */
-const STALE_RESERVATION_MS = 15 * 60_000;
-/**
- * Held for one request without a known maximum. It pays its real cost either
- * way, so a lost answer cannot lock everything the customer added.
- */
-const MAX_OPEN_HOLD_MICRO_CENTS = 1_000_000_000;
+/** Held for a request whose maximum is unknown, such as during a price outage. */
+const UNKNOWN_MAXIMUM_MICRO_CENTS = 1_000_000_000;
 
-const tryReserveAiCreditUsage = async (
+export const reserveAiCreditUsage = async (
   context: AiBillingContext,
   maximumCostUsd?: number
 ) => {
@@ -173,33 +157,18 @@ const tryReserveAiCreditUsage = async (
       context.includedOnly === true
         ? budget.includedRemainingMicroCents
         : budget.authorizedCostMicroCents;
-    const [openReservation] = await tx
-      .select({
-        createdAt: aiCreditReservation.createdAt,
-        id: aiCreditReservation.id,
-      })
-      .from(aiCreditReservation)
-      .where(
-        and(
-          account.scope === "account" &&
-            account.billingOwnerUserId !== undefined
-            ? eq(aiCreditReservation.billingUserId, account.billingOwnerUserId)
-            : eq(aiCreditReservation.organizationId, account.organizationId),
-          eq(aiCreditReservation.status, "reserved"),
-          gte(aiCreditReservation.createdAt, account.currentPeriodStart),
-          lt(aiCreditReservation.createdAt, account.currentPeriodEnd)
-        )
-      )
-      .orderBy(desc(aiCreditReservation.createdAt))
-      .limit(1);
+    const holdMicroCents = maximumCostMicroCents ?? UNKNOWN_MAXIMUM_MICRO_CENTS;
     if (
-      openReservation !== undefined &&
-      ((maximumCostMicroCents === undefined &&
-        Date.now() - openReservation.createdAt.getTime() <=
-          STALE_RESERVATION_MS) ||
-        authorizedCostMicroCents === 0)
+      holdMicroCents > authorizedCostMicroCents &&
+      budget.pendingMicroCents > 0 &&
+      budget.settledIncludedRemainingMicroCents +
+        (context.includedOnly === true
+          ? 0
+          : budget.settledTopUpRemainingMicroCents) >
+        0
     ) {
-      return openReservation;
+      // Requests that still run hold the rest and usually cost less.
+      throw new AiCreditAdmissionBusyError();
     }
     if (authorizedCostMicroCents === 0) {
       throw new ORPCError("FORBIDDEN", {
@@ -209,15 +178,9 @@ const tryReserveAiCreditUsage = async (
             : "AI features require available usage balance.",
       });
     }
-    if (
-      maximumCostMicroCents !== undefined &&
-      maximumCostMicroCents > authorizedCostMicroCents &&
-      openReservation !== undefined
-    ) {
-      return openReservation;
-    }
+    // The last request may cost more than what is left. We bear that part.
     const reservedCostMicroCents = Math.min(
-      maximumCostMicroCents ?? MAX_OPEN_HOLD_MICRO_CENTS,
+      holdMicroCents,
       authorizedCostMicroCents
     );
     const id = crypto.randomUUID();
@@ -225,10 +188,7 @@ const tryReserveAiCreditUsage = async (
       account: {
         ...account,
         aiCostRecoveryBasisPoints: AI_COST_RECOVERY_BASIS_POINTS,
-        authorizedCostMicroCents:
-          maximumCostMicroCents === undefined
-            ? authorizedCostMicroCents
-            : reservedCostMicroCents,
+        authorizedCostMicroCents: reservedCostMicroCents,
         currentPeriodEnd: account.currentPeriodEnd.toISOString(),
         currentPeriodStart: account.currentPeriodStart.toISOString(),
         // Fixed now: a team without added credits never spends them, and a limit
@@ -555,26 +515,6 @@ export const reconcileAiCreditReservations = async (
     }
   }
   return await settleKnownAiCosts({ ...input, recovered: true });
-};
-
-export const reserveAiCreditUsage = async (
-  context: AiBillingContext,
-  maximumCostUsd?: number
-) => {
-  const attempt = await tryReserveAiCreditUsage(context, maximumCostUsd);
-  if (attempt === null || typeof attempt === "string") {
-    return attempt;
-  }
-  if (Date.now() - attempt.createdAt.getTime() <= generationLookupDelayMs) {
-    throw new AiCreditAdmissionBusyError();
-  }
-  // Provider I/O must run outside the admission lock. Another worker may settle first.
-  await reconcileAiCreditReservations({ reservationId: attempt.id });
-  const retry = await tryReserveAiCreditUsage(context, maximumCostUsd);
-  if (retry !== null && typeof retry !== "string") {
-    throw new AiCreditAdmissionBusyError();
-  }
-  return retry;
 };
 
 export const settleAiCreditUsage = async (input: {

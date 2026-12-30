@@ -1,24 +1,16 @@
 import type { db } from "@quieter/database/client";
 import {
   aiCreditReservation,
+  billingCreditBalance,
   billingCreditUsageEvent,
+  billingPeriodUsage,
   billingSubscription,
-  billingTopUp,
   organizationMailUsageSettings,
   organizationMailSendIdempotency,
 } from "@quieter/database/schema";
-import {
-  and,
-  eq,
-  gt,
-  gte,
-  inArray,
-  isNull,
-  lt,
-  ne,
-  sql,
-  sum,
-} from "drizzle-orm";
+import { and, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 
 import type { BillingAccount } from "./entitlements.ts";
 
@@ -64,28 +56,20 @@ export const calculateBillingLiability = (input: {
   };
 };
 
-export const getBillingLedgerPeriodFilter = (account: BillingAccount) =>
-  account.scope === "account" && account.billingOwnerUserId !== undefined
+/** Rows of the payer's usage in this period, one per team and kind. */
+export const getBillingPeriodFilter = (account: BillingAccount) =>
+  account.scope === "account" &&
+  account.billingOwnerUserId !== undefined &&
+  account.providerSubscriptionId !== undefined
     ? and(
-        eq(billingCreditUsageEvent.userId, account.billingOwnerUserId),
-        eq(billingCreditUsageEvent.scope, "account"),
+        eq(billingPeriodUsage.userId, account.billingOwnerUserId),
         eq(
-          billingCreditUsageEvent.billingPeriodStart,
-          account.currentPeriodStart
+          billingPeriodUsage.providerSubscriptionId,
+          account.providerSubscriptionId
         ),
-        account.providerSubscriptionId === undefined
-          ? sql`false`
-          : eq(
-              billingCreditUsageEvent.providerSubscriptionId,
-              account.providerSubscriptionId
-            )
+        eq(billingPeriodUsage.billingPeriodStart, account.currentPeriodStart)
       )
-    : and(
-        eq(billingCreditUsageEvent.organizationId, account.organizationId),
-        eq(billingCreditUsageEvent.scope, "team"),
-        gte(billingCreditUsageEvent.createdAt, account.currentPeriodStart),
-        lt(billingCreditUsageEvent.createdAt, account.currentPeriodEnd)
-      );
+    : sql`false`;
 
 /**
  * Top-up credits that are paid, not taken back and not used yet. Below zero
@@ -95,38 +79,11 @@ export const getTopUpLedgerMicroCents = async (
   userId: string,
   client: Pick<typeof db, "select">
 ) => {
-  const [[bought], [used]] = await Promise.all([
-    client
-      .select({
-        cents:
-          sql`coalesce(sum(${billingTopUp.amountCents} - ${billingTopUp.reversedCents}), 0)`.mapWith(
-            Number
-          ),
-      })
-      .from(billingTopUp)
-      .where(
-        and(
-          eq(billingTopUp.userId, userId),
-          eq(billingTopUp.status, "paid"),
-          isNull(billingTopUp.disputedAt)
-        )
-      ),
-    client
-      .select({
-        microCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.topUpCostMicroCents)}, 0)`.mapWith(
-            Number
-          ),
-      })
-      .from(billingCreditUsageEvent)
-      .where(
-        and(
-          eq(billingCreditUsageEvent.userId, userId),
-          gt(billingCreditUsageEvent.topUpCostMicroCents, 0)
-        )
-      ),
-  ]);
-  return (bought?.cents ?? 0) * 1_000_000 - (used?.microCents ?? 0);
+  const [balance] = await client
+    .select({ microCents: billingCreditBalance.microCents })
+    .from(billingCreditBalance)
+    .where(eq(billingCreditBalance.userId, userId));
+  return balance?.microCents ?? 0;
 };
 
 export const getTopUpBalanceMicroCents = async (
@@ -134,294 +91,203 @@ export const getTopUpBalanceMicroCents = async (
   client: Pick<typeof db, "select">
 ) => Math.max(0, await getTopUpLedgerMicroCents(userId, client));
 
-const MAX_CARRIED_HOLD_MS = 30 * 86_400_000;
+/** No AI request runs this long. Its answer was lost, so it holds nothing. */
+const MAX_AI_HOLD_MS = 2 * 3_600_000;
+/** A send without an answer must not lock paid credits forever. */
+const MAX_MAIL_HOLD_MS = 30 * 86_400_000;
 
-/** What requests admitted before this period still hold of the top-up credits. */
-const getCarriedTopUpHolds = async (
-  userId: string,
-  periodStart: Date,
+/**
+ * What requests that still run may cost at most. Admission splits each hold
+ * into a plan part, which ends with its period, and a top-up part, which does
+ * not. Only open requests are read, never the payer's history.
+ */
+const getOpenHolds = async (
+  account: BillingAccount & { billingOwnerUserId: string },
   client: Pick<typeof db, "select">,
-  excludedMailSendId?: string
+  exclude: { mailSendId?: string; usageDedupeKey?: string }
 ) => {
-  // A request without an answer must not lock paid credits forever.
-  const oldest = new Date(periodStart.getTime() - MAX_CARRIED_HOLD_MS);
-  const [[ai], [mail]] = await Promise.all([
-    client
-      .select({
-        held: sql`coalesce(sum((${aiCreditReservation.account}->>'topUpReservedMicroCents')::bigint), 0)`.mapWith(
+  const now = Date.now();
+  const select = (hold: {
+    cost: PgColumn;
+    createdAt: PgColumn;
+    organizationId: PgColumn;
+    topUp: SQL;
+  }) => {
+    const isThisPeriod = and(
+      gte(hold.createdAt, account.currentPeriodStart),
+      lt(hold.createdAt, account.currentPeriodEnd)
+    );
+    return {
+      plan: sql`coalesce(sum(${hold.cost} - ${hold.topUp}) filter (where ${isThisPeriod}), 0)`.mapWith(
+        Number
+      ),
+      teamTopUp:
+        sql`coalesce(sum(${hold.topUp}) filter (where ${and(isThisPeriod, eq(hold.organizationId, account.organizationId))}), 0)`.mapWith(
           Number
         ),
-      })
+      topUp: sql`coalesce(sum(${hold.topUp}), 0)`.mapWith(Number),
+    };
+  };
+  const mailDedupeKey = sql`'mail:outbound:' || ${organizationMailSendIdempotency.organizationId} || ':' || (${organizationMailSendIdempotency.response}->>'messageId')`;
+  const [[ai], [mail]] = await Promise.all([
+    client
+      .select(
+        select({
+          cost: aiCreditReservation.reservedCostMicroCents,
+          createdAt: aiCreditReservation.createdAt,
+          organizationId: aiCreditReservation.organizationId,
+          topUp: sql`coalesce((${aiCreditReservation.account}->>'topUpReservedMicroCents')::bigint, 0)`,
+        })
+      )
       .from(aiCreditReservation)
       .where(
         and(
-          eq(aiCreditReservation.billingUserId, userId),
+          eq(aiCreditReservation.billingUserId, account.billingOwnerUserId),
           eq(aiCreditReservation.status, "reserved"),
-          gte(aiCreditReservation.createdAt, oldest),
-          lt(aiCreditReservation.createdAt, periodStart)
+          gte(aiCreditReservation.createdAt, new Date(now - MAX_AI_HOLD_MS))
         )
       ),
     client
-      .select({
-        held: sql`coalesce(sum((${organizationMailSendIdempotency.snapshot}->'billingAccount'->>'topUpReservedMicroCents')::bigint), 0)`.mapWith(
-          Number
-        ),
-      })
+      .select(
+        select({
+          cost: organizationMailSendIdempotency.estimatedCostMicroCents,
+          createdAt: organizationMailSendIdempotency.createdAt,
+          organizationId: organizationMailSendIdempotency.organizationId,
+          topUp: sql`coalesce((${organizationMailSendIdempotency.snapshot}->'billingAccount'->>'topUpReservedMicroCents')::bigint, 0)`,
+        })
+      )
       .from(organizationMailSendIdempotency)
-      .where(
-        and(
-          eq(organizationMailSendIdempotency.billingUserId, userId),
-          inArray(organizationMailSendIdempotency.status, OPEN_SEND_STATUSES),
-          gte(organizationMailSendIdempotency.createdAt, oldest),
-          lt(organizationMailSendIdempotency.createdAt, periodStart),
-          excludedMailSendId === undefined
-            ? undefined
-            : ne(organizationMailSendIdempotency.id, excludedMailSendId),
-          sql`not exists (select 1 from ${billingCreditUsageEvent}
-            where ${billingCreditUsageEvent.dedupeKey} = 'mail:outbound:' || ${organizationMailSendIdempotency.organizationId} || ':' || (${organizationMailSendIdempotency.response}->>'messageId'))`
-        )
-      ),
-  ]);
-  return (ai?.held ?? 0) + (mail?.held ?? 0);
-};
-
-// Admission reserves capacity; settlement consumes only actual usage. Call under
-// payer and source team locks to apply account and team caps together.
-export const getBillingBudget = async (
-  account: BillingAccount,
-  client: Pick<typeof db, "select">,
-  exclude: { mailSendId?: string; usageDedupeKey?: string } = {}
-) => {
-  const [totals] = await client
-    .select({
-      beyondPlanMicroCents:
-        sql`coalesce(sum(${billingCreditUsageEvent.billableCostMicroCents} + coalesce(${billingCreditUsageEvent.topUpCostMicroCents}, 0)), 0)`.mapWith(
-          Number
-        ),
-      chargeableCostMicroCents:
-        sql`coalesce(sum(coalesce(${billingCreditUsageEvent.chargeableCostMicroCents}, ${billingCreditUsageEvent.costMicroCents})), 0)`.mapWith(
-          Number
-        ),
-    })
-    .from(billingCreditUsageEvent)
-    .where(getBillingLedgerPeriodFilter(account));
-  const usage = {
-    beyondPlanMicroCents: totals?.beyondPlanMicroCents ?? 0,
-    chargeableCostMicroCents: totals?.chargeableCostMicroCents ?? 0,
-    creditAmountMicroCents: account.creditAmountCents * 1_000_000,
-  };
-  if (
-    account.scope === "account" &&
-    account.providerSubscriptionId !== undefined
-  ) {
-    const [period] = await client
-      .select({
-        creditAmountCents: billingSubscription.periodCreditAmountCents,
-      })
-      .from(billingSubscription)
       .where(
         and(
           eq(
-            billingSubscription.providerSubscriptionId,
-            account.providerSubscriptionId
+            organizationMailSendIdempotency.billingUserId,
+            account.billingOwnerUserId
           ),
-          eq(billingSubscription.userId, account.billingOwnerUserId ?? ""),
-          eq(billingSubscription.scope, "account"),
-          eq(billingSubscription.currentPeriodStart, account.currentPeriodStart)
-        )
-      )
-      .limit(1);
-    if (
-      period?.creditAmountCents !== null &&
-      period?.creditAmountCents !== undefined
-    ) {
-      usage.creditAmountMicroCents = period.creditAmountCents * 1_000_000;
-    }
-  }
-  const [teamSettings] = await client
-    .select()
-    .from(organizationMailUsageSettings)
-    .where(
-      eq(organizationMailUsageSettings.organizationId, account.organizationId)
-    )
-    .limit(1);
-  const settings = teamSettings ?? {
-    monthlyOverageLimitMicroCents: null,
-    overageEnabled: true,
-  };
-  const topUpBalanceMicroCents =
-    account.scope === "account" && account.billingOwnerUserId !== undefined
-      ? await getTopUpBalanceMicroCents(account.billingOwnerUserId, client)
-      : 0;
-  const carriedTopUpHolds =
-    topUpBalanceMicroCents > 0 && account.billingOwnerUserId !== undefined
-      ? await getCarriedTopUpHolds(
-          account.billingOwnerUserId,
-          account.currentPeriodStart,
-          client,
-          exclude.mailSendId
-        )
-      : 0;
-  const [[ai], [mail], [teamUsage]] = await Promise.all([
-    client
-      .select({
-        cost: sql`coalesce(${sum(aiCreditReservation.reservedCostMicroCents)}, 0)`.mapWith(
-          Number
-        ),
-        planOnlyCost:
-          sql`coalesce(sum(case when ${aiCreditReservation.account}->>'includedOnly' = 'true' then ${aiCreditReservation.reservedCostMicroCents} else 0 end), 0)`.mapWith(
-            Number
-          ),
-        teamCost:
-          sql`coalesce(sum(case when ${aiCreditReservation.organizationId} = ${account.organizationId} and ${aiCreditReservation.account}->>'includedOnly' is distinct from 'true' then ${aiCreditReservation.reservedCostMicroCents} else 0 end), 0)`.mapWith(
-            Number
-          ),
-      })
-      .from(aiCreditReservation)
-      .where(
-        and(
-          account.scope === "account" &&
-            account.billingOwnerUserId !== undefined
-            ? and(
-                eq(
-                  aiCreditReservation.billingUserId,
-                  account.billingOwnerUserId
-                ),
-                sql`${aiCreditReservation.account}->>'scope' = 'account'`
-              )
-            : and(
-                eq(aiCreditReservation.organizationId, account.organizationId),
-                sql`coalesce(${aiCreditReservation.account}->>'scope', 'team') = 'team'`
-              ),
-          eq(aiCreditReservation.status, "reserved"),
-          gte(aiCreditReservation.createdAt, account.currentPeriodStart),
-          lt(aiCreditReservation.createdAt, account.currentPeriodEnd)
-        )
-      ),
-    client
-      .select({
-        cost: sql`coalesce(${sum(organizationMailSendIdempotency.estimatedCostMicroCents)}, 0)`.mapWith(
-          Number
-        ),
-        planOnlyCost:
-          sql`coalesce(sum(case when ${organizationMailSendIdempotency.snapshot}->'billingAccount'->>'includedOnly' = 'true' then ${organizationMailSendIdempotency.estimatedCostMicroCents} else 0 end), 0)`.mapWith(
-            Number
-          ),
-        teamCost:
-          sql`coalesce(sum(case when ${organizationMailSendIdempotency.organizationId} = ${account.organizationId} and ${organizationMailSendIdempotency.snapshot}->'billingAccount'->>'includedOnly' is distinct from 'true' then ${organizationMailSendIdempotency.estimatedCostMicroCents} else 0 end), 0)`.mapWith(
-            Number
-          ),
-      })
-      .from(organizationMailSendIdempotency)
-      .leftJoin(
-        billingCreditUsageEvent,
-        eq(
-          billingCreditUsageEvent.dedupeKey,
-          sql`'mail:outbound:' || ${organizationMailSendIdempotency.organizationId} || ':' || (${organizationMailSendIdempotency.response}->>'messageId')`
-        )
-      )
-      .where(
-        and(
-          account.scope === "account" &&
-            account.billingOwnerUserId !== undefined
-            ? and(
-                eq(
-                  organizationMailSendIdempotency.billingUserId,
-                  account.billingOwnerUserId
-                ),
-                sql`${organizationMailSendIdempotency.snapshot}->'billingAccount'->>'scope' = 'account'`
-              )
-            : and(
-                eq(
-                  organizationMailSendIdempotency.organizationId,
-                  account.organizationId
-                ),
-                sql`coalesce(${organizationMailSendIdempotency.snapshot}->'billingAccount'->>'scope', 'team') = 'team'`
-              ),
           inArray(organizationMailSendIdempotency.status, OPEN_SEND_STATUSES),
           gte(
             organizationMailSendIdempotency.createdAt,
-            account.currentPeriodStart
+            new Date(now - MAX_MAIL_HOLD_MS)
           ),
-          lt(
-            organizationMailSendIdempotency.createdAt,
-            account.currentPeriodEnd
-          ),
-          isNull(billingCreditUsageEvent.id),
           exclude.mailSendId === undefined
             ? undefined
             : ne(organizationMailSendIdempotency.id, exclude.mailSendId),
           exclude.usageDedupeKey === undefined
             ? undefined
-            : ne(
-                sql`'mail:outbound:' || ${organizationMailSendIdempotency.organizationId} || ':' || coalesce(${organizationMailSendIdempotency.response}->>'messageId', '')`,
-                exclude.usageDedupeKey
-              )
-        )
-      ),
-    client
-      .select({
-        topUp:
-          sql`coalesce(${sum(billingCreditUsageEvent.topUpCostMicroCents)}, 0)`.mapWith(
-            Number
-          ),
-      })
-      .from(billingCreditUsageEvent)
-      .where(
-        and(
-          getBillingLedgerPeriodFilter(account),
-          eq(
-            billingCreditUsageEvent.sourceOrganizationId,
-            account.organizationId
-          )
+            : sql`${mailDedupeKey} is distinct from ${exclude.usageDedupeKey}`,
+          // Already charged, but not marked as complete yet.
+          sql`not exists (select 1 from ${billingCreditUsageEvent}
+            where ${billingCreditUsageEvent.dedupeKey} = ${mailDedupeKey})`
         )
       ),
   ]);
-  const pending = (ai?.cost ?? 0) + (mail?.cost ?? 0);
-  // These never spend top-up credits, so they only hold the plan balance.
-  const planOnlyPending = (ai?.planOnlyCost ?? 0) + (mail?.planOnlyCost ?? 0);
-  const teamPending = (ai?.teamCost ?? 0) + (mail?.teamCost ?? 0);
-  const teamTopUpMicroCents = teamUsage?.topUp ?? 0;
+  return {
+    plan: (ai?.plan ?? 0) + (mail?.plan ?? 0),
+    teamTopUp: (ai?.teamTopUp ?? 0) + (mail?.teamTopUp ?? 0),
+    topUp: (ai?.topUp ?? 0) + (mail?.topUp ?? 0),
+  };
+};
+
+// Admission reserves capacity; settlement consumes only actual usage. Call under
+// the payer's lock to apply account and team limits together.
+export const getBillingBudget = async (
+  account: BillingAccount,
+  client: Pick<typeof db, "select">,
+  exclude: { mailSendId?: string; usageDedupeKey?: string } = {}
+) => {
+  const { billingOwnerUserId } = account;
+  const [[used], [period], [teamSettings], topUpLedgerMicroCents, holds] =
+    await Promise.all([
+      client
+        .select({
+          beyondPlan:
+            sql`coalesce(sum(${billingPeriodUsage.beyondPlanMicroCents}), 0)`.mapWith(
+              Number
+            ),
+          chargeable:
+            sql`coalesce(sum(${billingPeriodUsage.chargeableCostMicroCents}), 0)`.mapWith(
+              Number
+            ),
+          teamBeyondPlan:
+            sql`coalesce(sum(${billingPeriodUsage.beyondPlanMicroCents}) filter (where ${eq(billingPeriodUsage.organizationId, account.organizationId)}), 0)`.mapWith(
+              Number
+            ),
+        })
+        .from(billingPeriodUsage)
+        .where(getBillingPeriodFilter(account)),
+      client
+        .select({
+          creditAmountCents: billingSubscription.periodCreditAmountCents,
+        })
+        .from(billingSubscription)
+        .where(
+          and(
+            eq(
+              billingSubscription.providerSubscriptionId,
+              account.providerSubscriptionId ?? ""
+            ),
+            eq(billingSubscription.userId, billingOwnerUserId ?? ""),
+            eq(billingSubscription.scope, "account"),
+            eq(
+              billingSubscription.currentPeriodStart,
+              account.currentPeriodStart
+            )
+          )
+        )
+        .limit(1),
+      client
+        .select()
+        .from(organizationMailUsageSettings)
+        .where(
+          eq(
+            organizationMailUsageSettings.organizationId,
+            account.organizationId
+          )
+        )
+        .limit(1),
+      billingOwnerUserId === undefined
+        ? 0
+        : getTopUpLedgerMicroCents(billingOwnerUserId, client),
+      billingOwnerUserId === undefined
+        ? { plan: 0, teamTopUp: 0, topUp: 0 }
+        : getOpenHolds({ ...account, billingOwnerUserId }, client, exclude),
+    ]);
+  const usage = {
+    beyondPlan: used?.beyondPlan ?? 0,
+    chargeable: used?.chargeable ?? 0,
+    credit:
+      (period?.creditAmountCents ?? account.creditAmountCents) * 1_000_000,
+    teamBeyondPlan: used?.teamBeyondPlan ?? 0,
+  };
+  const topUpBalanceMicroCents = Math.max(0, topUpLedgerMicroCents);
   assertBillingMoney(
-    usage.chargeableCostMicroCents,
-    usage.beyondPlanMicroCents,
-    usage.creditAmountMicroCents,
-    pending,
-    planOnlyPending,
-    teamPending,
-    teamTopUpMicroCents,
+    ...Object.values(usage),
+    ...Object.values(holds),
     topUpBalanceMicroCents
   );
   const settledIncludedRemainingMicroCents = Math.max(
     0,
-    usage.creditAmountMicroCents -
-      Math.max(0, usage.chargeableCostMicroCents - usage.beyondPlanMicroCents)
-  );
-  const pendingTopUp = Math.max(
-    0,
-    pending -
-      planOnlyPending -
-      Math.max(0, settledIncludedRemainingMicroCents - planOnlyPending)
+    usage.credit - Math.max(0, usage.chargeable - usage.beyondPlan)
   );
   const includedRemainingMicroCents = Math.max(
     0,
-    settledIncludedRemainingMicroCents - pending
+    settledIncludedRemainingMicroCents - holds.plan
   );
   // A team can be kept from using top-up credits, or limited per month.
-  const teamCap = settings.overageEnabled
-    ? (settings.monthlyOverageLimitMicroCents ?? Number.MAX_SAFE_INTEGER)
+  const { monthlyOverageLimitMicroCents, overageEnabled } = teamSettings ?? {
+    monthlyOverageLimitMicroCents: null,
+    overageEnabled: true,
+  };
+  const teamCap = overageEnabled
+    ? (monthlyOverageLimitMicroCents ?? Number.MAX_SAFE_INTEGER)
     : 0;
-  const teamRemaining = Math.max(0, teamCap - teamTopUpMicroCents);
-  const settledTopUpRemainingMicroCents = Math.min(
-    topUpBalanceMicroCents,
-    teamRemaining
-  );
-  const topUpRemainingMicroCents = Math.max(
+  const teamRemaining = Math.max(0, teamCap - usage.teamBeyondPlan);
+  const unheldTopUpMicroCents = Math.max(
     0,
-    Math.min(
-      topUpBalanceMicroCents - carriedTopUpHolds - pendingTopUp,
-      teamRemaining - Math.min(teamPending, pendingTopUp)
-    )
+    topUpBalanceMicroCents - holds.topUp
+  );
+  const topUpRemainingMicroCents = Math.min(
+    unheldTopUpMicroCents,
+    Math.max(0, teamRemaining - holds.teamTopUp)
   );
   return {
     authorizedCostMicroCents: Math.min(
@@ -431,12 +297,14 @@ export const getBillingBudget = async (
     includedRemainingMicroCents,
     /** The team may not use added credits, or used all it is allowed to. */
     isPlanOnly: teamRemaining === 0,
-    pendingAiMicroCents: ai?.cost ?? 0,
-    pendingMicroCents: pending,
+    pendingMicroCents: holds.plan + holds.topUp,
     settledIncludedRemainingMicroCents,
-    /** Without the team limit, for usage that was already admitted. */
-    settledTopUpBalanceMicroCents: topUpBalanceMicroCents,
-    settledTopUpRemainingMicroCents,
+    settledTopUpRemainingMicroCents: Math.min(
+      topUpBalanceMicroCents,
+      teamRemaining
+    ),
     topUpRemainingMicroCents,
+    /** Without the team limit, for usage that was already admitted. */
+    unheldTopUpMicroCents,
   };
 };

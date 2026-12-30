@@ -60,6 +60,8 @@ export type BillingAccount = {
   /** Set for admitted work that may not use added credits. */
   includedOnly?: boolean;
   organizationId: string;
+  /** The part of admitted work that was held against added credits. */
+  topUpReservedMicroCents?: number;
   product: BillingProductId;
   providerSubscriptionId?: string;
   scope?: BillingScope;
