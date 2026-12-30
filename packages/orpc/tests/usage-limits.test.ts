@@ -578,7 +578,7 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     );
   });
 
-  test("copies made in a mail app count the text they store again", async () => {
+  test("messages that share a file count the text they store again", async () => {
     await addTeam("one", "payer");
     await addDomain("one", "one.example");
     await makePro("payer");

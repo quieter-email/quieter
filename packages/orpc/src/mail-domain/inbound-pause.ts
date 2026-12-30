@@ -44,13 +44,11 @@ import {
   inArray,
   isNotNull,
   isNull,
-  like,
   or,
   sql,
 } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
-import { IMAP_COPY_PROVIDER_ID_PREFIX } from "../managed-mail/messages/identity";
 import { storedTextBytes } from "../managed-mail/messages/stored-text";
 import { isInboundMailPaused } from "./inbound-pause-state";
 import { lockMailDomain } from "./ownership";
@@ -246,8 +244,8 @@ const getUnpaidInboundMicroCents = async (bill: Bill, now: Date) => {
 
 /**
  * One stored file counts once. It can belong to several messages, for example
- * mail to several mailboxes, a copy, or an API email shown in a mailbox. A copy
- * made in a mail app stores the text again, so that part counts on its own.
+ * mail to several mailboxes, a copy, or an API email shown in a mailbox. Each of
+ * them stores the text again, so every one after the first counts its text.
  */
 const getStoredMailBytes = async (payerUserId: string) => {
   const hosted = db
@@ -257,6 +255,7 @@ const getStoredMailBytes = async (payerUserId: string) => {
         sql<string>`coalesce(${managedMailMessage.rawObjectKey}, ${managedMailMessage.id})`.as(
           "object"
         ),
+      text: storedTextBytes.as("text"),
     })
     .from(managedMailMessage)
     .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
@@ -269,6 +268,7 @@ const getStoredMailBytes = async (payerUserId: string) => {
         sql<string>`coalesce(${organizationApiMailMessage.rawObjectKey}, ${organizationApiMailMessage.id})`.as(
           "object"
         ),
+      text: sql<number>`0`.as("text"),
     })
     .from(organizationApiMailMessage)
     .innerJoin(
@@ -276,26 +276,14 @@ const getStoredMailBytes = async (payerUserId: string) => {
       eq(organization.id, organizationApiMailMessage.organizationId)
     )
     .where(eq(organization.billingOwnerUserId, payerUserId));
-  const copies = db
-    .select({
-      bytes: storedTextBytes.as("bytes"),
-      object: sql<string>`${managedMailMessage.providerMessageId}`.as("object"),
-    })
-    .from(managedMailMessage)
-    .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
-    .innerJoin(organization, eq(organization.id, mailbox.organizationId))
-    .where(
-      and(
-        eq(organization.billingOwnerUserId, payerUserId),
-        like(
-          managedMailMessage.providerMessageId,
-          `${IMAP_COPY_PROVIDER_ID_PREFIX}%`
-        )
-      )
-    );
-  const stored = unionAll(hosted, sent, copies).as("stored");
+  const stored = unionAll(hosted, sent).as("stored");
   const files = db
-    .select({ bytes: sql<number>`max(${stored.bytes})`.as("bytes") })
+    .select({
+      bytes:
+        sql<number>`coalesce(max(${stored.bytes}), 0) + sum(${stored.text}) - max(${stored.text})`.as(
+          "bytes"
+        ),
+    })
     .from(stored)
     .groupBy(stored.object)
     .as("files");
