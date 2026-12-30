@@ -9,13 +9,13 @@ import {
   estimateOutboundOrganizationMailUsage,
   recordOrganizationMailUsage,
 } from "@quieter/billing/organization-mail-usage";
+import { lockTeamBill } from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   managedMailMessage,
   mailObjectCleanup,
-  organization,
   organizationMailSendIdempotency,
 } from "@quieter/database/schema";
 import type { MailSendSnapshot } from "@quieter/database/schema";
@@ -339,7 +339,7 @@ const submitPreparedMail = async (
       ...input.snapshot.cc,
       ...input.snapshot.bcc,
     ];
-    // Reject exhausted mailboxes before storing MIME. The team lock below decides concurrent sends.
+    // Reject exhausted mailboxes before storing MIME. The billing lock below decides concurrent sends.
     if (input.snapshot.kind === "mailbox") {
       await checkAgentRecipientBudget({
         agentCredentialId: input.snapshot.agentCredentialId,
@@ -481,11 +481,7 @@ const submitPreparedMail = async (
     );
     const prepared = operation;
     const claimed = await db.transaction(async (transaction) => {
-      await transaction
-        .select({ id: organization.id })
-        .from(organization)
-        .where(eq(organization.id, input.organizationId))
-        .for("update");
+      await lockTeamBill(transaction, input.organizationId);
       let agentRecipientCount: number | null = null;
       try {
         await input.authorizeSender?.(fromAddress, transaction);

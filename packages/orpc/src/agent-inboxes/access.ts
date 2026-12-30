@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { getStoredOrganizationBillingEntitlement } from "@quieter/billing/entitlements";
+import { organizationsOnSameBill } from "@quieter/billing/plan-capacity";
+import { PLAN_LIMITS } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
+import { activeAgentInbox } from "@quieter/database/mailbox-ownership";
 import {
   agentCredential,
   agentInbox,
@@ -12,7 +15,7 @@ import {
   mailboxGrant,
   mailboxOwnership,
 } from "@quieter/database/schema";
-import { and, eq, gt, gte, count, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, count, inArray, isNull, or, sql } from "drizzle-orm";
 
 import type { OrpcContext } from "../context";
 
@@ -35,10 +38,7 @@ export const agentInboxLimit = async (
     feature: "organizationMail",
     organizationId,
   });
-  if (!plan.hasAccess) {
-    return 0;
-  }
-  return plan.product === "pro" ? 50 : 10;
+  return plan.hasAccess ? PLAN_LIMITS[plan.product ?? "free"].agentInboxes : 0;
 };
 
 export const isTeamManager = sql`string_to_array(${member.role}, ',') && array['owner', 'admin']`;
@@ -135,13 +135,9 @@ export const authenticateAgentCredential = async (
   };
 };
 
-export const activeInbox = and(
-  isNull(agentInbox.retiredAt),
-  or(
-    isNull(agentInbox.expiresAt),
-    gt(agentInbox.expiresAt, sql`clock_timestamp()`)
-  )
-);
+export const activeInbox = activeAgentInbox;
+
+/** Counted across every team on the same bill. */
 export const activeAgentKeyCount = async (
   organizationId: string,
   database: Pick<DatabaseTransaction, "select"> = db
@@ -151,11 +147,18 @@ export const activeAgentKeyCount = async (
     .from(agentCredential)
     .innerJoin(member, agentMembership)
     .where(
-      and(eq(agentCredential.organizationId, organizationId), activeCredential)
+      and(
+        inArray(
+          agentCredential.organizationId,
+          organizationsOnSameBill(database, organizationId)
+        ),
+        activeCredential
+      )
     );
   return usage.keys;
 };
 
+/** Counted across every team on the same bill. */
 export const agentInboxUsage = async (
   organizationId: string,
   database: Pick<DatabaseTransaction, "select"> = db
@@ -173,7 +176,12 @@ export const agentInboxUsage = async (
         ),
     })
     .from(agentInbox)
-    .where(eq(agentInbox.organizationId, organizationId));
+    .where(
+      inArray(
+        agentInbox.organizationId,
+        organizationsOnSameBill(database, organizationId)
+      )
+    );
   return usage;
 };
 

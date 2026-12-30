@@ -29,7 +29,7 @@ import {
   productHasAi,
   productHasManagedMail,
 } from "./plans.ts";
-import type { BillingFeature, BillingProductId } from "./plans.ts";
+import type { BillingFeature, BillingPlan, BillingProductId } from "./plans.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 
 const ACTIVE_BILLING_STATUSES = new Set<BillingSubscriptionStatus>([
@@ -524,6 +524,28 @@ export const getAccountBillingEntitlement = async (
     hasUnlimitedAccess: false,
     product: account?.product ?? null,
   } satisfies BillingEntitlement;
+};
+
+/** The plan a payer holds according to stored state. Safe inside a transaction. */
+export const getStoredAccountPlan = async (
+  userId: string,
+  database: BillingReadDatabase = db,
+  now = new Date()
+): Promise<BillingPlan> => {
+  if (
+    isLocalDevelopmentBillingEntitlementEnabled() ||
+    (await getActiveOverride(userId, database, now)) !== null
+  ) {
+    return "pro";
+  }
+  const subscription = await getAccountSubscriptionRecord(userId, {
+    database,
+    now,
+    storedOnly: true,
+  });
+  return subscription !== null && isActiveBillingSubscription(subscription, now)
+    ? billingProductIdSchema.parse(subscription.plan)
+    : "free";
 };
 
 export const getOrganizationSubscription = async (organizationId: string) => {

@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { filterMcpMailboxes } from "@quieter/auth/mcp";
 import type { McpAccess } from "@quieter/auth/mcp";
+import { assertPlanHasRoom } from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
@@ -80,10 +81,7 @@ import {
   DEFAULT_GMAIL_MAILBOX_NAME,
   getGmailMailboxDisplayName,
 } from "./display-name";
-import {
-  getGmailMailboxCapacity,
-  withGmailMailboxCapacity,
-} from "./gmail-capacity";
+import { withGmailMailboxCapacity } from "./gmail-capacity";
 import { signalGmailMailbox } from "./gmail-mailbox-signal";
 import {
   effectiveMailboxPreference,
@@ -1060,12 +1058,7 @@ export const startGmailOAuth = async (input: {
       });
     }
     await assertOrganizationMembership(input.userId, organizationId);
-    const capacity = await getGmailMailboxCapacity(organizationId);
-    if (capacity.used >= capacity.limit) {
-      throw new ORPCError("FORBIDDEN", {
-        message: `This team has reached its limit of ${capacity.limit} Gmail accounts. Disconnect an account or upgrade your plan.`,
-      });
-    }
+    await assertPlanHasRoom(organizationId, "gmailAccounts", db);
   }
 
   const state = `${input.browserSessionId === undefined ? "" : "desktop_"}${randomBytes(32).toString("base64url")}`;

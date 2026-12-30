@@ -13,6 +13,7 @@
     "./mail-send-reservation": "./src/mail-send-reservation.ts",
     "./entitlements": "./src/entitlements.ts",
     "./polar": "./src/polar.ts",
+    "./plan-capacity": "./src/plan-capacity.ts",
     "./plans": "./src/plans.ts",
     "./ses-pricing": "./src/ses-pricing.ts",
     "./subscription-sync": "./src/subscription-sync.ts",

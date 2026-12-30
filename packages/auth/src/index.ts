@@ -3,6 +3,13 @@ import { electron } from "@better-auth/electron";
 import { passkey } from "@better-auth/passkey";
 import { takeOverOrganizationBilling } from "@quieter/billing/account-settings";
 import { getOrganizationBillingEntitlement } from "@quieter/billing/entitlements";
+import {
+  assertCanAddTeam,
+  assertPlanHasRoom,
+  consumeInvitationEmail,
+  readPlanError,
+  removeExcessApiKey,
+} from "@quieter/billing/plan-capacity";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
 import {
@@ -58,11 +65,13 @@ import {
 import {
   assertCanChangeFundingMembership,
   assertCanDeleteOrganization,
+  assertCanInviteToOrganization,
   assertCanLeaveOrganization,
   assertCanRemoveOrganizationMember,
   assertOrganizationLifecycleOpen,
   cleanupMailboxesForDeletedOrganization,
   cleanupOrganizationsForDeletedUser,
+  deleteUnfundedOrganization,
   detachGmailAfterTeamExit,
   ensureUserOrganizationState,
   prepareAccountDeletion,
@@ -83,6 +92,19 @@ const throwPlanRequiredError = (plan: string, description: string) => {
   throw new APIError("FORBIDDEN", {
     message: `${description} requires ${plan} billing.`,
   });
+};
+
+/** Better Auth only forwards its own errors to the client. */
+const withPlanErrors = async (check: () => Promise<unknown>) => {
+  try {
+    await check();
+  } catch (error) {
+    const planError = readPlanError(error);
+    if (planError === null) {
+      throw error;
+    }
+    throw new APIError(planError.code, { message: planError.message });
+  }
 };
 
 const getOrganizationIdFromBody = (body: unknown) => {
@@ -128,6 +150,11 @@ const handleApiKeyCreateGuard = async (body: unknown) => {
       requirement.requirementLabel,
       requirement.description
     );
+  }
+  if (organizationId !== null) {
+    await withPlanErrors(async () => {
+      await assertPlanHasRoom(organizationId, "apiKeys", db);
+    });
   }
 };
 
@@ -295,6 +322,17 @@ export const auth = lazyAuth(
             }
             return;
           }
+          if (ctx.path === "/api-key/create") {
+            const createdKey = z
+              .looseObject({ id: z.string(), referenceId: z.string() })
+              .safeParse(ctx.context.returned);
+            if (createdKey.success) {
+              await withPlanErrors(async () => {
+                await removeExcessApiKey(createdKey.data);
+              });
+            }
+            return;
+          }
           if (ctx.path !== "/organization/invite-member") {
             return;
           }
@@ -439,6 +477,23 @@ export const auth = lazyAuth(
             await handleApiKeyCreateGuard(ctx.body);
           }
 
+          if (ctx.path === "/organization/invite-member") {
+            const invitedOrganizationId =
+              organizationId ??
+              z
+                .object({ activeOrganizationId: z.string() })
+                .safeParse(currentSession.session).data?.activeOrganizationId;
+            if (invitedOrganizationId !== undefined) {
+              await assertCanInviteToOrganization({
+                organizationId: invitedOrganizationId,
+                userId: currentSession.user.id,
+              });
+              await withPlanErrors(async () => {
+                await consumeInvitationEmail(invitedOrganizationId, db);
+              });
+            }
+          }
+
           if (ctx.path === "/get-session") {
             Object.assign(ctx, {
               query: {
@@ -463,9 +518,18 @@ export const auth = lazyAuth(
               organization: createdTeam,
               user: creator,
             }) => {
-              await takeOverOrganizationBilling({
-                organizationId: createdTeam.id,
-                userId: creator.id,
+              await withPlanErrors(async () => {
+                try {
+                  await takeOverOrganizationBilling({
+                    organizationId: createdTeam.id,
+                    userId: creator.id,
+                  });
+                } catch (error) {
+                  // Parallel requests can all pass the earlier check. Only the
+                  // locked takeover decides, so a team without a payer goes.
+                  await deleteUnfundedOrganization(createdTeam.id);
+                  throw error;
+                }
               });
             },
             afterRemoveMember: async ({ member: removedMember }) => {
@@ -501,6 +565,9 @@ export const auth = lazyAuth(
             },
             beforeCreateOrganization: async ({ user: creator }) => {
               await assertOrganizationLifecycleOpen({ userId: creator.id });
+              await withPlanErrors(async () => {
+                await assertCanAddTeam(creator.id, db);
+              });
             },
             beforeDeleteOrganization: async ({
               organization: deletedOrganization,

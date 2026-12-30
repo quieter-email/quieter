@@ -8,6 +8,9 @@ import {
 } from "@quieter/database/schema";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
+import { getMaximumOverageCents } from "./budget.ts";
+import { assertCanFundTeam } from "./plan-capacity.ts";
+
 export const getAccountUsageSettings = async (
   userId: string,
   client: Pick<typeof db, "select"> = db
@@ -27,7 +30,6 @@ export const getAccountUsageSettings = async (
 };
 
 export const updateAccountUsageSettings = async (input: {
-  confirmUncapped?: true;
   monthlyOverageLimitMicroCents: number | null;
   overageEnabled: boolean;
   userId: string;
@@ -38,18 +40,19 @@ export const updateAccountUsageSettings = async (input: {
       .from(user)
       .where(eq(user.id, input.userId))
       .for("update");
-    const current = await getAccountUsageSettings(input.userId, transaction);
-    if (
-      input.overageEnabled &&
-      input.monthlyOverageLimitMicroCents === null &&
-      (!current.overageEnabled ||
-        current.monthlyOverageLimitMicroCents !== null) &&
-      input.confirmUncapped !== true
-    ) {
-      throw new ORPCError("BAD_REQUEST", {
-        message:
-          "Confirm that your account can incur overage without a monthly limit.",
-      });
+    if (input.overageEnabled) {
+      const maximumCents = await getMaximumOverageCents(
+        input.userId,
+        transaction
+      );
+      if (
+        input.monthlyOverageLimitMicroCents === null ||
+        input.monthlyOverageLimitMicroCents > maximumCents * 1_000_000
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `Choose a monthly overage limit of up to $${maximumCents / 100}.`,
+        });
+      }
     }
     await transaction
       .insert(billingAccountSettings)
@@ -137,6 +140,7 @@ export const takeOverOrganizationBilling = async (input: {
     if (team.billingOwnerUserId === input.userId) {
       return { transferred: true };
     }
+    await assertCanFundTeam(transaction, input);
     const now = new Date();
     await transaction
       .update(organization)

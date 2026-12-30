@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-export const MAX_OVERAGE_LIMIT_CENTS = Math.floor(
-  Number.MAX_SAFE_INTEGER / 1_000_000
-);
+/** Until a plan has renewed once, a payment method has only paid a single invoice. */
+export const INITIAL_OVERAGE_LIMIT_CENTS = 2500;
+export const MAX_OVERAGE_LIMIT_CENTS = 10_000;
 
 export const BILLING_PRODUCT_IDS = ["managed", "pro"] as const;
 export const billingProductIdSchema = z.enum(BILLING_PRODUCT_IDS);
@@ -11,11 +11,53 @@ export type BillingProductId = (typeof BILLING_PRODUCT_IDS)[number];
 export type PaidBillingPlan = BillingProductId;
 export type BillingPlan = "free" | BillingProductId;
 
-export const GMAIL_MAILBOX_LIMITS = {
-  free: 5,
-  managed: 25,
-  pro: 100,
-} as const satisfies Record<BillingPlan, number>;
+const GIGABYTE = 1_000_000_000;
+
+/** What one paying account may use across every team it pays for. */
+export const PLAN_LIMITS = {
+  free: {
+    agentInboxes: 0,
+    apiKeys: 0,
+    customDomains: 0,
+    gmailAccounts: 3,
+    hostedMailboxes: 0,
+    hostedStorageBytes: 0,
+    invitationEmailsPerDay: 5,
+    teams: 3,
+  },
+  managed: {
+    agentInboxes: 10,
+    apiKeys: 10,
+    customDomains: 3,
+    gmailAccounts: 15,
+    hostedMailboxes: 25,
+    hostedStorageBytes: 10 * GIGABYTE,
+    invitationEmailsPerDay: 50,
+    teams: 10,
+  },
+  pro: {
+    agentInboxes: 50,
+    apiKeys: 50,
+    customDomains: 10,
+    gmailAccounts: 50,
+    hostedMailboxes: 100,
+    hostedStorageBytes: 50 * GIGABYTE,
+    invitationEmailsPerDay: 50,
+    teams: 25,
+  },
+} as const satisfies Record<
+  BillingPlan,
+  {
+    agentInboxes: number;
+    apiKeys: number;
+    customDomains: number;
+    gmailAccounts: number;
+    hostedMailboxes: number;
+    hostedStorageBytes: number;
+    invitationEmailsPerDay: number;
+    teams: number;
+  }
+>;
 
 export type BillingFeature =
   | "aiChat"
@@ -66,8 +108,9 @@ export const BILLING_PRODUCTS = {
     description: "Team mail on your own domain",
     features: [
       "$10 of usage each month",
-      "25 Gmail accounts per team",
-      "Send and receive on your domains",
+      `${PLAN_LIMITS.managed.gmailAccounts} Gmail accounts`,
+      `${PLAN_LIMITS.managed.customDomains} domains and ${PLAN_LIMITS.managed.hostedMailboxes} mailboxes`,
+      `${PLAN_LIMITS.managed.teams} teams`,
       "API keys",
     ],
     highlight: false,
@@ -81,7 +124,9 @@ export const BILLING_PRODUCTS = {
     description: "Everything in Managed, plus AI",
     features: [
       "$20 of usage each month",
-      "100 Gmail accounts per team",
+      `${PLAN_LIMITS.pro.gmailAccounts} Gmail accounts`,
+      `${PLAN_LIMITS.pro.customDomains} domains and ${PLAN_LIMITS.pro.hostedMailboxes} mailboxes`,
+      `${PLAN_LIMITS.pro.teams} teams`,
       "AI chat",
       "AI assistance for Gmail",
     ],

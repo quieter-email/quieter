@@ -1,4 +1,8 @@
 import { ORPCError } from "@orpc/server";
+import {
+  assertPlanCapacity,
+  lockPlanCapacity,
+} from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type {
   DatabaseExecutor,
@@ -9,6 +13,7 @@ import { mailbox, mailDomain } from "@quieter/database/schema";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { consumeRateLimit } from "../abuse-protection";
 import { assertDomainBillingAccess } from "../mail-domain/billing";
 import { setMailDomainCatchAll } from "../mail-domain/catch-all";
 import { cleanupRemovedMailDomain } from "../mail-domain/cleanup";
@@ -41,6 +46,7 @@ import {
 import { verifyMailDomainSetup } from "../mail-domain/verification";
 import { protectedProcedure, setupProcedure } from "./base";
 
+const DAILY_DOMAIN_SETUP_LIMIT = 30;
 const mailDomainModeSchema = z.enum(["send_only", "send_and_receive"]);
 
 const countManagedMailboxesForDomain = async (input: {
@@ -113,6 +119,19 @@ const reserveMailDomainSetup = async (input: {
   return reservation;
 };
 
+/** Frees the slot of a setup that never received its DNS records. */
+const releaseMailDomainReservation = async (domainId: string) => {
+  await db
+    .delete(mailDomain)
+    .where(
+      and(
+        eq(mailDomain.id, domainId),
+        eq(mailDomain.status, "pending_dns"),
+        sql`jsonb_array_length(${mailDomain.requiredDnsRecords}) = 0`
+      )
+    );
+};
+
 export const mailDomainsRouter = {
   checkSetup: protectedProcedure
     .input(
@@ -146,13 +165,55 @@ export const mailDomainsRouter = {
       await assertDomainBillingAccess(input.organizationId);
 
       const domain = normalizeMailDomain(input.domain);
+      const mailFromDomain = `bounce.${domain}`;
+      const attempts = await consumeRateLimit({
+        key: `mail-domain-setup:${input.organizationId}`,
+        limit: DAILY_DOMAIN_SETUP_LIMIT,
+        windowMs: 86_400_000,
+      });
+      if (!attempts.allowed) {
+        throw new ORPCError("TOO_MANY_REQUESTS", {
+          message: "This team set up too many domains today. Try tomorrow.",
+        });
+      }
+      // Claim the slot first, so the billing lock never waits for the provider.
+      const reserved = await withMailDomainLock(domain, async (database) => {
+        await assertMailDomainOwnerAvailable({
+          database,
+          domain,
+          organizationId: input.organizationId,
+        });
+        const capacity = await lockPlanCapacity(database, input.organizationId);
+        const [claimed] = await database
+          .select({ id: mailDomain.id })
+          .from(mailDomain)
+          .where(
+            and(
+              eq(mailDomain.domain, domain),
+              eq(mailDomain.organizationId, input.organizationId)
+            )
+          )
+          .limit(1);
+        if (claimed !== undefined) {
+          return null;
+        }
+        await assertPlanCapacity(database, capacity, "customDomains");
+        return await reserveMailDomainSetup({
+          contextUserId: context.userId,
+          database,
+          domain,
+          mailFromDomain,
+          mode: input.mode,
+          organizationId: input.organizationId,
+        });
+      });
       return await withMailDomainLock(domain, async (database) => {
         await assertMailDomainOwnerAvailable({
           database,
           domain,
           organizationId: input.organizationId,
         });
-        const [existingDomain] = await database
+        const [claim] = await database
           .select()
           .from(mailDomain)
           .where(
@@ -163,19 +224,13 @@ export const mailDomainsRouter = {
           )
           .limit(1);
 
-        const mode = existingDomain?.mode ?? input.mode;
+        if (claim === undefined) {
+          throw new ORPCError("CONFLICT", {
+            message: "Domain setup changed. Refresh and try again.",
+          });
+        }
+        const { mode } = claim;
         const region = getAwsRegion();
-        const mailFromDomain = `bounce.${domain}`;
-        const claim =
-          existingDomain ??
-          (await reserveMailDomainSetup({
-            contextUserId: context.userId,
-            database,
-            domain,
-            mailFromDomain,
-            mode,
-            organizationId: input.organizationId,
-          }));
         const createdIdentity = await createOrLoadEmailIdentity(domain);
         await ensureMailFromDomain({ domain, mailFromDomain });
 
@@ -207,6 +262,11 @@ export const mailDomainsRouter = {
           records,
           status: claim.status,
         };
+      }).catch(async (error: unknown) => {
+        if (reserved !== null) {
+          await releaseMailDomainReservation(reserved.id);
+        }
+        throw error;
       });
     }),
 

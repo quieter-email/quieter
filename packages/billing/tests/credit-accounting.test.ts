@@ -13,6 +13,7 @@ import {
   recordBillingCreditUsage,
   syncUnreportedBillingCreditUsage,
 } from "../src/credits";
+import { MAX_OVERAGE_LIMIT_CENTS } from "../src/plans";
 import type * as PolarModule from "../src/polar";
 
 const mocks = vi.hoisted(() => ({
@@ -246,6 +247,24 @@ describe("credit accounting with PostgreSQL numeric aggregates", () => {
         },
         name: "account-usage",
       })
+    );
+  });
+
+  test("an uncapped setting never bills more than the account maximum", async () => {
+    periodCreditAmountCents = 80;
+    const result = await recordBillingCreditUsage({
+      account: {
+        ...payerAccount,
+        authorizedCostMicroCents: null,
+        creditAmountCents: 80,
+      },
+      category: "ai",
+      costMicroCents: 500_000_000_000,
+      dedupeKey: "usage-large",
+    });
+
+    expect(result.billableCostMicroCents).toBe(
+      MAX_OVERAGE_LIMIT_CENTS * 1_000_000
     );
   });
 

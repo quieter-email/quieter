@@ -131,7 +131,6 @@ export const billingRouter = {
   updateAccountUsageSettings: browserSessionProcedure
     .input(
       z.object({
-        confirmUncapped: z.literal(true).optional(),
         monthlyOverageLimitCents: z
           .number()
           .int()
@@ -143,7 +142,6 @@ export const billingRouter = {
     )
     .handler(async ({ context, input }) => {
       await updateAccountUsageSettings({
-        confirmUncapped: input.confirmUncapped,
         monthlyOverageLimitMicroCents:
           input.monthlyOverageLimitCents === null
             ? null

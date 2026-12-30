@@ -17,7 +17,7 @@ import { and, count, eq, inArray, isNotNull } from "drizzle-orm";
 import { getAccountUsageSettings } from "./account-settings.ts";
 import { getAiUsageCostMicroCents } from "./ai-pricing.ts";
 import { hasAiCreditReservationGroup } from "./ai-reservation.ts";
-import { getBillingBudget } from "./budget.ts";
+import { getBillingBudget, getMaximumOverageCents } from "./budget.ts";
 import {
   BILLING_CHECKOUT_ATTEMPT_METADATA,
   BILLING_CHECKOUT_CLAIM_MS,
@@ -744,6 +744,7 @@ export const getBillingOverview = async (input: { userId: string }) => {
       customer !== undefined || Boolean(management?.checkoutId),
     isClosing: Boolean(management?.deletionRequestedAt),
     managedUsageRates: getManagedUsageRates(),
+    maximumOverageCents: await getMaximumOverageCents(input.userId, db),
     settings,
   };
 

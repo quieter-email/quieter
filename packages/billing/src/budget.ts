@@ -10,6 +10,10 @@ import {
 import { and, eq, gte, inArray, isNull, lt, ne, sql, sum } from "drizzle-orm";
 
 import type { BillingAccount } from "./entitlements.ts";
+import {
+  INITIAL_OVERAGE_LIMIT_CENTS,
+  MAX_OVERAGE_LIMIT_CENTS,
+} from "./plans.ts";
 
 export const assertBillingMoney = (...amounts: number[]) => {
   if (amounts.some((amount) => !Number.isSafeInteger(amount) || amount < 0)) {
@@ -71,6 +75,42 @@ export const getBillingLedgerPeriodFilter = (account: BillingAccount) =>
         gte(billingCreditUsageEvent.createdAt, account.currentPeriodStart),
         lt(billingCreditUsageEvent.createdAt, account.currentPeriodEnd)
       );
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Overage is billed after it is used, so an account that never paid a second
+ * invoice gets a smaller limit. A renewal starts a new period before its
+ * payment settles, so it only counts once the subscription stayed active.
+ */
+export const getMaximumOverageCents = async (
+  userId: string,
+  client: Pick<typeof db, "select">,
+  now = new Date()
+) => {
+  const [renewed] = await client
+    .select({ id: billingSubscription.id })
+    .from(billingSubscription)
+    .where(
+      and(
+        eq(billingSubscription.userId, userId),
+        eq(billingSubscription.scope, "account"),
+        eq(billingSubscription.status, "active"),
+        gte(
+          billingSubscription.currentPeriodStart,
+          sql`${billingSubscription.createdAt} + interval '20 days'`
+        ),
+        lt(
+          billingSubscription.currentPeriodStart,
+          new Date(now.getTime() - 5 * DAY_MS)
+        )
+      )
+    )
+    .limit(1);
+  return renewed === undefined
+    ? INITIAL_OVERAGE_LIMIT_CENTS
+    : MAX_OVERAGE_LIMIT_CENTS;
+};
 
 // Admission reserves capacity; settlement consumes only actual usage. Call under
 // payer and source team locks to apply account and team caps together.
@@ -144,13 +184,25 @@ export const getBillingBudget = async (
           .where(eq(billingAccountSettings.userId, account.billingOwnerUserId))
           .limit(1)
       : [];
-  const accountSettings =
+  const accountPolicy =
     account.scope === "account"
       ? (payerSettings ?? {
           monthlyOverageLimitMicroCents: null,
           overageEnabled: false,
         })
       : settings;
+  // Older settings can still say "no limit". The account cap always applies.
+  const maximumOverageMicroCents =
+    (accountPolicy.overageEnabled && account.billingOwnerUserId !== undefined
+      ? await getMaximumOverageCents(account.billingOwnerUserId, client)
+      : INITIAL_OVERAGE_LIMIT_CENTS) * 1_000_000;
+  const accountSettings = {
+    monthlyOverageLimitMicroCents: Math.min(
+      accountPolicy.monthlyOverageLimitMicroCents ?? maximumOverageMicroCents,
+      maximumOverageMicroCents
+    ),
+    overageEnabled: accountPolicy.overageEnabled,
+  };
   const [[ai], [mail], [teamUsage]] = await Promise.all([
     client
       .select({

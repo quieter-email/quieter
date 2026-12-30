@@ -207,8 +207,9 @@ export const estimateOutboundOrganizationMailUsage = (input: {
     "utf-8"
   );
   const attachmentSizeBytes = input.attachmentSizeBytes ?? 0;
+  // SES bills one message per recipient, and attachment data for each message.
   const attachmentDataCostMicroCents =
-    (attachmentSizeBytes / 1_073_741_824) *
+    ((attachmentSizeBytes * recipientCount) / 1_073_741_824) *
     SES_OUTBOUND_ATTACHMENT_DATA_MICROCENTS_PER_GB;
 
   return {

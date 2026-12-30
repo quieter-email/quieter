@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { and, gt, isNull, or, sql } from "drizzle-orm";
 
 import {
   agentCredential,
@@ -86,6 +86,14 @@ export const agentMailbox = sql<boolean>`exists (
   select 1 from ${agentInbox}
   where ${agentInbox.mailboxId} = ${mailbox.id}
 )`;
+
+export const activeAgentInbox = and(
+  isNull(agentInbox.retiredAt),
+  or(
+    isNull(agentInbox.expiresAt),
+    gt(agentInbox.expiresAt, sql`clock_timestamp()`)
+  )
+);
 
 export const mailboxPersonalContextOwner = sql<string | null>`case
   when ${mailbox.provider} = 'gmail' then ${mailbox.ownerUserId}
