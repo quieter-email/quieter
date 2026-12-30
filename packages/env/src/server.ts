@@ -21,6 +21,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       AGENT_WEBHOOK_ENCRYPTION_KEY: runtimeEnv.AGENT_WEBHOOK_ENCRYPTION_KEY,
       APP_SITE_PASSWORD: runtimeEnv.APP_SITE_PASSWORD,
       AWS_DEFAULT_REGION: runtimeEnv.AWS_DEFAULT_REGION,
+      AWS_LAMBDA_FUNCTION_NAME: runtimeEnv.AWS_LAMBDA_FUNCTION_NAME,
       AWS_REGION: runtimeEnv.AWS_REGION,
       BACKFILL_BATCH_SIZE: runtimeEnv.BACKFILL_BATCH_SIZE,
       BACKFILL_CONCURRENCY: runtimeEnv.BACKFILL_CONCURRENCY,
@@ -121,8 +122,16 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_SELF_HOSTED: runtimeEnv.QUIETER_SELF_HOSTED,
       QUIETER_SELF_HOST_ALLOWED_EMAILS:
         runtimeEnv.QUIETER_SELF_HOST_ALLOWED_EMAILS,
+      QUIETER_SELF_HOST_DATABASE_HOST:
+        runtimeEnv.QUIETER_SELF_HOST_DATABASE_HOST,
       QUIETER_SELF_HOST_DATABASE_NAME:
         runtimeEnv.QUIETER_SELF_HOST_DATABASE_NAME,
+      QUIETER_SELF_HOST_DATABASE_USER:
+        runtimeEnv.QUIETER_SELF_HOST_DATABASE_USER,
+      QUIETER_SELF_HOST_INSTALLATION: runtimeEnv.QUIETER_SELF_HOST_INSTALLATION,
+      QUIETER_SELF_HOST_MAIL_API_ORIGIN:
+        runtimeEnv.QUIETER_SELF_HOST_MAIL_API_ORIGIN,
+      QUIETER_SELF_HOST_MANAGED: runtimeEnv.QUIETER_SELF_HOST_MANAGED,
       QUIETER_SELF_HOST_OWNER_EMAIL: runtimeEnv.QUIETER_SELF_HOST_OWNER_EMAIL,
       QUIETER_SELF_HOST_RUNTIME_ROLE: runtimeEnv.QUIETER_SELF_HOST_RUNTIME_ROLE,
       QUIETER_STAGING_DATABASE_HOST: runtimeEnv.QUIETER_STAGING_DATABASE_HOST,
@@ -151,6 +160,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
         .optional(),
       APP_SITE_PASSWORD: optionalString,
       AWS_DEFAULT_REGION: optionalString,
+      AWS_LAMBDA_FUNCTION_NAME: optionalString,
       AWS_REGION: optionalString,
       BACKFILL_BATCH_SIZE: z.coerce
         .number()
@@ -268,7 +278,12 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
         ),
       QUIETER_SELF_HOSTED: optionalBooleanString,
       QUIETER_SELF_HOST_ALLOWED_EMAILS: selfHostAllowedEmails.optional(),
+      QUIETER_SELF_HOST_DATABASE_HOST: optionalString,
       QUIETER_SELF_HOST_DATABASE_NAME: optionalString,
+      QUIETER_SELF_HOST_DATABASE_USER: optionalString,
+      QUIETER_SELF_HOST_INSTALLATION: optionalString,
+      QUIETER_SELF_HOST_MAIL_API_ORIGIN: optionalHttpUrl,
+      QUIETER_SELF_HOST_MANAGED: optionalBooleanString,
       QUIETER_SELF_HOST_OWNER_EMAIL: z
         .string()
         .trim()

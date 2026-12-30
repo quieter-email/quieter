@@ -73,7 +73,7 @@ export const OrganizationDetailView = ({
   const fullOrganizationError = getBlockingQueryError(details);
   const billingQuery = useQuery({
     ...userBillingQueryOptions(),
-    enabled: mailFeatures.billing,
+    enabled: mailFeatures.managed,
   });
   const { data: billing, isPending: isBillingPending } = billingQuery;
   const { isError: isBillingError, isSuccess: isBillingSuccess } = billingQuery;

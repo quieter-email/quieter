@@ -103,6 +103,24 @@ export const isLocalDevelopmentBillingEntitlementEnabled = (
   env.QUIETER_DEPLOYMENT_ENV === "local" &&
   env.QUIETER_LOCAL_BILLING_BYPASS === true;
 
+const isPrivateManagedMail = () =>
+  serverEnv.QUIETER_SELF_HOSTED === true &&
+  serverEnv.QUIETER_SELF_HOST_MANAGED === true;
+
+// Operators pay the provider directly. Record mail usage without reserving
+// Polar credits. Resource limits still apply to all teams owned by one user.
+const privateManagedEntitlement = (
+  feature: BillingFeature
+): BillingEntitlement => {
+  const hasAccess = BILLING_FEATURES[feature].type === "team";
+  return {
+    account: null,
+    hasAccess,
+    hasUnlimitedAccess: hasAccess,
+    product: hasAccess ? "managed" : null,
+  };
+};
+
 const localDevelopmentBillingEntitlement = (): BillingEntitlement => ({
   account: null,
   hasAccess: true,
@@ -495,7 +513,10 @@ export const getAccountBillingEntitlement = async (
   userId: string,
   getSubscription = getAccountSubscriptionRecord
 ) => {
-  if (isLocalDevelopmentBillingEntitlementEnabled()) {
+  if (
+    !isPrivateManagedMail() &&
+    isLocalDevelopmentBillingEntitlementEnabled()
+  ) {
     return localDevelopmentBillingEntitlement();
   }
   const [closing] = await db
@@ -510,6 +531,9 @@ export const getAccountBillingEntitlement = async (
       hasUnlimitedAccess: false,
       product: null,
     } satisfies BillingEntitlement;
+  }
+  if (isPrivateManagedMail()) {
+    return privateManagedEntitlement("organizationMail");
   }
   const override = await getActiveOverride(userId);
   if (override !== null) {
@@ -539,6 +563,9 @@ export const getStoredAccountPlan = async (
   database: BillingReadDatabase = db,
   now = new Date()
 ): Promise<BillingPlan> => {
+  if (isPrivateManagedMail()) {
+    return "managed";
+  }
   if (
     isLocalDevelopmentBillingEntitlementEnabled() ||
     (await getActiveOverride(userId, database, now)) !== null
@@ -597,7 +624,10 @@ const resolveOrganizationEntitlement = async (input: {
   organizationId: string;
   loadSubscription: (ownerId: string) => Promise<SubscriptionRow | null>;
 }): Promise<BillingEntitlement> => {
-  if (isLocalDevelopmentBillingEntitlementEnabled()) {
+  if (
+    !isPrivateManagedMail() &&
+    isLocalDevelopmentBillingEntitlementEnabled()
+  ) {
     return localDevelopmentBillingEntitlement();
   }
 
@@ -614,6 +644,9 @@ const resolveOrganizationEntitlement = async (input: {
       hasUnlimitedAccess: false,
       product: null,
     };
+  }
+  if (isPrivateManagedMail()) {
+    return privateManagedEntitlement(input.feature);
   }
   if ((await getActiveOverride(billingOwnerId, database, now)) !== null) {
     return {

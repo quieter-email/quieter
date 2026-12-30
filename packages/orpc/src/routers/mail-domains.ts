@@ -148,6 +148,7 @@ export const mailDomainsRouter = {
   checkSetup: protectedProcedure
     .input(
       z.object({
+        configureReceiving: z.boolean().optional(),
         domainId: z.string().trim().min(1),
         organizationId: z.string().trim().min(1),
       })
@@ -253,6 +254,7 @@ export const mailDomainsRouter = {
             ? await getEmailIdentity(domain)
             : createdIdentity;
         const records = createMailDomainDnsRecords({
+          dkimHostedZone: identity.DkimAttributes?.SigningHostedZone,
           dkimTokens: getDkimTokens(identity),
           domain,
           mode,

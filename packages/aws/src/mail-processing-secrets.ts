@@ -21,6 +21,13 @@ const readLinkedSecrets = (
   );
 
 export const configureMailDatabaseSecrets = () => {
+  if (
+    serverEnv.QUIETER_SELF_HOST_MANAGED === true &&
+    serverEnv.QUIETER_SELF_HOSTED === true
+  ) {
+    configureServerEnv(readLinkedSecrets(["DATABASE_URL"]));
+    return;
+  }
   const environment = serverEnv.QUIETER_DEPLOYMENT_ENV;
   if (environment !== "staging" && serverEnv.DATABASE_URL) {
     return;
@@ -31,7 +38,15 @@ export const configureMailDatabaseSecrets = () => {
 export const configureMailProcessingSecrets = () => {
   configureServerEnv(
     readLinkedSecrets(
-      mailProcessingSecretNames(serverEnv.QUIETER_DEPLOYMENT_ENV)
+      serverEnv.QUIETER_SELF_HOST_MANAGED === true &&
+        serverEnv.QUIETER_SELF_HOSTED === true
+        ? [
+            "DATABASE_URL",
+            "GMAIL_LIVE_SYNC_TOKEN_SECRET",
+            "R2_ACCESS_KEY_ID",
+            "R2_SECRET_ACCESS_KEY",
+          ]
+        : mailProcessingSecretNames(serverEnv.QUIETER_DEPLOYMENT_ENV)
     )
   );
 };

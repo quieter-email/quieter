@@ -2,7 +2,6 @@ import {
   LimitedJsonRequestError,
   readLimitedJsonRequest,
 } from "@quieter/env/http";
-import { serverEnv } from "@quieter/env/server";
 import {
   rejectApiCompatibility,
   sendIdempotencyKeySchema,
@@ -18,15 +17,6 @@ import { authorizeOrganizationApiKey } from "../public-http/organization-api-aut
 import { reportServerError } from "../public-http/runtime";
 
 const handleSend = async (request: Request): Promise<Response> => {
-  if (serverEnv.QUIETER_SELF_HOSTED === true) {
-    return Response.json(
-      {
-        code: "api_access_inactive",
-        error: "Transactional mail API is not enabled on this deployment.",
-      },
-      { status: 403 }
-    );
-  }
   const access = await authorizeOrganizationApiKey(request, {
     checkBilling: false,
   });

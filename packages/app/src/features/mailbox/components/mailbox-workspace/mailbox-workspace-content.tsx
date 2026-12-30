@@ -54,7 +54,7 @@ import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { chatQueryOptions } from "@quieter/app/lib/chat-query";
 import type { ChatListHistory } from "@quieter/app/lib/chat-query";
 import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
-import { gmailSetupHint } from "@quieter/app/lib/google-account-link";
+import { mailboxSetupHint } from "@quieter/app/lib/google-account-link";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
@@ -508,9 +508,9 @@ const NoMailboxWorkspace = ({
                 : "No mailboxes connected"}
             </Text>
             <p className="mx-auto mt-2 max-w-md text-body text-muted-fg">
-              {mailFeatures.managed
+              {mailFeatures.gmail && mailFeatures.managed
                 ? "Connect an existing inbox or create a new one."
-                : gmailSetupHint}
+                : mailboxSetupHint}
             </p>
             {mailFeatures.gmail && (
               <div
@@ -555,6 +555,19 @@ const NoMailboxWorkspace = ({
                   </Button>
                 )}
               </div>
+            )}
+            {mailFeatures.managed && !mailFeatures.gmail && (
+              <LinkButton
+                className="mt-6"
+                to="/settings"
+                search={{
+                  from: returnTo,
+                  mailboxView: "add",
+                  tab: "mailboxes",
+                }}
+              >
+                Create a mailbox
+              </LinkButton>
             )}
             {mailFeatures.managed && (
               <div className="mt-4 flex flex-wrap items-center justify-center gap-1">

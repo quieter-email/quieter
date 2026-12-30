@@ -12,6 +12,8 @@ import {
 import { selfHostSecretNames } from "@quieter/env/sst-secrets";
 import { z } from "zod";
 
+import { checkManagedMail } from "./self-host-mail.ts";
+
 const config = createSelfHostDeployment();
 const credentials = selfHostCredentials(config);
 parseSelfHostDatabaseUrl(credentials.DATABASE_URL, config, "runtime");
@@ -71,13 +73,13 @@ const read = async (route: string) => {
 
 const checkWorker = async (
   name: string,
-  hostname: string,
+  hostname: string | undefined,
   driveId: string | undefined
 ) => {
   const [scripts, domains, records] = await Promise.all([
     read(`${account}/workers/scripts?script_name=${name}`),
-    read(`${account}/workers/domains?hostname=${hostname}`),
-    read(`zones/${zoneId}/dns_records?name=${hostname}`),
+    hostname ? read(`${account}/workers/domains?hostname=${hostname}`) : [],
+    hostname ? read(`zones/${zoneId}/dns_records?name=${hostname}`) : [],
   ]);
   const script = z
     .array(z.object({ id: z.string() }))
@@ -86,7 +88,7 @@ const checkWorker = async (
   const binding = z
     .array(
       z.object({
-        hostname: z.literal(hostname),
+        hostname: z.literal(hostname ?? ""),
         service: z.literal(name),
         zone_id: z.literal(zoneId),
       })
@@ -186,9 +188,21 @@ const checkTargets = async () => {
   const hadGmail = bindings.some(
     (item) => item.name === "GOOGLE_GMAIL_CLIENT_ID"
   );
-  const hadLive = bindings.some(
-    (item) => item.name === "GMAIL_LIVE_SYNC_TOKEN_SECRET"
+  const hadManaged = bindings.some(
+    (item) => item.name === "QUIETER_SELF_HOST_MANAGED" && item.text === "true"
   );
+  const hadImap = bindings.find((item) => item.name === "IMAP_HOST")?.text;
+  if (
+    (hadManaged && !config.managed) ||
+    (hadImap && hadImap !== config.managed?.imapDomain)
+  ) {
+    throw new Error(
+      "Restore the managed mail and IMAP configuration. Removing resources requires a reviewed decommission."
+    );
+  }
+  const hadLive =
+    hadGmail &&
+    bindings.some((item) => item.name === "GMAIL_LIVE_SYNC_TOKEN_SECRET");
   if ((hadGmail && !config.gmail) || (hadLive && !config.gmailLive)) {
     throw new Error(
       "Removing Gmail or live resources requires a reviewed decommission. Restore the installed profile."
@@ -217,6 +231,77 @@ const checkTargets = async () => {
     ) {
       throw new Error(
         "Gmail live Worker or queue ownership conflict. Inspect the installation before continuing."
+      );
+    }
+  }
+  if (config.managed) {
+    const { apiDomain, liveDomain, dispatchDomain, imapDomain, bucket } =
+      config.managed;
+    const hosts = [
+      apiDomain,
+      liveDomain,
+      dispatchDomain,
+      ...(imapDomain ? [imapDomain] : []),
+    ];
+    if (hosts.some((host) => !host.endsWith(`.${zone.name}`))) {
+      throw new Error(
+        "All managed service hostnames must belong to the selected active zone."
+      );
+    }
+    const workers = await Promise.all([
+      checkWorker(`${prefix}-api`, apiDomain, driveId),
+      checkWorker(`${prefix}-dispatch`, dispatchDomain, driveId),
+      checkWorker(`quieter-self-host-${prefix}-muscript`, liveDomain, driveId),
+      checkWorker(`quieter-self-host-${prefix}-mmscript`, undefined, driveId),
+    ]);
+    if (workers.some((item) => item.exists !== hadManaged)) {
+      throw new Error(
+        "Managed Worker ownership mismatch. Check the deployment state."
+      );
+    }
+    for (const name of [`${prefix}-repair`, `${prefix}-repair-dead`]) {
+      const queues = z
+        .array(z.object({ queue_name: z.string() }))
+        .parse(await read(`${account}/queues?name=${name}`));
+      if (queues.some((q) => q.queue_name === name) !== hadManaged) {
+        throw new Error("Managed queue ownership mismatch.");
+      }
+    }
+    if (imapDomain) {
+      const records = z
+        .array(
+          z.object({
+            content: z.string(),
+            proxied: z.boolean().optional(),
+            type: z.string(),
+          })
+        )
+        .parse(await read(`zones/${zoneId}/dns_records?name=${imapDomain}`));
+      if (
+        hadImap
+          ? records.length !== 1 ||
+            records[0]?.type !== "CNAME" ||
+            records[0].proxied !== false ||
+            !records[0].content.endsWith(
+              `.${config.managed.region}.elb.amazonaws.com`
+            )
+          : records.length > 0
+      ) {
+        throw new Error(
+          "IMAP requires a dedicated, unproxied hostname. Check the existing DNS record."
+        );
+      }
+    }
+    const storage = `${account}/r2/buckets/${bucket}/domains`;
+    const publicUrl = z
+      .object({ enabled: z.boolean() })
+      .parse(await read(`${storage}/managed`));
+    const custom = z
+      .object({ domains: z.array(z.unknown()) })
+      .parse(await read(`${storage}/custom`));
+    if (publicUrl.enabled || custom.domains.length > 0) {
+      throw new Error(
+        `Keep raw mail private. Disable the r2.dev URL and remove custom domains on ${bucket}.`
       );
     }
   }
@@ -262,7 +347,10 @@ const checkTargets = async () => {
       "Cloudflare, Google and database usage can incur recurring charges.",
     ].join("\n")}\n`
   );
-  return { existing: state, hadGmail, hadLive };
+  if (config.managed) {
+    checkManagedMail(config, config.managed, credentials, hadManaged);
+  }
+  return { existing: state, hadGmail, hadImap, hadLive, hadManaged };
 };
 
 const sst = (args: string[]) => {
@@ -294,6 +382,8 @@ const syncSecrets = ({
   existing,
   hadGmail,
   hadLive,
+  hadManaged,
+  hadImap,
 }: Awaited<ReturnType<typeof checkTargets>>) => {
   const current = new Map<string, string>();
   if (existing) {
@@ -315,6 +405,44 @@ const syncSecrets = ({
     }
   }
   const desired = new Map([["SelfHostTarget", target]]);
+  const { managed } = config;
+  const managedTarget =
+    managed &&
+    createHash("sha256")
+      .update(JSON.stringify({ ...managed, imapDomain: undefined }))
+      .digest("hex");
+  const previousManaged =
+    hadManaged ||
+    current.has("SelfHostManagedTarget") ||
+    current.has("MailIngestToken");
+  const previousImap =
+    Boolean(hadImap) ||
+    current.has("SelfHostImapDomain") ||
+    current.has("ImapCredentialSecret");
+  if (
+    (previousManaged &&
+      (!managedTarget ||
+        current.get("SelfHostManagedTarget") !== managedTarget)) ||
+    (previousImap &&
+      (!managed?.imapDomain ||
+        current.get("SelfHostImapDomain") !== managed.imapDomain))
+  ) {
+    throw new Error(
+      "Restore the original managed mail targets and IMAP hostname."
+    );
+  }
+  if (managedTarget) {
+    desired.set("SelfHostManagedTarget", managedTarget);
+  }
+  if (
+    managed?.imapDomain &&
+    credentials.SELF_HOST_IMAP_CERT_BASE64 &&
+    credentials.SELF_HOST_IMAP_KEY_BASE64
+  ) {
+    desired.set("SelfHostImapDomain", managed.imapDomain);
+    desired.set("ImapTlsCertificate", credentials.SELF_HOST_IMAP_CERT_BASE64);
+    desired.set("ImapTlsPrivateKey", credentials.SELF_HOST_IMAP_KEY_BASE64);
+  }
   const previousGmail =
     hadGmail ||
     current.has("SelfHostGmail") ||
@@ -337,22 +465,27 @@ const syncSecrets = ({
   if (liveTarget) {
     desired.set("SelfHostLiveTarget", liveTarget);
   }
+  const generated = new Map<keyof typeof selfHostSecretNames, boolean>([
+    ["GMAIL_TOKEN_ENCRYPTION_KEY", previousGmail],
+    ["GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT", previousGmail],
+    [
+      "GMAIL_LIVE_SYNC_TOKEN_SECRET",
+      hadLive || current.has("SelfHostLiveTarget") || previousManaged,
+    ],
+    ["MAIL_INGEST_TOKEN", previousManaged],
+    ["IMAP_CREDENTIAL_SECRET", previousImap],
+    ["IMAP_GATEWAY_TOKEN", previousImap],
+  ]);
+  const supplied: Record<string, string | undefined> = credentials;
   for (const key of config.secretNames) {
     const name = selfHostSecretNames[key];
     const stored = current.get(name);
     if (key === "BETTER_AUTH_SECRET") {
       desired.set(name, stored ?? randomBytes(32).toString("base64url"));
-    } else if (
-      key === "GMAIL_TOKEN_ENCRYPTION_KEY" ||
-      key === "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT" ||
-      key === "GMAIL_LIVE_SYNC_TOKEN_SECRET"
-    ) {
-      const required =
-        key === "GMAIL_LIVE_SYNC_TOKEN_SECRET"
-          ? hadLive || current.has("SelfHostLiveTarget")
-          : previousGmail;
+    } else if (generated.has(key)) {
+      const required = generated.get(key);
       if (
-        (required || stored !== undefined) &&
+        (required === true || stored !== undefined) &&
         !/^[a-f0-9]{64}$/u.test(stored ?? "")
       ) {
         throw new Error(
@@ -361,11 +494,19 @@ const syncSecrets = ({
       }
       desired.set(name, stored ?? randomBytes(32).toString("hex"));
     } else {
-      const value = credentials[key];
+      const value = supplied[key];
       if (!value) {
         throw new Error(`Missing ${name}.`);
       }
       desired.set(name, value);
+    }
+  }
+  if (managed) {
+    const secrets = [...generated.keys()]
+      .map((key) => desired.get(selfHostSecretNames[key]))
+      .filter(Boolean);
+    if (new Set(secrets).size !== secrets.length) {
+      throw new Error("Use independent signing, ingest and IMAP secrets.");
     }
   }
   const changes = [...desired].filter(

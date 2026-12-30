@@ -921,7 +921,7 @@ export const MailboxSwitcherDropdown = ({
               )}
             </div>
           </DropdownMenuViewport>
-          {!embedded && mailFeatures.gmail && (
+          {!embedded && mailFeatures.addMailbox && (
             <div
               className="shrink-0 px-1.5 pb-1.5"
               onKeyDown={handleArrowNavigation}

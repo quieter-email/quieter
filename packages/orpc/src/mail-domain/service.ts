@@ -24,6 +24,10 @@ import { z } from "zod";
 import { assertTeamActive } from "../gmail-live/team";
 import { assertLocalMailDomain } from "../local-managed-mail";
 import type { MailDomainCheck } from "./records";
+import {
+  configureSelfHostReceiptRule,
+  inspectSelfHostReceiptRule,
+} from "./self-host-receipts";
 
 type MxLookupRecord = {
   exchange: string;
@@ -90,6 +94,14 @@ const getSesv2Client = async (): Promise<SESv2Client> => {
 
 const assertProviderMailDomain = (domain: string) => {
   assertLocalMailDomain();
+  if (
+    (serverEnv.QUIETER_SELF_HOSTED === true) !==
+    (serverEnv.QUIETER_SELF_HOST_MANAGED === true)
+  ) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Managed mail is unavailable on this installation.",
+    });
+  }
   if (!isMailDomainAllowed(domain)) {
     throw new ORPCError("FORBIDDEN", {
       message: "Staging can only use staging.quieter.email and its subdomains.",
@@ -98,6 +110,14 @@ const assertProviderMailDomain = (domain: string) => {
 };
 
 const resolveReceiptRuleSetName = (outputs: SstOutputs | null) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    if (!serverEnv.MAIL_RECEIPT_RULE_SET_NAME) {
+      throw new ORPCError("INTERNAL_SERVER_ERROR", {
+        message: "This installation's incoming mail settings are incomplete.",
+      });
+    }
+    return serverEnv.MAIL_RECEIPT_RULE_SET_NAME;
+  }
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
     return STAGING_RECEIPT_RULE_SET_NAME;
   }
@@ -217,16 +237,43 @@ export const assertUserCanManageOrganizationSettings = async (
   }
 };
 
+const installationTag = () => {
+  if (serverEnv.QUIETER_SELF_HOSTED !== true) {
+    return null;
+  }
+  const installation = serverEnv.QUIETER_SELF_HOST_INSTALLATION;
+  if (serverEnv.QUIETER_SELF_HOST_MANAGED !== true || !installation) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "The managed mail installation is not configured.",
+    });
+  }
+  return { Key: "QuieterInstallation", Value: installation };
+};
+
 export const getEmailIdentity = async (domain: string) => {
+  const tag = installationTag();
   const { GetEmailIdentityCommand } = await import("@aws-sdk/client-sesv2");
   const client = await getSesv2Client();
-  return await client.send(
+  const identity = await client.send(
     new GetEmailIdentityCommand({ EmailIdentity: domain })
   );
+  if (
+    tag &&
+    identity.Tags?.some(
+      ({ Key, Value }) => Key === tag.Key && Value === tag.Value
+    ) !== true
+  ) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "This sending identity belongs to another installation. Choose an unused domain or subdomain.",
+    });
+  }
+  return identity;
 };
 
 export const createOrLoadEmailIdentity = async (domain: string) => {
   assertProviderMailDomain(domain);
+  const tag = installationTag();
   try {
     const { CreateEmailIdentityCommand } =
       await import("@aws-sdk/client-sesv2");
@@ -235,6 +282,7 @@ export const createOrLoadEmailIdentity = async (domain: string) => {
       new CreateEmailIdentityCommand({
         DkimSigningAttributes: { NextSigningKeyLength: "RSA_2048_BIT" },
         EmailIdentity: domain,
+        ...(tag && { Tags: [tag] }),
       })
     );
   } catch (error) {
@@ -336,10 +384,11 @@ const loadSstOutputs = async (): Promise<SstOutputs | null> => {
 
 const getReceiptRuleConfig = async (): Promise<ReceiptRuleConfig> => {
   const outputs =
-    serverEnv.MAIL_BUCKET &&
-    serverEnv.MAIL_RECEIPT_TOPIC_ARN &&
-    serverEnv.MAIL_RECEIPT_ROLE_ARN &&
-    serverEnv.MAIL_RECEIPT_RULE_SET_NAME
+    serverEnv.QUIETER_SELF_HOSTED === true ||
+    (serverEnv.MAIL_BUCKET &&
+      serverEnv.MAIL_RECEIPT_TOPIC_ARN &&
+      serverEnv.MAIL_RECEIPT_ROLE_ARN &&
+      serverEnv.MAIL_RECEIPT_RULE_SET_NAME)
       ? null
       : await loadSstOutputs();
   const bucketName = serverEnv.MAIL_BUCKET || outputs?.mailBucket?.trim();
@@ -371,26 +420,45 @@ const createReceiptRuleName = (domain: string) => {
   return `quieter-${slug.slice(0, 40)}-${hash}`;
 };
 
-export const ensureReceiptRule = async (domain: string) => {
+const buildReceiptRule = (
+  domain: string,
+  config: ReceiptRuleConfig
+): ReceiptRule => ({
+  Actions: [
+    {
+      S3Action: {
+        BucketName: config.bucketName,
+        IamRoleArn: config.roleArn,
+        ObjectKeyPrefix: MAIL_OBJECT_KEY_PREFIX,
+        TopicArn: config.topicArn,
+      },
+    },
+  ],
+  Enabled: true,
+  Name: createReceiptRuleName(domain),
+  Recipients: [domain],
+  ScanEnabled: true,
+  TlsPolicy: "Optional",
+});
+
+export const ensureReceiptRule = async (
+  domain: string,
+  configureReceiving = false
+) => {
   assertProviderMailDomain(domain);
   const config = await getReceiptRuleConfig();
-  const rule = {
-    Actions: [
-      {
-        S3Action: {
-          BucketName: config.bucketName,
-          IamRoleArn: config.roleArn,
-          ObjectKeyPrefix: MAIL_OBJECT_KEY_PREFIX,
-          TopicArn: config.topicArn,
-        },
-      },
-    ],
-    Enabled: true,
-    Name: createReceiptRuleName(domain),
-    Recipients: [domain],
-    ScanEnabled: true,
-    TlsPolicy: "Optional",
-  } satisfies ReceiptRule;
+  const rule = buildReceiptRule(domain, config);
+  const client = await getSesClient();
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    await configureSelfHostReceiptRule(
+      client,
+      config.ruleSetName,
+      rule,
+      domain,
+      configureReceiving
+    );
+    return;
+  }
 
   const {
     CreateReceiptRuleSetCommand,
@@ -399,8 +467,6 @@ export const ensureReceiptRule = async (domain: string) => {
     CreateReceiptRuleCommand,
     UpdateReceiptRuleCommand,
   } = await import("@aws-sdk/client-ses");
-  const client = await getSesClient();
-
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
     const active = await client.send(
       new DescribeActiveReceiptRuleSetCommand({})
@@ -450,13 +516,27 @@ export const ensureReceiptRule = async (domain: string) => {
 export const deleteMailDomainReceiptRule = async (domain: string) => {
   assertProviderMailDomain(domain);
   try {
-    const outputs =
-      serverEnv.MAIL_RECEIPT_RULE_SET_NAME === undefined
-        ? await loadSstOutputs()
-        : null;
-    const ruleSetName = resolveReceiptRuleSetName(outputs);
-    const { DeleteReceiptRuleCommand } = await import("@aws-sdk/client-ses");
     const client = await getSesClient();
+    let ruleSetName: string;
+    if (serverEnv.QUIETER_SELF_HOSTED === true) {
+      const config = await getReceiptRuleConfig();
+      ({ ruleSetName } = config);
+      const { existing } = await inspectSelfHostReceiptRule(
+        client,
+        ruleSetName,
+        buildReceiptRule(domain, config)
+      );
+      if (!existing) {
+        return true;
+      }
+    } else {
+      const outputs =
+        serverEnv.MAIL_RECEIPT_RULE_SET_NAME === undefined
+          ? await loadSstOutputs()
+          : null;
+      ruleSetName = resolveReceiptRuleSetName(outputs);
+    }
+    const { DeleteReceiptRuleCommand } = await import("@aws-sdk/client-ses");
     await client.send(
       new DeleteReceiptRuleCommand({
         RuleName: createReceiptRuleName(domain),
@@ -476,6 +556,9 @@ export const deleteMailDomainAwsResources = async (domain: string) => {
   }
 
   try {
+    if (serverEnv.QUIETER_SELF_HOSTED === true) {
+      await getEmailIdentity(domain);
+    }
     const { DeleteEmailIdentityCommand } =
       await import("@aws-sdk/client-sesv2");
     const client = await getSesv2Client();
@@ -655,7 +738,10 @@ export const checkMailDomainDnsRecords = async (
 export const createSesIdentityCheck = (
   identity: GetEmailIdentityCommandOutput
 ): MailDomainCheck => {
-  const verified = isSesIdentityVerified(identity);
+  const verified =
+    isSesIdentityVerified(identity) &&
+    (serverEnv.QUIETER_SELF_HOST_MANAGED !== true ||
+      identity.DkimAttributes?.SigningEnabled === true);
   const status = identity.DkimAttributes?.Status ?? "UNKNOWN";
 
   return {
@@ -676,10 +762,14 @@ export const createSesIdentityCheck = (
 };
 
 export const createSesMailFromCheck = (
-  identity: GetEmailIdentityCommandOutput
+  identity: GetEmailIdentityCommandOutput,
+  domain: string
 ): MailDomainCheck => {
   const status = identity.MailFromAttributes?.MailFromDomainStatus ?? "UNKNOWN";
-  const ok = status === "SUCCESS";
+  const ok =
+    status === "SUCCESS" &&
+    (serverEnv.QUIETER_SELF_HOST_MANAGED !== true ||
+      identity.MailFromAttributes?.MailFromDomain === `bounce.${domain}`);
 
   return {
     expected: ["MailFromDomainStatus=SUCCESS"],

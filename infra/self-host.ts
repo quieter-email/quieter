@@ -4,7 +4,7 @@ import type { SelfHostDeployment } from "@quieter/env/self-host";
 import { selfHostSecretNames } from "@quieter/env/sst-secrets";
 
 import { createSelfHostGmail } from "./self-host-gmail";
-import type { SstLinkable } from "./types";
+import type { SecretResources, SstLinkable } from "./types";
 import { webSitePath, WebTanStackStart } from "./web-tanstack";
 
 const workerBuild = {
@@ -13,8 +13,10 @@ const workerBuild = {
   },
 };
 
-const createSelfHostDatabase = (config: SelfHostDeployment) => {
-  const database = new sst.Secret(selfHostSecretNames.DATABASE_URL);
+const createSelfHostDatabase = (
+  config: SelfHostDeployment,
+  database: sst.Secret
+) => {
   const password = database.value.apply((value) =>
     decodeURIComponent(
       parseSelfHostDatabaseUrl(value, config, "runtime").password
@@ -44,8 +46,13 @@ const createSelfHostDatabase = (config: SelfHostDeployment) => {
   );
 };
 
-export const createSelfHostInfrastructure = (config: SelfHostDeployment) => {
-  const appDatabase = createSelfHostDatabase(config);
+export const createSelfHostInfrastructure = async (
+  config: SelfHostDeployment
+) => {
+  const database = new sst.Secret(selfHostSecretNames.DATABASE_URL);
+  const appDatabase = createSelfHostDatabase(config, database);
+  const secretResources: SecretResources = { DATABASE_URL: database };
+  const { managed } = config;
   const bindings: Partial<
     Record<keyof typeof selfHostSecretNames, SstLinkable>
   > = {};
@@ -55,6 +62,15 @@ export const createSelfHostInfrastructure = (config: SelfHostDeployment) => {
       continue;
     }
     const secret = new sst.Secret(selfHostSecretNames[name]);
+    if (
+      name !== "QUIETER_SELF_HOST_OWNER_EMAIL" &&
+      name !== "QUIETER_SELF_HOST_ALLOWED_EMAILS"
+    ) {
+      secretResources[name] = secret;
+    }
+    if (name === "MAIL_INGEST_TOKEN") {
+      continue;
+    }
     if (name === "GMAIL_LIVE_SYNC_TOKEN_SECRET") {
       liveSecret = secret;
     }
@@ -77,7 +93,8 @@ export const createSelfHostInfrastructure = (config: SelfHostDeployment) => {
     BETTER_AUTH_TRUSTED_ORIGINS: config.origin,
     BETTER_AUTH_URL: config.origin,
     GMAIL_BODY_STORAGE_ENABLED: "false",
-    IMAP_ACCESS_PAUSED: "true",
+    IMAP_ACCESS_PAUSED: String(!managed?.imapDomain),
+    ...(managed?.imapDomain && { IMAP_HOST: managed.imapDomain }),
     NODE_ENV: "production",
     POLAR_AUTO_TOP_UP_ENABLED: "false",
     QUIETER_AGENT_INBOXES_ENABLED: "false",
@@ -91,10 +108,15 @@ export const createSelfHostInfrastructure = (config: SelfHostDeployment) => {
     QUIETER_GMAIL_AI_AUTOMATION_ENABLED: "false",
     QUIETER_GMAIL_EVENTS_ENABLED: "false",
     QUIETER_GMAIL_MAILBOX_LANES: "false",
-    QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: "false",
+    QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: String(Boolean(managed)),
     QUIETER_PREVIEW_PERSONAS_ENABLED: "false",
     QUIETER_SEARCH_ENGINE: config.searchEngine,
     QUIETER_SELF_HOSTED: "true",
+    QUIETER_SELF_HOST_MANAGED: String(Boolean(managed)),
+    VITE_QUIETER_SELF_HOST_MANAGED: String(Boolean(managed)),
+    ...(managed && {
+      QUIETER_SELF_HOST_MAIL_API_ORIGIN: `https://${managed.apiDomain}`,
+    }),
     QUIETER_SELF_HOST_DATABASE_NAME: config.databaseName,
     QUIETER_SELF_HOST_INSTALLATION: config.prefix,
     QUIETER_SELF_HOST_RUNTIME_ROLE: config.runtimeRole,
@@ -106,10 +128,23 @@ export const createSelfHostInfrastructure = (config: SelfHostDeployment) => {
     VITE_QUIETER_SELF_HOSTED: "true",
     VITE_QUIETER_SELF_HOST_AUTH_MAIL: String(Boolean(config.authMailDomain)),
     VITE_QUIETER_SELF_HOST_GMAIL: String(config.gmail),
-    VITE_QUIETER_SELF_HOST_LIVE: String(Boolean(live)),
+    VITE_QUIETER_SELF_HOST_LIVE: String(Boolean(live ?? managed)),
     ...live,
     VITE_SENTRY_DSN: "",
   } as const;
+
+  const mailModule = managed ? await import("./self-host-managed") : undefined;
+  const mail =
+    mailModule && liveSecret
+      ? await mailModule.createSelfHostManaged({
+          appDatabase,
+          bindings,
+          config,
+          environment,
+          liveSecret,
+          secretResources,
+        })
+      : undefined;
 
   $util.runtime.registerStackTransformation(({ name, opts, props, type }) =>
     type === "command:local:Command" && name === "WebBuilder"
@@ -148,7 +183,16 @@ export const createSelfHostInfrastructure = (config: SelfHostDeployment) => {
     transform: {
       server(args) {
         // Site links are serialized into Wrangler config. Only the deployed Worker gets secrets.
-        args.link = [appDatabase, ...Object.values(bindings)];
+        args.link = [
+          appDatabase,
+          ...Object.values(bindings),
+          ...(mail ? [mail.webAwsPermissions] : []),
+        ];
+        if (mail) {
+          args.environment = $util
+            .output(args.environment ?? {})
+            .apply((values) => ({ ...values, ...mail.webEnvironment }));
+        }
         args.build = workerBuild;
         args.compatibility = {
           date: COMPATIBILITY_DATE,
@@ -159,6 +203,18 @@ export const createSelfHostInfrastructure = (config: SelfHostDeployment) => {
           worker(workerArgs) {
             workerArgs.observability = { enabled: false };
             workerArgs.scriptName = scriptName;
+            if (mail) {
+              workerArgs.bindings = $util
+                .output(workerArgs.bindings ?? [])
+                .apply((values) => [
+                  ...values,
+                  {
+                    name: "MailApi",
+                    service: mail.outputs.mailApi,
+                    type: "service" as const,
+                  },
+                ]);
+            }
           },
         };
       },
@@ -178,6 +234,7 @@ export const createSelfHostInfrastructure = (config: SelfHostDeployment) => {
   });
 
   return {
+    ...mail?.outputs,
     buildId: config.buildId,
     domain: customDomain.hostname,
     hyperdriveId: appDatabase.id,

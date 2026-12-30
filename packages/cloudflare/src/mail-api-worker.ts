@@ -1,4 +1,5 @@
 import { withDocumentSecurityHeaders } from "@quieter/env/http";
+import { serverEnv } from "@quieter/env/server";
 import {
   getMailApiRoute,
   stampApiCompatibility,
@@ -7,7 +8,7 @@ import type { MailApiRoute } from "@quieter/mail/public-api";
 
 import { handleDeliveryRequest } from "./mail-api/delivery";
 import { handleMailOpenMarker } from "./mail-api/open-marker";
-import { openApiDocument } from "./mail-api/openapi";
+import { openApiDocument, transactionalApiDocument } from "./mail-api/openapi";
 import { handleSendRequest } from "./mail-api/send";
 import {
   withPublicWorkerReporting,
@@ -42,15 +43,20 @@ const handleMailApiRequest = async (
       return await handleMailOpenMarker(route.token, request.method === "HEAD");
     }
     case "openapi": {
-      return Response.json(openApiDocument, {
-        headers:
-          route.cache === "public"
-            ? {
-                "cache-control": "public, max-age=3600",
-                vary: "Accept-Encoding",
-              }
-            : { "cache-control": "no-store" },
-      });
+      return Response.json(
+        serverEnv.QUIETER_SELF_HOSTED === true
+          ? transactionalApiDocument
+          : openApiDocument,
+        {
+          headers:
+            route.cache === "public"
+              ? {
+                  "cache-control": "public, max-age=3600",
+                  vary: "Accept-Encoding",
+                }
+              : { "cache-control": "no-store" },
+        }
+      );
     }
     default: {
       const exhaustive: never = route;

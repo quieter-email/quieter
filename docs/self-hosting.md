@@ -62,6 +62,6 @@ vp run self-host:plan --profile managed --domain mail.example.org
 vp run self-host:plan --profile business --domain mail.example.org
 ```
 
-Use the checklist to review accounts, callback URLs and secret names. Gmail adds push notifications with `--live`. Managed mail omits Gmail. Business includes both mail providers and paid subscriptions. Never put credentials in the command arguments.
+Use the checklist to review accounts, callback URLs and secret names. Gmail adds push notifications with `--live`. [Managed mail](self-hosting-managed.md) omits Gmail. The business profile is a planning checklist for both providers and paid subscriptions. Never put credentials in the command arguments.
 
 The planner defaults to PlanetScale. Add `--database postgres` for the [PostgreSQL option](self-hosting-postgres.md). The planner does not validate provider accounts, set secrets, change infrastructure or deploy the app. The [experimental private web release](self-hosting-deployment.md) supports private sign-in with [optional Gmail and live updates](self-hosting-gmail.md). See the [implementation plan](self-hosting-plan.md) for milestones and acceptance criteria.

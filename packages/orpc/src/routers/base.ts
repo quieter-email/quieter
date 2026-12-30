@@ -26,24 +26,13 @@ const unavailableOnPrivateWeb = new Set([
   "billing.syncCheckout",
   "billing.takeOverBilling",
   "billing.updateAutoTopUp",
+  "billing.updateIncomingMailLimit",
   "mail.setMailWebhook",
   "mail.testMailWebhook",
-  "mail.changeManagedMailboxAccess",
-  "mail.createManagedMailbox",
-  "mail.createManagedMailboxForApiMessage",
-  "mail.createManagedImapCredential",
-  "mail.deleteManagedMailbox",
   "mail.moveTeamEnvironment",
-  "mail.revokeManagedImapCredential",
-  "mail.rotateManagedImapCredential",
-  "mail.setManagedImapEnabled",
-  "mail.setManagedMailboxPreference",
-  "mail.updateManagedMailbox",
   "mail.setGmailAutoLabeling",
   "mail.setGmailUsefulDetails",
   "mail.setGmailUsefulDetailFeedback",
-  "organization.sendTestEmail",
-  "organization.setMailTrackingSettings",
   "profilePictures.set",
   "reminders.create",
   "reminders.change",
@@ -56,7 +45,20 @@ const unavailableServices = new Set([
   "chat",
   "connectors",
   "mailAgent",
-  "mailDomains",
+]);
+const requiresManagedMail = new Set([
+  "mail.changeManagedMailboxAccess",
+  "mail.createManagedMailbox",
+  "mail.createManagedMailboxForApiMessage",
+  "mail.createManagedImapCredential",
+  "mail.deleteManagedMailbox",
+  "mail.revokeManagedImapCredential",
+  "mail.rotateManagedImapCredential",
+  "mail.setManagedImapEnabled",
+  "mail.setManagedMailboxPreference",
+  "mail.updateManagedMailbox",
+  "organization.sendTestEmail",
+  "organization.setMailTrackingSettings",
 ]);
 
 export const setupProcedure = base.use(
@@ -64,7 +66,10 @@ export const setupProcedure = base.use(
     if (
       serverEnv.QUIETER_SELF_HOSTED === true &&
       (unavailableServices.has(path[0] ?? "") ||
-        unavailableOnPrivateWeb.has(path.join(".")))
+        unavailableOnPrivateWeb.has(path.join(".")) ||
+        (serverEnv.QUIETER_SELF_HOST_MANAGED !== true &&
+          (path[0] === "mailDomains" ||
+            requiresManagedMail.has(path.join(".")))))
     ) {
       throw errors.FORBIDDEN({
         message: "This feature is unavailable on this installation.",

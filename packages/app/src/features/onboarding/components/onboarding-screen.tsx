@@ -174,7 +174,9 @@ export const OnboardingScreen = () => {
   const isGmailConnected = gmailMailboxes.length > 0;
   const selectedIntents = useMemo<OnboardingIntentId[]>(() => {
     if (!mailFeatures.gmail) {
-      return [];
+      return mailFeatures.managed
+        ? (draft.intents ?? []).filter((intent) => intent !== "gmail")
+        : [];
     }
     if (!mailFeatures.managed) {
       return ["gmail"];
@@ -369,6 +371,9 @@ export const OnboardingScreen = () => {
   const getBillingState = (): OnboardingBillingState => {
     if (teamBilling?.hasAccess === true) {
       return "active";
+    }
+    if (!mailFeatures.billing) {
+      return billingQuery.isFetching ? "checking" : "unavailable";
     }
     if (billing === "success") {
       // Checkout is not offered again until this return is resolved.

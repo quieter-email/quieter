@@ -15,9 +15,11 @@ const DEFERRED_FEATURE_MESSAGES: Record<DeferredMailFeature, string> = {
 };
 
 export const isSelfHostedGmailOnly = () =>
-  serverEnv.QUIETER_SELF_HOSTED === true;
+  serverEnv.QUIETER_SELF_HOSTED === true &&
+  serverEnv.QUIETER_SELF_HOST_MANAGED !== true;
 
-export const isDeferredMailDeliveryEnabled = () => !isSelfHostedGmailOnly();
+export const isDeferredMailDeliveryEnabled = () =>
+  serverEnv.QUIETER_SELF_HOSTED !== true;
 
 export const assertDeferredMailDeliveryEnabled = (
   feature: DeferredMailFeature,
@@ -40,15 +42,22 @@ export const assertSupportedComposeProvider = (
   provider: "gmail" | "managed",
   options?: { sendNotStarted?: boolean }
 ) => {
-  if (!isSelfHostedGmailOnly() || provider === "gmail") {
+  if (
+    serverEnv.QUIETER_SELF_HOSTED !== true ||
+    provider ===
+      (serverEnv.QUIETER_SELF_HOST_MANAGED === true ? "managed" : "gmail")
+  ) {
     return;
   }
   throw new ORPCError("FORBIDDEN", {
     data: {
-      feature: "managed-mail",
+      feature: provider === "gmail" ? "gmail" : "managed-mail",
       featureDisabled: true,
       ...(options?.sendNotStarted === true ? { sendNotStarted: true } : {}),
     },
-    message: "Only Gmail mailboxes are available on this deployment.",
+    message:
+      provider === "gmail"
+        ? "Gmail is unavailable on this installation."
+        : "Only Gmail mailboxes are available on this deployment.",
   });
 };

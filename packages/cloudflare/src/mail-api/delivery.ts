@@ -1,5 +1,4 @@
 import { ORPCError } from "@orpc/server";
-import { serverEnv } from "@quieter/env/server";
 import {
   messageDeliverySchema,
   recipientSuppressionListSchema,
@@ -127,18 +126,6 @@ export const handleDeliveryRequest = async (
   if (rejected !== null) {
     return rejected;
   }
-  if (serverEnv.QUIETER_SELF_HOSTED === true) {
-    return stampApiCompatibility(
-      Response.json(
-        {
-          code: "api_access_inactive",
-          error: "Transactional mail API is not enabled on this deployment.",
-        },
-        { status: 403 }
-      )
-    );
-  }
-
   const access = await authorizeOrganizationApiKey(request);
   if (access instanceof Response) {
     return stampApiCompatibility(access);

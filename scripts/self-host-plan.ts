@@ -12,7 +12,7 @@ import { ZodError } from "zod";
 const usage = `Preview a self-hosted installation offline
 
   vp run self-host:plan --profile <${SELF_HOST_PROFILES.join("|")}> --domain mail.example.org
-      [--database <${SELF_HOST_DATABASES.join("|")}>] [--live --live-domain live.example.org]
+      [--database <${SELF_HOST_DATABASES.join("|")}>] [--live] [--live-domain live.example.org] [--imap-domain imap.example.org]
 
 PlanetScale is the default. Use --live to add push updates to Gmail.
 Business includes live Gmail. Managed uses custom domains without Gmail.
@@ -20,7 +20,7 @@ This command reads no credentials and provisions no resources.
 `;
 
 const formatSelfHostPlan = (plan: SelfHostPlan) => {
-  const { billing, gmailInteractive, gmailLive, managedMail } =
+  const { billing, gmailInteractive, gmailLive, imap, managedMail } =
     plan.capabilities;
   const steps = [
     "Configure Cloudflare DNS, Workers, Hyperdrive and separate R2 storage for SST state.",
@@ -30,7 +30,10 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
     "Use verified TLS and separate runtime and migration roles. Keep DATABASE_MIGRATION_URL in the release job.",
     "Create a Google sign-in client. Restrict initial access and assign an administrator by verified account.",
   ];
-  const omitted = ["AI", "connectors", "telemetry", "IMAP"];
+  const omitted = ["AI", "connectors", "telemetry"];
+  if (!imap) {
+    omitted.push("IMAP");
+  }
   if (gmailInteractive) {
     steps.push(
       "Create a separate Gmail OAuth client and enable the Gmail API. Check Google verification requirements before public signup."
@@ -49,8 +52,15 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
     steps.push(
       "Check AWS SES regional access, sending approval and active receipt rules before changing mail routing.",
       "Verify domain ownership, MX, DKIM, SPF and DMARC. Plan S3, SNS, SQS, Lambda and a separate R2 bucket for raw mail.",
-      "Enable delivery workers, Undo Send, scheduled sends and the mail API after verifying the sender."
+      "Use separate web, API, updates and dispatch hostnames. Run prepare-storage before preview.",
+      "Verify the sender and test the transactional API. Review the dedicated receipt rules before activating them and moving MX.",
+      imap
+        ? "Set SELF_HOST_IMAP_DOMAIN and supply SELF_HOST_IMAP_CERT_BASE64 and SELF_HOST_IMAP_KEY_BASE64. Plan for two always-on tasks and a load balancer."
+        : "Add --imap-domain to plan optional IMAP."
     );
+    if (!billing) {
+      omitted.push("Undo Send", "scheduled sends");
+    }
   } else {
     steps.push(
       "Use direct Gmail sending. Optionally provide independent auth email for invitations and recovery."
@@ -72,12 +82,17 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
 
   return [
     `Quieter / ${plan.profile} / ${plan.origin}`,
-    "Planning only. See docs/self-hosting-deployment.md and docs/self-hosting-gmail.md.",
+    ...(billing
+      ? ["The combined business profile is not deployable yet."]
+      : []),
+    managedMail
+      ? "Planning only. See docs/self-hosting-managed.md."
+      : "Planning only. See docs/self-hosting-deployment.md and docs/self-hosting-gmail.md.",
     "",
     "Operator checklist",
     ...steps.map((step) => `- ${step}`),
     "",
-    "Callback URLs and audiences",
+    "Service endpoints and callbacks",
     ...Object.entries(plan.callbacks).map(
       ([label, url]) => `- ${label}  ${url}`
     ),
@@ -98,6 +113,7 @@ try {
       database: { type: "string" },
       domain: { type: "string" },
       help: { short: "h", type: "boolean" },
+      "imap-domain": { type: "string" },
       live: { type: "boolean" },
       "live-domain": { type: "string" },
       profile: { type: "string" },
@@ -107,7 +123,11 @@ try {
     values.help === true || process.argv.length === 2
       ? usage
       : formatSelfHostPlan(
-          createSelfHostPlan({ ...values, liveDomain: values["live-domain"] })
+          createSelfHostPlan({
+            ...values,
+            imapDomain: values["imap-domain"],
+            liveDomain: values["live-domain"],
+          })
         )
   );
 } catch (error) {

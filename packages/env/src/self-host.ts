@@ -36,20 +36,31 @@ const selfHostPlanInputSchema = z
   .object({
     database: z.enum(SELF_HOST_DATABASES).default("planetscale"),
     domain: operatorDomain,
+    imapDomain: operatorDomain.optional(),
     live: z.boolean().default(false),
     liveDomain: operatorDomain.optional(),
     profile: z.enum(SELF_HOST_PROFILES),
   })
   .superRefine((value, ctx) => {
     if (
-      value.liveDomain &&
-      (value.liveDomain === value.domain ||
-        (!value.live && value.profile !== "business"))
+      value.imapDomain &&
+      (value.profile === "gmail" ||
+        [value.domain, value.liveDomain].includes(value.imapDomain))
     ) {
       ctx.addIssue({
         code: "custom",
-        message:
-          "Use a separate live hostname with --live or the business profile.",
+        message: "Use a separate IMAP hostname with managed mail.",
+        path: ["imapDomain"],
+      });
+    }
+    if (
+      value.liveDomain &&
+      (value.liveDomain === value.domain ||
+        (!value.live && value.profile === "gmail"))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Use a separate live hostname. For Gmail, include --live.",
         path: ["liveDomain"],
       });
     }
@@ -57,7 +68,7 @@ const selfHostPlanInputSchema = z
       ctx.addIssue({
         code: "custom",
         message:
-          "The managed profile omits Gmail. Choose gmail or business for live updates.",
+          "Managed mail includes live updates. Use --live only to add Gmail push.",
         path: ["live"],
       });
     }
@@ -70,11 +81,12 @@ const profileDefinitions = {
 } as const;
 
 export const createSelfHostPlan = (input: unknown) => {
-  const { database, domain, live, liveDomain, profile } =
+  const { database, domain, imapDomain, live, liveDomain, profile } =
     selfHostPlanInputSchema.parse(input);
   const capabilities = {
     ...profileDefinitions[profile],
     gmailLive: live || profile === "business",
+    imap: Boolean(imapDomain),
   };
   const origin = `https://${domain}`;
   const callbacks = {
@@ -85,6 +97,10 @@ export const createSelfHostPlan = (input: unknown) => {
     ...(capabilities.gmailLive && {
       "Pub/Sub OIDC audience": `https://${liveDomain ?? "<live-host>"}/gmail/pubsub`,
     }),
+    ...(profile === "managed" && {
+      "Mail updates": `wss://${liveDomain ?? "<updates-host>"}/mail/live`,
+    }),
+    ...(imapDomain && { "IMAP over TLS": `${imapDomain}:993` }),
     ...(capabilities.billing && {
       "Polar webhook": `${origin}/api/auth/polar/webhooks`,
     }),
@@ -115,6 +131,9 @@ export const createSelfHostPlan = (input: unknown) => {
       "MAIL_INGEST_TOKEN"
     );
   }
+  if (imapDomain) {
+    secretNames.push("IMAP_CREDENTIAL_SECRET", "IMAP_GATEWAY_TOKEN");
+  }
   if (capabilities.billing) {
     secretNames.push("POLAR_ACCESS_TOKEN", "POLAR_WEBHOOK_SECRET");
   }
@@ -139,7 +158,7 @@ const releaseEnvironment = z.object({
   GITHUB_REPOSITORY_ID: z.string().regex(/^[1-9]\d{0,17}$/u),
   GITHUB_SHA: z.string().regex(/^[0-9a-f]{40}$/u),
   GITHUB_WORKFLOW_REF: z.string(),
-  SELF_HOST_ACTION: z.enum(["preview", "deploy"]),
+  SELF_HOST_ACTION: z.enum(["preview", "deploy", "prepare-storage"]),
   SELF_HOST_AUTH_MAIL_DOMAIN: z
     .union([z.literal(""), operatorDomain])
     .optional(),
@@ -150,11 +169,80 @@ const releaseEnvironment = z.object({
   SELF_HOST_DATABASE_NAME: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/u),
   SELF_HOST_DOMAIN: operatorDomain,
   SELF_HOST_MIGRATION_ROLE: roleName,
-  SELF_HOST_PROFILE: z.enum(["web", "gmail", "gmail-live"]).default("web"),
+  SELF_HOST_PROFILE: z
+    .enum(["web", "gmail", "gmail-live", "managed"])
+    .default("web"),
   SELF_HOST_REPOSITORY: z.string(),
   SELF_HOST_RUNTIME_ROLE: roleName,
   SELF_HOST_ZONE_ID: cloudflareId,
 });
+
+const managedSettings = z.object({
+  SELF_HOST_API_DOMAIN: operatorDomain,
+  SELF_HOST_AWS_ACCOUNT_ID: z.string().regex(/^[0-9]{12}$/u),
+  SELF_HOST_AWS_REGION: z.enum([
+    "us-east-1",
+    "us-east-2",
+    "us-west-1",
+    "us-west-2",
+    "af-south-1",
+    "ap-southeast-3",
+    "ap-south-1",
+    "ap-northeast-3",
+    "ap-northeast-2",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ap-northeast-1",
+    "ca-central-1",
+    "eu-central-1",
+    "eu-west-1",
+    "eu-west-2",
+    "eu-south-1",
+    "eu-west-3",
+    "eu-north-1",
+    "il-central-1",
+    "me-south-1",
+    "sa-east-1",
+  ]),
+  SELF_HOST_DISPATCH_DOMAIN: operatorDomain,
+  SELF_HOST_IMAP_DOMAIN: z.union([z.literal(""), operatorDomain]).optional(),
+  SELF_HOST_LIVE_DOMAIN: operatorDomain,
+});
+
+const getManagedSettings = (
+  environment: Record<string, string | undefined>,
+  prefix: string,
+  domain: string
+) => {
+  const result = managedSettings.safeParse(environment);
+  if (!result.success) {
+    throw new Error(
+      `Invalid managed mail settings: ${result.error.issues.map((issue) => issue.path.join(".")).join(", ")}`
+    );
+  }
+  const settings = result.data;
+  const hosts = [
+    domain,
+    settings.SELF_HOST_API_DOMAIN,
+    settings.SELF_HOST_DISPATCH_DOMAIN,
+    settings.SELF_HOST_LIVE_DOMAIN,
+    settings.SELF_HOST_IMAP_DOMAIN,
+  ].filter(Boolean);
+  if (new Set(hosts).size !== hosts.length) {
+    throw new Error(
+      "Use different web, API, updates, dispatch and IMAP hostnames."
+    );
+  }
+  return {
+    accountId: settings.SELF_HOST_AWS_ACCOUNT_ID,
+    apiDomain: settings.SELF_HOST_API_DOMAIN,
+    bucket: `${prefix}-raw-mail`,
+    dispatchDomain: settings.SELF_HOST_DISPATCH_DOMAIN,
+    imapDomain: settings.SELF_HOST_IMAP_DOMAIN || undefined,
+    liveDomain: settings.SELF_HOST_LIVE_DOMAIN,
+    region: settings.SELF_HOST_AWS_REGION,
+  };
+};
 
 const getLiveSettings = (
   env: Record<string, string | undefined>,
@@ -257,7 +345,12 @@ export const createSelfHostDeployment = (
     throw new Error("Use a dedicated database and two distinct roles.");
   }
   const prefix = `operator-${env.GITHUB_REPOSITORY_ID}`;
-  const gmail = env.SELF_HOST_PROFILE !== "web";
+  const gmail =
+    env.SELF_HOST_PROFILE === "gmail" || env.SELF_HOST_PROFILE === "gmail-live";
+  const managed =
+    env.SELF_HOST_PROFILE === "managed"
+      ? getManagedSettings(environment, prefix, env.SELF_HOST_DOMAIN)
+      : undefined;
   const gmailLive =
     env.SELF_HOST_PROFILE === "gmail-live"
       ? getLiveSettings(environment, prefix, env.SELF_HOST_DOMAIN)
@@ -265,7 +358,14 @@ export const createSelfHostDeployment = (
   const authMailDomain = env.SELF_HOST_AUTH_MAIL_DOMAIN || undefined;
   if (
     authMailDomain === env.SELF_HOST_DOMAIN ||
-    (authMailDomain && authMailDomain === gmailLive?.domain)
+    (authMailDomain &&
+      [
+        gmailLive?.domain,
+        managed?.liveDomain,
+        managed?.dispatchDomain,
+        managed?.imapDomain,
+        managed?.apiDomain,
+      ].includes(authMailDomain))
   ) {
     throw new Error("Use a separate hostname for your transactional mail API.");
   }
@@ -284,7 +384,19 @@ export const createSelfHostDeployment = (
           "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
         ] as const)
       : []),
-    ...(gmailLive ? (["GMAIL_LIVE_SYNC_TOKEN_SECRET"] as const) : []),
+    ...(gmailLive || managed
+      ? (["GMAIL_LIVE_SYNC_TOKEN_SECRET"] as const)
+      : []),
+    ...(managed
+      ? ([
+          "R2_ACCESS_KEY_ID",
+          "R2_SECRET_ACCESS_KEY",
+          "MAIL_INGEST_TOKEN",
+        ] as const)
+      : []),
+    ...(managed?.imapDomain
+      ? (["IMAP_GATEWAY_TOKEN", "IMAP_CREDENTIAL_SECRET"] as const)
+      : []),
     ...(authMailDomain ? (["QUIETER_MAIL_API_KEY"] as const) : []),
   ] as const;
   return {
@@ -299,6 +411,7 @@ export const createSelfHostDeployment = (
     domain: env.SELF_HOST_DOMAIN,
     gmail,
     gmailLive,
+    managed,
     migrationRole,
     migrationUsername: env.SELF_HOST_MIGRATION_ROLE,
     origin: `https://${env.SELF_HOST_DOMAIN}`,
@@ -368,6 +481,14 @@ export const selfHostCredentials = (
         : z.string().optional(),
       QUIETER_SELF_HOST_ALLOWED_EMAILS: selfHostAllowedEmails.default([]),
       QUIETER_SELF_HOST_OWNER_EMAIL: z.email().toLowerCase(),
+      R2_ACCESS_KEY_ID: config.managed ? credential : z.string().optional(),
+      R2_SECRET_ACCESS_KEY: config.managed ? credential : z.string().optional(),
+      SELF_HOST_IMAP_CERT_BASE64: config.managed?.imapDomain
+        ? z.base64().min(1)
+        : z.string().optional(),
+      SELF_HOST_IMAP_KEY_BASE64: config.managed?.imapDomain
+        ? z.base64().min(1)
+        : z.string().optional(),
     })
     .safeParse(environment);
   if (!credentials.success) {

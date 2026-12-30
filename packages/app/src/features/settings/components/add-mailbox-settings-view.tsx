@@ -34,7 +34,7 @@ import { useSettingsTeam } from "@quieter/app/features/settings/components/use-s
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import {
-  gmailSetupHint,
+  mailboxSetupHint,
   openGoogleAccountLink,
 } from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
@@ -81,7 +81,8 @@ const AddMailboxTeamForm = ({
   const queryClient = useQueryClient();
   const session = authClient.useSession().data;
   const navigate = useNavigate();
-  const { gmailReturnTo, inConsole, mailboxLink } = useMailboxRoute();
+  const { backToMailboxes, gmailReturnTo, inConsole, mailboxLink } =
+    useMailboxRoute();
   const [managedDomain, setManagedDomain] = useState<string | null>(null);
   const workflowStore = useAddMailboxSettingsStore();
   const {
@@ -253,7 +254,11 @@ const AddMailboxTeamForm = ({
 
   const goBack = () => {
     createManagedMailboxMutation.reset();
-    setIsManagedFormVisible(false);
+    if (mailFeatures.gmail) {
+      setIsManagedFormVisible(false);
+    } else {
+      runDetached(backToMailboxes);
+    }
   };
 
   return (
@@ -293,9 +298,9 @@ const AddMailboxTeamForm = ({
         }
         title="Add a mailbox"
       >
-        {mailFeatures.managed
+        {mailFeatures.gmail && mailFeatures.managed
           ? "Connect Gmail and its calendars, or create a mailbox with your own domain."
-          : gmailSetupHint}
+          : mailboxSetupHint}
       </SettingsPageHeader>
 
       <div
@@ -656,7 +661,9 @@ export const AddMailboxSettingsView = ({
   onNavigateToMailbox: (mailboxId: string) => Promise<void>;
 }) => {
   const { organizations, team, teamId } = useSettingsTeam();
-  const [isManagedFormVisible, setIsManagedFormVisible] = useState(false);
+  const [isManagedFormVisible, setIsManagedFormVisible] = useState(
+    mailFeatures.managed && !mailFeatures.gmail
+  );
   return (
     <AddMailboxTeamForm
       isManagedFormVisible={isManagedFormVisible}

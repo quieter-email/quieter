@@ -6,11 +6,22 @@ export default $config({
     if (!/^operator-[1-9]\d{0,17}$/u.test(input.stage)) {
       throw new Error("Self-hosting requires a dedicated operator stage.");
     }
+    const managed = process.env.SELF_HOST_PROFILE === "managed";
+    const accountId = process.env.SELF_HOST_AWS_ACCOUNT_ID ?? "";
+    const region = process.env.SELF_HOST_AWS_REGION;
+    if (managed && (!/^\d{12}$/u.test(accountId) || !region)) {
+      throw new Error(
+        "Managed mail requires the operator AWS account and region."
+      );
+    }
     return {
       home: "cloudflare",
       name: "quieter-self-host",
       protect: true,
-      providers: { cloudflare: "6.15.0" },
+      providers: {
+        cloudflare: "6.15.0",
+        ...(managed && { aws: { allowedAccountIds: [accountId], region } }),
+      },
       removal: "retain",
       state: { compress: true, retention: 30 },
     };
@@ -21,7 +32,14 @@ export default $config({
     if ($dev || $app.stage !== config.prefix || config.action !== "deploy") {
       throw new Error("Use the protected self-host release workflow.");
     }
+    if (config.managed) {
+      $transform(sst.aws.Function, (args) => {
+        args.nodejs = {
+          esbuild: { external: ["@tanstack/react-start/server"] },
+        };
+      });
+    }
     const { createSelfHostInfrastructure } = await import("./infra/self-host");
-    return createSelfHostInfrastructure(config);
+    return await createSelfHostInfrastructure(config);
   },
 });

@@ -2,11 +2,11 @@
 
 This experimental release runs the web app on your Cloudflare account with your own database and Google sign-in client. PlanetScale with TIN is the default. New installations can also choose [PostgreSQL without TIN](self-hosting-postgres.md). One verified account can sign in and administer the installation. The sign-in page and health endpoint are public. Keep the installation free of real mail until you have tested your deployment and recovery process.
 
-The private web release has been exercised locally. A first deployment and repeat deployment against live operator accounts still need verification. For optional Gmail, live updates, approved users and transactional email, see [Run a private Gmail client](self-hosting-gmail.md). Managed mail and paid subscriptions come in [later phases](self-hosting-plan.md). To try Quieter without provisioning paid services, use the [local setup](self-hosting.md).
+The private web release has been exercised locally. A first deployment and repeat deployment against live operator accounts still need verification. For optional Gmail, live updates, approved users and transactional email, see [Run a private Gmail client](self-hosting-gmail.md). For custom domains and team mailboxes, follow [managed mail setup](self-hosting-managed.md). Paid subscriptions come in a [later phase](self-hosting-plan.md). To try Quieter without provisioning paid services, use the [local setup](self-hosting.md).
 
 ## Prepare the fork
 
-1. Fork the repository, enable Actions and protect `main`. Review the code that will run with your credentials. Use the [Self-host private web workflow](../.github/workflows/self-host.yml) only in your own fork.
+1. Fork the repository, enable Actions and protect `main`. Review the code that will run with your credentials. Use the [Self-host Quieter workflow](../.github/workflows/self-host.yml) only in your own fork.
 2. Create a [GitHub environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) named `self-host`. Restrict it to `main`. Configure required reviewers and prevent self-review where your GitHub plan supports it. Keep release credentials in this environment. The workflow checks the protected ref, event, repository and workflow path. Review rules are enforced by GitHub.
 3. Find the numeric repository ID in the `id` field of GitHub's `GET /repos/OWNER/REPO` response. One fork owns one installation. For example, repository 123456 uses SST stage `operator-123456`, Worker `operator-123456-web`, Hyperdrive `operator-123456-database` and database schema `operator_123456`.
 
@@ -71,7 +71,7 @@ Confirm backups and restore access before the first release. Keep both URLs in t
 
 ## Preview, deploy and verify
 
-1. Open **Actions → Self-host private web → Run workflow** on `main`. Choose **preview** and type the hostname. Preview reads both database identities, extension and grant information, Cloudflare resources and state metadata. It makes no provider writes and runs no migrations.
+1. Open **Actions → Self-host Quieter → Run workflow** on `main`. Choose **preview** and type the hostname. Preview reads both database identities, extension and grant information, Cloudflare resources and state metadata. It makes no provider writes and runs no migrations.
 2. Check the target IDs, roles, hostname and recurring resources in the log. Review costs for Workers, Hyperdrive, R2 and your database provider. Review the commit and its migrations before approving **deploy** for the same hostname. Deploy repeats the checks, initializes SST Secrets, runs the SST diff, applies migrations and publishes the Worker. There is no second approval between these steps.
 3. Check that `/api/health` reports the deployed commit. Visit `/auth`, sign in as the designated owner, reload and verify that another Google identity cannot sign in. Repeat the deployment and confirm that the Worker, database, session and keys persist.
 

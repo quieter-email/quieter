@@ -63,11 +63,13 @@ See [PostgreSQL setup and local verification](self-hosting-postgres.md). Managed
 
 ### 5. Add managed mail and optional IMAP
 
-- [ ] Provision SES, receipt storage, SNS, SQS, Lambda, outbound feedback, dead-letter alarms, R2 raw mail storage, maintenance and dispatch under the operator's accounts. Validate the selected region, SES sending access, sender identities and storage permissions.
-- [ ] Generate domain ownership, MX, DKIM, SPF and DMARC instructions. Inspect existing SES rules before activation. Never switch an active rule set or mail routing silently. Support manual DNS setup without a Quieter Domain Connect registration.
-- [ ] Enable the transactional API and optional IMAP gateway with separate credentials, certificate renewal and rollback instructions. Preserve managed mailbox grants and send idempotency.
+See [managed mail setup and rollback](self-hosting-managed.md). The implementation passed local checks using synthetic mail, PostgreSQL, Miniflare, the IMAP gateway and simulated provider responses. A live operator deployment and the delivery checks below remain unverified.
 
-**Acceptance.** Deliver to and from a test domain, replay a duplicate receipt, verify attachment retrieval and bounce handling, revoke a grant and check access again. Confirm other domains keep receiving mail. Exercise IMAP only when configured.
+- [x] Provision SES, receipt storage, SNS, SQS, Lambda, outbound feedback, dead-letter alarms, R2 raw mail storage, maintenance and dispatch under the operator's accounts. Validate the selected region, SES sending access, sender identities and storage permissions.
+- [x] Generate domain ownership, MX, DKIM, SPF and DMARC instructions. Inspect existing SES rules before activation. Never switch an active rule set or mail routing silently. Support manual DNS setup without a Quieter Domain Connect registration.
+- [x] Enable the transactional API and optional IMAP gateway with separate credentials, certificate renewal and rollback instructions. Preserve managed mailbox grants and send idempotency.
+
+**Live acceptance still pending.** Deliver to and from a test domain, replay a duplicate receipt, verify attachment retrieval and bounce handling, revoke a grant and check access again. Confirm other domains keep receiving mail. Exercise IMAP only when configured.
 
 ### 6. Let operators run the business
 

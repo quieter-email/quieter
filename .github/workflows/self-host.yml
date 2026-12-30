@@ -1,13 +1,13 @@
-name: Self-host private web
+name: Self-host Quieter
 run-name: ${{ inputs.action }} private web at ${{ inputs.hostname }}
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: Preview checks targets only. Deploy provisions resources, migrates and publishes.
+        description: Preview checks targets. Prepare-storage creates a private managed mail bucket. Deploy migrates and publishes.
         type: choice
-        options: [preview, deploy]
+        options: [preview, prepare-storage, deploy]
         default: preview
         required: true
       hostname:
@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: self-host-${{ github.repository_id }}
@@ -32,6 +33,11 @@ jobs:
     env:
       CLOUDFLARE_DEFAULT_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
       SELF_HOST_PROFILE: ${{ vars.SELF_HOST_PROFILE || 'web' }}
+      SELF_HOST_API_DOMAIN: ${{ vars.SELF_HOST_API_DOMAIN }}
+      SELF_HOST_DISPATCH_DOMAIN: ${{ vars.SELF_HOST_DISPATCH_DOMAIN }}
+      SELF_HOST_IMAP_DOMAIN: ${{ vars.SELF_HOST_IMAP_DOMAIN }}
+      SELF_HOST_AWS_ACCOUNT_ID: ${{ vars.SELF_HOST_AWS_ACCOUNT_ID }}
+      SELF_HOST_AWS_REGION: ${{ vars.SELF_HOST_AWS_REGION }}
       SELF_HOST_AUTH_MAIL_DOMAIN: ${{ vars.SELF_HOST_AUTH_MAIL_DOMAIN }}
       SELF_HOST_LIVE_DOMAIN: ${{ vars.SELF_HOST_LIVE_DOMAIN }}
       SELF_HOST_GOOGLE_PROJECT: ${{ vars.SELF_HOST_GOOGLE_PROJECT }}
@@ -55,18 +61,35 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
 
+      - name: Create the private raw mail bucket
+        if: inputs.action == 'prepare-storage'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SELF_HOST_CLOUDFLARE_API_TOKEN }}
+        run: vp exec node scripts/self-host-storage.ts
+
       - name: Check migration history and install the isolated SST configuration
+        if: inputs.action != 'prepare-storage'
         run: |
           vp run db:check
           vp exec sst install --config sst.self-host.config.ts --stage "$SST_STAGE"
 
       - name: Validate release settings and database permissions
+        if: inputs.action != 'prepare-storage'
         env: &database
           DATABASE_URL: ${{ secrets.SELF_HOST_DATABASE_URL }}
           DATABASE_MIGRATION_URL: ${{ secrets.SELF_HOST_DATABASE_MIGRATION_URL }}
         run: vp exec node packages/database/scripts/self-host.ts check
 
-      - name: Check Cloudflare ownership and prepare deploy secrets
+      - name: Assume the operator mail role
+        if: env.SELF_HOST_PROFILE == 'managed' && inputs.action != 'prepare-storage'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
+        with:
+          role-to-assume: ${{ secrets.SELF_HOST_AWS_ROLE_ARN }}
+          aws-region: ${{ env.SELF_HOST_AWS_REGION }}
+          allowed-account-ids: ${{ env.SELF_HOST_AWS_ACCOUNT_ID }}
+
+      - name: Check provider ownership and prepare deploy secrets
+        if: inputs.action != 'prepare-storage'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.SELF_HOST_CLOUDFLARE_API_TOKEN }}
           DATABASE_URL: ${{ secrets.SELF_HOST_DATABASE_URL }}
@@ -74,6 +97,10 @@ jobs:
           GOOGLE_AUTH_CLIENT_SECRET: ${{ secrets.SELF_HOST_GOOGLE_AUTH_CLIENT_SECRET }}
           GOOGLE_GMAIL_CLIENT_ID: ${{ secrets.SELF_HOST_GOOGLE_GMAIL_CLIENT_ID }}
           GOOGLE_GMAIL_CLIENT_SECRET: ${{ secrets.SELF_HOST_GOOGLE_GMAIL_CLIENT_SECRET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.SELF_HOST_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.SELF_HOST_R2_SECRET_ACCESS_KEY }}
+          SELF_HOST_IMAP_CERT_BASE64: ${{ secrets.SELF_HOST_IMAP_CERT_BASE64 }}
+          SELF_HOST_IMAP_KEY_BASE64: ${{ secrets.SELF_HOST_IMAP_KEY_BASE64 }}
           QUIETER_MAIL_API_KEY: ${{ secrets.SELF_HOST_AUTH_MAIL_API_KEY }}
           QUIETER_SELF_HOST_ALLOWED_EMAILS: ${{ secrets.SELF_HOST_ALLOWED_EMAILS }}
           QUIETER_SELF_HOST_OWNER_EMAIL: ${{ secrets.SELF_HOST_OWNER_EMAIL }}
@@ -94,7 +121,7 @@ jobs:
           vp exec node packages/database/scripts/self-host.ts migrate
           vp exec node packages/database/scripts/self-host.ts check
 
-      - name: Publish the private Worker
+      - name: Publish the private installation
         if: inputs.action == 'deploy'
         env: *cloudflare
         run: vp exec sst deploy --config sst.self-host.config.ts --stage "$SST_STAGE"
@@ -105,3 +132,11 @@ jobs:
           curl --silent --show-error --fail --retry 12 --retry-all-errors --retry-delay 10 --max-time 15 \
             "https://$SELF_HOST_DOMAIN/api/health" |
             jq -e --arg build "$QUIETER_BUILD_ID" '.healthy == true and .buildId == $build'
+
+      - name: Check the transactional API and enable managed mail dispatch
+        if: inputs.action == 'deploy' && env.SELF_HOST_PROFILE == 'managed'
+        env: *database
+        run: |
+          curl --silent --show-error --fail --retry 12 --retry-all-errors --retry-delay 10 --max-time 15 \
+            "https://$SELF_HOST_API_DOMAIN/openapi.json" | jq -e '.openapi and .paths'
+          vp exec node packages/database/scripts/self-host.ts enable-dispatch

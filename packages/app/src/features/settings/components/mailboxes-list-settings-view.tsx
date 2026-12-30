@@ -30,7 +30,7 @@ import {
 import { prefetchMailboxSettingsDetail } from "@quieter/app/features/settings/components/settings-prefetch";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { authClient } from "@quieter/app/lib/auth";
-import { gmailSetupHint } from "@quieter/app/lib/google-account-link";
+import { mailboxSetupHint } from "@quieter/app/lib/google-account-link";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
@@ -117,9 +117,9 @@ const MailboxesListContent = ({
         <div className={settingsSurfaceVariants({ variant: "body" })}>
           <p className="text-body text-fg">No mailboxes yet</p>
           <p className="mt-1 text-body/6 text-muted-fg">
-            {mailFeatures.managed
+            {mailFeatures.gmail && mailFeatures.managed
               ? "Connect Gmail or create a mailbox to start using quieter."
-              : gmailSetupHint}
+              : mailboxSetupHint}
           </p>
         </div>
       </SettingsCard>
@@ -258,7 +258,7 @@ export const MailboxesListSettingsView = ({
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader
         action={
-          mailFeatures.gmail && (
+          mailFeatures.addMailbox && (
             <Button
               onClick={() => {
                 void navigate(

@@ -1,3 +1,4 @@
+import { mailFeatures } from "@quieter/app/env";
 import {
   SettingsCard,
   settingsSurfaceVariants,
@@ -13,6 +14,15 @@ export const BillingAccessNotice = ({
   organizationId: string;
 }) => {
   const from = useTeamSettingsOrigin();
+  if (!mailFeatures.billing) {
+    return (
+      <SettingsCard>
+        <div className={settingsSurfaceVariants({ variant: "body" })}>
+          Sending and API access are paused. Ask a team owner to check access.
+        </div>
+      </SettingsCard>
+    );
+  }
   return (
     <SettingsCard>
       <div className={settingsSurfaceVariants({ variant: "body" })}>

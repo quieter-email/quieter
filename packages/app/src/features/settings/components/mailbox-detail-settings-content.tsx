@@ -158,7 +158,7 @@ export const MailboxDetailSettingsContent = ({
           />
         )}
 
-      {mailFeatures.managed &&
+      {mailFeatures.webhooks &&
         !isSandboxMailboxId(mailbox.id) &&
         (isGmail || isManagedManager) && (
           <MailboxWebhookSettings

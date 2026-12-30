@@ -1,6 +1,6 @@
 # Use PostgreSQL without TIN
 
-**PlanetScale with TIN remains the default.** Choose the optional PostgreSQL path when creating a new installation. It uses PostgreSQL full-text search with a GIN expression index, pgvector and pg_trgm. You still need the services for your chosen [web](self-hosting-deployment.md) or [Gmail](self-hosting-gmail.md) profile.
+**PlanetScale with TIN remains the default.** Choose the optional PostgreSQL path when creating a new installation. It uses PostgreSQL full-text search with a GIN expression index, pgvector and pg_trgm. You still need the services for your chosen [web](self-hosting-deployment.md), [Gmail](self-hosting-gmail.md) or [managed](self-hosting-managed.md) profile.
 
 This path was exercised on local PostgreSQL 17.12 with pgvector 0.8.7 and pg_trgm 1.6. No managed PostgreSQL provider has been verified for this path. Check extension availability, direct connectivity, TLS, backups and role permissions on a disposable database before relying on a host.
 

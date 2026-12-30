@@ -59,7 +59,10 @@ const getCachedDomainConnectDiscovery = async (input: {
 };
 
 const getDomainConnectPrivateKey = () => {
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
+  if (
+    serverEnv.QUIETER_SELF_HOSTED === true ||
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "staging"
+  ) {
     return null;
   }
   const encoded = serverEnv.DOMAIN_CONNECT_PRIVATE_KEY_B64;

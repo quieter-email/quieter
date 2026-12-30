@@ -187,6 +187,9 @@ export const AboutStep = ({
         </StepReveal>
         <div className="mt-2 space-y-1">
           {ONBOARDING_INTENT_OPTIONS.map((option, index) => {
+            if (option.id === "gmail" && !mailFeatures.gmail) {
+              return null;
+            }
             const checked = selectedIntents.includes(option.id);
             const inputId = `onboarding-intent-${option.id}`;
             return (
@@ -210,8 +213,13 @@ export const AboutStep = ({
                   >
                     <CheckboxIndicator />
                   </Checkbox>
-                  <span className="mr-auto shrink-0">{option.title}</span>
-                  {"requiresManagedBilling" in option ? (
+                  <span className="mr-auto shrink-0">
+                    {option.id === "api" && !mailFeatures.mcp
+                      ? "Send via API"
+                      : option.title}
+                  </span>
+                  {mailFeatures.billing &&
+                  "requiresManagedBilling" in option ? (
                     <span className="shrink-0 text-micro text-muted-fg">
                       {BILLING_FEATURES.organizationDomains.requirementLabel}
                     </span>

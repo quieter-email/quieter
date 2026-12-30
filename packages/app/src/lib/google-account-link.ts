@@ -4,9 +4,13 @@ import { rpc } from "@quieter/app/lib/orpc";
 import { appRuntime, openExternalUrl } from "@quieter/app/runtime";
 import type { QueryClient } from "@tanstack/react-query";
 
-export const gmailSetupHint = mailFeatures.gmail
+const gmailSetupHint = mailFeatures.gmail
   ? "Connect Gmail to start reading and sending mail."
   : "Gmail connections are disabled on this site.";
+
+export const mailboxSetupHint = mailFeatures.managed
+  ? "Create a mailbox on your own domain."
+  : gmailSetupHint;
 
 export const openGoogleAccountLink = async (input: {
   capability?: "calendar";

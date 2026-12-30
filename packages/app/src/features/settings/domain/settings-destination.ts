@@ -77,7 +77,8 @@ export const supportsSettingsTab = (tab: SettingsTab) => {
 export const supportsTeamSettingsView = (
   view: OrganizationSettingsView | undefined
 ) =>
-  mailFeatures.managed ||
+  (mailFeatures.managed && view !== "billing" && view !== "agent-inboxes") ||
+  mailFeatures.billing ||
   view === undefined ||
   view === "overview" ||
   view === "members" ||

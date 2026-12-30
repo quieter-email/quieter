@@ -10,6 +10,7 @@ import {
   SentIcon,
 } from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
+import { mailFeatures } from "@quieter/app/env";
 import { organizationApiKeysQueryOptions } from "@quieter/app/features/settings/components/organization-settings/api-keys";
 import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
@@ -126,6 +127,14 @@ const useSendingDomains = (
           message="Could not check sending access."
           onRetry={() => void billing.refetch()}
         />
+      ),
+    };
+  }
+  if (!team.hasAccess && !mailFeatures.billing) {
+    return {
+      kind: "notice",
+      notice: (
+        <Text tone="muted">Ask a team owner to check sending access.</Text>
       ),
     };
   }
