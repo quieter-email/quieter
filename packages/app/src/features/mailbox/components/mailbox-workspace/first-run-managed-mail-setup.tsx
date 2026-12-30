@@ -9,7 +9,7 @@ import {
   Mail01Icon,
   Wallet02Icon,
 } from "@hugeicons/core-free-icons";
-import { BillingProductCard } from "@quieter/app/features/settings/components/billing-product-card";
+import { BillingPlans } from "@quieter/app/features/settings/components/billing-product-card";
 import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { RegisterDomainDialog } from "@quieter/app/features/settings/components/organization-settings/register-domain-dialog";
@@ -153,38 +153,26 @@ const FirstRunBillingStep = ({
   currentProduct,
   hasManagedAccess,
   isBillingPending,
-  isCheckoutPending,
-  isStartingCheckout,
   needsAccountBilling,
   onCheckout,
   organizationName,
+  pendingProduct,
 }: {
   canManageBilling: boolean;
   currentProduct: BillingProduct;
   hasManagedAccess: boolean;
   isBillingPending: boolean;
-  isCheckoutPending: boolean;
-  isStartingCheckout: (product: "managed" | "pro") => boolean;
   needsAccountBilling: boolean;
   onCheckout: (product: "managed" | "pro") => void;
   organizationName: string;
+  pendingProduct: BillingProduct;
 }) => {
   let accessContent = (
-    <div className="grid gap-3 @5xl:grid-cols-2">
-      {(["managed", "pro"] as const).map((product) => (
-        <BillingProductCard
-          canChoose={canManageBilling}
-          currentProduct={currentProduct}
-          isAnyCheckoutPending={isCheckoutPending}
-          isStartingCheckout={isStartingCheckout(product)}
-          key={product}
-          onCheckout={() => {
-            onCheckout(product);
-          }}
-          productId={product}
-        />
-      ))}
-    </div>
+    <BillingPlans
+      currentProduct={currentProduct}
+      onChoose={onCheckout}
+      pendingProduct={pendingProduct}
+    />
   );
   if (hasManagedAccess) {
     accessContent = (
@@ -525,11 +513,6 @@ export const FirstRunManagedMailSetup = ({
             currentProduct={currentProduct}
             hasManagedAccess={hasManagedAccess}
             isBillingPending={isBillingPending}
-            isCheckoutPending={checkoutMutation.isPending}
-            isStartingCheckout={(product) =>
-              checkoutMutation.isPending &&
-              checkoutMutation.variables?.product === product
-            }
             needsAccountBilling={
               (billing?.account.subscription ?? null) !== null ||
               (teamBilling?.subscription ?? null) !== null
@@ -541,6 +524,11 @@ export const FirstRunManagedMailSetup = ({
               });
             }}
             organizationName={organizationName}
+            pendingProduct={
+              checkoutMutation.isPending
+                ? checkoutMutation.variables.product
+                : null
+            }
           />
 
           <FirstRunDomainStep
