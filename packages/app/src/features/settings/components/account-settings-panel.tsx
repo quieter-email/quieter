@@ -608,6 +608,11 @@ const PasskeySettings = () => {
   );
 };
 
+const creditFormatter = new Intl.NumberFormat("en-US", {
+  currency: "USD",
+  style: "currency",
+});
+
 const DeleteAccountDialog = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [requiresSignIn, setRequiresSignIn] = useState(false);
@@ -797,6 +802,17 @@ const DeleteAccountDialog = () => {
               )}
               {preflight.data?.blocker && (
                 <Text tone="destructive">{preflight.data.blocker}</Text>
+              )}
+              {readyToDelete && preflight.data.endsPlan && (
+                <Text tone="muted">
+                  Your plan is canceled right away. The rest of the period you
+                  paid for is lost.
+                </Text>
+              )}
+              {readyToDelete && preflight.data.unusedCreditCents > 0 && (
+                <Text tone="destructive">
+                  {`You still have ${creditFormatter.format(preflight.data.unusedCreditCents / 100)} of added credits. They are deleted with your account and cannot be refunded afterwards.`}
+                </Text>
               )}
               {(preflight.isError || preflight.data?.blocker) && (
                 <Button

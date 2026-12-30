@@ -1,6 +1,31 @@
+import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
+import { consumeRateLimit } from "@quieter/database/rate-limit";
 import { rateLimitBucket } from "@quieter/database/schema";
-import { inArray, lt, lte, sql } from "drizzle-orm";
+import { inArray, lt, sql } from "drizzle-orm";
+
+export { consumeRateLimit } from "@quieter/database/rate-limit";
+
+export const assertRateLimit = async ({
+  message = "Too many requests. Try again shortly.",
+  ...limit
+}: Parameters<typeof consumeRateLimit>[0] & { message?: string }) => {
+  const { allowed } = await consumeRateLimit(limit);
+  if (!allowed) {
+    throw new ORPCError("TOO_MANY_REQUESTS", { message });
+  }
+};
+
+/** Parallel requests count one after another, so none can pass a full limit. */
+export const lockCount = async (
+  transaction: DatabaseTransaction,
+  ...scope: string[]
+) => {
+  await transaction.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["count", ...scope])}, 0))`
+  );
+};
 
 export const cleanupRateLimitBuckets = async () => {
   const removed = await db
@@ -19,48 +44,4 @@ export const cleanupRateLimitBuckets = async () => {
     )
     .returning({ key: rateLimitBucket.key });
   return { deleted: removed.length };
-};
-
-export const consumeRateLimit = async (input: {
-  cost?: number;
-  key: string;
-  limit: number;
-  windowMs: number;
-}) => {
-  const cost = input.cost ?? 1;
-  if (!Number.isSafeInteger(cost) || cost < 1) {
-    throw new RangeError("Rate limit cost must be a positive integer.");
-  }
-  const chargedCost = Math.min(cost, input.limit + 1);
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + input.windowMs);
-  const nowValue = now.toISOString();
-  const expiresAtValue = expiresAt.toISOString();
-  const isExpired = lte(rateLimitBucket.expiresAt, now);
-  const [bucket] = await db
-    .insert(rateLimitBucket)
-    .values({
-      count: chargedCost,
-      expiresAt,
-      key: input.key,
-      windowStart: now,
-    })
-    .onConflictDoUpdate({
-      set: {
-        count: sql`case when ${isExpired} then ${chargedCost} else least(${rateLimitBucket.count}::bigint + ${chargedCost}, ${input.limit + 1}) end`,
-        expiresAt: sql`case when ${isExpired} then ${expiresAtValue} else ${rateLimitBucket.expiresAt} end`,
-        windowStart: sql`case when ${isExpired} then ${nowValue} else ${rateLimitBucket.windowStart} end`,
-      },
-      target: rateLimitBucket.key,
-    })
-    .returning({
-      count: rateLimitBucket.count,
-      expiresAt: rateLimitBucket.expiresAt,
-    });
-
-  return {
-    allowed: bucket !== undefined && bucket.count <= input.limit,
-    remaining: Math.max(0, input.limit - (bucket?.count ?? input.limit)),
-    resetAt: bucket?.expiresAt ?? expiresAt,
-  };
 };

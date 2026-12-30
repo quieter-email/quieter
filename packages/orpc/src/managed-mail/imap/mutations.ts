@@ -1,12 +1,16 @@
 import { ORPCError } from "@orpc/server";
+import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
+import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
+  mailbox,
   managedImapEntry,
   managedImapFolder,
   managedMailAttachment,
   managedMailMessage,
   managedMailMessageLabel,
+  organization,
 } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -16,7 +20,9 @@ import { publishMailboxChange } from "../../mailbox-changes";
 import { appendManagedMailboxContentChange } from "../changes";
 import { expungeManagedDraft } from "../messages/drafts";
 import { IMAP_COPY_PROVIDER_ID_PREFIX } from "../messages/identity";
+import { deleteManagedMessages } from "../messages/permanent-deletion";
 import { patchManagedMessageState } from "../messages/service";
+import { storedTextBytes } from "../messages/stored-text";
 import type { ImapFolder, ImapMailboxActor } from "./folders";
 import {
   assertImapFolderAccess,
@@ -76,7 +82,7 @@ export const storeImapFlags = async (
   assertImapFolderAccess(actor, folder);
   const flags = new Set(input.flags.map((flag) => flag.toLowerCase()));
   const supported = new Set(["\\seen", "\\answered", "\\flagged"]);
-  if (folder !== "Trash") {
+  if (folder !== "Trash" || actor.canDeletePermanently) {
     supported.add("\\deleted");
   }
   if (folder === "Drafts") {
@@ -109,7 +115,10 @@ export const storeImapFlags = async (
     for (const record of records) {
       const state = {
         answered: updatedFlag("\\answered", record.answered),
-        deleted: folder !== "Trash" && updatedFlag("\\deleted", record.deleted),
+        deleted:
+          folder !== "Trash" || current.canDeletePermanently
+            ? updatedFlag("\\deleted", record.deleted)
+            : record.deleted,
         flagged: updatedFlag("\\flagged", record.flagged),
       };
       const isRead = updatedFlag("\\seen", record.isRead);
@@ -170,6 +179,56 @@ export const storeImapFlags = async (
   return { messages: result.messages };
 };
 
+/**
+ * A copy shares the original file, but its text and search data are stored in
+ * the database again. The limit is shared by every mailbox on one bill.
+ */
+const DAILY_IMAP_COPY_KILOBYTES = 500_000;
+const MINIMUM_IMAP_COPY_BYTES = 20_000;
+
+const countImapCopies = async (
+  tx: DatabaseTransaction,
+  input: { mailboxId: string; messageIds: string[] }
+) => {
+  const [copied] = await tx
+    .select({
+      kilobytes:
+        sql`ceil(sum(greatest(${MINIMUM_IMAP_COPY_BYTES}, ${storedTextBytes})) / 1000.0)`.mapWith(
+          Number
+        ),
+      payer: organization.billingOwnerUserId,
+      team: mailbox.organizationId,
+    })
+    .from(managedMailMessage)
+    .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
+    .leftJoin(organization, eq(organization.id, mailbox.organizationId))
+    .where(
+      and(
+        eq(managedMailMessage.mailboxId, input.mailboxId),
+        inArray(managedMailMessage.id, input.messageIds)
+      )
+    )
+    .groupBy(organization.billingOwnerUserId, mailbox.organizationId);
+  if (copied === undefined) {
+    return;
+  }
+  const { allowed } = await consumeRateLimit(
+    {
+      cost: copied.kilobytes,
+      key: `imap:copy:${copied.payer ?? copied.team ?? input.mailboxId}`,
+      limit: DAILY_IMAP_COPY_KILOBYTES,
+      windowMs: 86_400_000,
+    },
+    tx
+  );
+  if (!allowed) {
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message:
+        "This account reached its daily limit for copied messages. Move them instead, or try again tomorrow.",
+    });
+  }
+};
+
 export const transferImapMessages = async (
   actor: ImapMailboxActor,
   input: {
@@ -194,6 +253,16 @@ export const transferImapMessages = async (
     });
   }
   const mailboxState = imapFolders[destination].state;
+  if (!input.move) {
+    const [copied] = await db
+      .select({ organizationId: mailbox.organizationId })
+      .from(mailbox)
+      .where(eq(mailbox.id, actor.mailboxId))
+      .limit(1);
+    if (copied !== undefined && copied.organizationId !== null) {
+      await assertHostedStorageRoom(copied.organizationId);
+    }
+  }
   await prepareImapMailbox(actor.mailboxId);
   const result = await db.transaction(async (tx) => {
     const current = await authorizeWrite(tx);
@@ -244,6 +313,10 @@ export const transferImapMessages = async (
         changes.push({ kind: "message.labels", messageId: id, threadId });
       }
     } else {
+      await countImapCopies(tx, {
+        mailboxId: current.mailboxId,
+        messageIds: records.map(({ id }) => id),
+      });
       for (const record of records) {
         const [source] = await tx
           .select()
@@ -361,10 +434,10 @@ export const expungeImapMessages = async (
   authorizeWrite: AuthorizeImapWrite
 ) => {
   const { folder } = input;
-  if (folder === "Trash") {
+  assertImapFolderAccess(actor, folder);
+  if (folder === "Trash" && !actor.canDeletePermanently) {
     return { uids: [] };
   }
-  assertImapFolderAccess(actor, folder);
   await prepareImapMailbox(actor.mailboxId);
   const result = await db.transaction(async (tx) => {
     const current = await authorizeWrite(tx);
@@ -379,6 +452,28 @@ export const expungeImapMessages = async (
       return { changed: null, marked };
     }
     const messageIds = marked.map(({ id }) => id);
+    if (folder === "Trash") {
+      if (!current.canDeletePermanently) {
+        return { changed: null, marked: [] };
+      }
+      const deleted = await deleteManagedMessages(tx, {
+        mailboxId: current.mailboxId,
+        messageIds,
+      });
+      if (deleted.length === 0) {
+        return { changed: null, marked: [] };
+      }
+      const deletedIds = new Set(deleted.map(({ id }) => id));
+      const changed = await appendManagedMailboxContentChange(tx, {
+        changes: deleted.map(({ id, threadId }) => ({
+          kind: "message.deleted",
+          messageId: id,
+          threadId,
+        })),
+        mailboxId: current.mailboxId,
+      });
+      return { changed, marked: marked.filter(({ id }) => deletedIds.has(id)) };
+    }
     await patchManagedMessageState(tx, {
       mailboxId: current.mailboxId,
       messageIds,

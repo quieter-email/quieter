@@ -71,7 +71,9 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
 
   return {
     billingEnvironment: {
+      POLAR_AUTO_TOP_UP_ENABLED: String(env.POLAR_AUTO_TOP_UP_ENABLED ?? false),
       POLAR_ORGANIZATION_ID: env.POLAR_ORGANIZATION_ID ?? "",
+      POLAR_PRODUCT_CREDITS_ID: env.POLAR_PRODUCT_CREDITS_ID ?? "",
       POLAR_PRODUCT_MANAGED_ID: env.POLAR_PRODUCT_MANAGED_ID ?? "",
       POLAR_PRODUCT_PRO_ID: env.POLAR_PRODUCT_PRO_ID ?? "",
       POLAR_SANDBOX: production

@@ -219,16 +219,21 @@ export type MailSendSnapshot = {
   actorUserId?: string;
   rawSizeBytes: number;
   billingAccount?: {
+    aiCostRecoveryBasisPoints?: number;
     authorizedCostMicroCents?: number | null;
     billingOwnerUserId?: string;
     creditAmountCents: number;
     currentPeriodEnd: string;
     currentPeriodStart: string;
     externalCustomerId: string;
+    /** Top-up credits may not pay for this. */
+    includedOnly?: boolean;
     organizationId: string;
     product: Exclude<BillingPlan, "free">;
     providerSubscriptionId?: string;
     scope?: BillingScope;
+    /** The part held against top-up credits, which outlive the period. */
+    topUpReservedMicroCents?: number;
   } | null;
   attachments: {
     contentId?: string | null;
@@ -1583,6 +1588,7 @@ export const gmailWatchState = pgTable(
     mailboxId: text("mailboxId")
       .primaryKey()
       .references(() => mailbox.id, { onDelete: "cascade" }),
+    ownerActiveAt: timestamp("ownerActiveAt"),
     processingLeaseExpiresAt: timestamp("processingLeaseExpiresAt"),
     processingLeaseId: text("processingLeaseId"),
     processingWorkLeaseId: text("processingWorkLeaseId"),
@@ -1591,6 +1597,7 @@ export const gmailWatchState = pgTable(
     recoveryBefore: timestamp("recoveryBefore"),
     recoveryPageToken: text("recoveryPageToken"),
     schedulerRepairAt: timestamp("schedulerRepairAt"),
+    syncPausedAt: timestamp("syncPausedAt"),
     updatedAt: timestamp("updatedAt").notNull(),
     watchExpirationAt: timestamp("watchExpirationAt"),
     watchRenewedAt: timestamp("watchRenewedAt"),
@@ -4020,6 +4027,31 @@ export const mailDomainCleanup = pgTable("mailDomainCleanup", {
   removedOwner: boolean("removedOwner").notNull(),
 });
 
+export type InboundMailPauseReason = "plan" | "storage" | "usage";
+
+/** Why a team's incoming mail is about to stop, or has stopped. */
+export const inboundMailPause = pgTable(
+  "inboundMailPause",
+  {
+    finalNoticeSentAt: timestamp("finalNoticeSentAt"),
+    /** Set when the notice said that mail keeps arriving. */
+    noticeOnly: boolean("noticeOnly"),
+    noticeSentAt: timestamp("noticeSentAt").notNull(),
+    organizationId: text("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    pausedAt: timestamp("pausedAt"),
+    reason: text("reason").$type<InboundMailPauseReason>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.reason] }),
+    check(
+      "inbound_mail_pause_reason_check",
+      sql`${table.reason} in ('plan', 'storage', 'usage')`
+    ),
+  ]
+);
+
 export const mailDomainConnectAttempt = pgTable(
   "mailDomainConnectAttempt",
   {
@@ -4114,6 +4146,10 @@ export const billingAccountSettings = pgTable(
   "billingAccountSettings",
   {
     activatedAt: timestamp("activatedAt"),
+    autoTopUpAmountCents: integer("autoTopUpAmountCents"),
+    autoTopUpEnabled: boolean("autoTopUpEnabled"),
+    autoTopUpMonthlyLimitCents: integer("autoTopUpMonthlyLimitCents"),
+    autoTopUpThresholdCents: integer("autoTopUpThresholdCents"),
     checkoutAttemptId: text("checkoutAttemptId"),
     checkoutExpiresAt: timestamp("checkoutExpiresAt"),
     checkoutId: text("checkoutId"),
@@ -4130,6 +4166,7 @@ export const billingAccountSettings = pgTable(
       () => billingSubscription.id,
       { onDelete: "set null" }
     ),
+    topUpsBlockedAt: timestamp("topUpsBlockedAt"),
     updatedAt: timestamp("updatedAt").notNull(),
     userId: text("userId")
       .primaryKey()
@@ -4139,6 +4176,50 @@ export const billingAccountSettings = pgTable(
     check(
       "billing_account_settings_limit_check",
       sql`${table.monthlyOverageLimitMicroCents} is null or ${table.monthlyOverageLimitMicroCents} >= 0`
+    ),
+  ]
+);
+
+export type BillingTopUpKind = "auto" | "manual";
+export type BillingTopUpStatus = "failed" | "held" | "paid" | "pending";
+
+/** Credits bought in advance. They roll over and are used after the plan balance. */
+export const billingTopUp = pgTable(
+  "billingTopUp",
+  {
+    amountCents: integer("amountCents").notNull(),
+    checkoutId: text("checkoutId"),
+    createdAt: timestamp("createdAt").notNull(),
+    disputedAt: timestamp("disputedAt"),
+    /** Set while the customer still has to be told that the charge was refused. */
+    failureNoticeDueAt: timestamp("failureNoticeDueAt"),
+    id: text("id").primaryKey(),
+    kind: text("kind").$type<BillingTopUpKind>().notNull(),
+    orderId: text("orderId"),
+    paidAt: timestamp("paidAt"),
+    reversedCents: integer("reversedCents").notNull().default(0),
+    status: text("status").$type<BillingTopUpStatus>().notNull(),
+    updatedAt: timestamp("updatedAt").notNull(),
+    // Kept after the account is gone, like the rest of the ledger.
+    userId: text("userId").notNull(),
+  },
+  (table) => [
+    index("billing_top_up_user_created_idx").on(table.userId, table.createdAt),
+    unique("billing_top_up_order_unique").on(table.orderId),
+    uniqueIndex("billing_top_up_running_auto_unique")
+      .on(table.userId)
+      .where(sql`${table.kind} = 'auto' and ${table.status} = 'pending'`),
+    check(
+      "billing_top_up_amount_check",
+      sql`${table.amountCents} > 0 and ${table.reversedCents} between 0 and ${table.amountCents}`
+    ),
+    check(
+      "billing_top_up_kind_check",
+      sql`${table.kind} in ('auto', 'manual')`
+    ),
+    check(
+      "billing_top_up_status_check",
+      sql`${table.status} in ('failed', 'held', 'paid', 'pending')`
     ),
   ]
 );
@@ -4183,6 +4264,8 @@ export const billingCreditUsageEvent = pgTable(
     providerSubscriptionId: text("providerSubscriptionId"),
     scope: text("scope").$type<BillingScope>().notNull().default("team"),
     sourceOrganizationId: text("sourceOrganizationId"),
+    /** The part of the chargeable cost paid with top-up credits. Never invoiced. */
+    topUpCostMicroCents: bigint("topUpCostMicroCents", { mode: "number" }),
     userId: text("userId"),
   },
   (table) => [

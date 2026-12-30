@@ -7,6 +7,7 @@ import {
 import { parseRawMailAttachments } from "@quieter/mail/raw-message";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { assertRateLimit } from "../../abuse-protection";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { readRawMailObject } from "./raw-object";
 import { managedAllMailCondition } from "./visibility";
@@ -19,7 +20,9 @@ type AttachmentRequest = {
   userId: string;
 };
 
+/** Every read loads the whole message, however small the file is. */
 export const readStoredAttachments = async (
+  reader: string,
   message: Parameters<typeof readRawMailObject>[0],
   attachments: Pick<
     typeof managedMailAttachment.$inferSelect,
@@ -33,6 +36,12 @@ export const readStoredAttachments = async (
   >[],
   limits?: AttachmentRequest["limits"]
 ) => {
+  await assertRateLimit({
+    key: `managed-attachment:${reader}`,
+    limit: 20_000,
+    message: "Many attachments were opened today. Try again tomorrow.",
+    windowMs: 86_400_000,
+  });
   const parts = await parseRawMailAttachments(
     await readRawMailObject(
       message,
@@ -120,6 +129,8 @@ export const getManagedMessageAttachments = async (
     });
   }
   return await readStoredAttachments(
+    // An agent inbox must not use up what its owner can open.
+    input.scope === "all_mail" ? mailboxId : input.userId,
     first.message,
     records.map(({ attachment }) => attachment),
     limits

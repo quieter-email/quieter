@@ -257,8 +257,11 @@ export const movesMailToSpam = (action: string, input: unknown): boolean => {
 export const getMailDeleteEffect = (action: string, input: unknown) => {
   if (action === "mail.applyChanges") {
     const { command, targets } = mailChangeInput.parse(input);
+    if (command.kind === "delete-permanently") {
+      // Nothing can bring it back, so even one message needs a confirmation.
+      return "bulk_delete";
+    }
     const trashesMail =
-      command.kind === "delete-permanently" ||
       (command.kind === "move" && command.destination === "trash") ||
       (command.kind === "set-labels" &&
         command.addIds?.includes("TRASH") === true);

@@ -96,7 +96,7 @@ type MessageListScrollPaneProps = {
   leadingRows?: ReactNode;
   list: MessageListProps;
   onKeyboardOpenMessage?: () => void;
-  onDeleteDrafts: (threads: ThreadListEntry[]) => void;
+  onDelete: (threads: ThreadListEntry[]) => void;
   onThreadSnooze: (thread: ThreadListEntry) => void;
   selection: ReturnType<typeof useMessageListSelection>;
   showSelectionTray: boolean;
@@ -114,7 +114,7 @@ export const MessageListScrollPane = ({
   leadingRows,
   list,
   onKeyboardOpenMessage,
-  onDeleteDrafts,
+  onDelete,
   onThreadSnooze,
   selection,
   showSelectionTray,
@@ -1013,7 +1013,7 @@ export const MessageListScrollPane = ({
                     thread.threadId === activeThreadId
                       ? list.onDeactivateActiveMessage
                       : undefined,
-                  onDeleteDrafts,
+                  onDelete,
                   onOpenDraft: handleOpenDraft,
                   onThreadSnooze,
                   pendingActions:

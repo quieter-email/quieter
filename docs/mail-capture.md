@@ -23,6 +23,8 @@ The stored Gmail content includes message headers, text and HTML, and attachment
 
 Opening an older Gmail thread retains its full messages through the same writer. Metadata-only list responses cannot replace a retained body. Drafts remain part of the compose workflow.
 
+Free accounts keep captured messages for about 90 days after capture. Background sync pauses when nobody opens a Free account for 30 days and continues when the owner returns. See [plan limits](billing.md#plan-limits).
+
 ## Analysis for future features
 
 Both providers use the same deterministic analysis contract. The analysis records its version, sender identity, mailing-list identity, and unsubscribe evidence. Standard header targets and links found in message content retain their source separately.

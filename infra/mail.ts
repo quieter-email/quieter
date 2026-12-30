@@ -81,8 +81,9 @@ export const createMailResources = async (
       bucket: mailBucket.name,
       rules: [
         {
+          // Longer than the receipt queue (4 days) and its dead letters (14 days).
           expiration: {
-            days: 45,
+            days: 21,
           },
           filter: {
             prefix: mailObjectKeyPrefix,
@@ -403,7 +404,14 @@ export const createMailResources = async (
       permissions: [sendPermission],
       timeout: "60 seconds",
     },
-    { batch: { partialResponses: true, size: 1 } }
+    {
+      batch: { partialResponses: true, size: 1 },
+      // A flood of mail waits in the queue instead of using every connection
+      // to the database.
+      transform: {
+        eventSourceMapping: { scalingConfig: { maximumConcurrency: 50 } },
+      },
+    }
   );
 
   const mailIngressToken = requireSecretResource(
@@ -418,6 +426,37 @@ export const createMailResources = async (
     timeout: "60 seconds",
     url: true,
   });
+  const receiptRulePermissions = [
+    {
+      actions: [
+        "ses:CreateReceiptRule",
+        "ses:DeleteReceiptRule",
+        "ses:UpdateReceiptRule",
+        ...(staging
+          ? ["ses:DescribeActiveReceiptRuleSet"]
+          : ["ses:CreateReceiptRuleSet", "ses:SetActiveReceiptRuleSet"]),
+      ],
+      conditions: [
+        {
+          test: "StringEquals",
+          values: [region.region],
+          variable: "aws:RequestedRegion",
+        },
+      ],
+      resources: ["*"],
+    },
+    {
+      actions: ["iam:PassRole"],
+      conditions: [
+        {
+          test: "StringEquals",
+          values: ["ses.amazonaws.com"],
+          variable: "iam:PassedToService",
+        },
+      ],
+      resources: [mailReceiptRole.arn],
+    },
+  ];
   const webAwsPermissions = new sst.Linkable("WebAwsPermissions", {
     include: [
       {
@@ -434,37 +473,10 @@ export const createMailResources = async (
         resources: identityArns,
         type: "aws.permission",
       },
-      {
-        actions: [
-          "ses:CreateReceiptRule",
-          "ses:DeleteReceiptRule",
-          "ses:UpdateReceiptRule",
-          ...(staging
-            ? ["ses:DescribeActiveReceiptRuleSet"]
-            : ["ses:CreateReceiptRuleSet", "ses:SetActiveReceiptRuleSet"]),
-        ],
-        conditions: [
-          {
-            test: "StringEquals",
-            values: [region.region],
-            variable: "aws:RequestedRegion",
-          },
-        ],
-        resources: ["*"],
-        type: "aws.permission",
-      },
-      {
-        actions: ["iam:PassRole"],
-        conditions: [
-          {
-            test: "StringEquals",
-            values: ["ses.amazonaws.com"],
-            variable: "iam:PassedToService",
-          },
-        ],
-        resources: [mailReceiptRole.arn],
-        type: "aws.permission",
-      },
+      ...receiptRulePermissions.map((permission) => ({
+        ...permission,
+        type: "aws.permission" as const,
+      })),
     ],
     properties: {},
   });
@@ -480,6 +492,7 @@ export const createMailResources = async (
     mailReceiptRole,
     mailReceiptTopic,
     mailSendResources,
+    receiptRulePermissions,
     webAwsPermissions,
   };
 };

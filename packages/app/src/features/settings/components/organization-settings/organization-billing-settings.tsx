@@ -13,7 +13,7 @@ import {
 import type { UserBillingOverview } from "@quieter/app/features/settings/domain/billing";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
-import { GMAIL_MAILBOX_LIMITS } from "@quieter/billing/plans";
+import { PLAN_LIMITS } from "@quieter/billing/plans";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -77,7 +77,7 @@ export const OrganizationBillingSettings = ({
   }
 
   const currentProduct = normalizeBillingProduct(billing.product);
-  const gmailSlots = GMAIL_MAILBOX_LIMITS[currentProduct ?? "free"];
+  const limits = PLAN_LIMITS[currentProduct ?? "free"];
 
   return (
     <SettingsCard>
@@ -129,7 +129,7 @@ export const OrganizationBillingSettings = ({
             <AlertDialogTitle>Take over billing?</AlertDialogTitle>
             <AlertDialogDescription>
               Your account plan and balance will fund new usage for this team.
-              Overage follows your account and team spending limits. Previously
+              Credits you added are used once that balance runs out. Previously
               authorized usage stays with the previous payer. If your account
               has no active plan, paid features will be unavailable until you
               choose one in Personal billing.
@@ -165,7 +165,9 @@ export const OrganizationBillingSettings = ({
             usage={billing.usage}
           />
           <p className="mt-2">
-            {gmailSlots} Gmail accounts per team. Gmail slots are not pooled.
+            {limits.hostedMailboxes === 0
+              ? `Includes ${limits.gmailAccounts} Gmail accounts and ${limits.teams} teams, shared by every team on the same bill.`
+              : `Includes ${limits.gmailAccounts} Gmail accounts, ${limits.hostedMailboxes} mailboxes, ${limits.customDomains} domains and ${limits.teams} teams, shared by every team on the same bill.`}
           </p>
           {!billing.hasAccess && (
             <p className="mt-2">

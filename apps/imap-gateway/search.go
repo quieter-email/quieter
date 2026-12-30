@@ -76,6 +76,7 @@ func (s *session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria,
 	var seqs imap.SeqSet
 	var uids imap.UIDSet
 	result := &imap.SearchData{}
+	var lastUID imap.UID
 	for msg, err := range matches {
 		if err != nil {
 			return nil, err
@@ -108,6 +109,13 @@ func (s *session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria,
 		}
 		result.Count++
 		result.Max = number
+		lastUID = msg.UID
+	}
+	if options.ReturnAll {
+		// Up to ten digits and a space for each match.
+		if err := s.countMetadata(ctx, lastUID, int(result.Count)*11); err != nil {
+			return nil, err
+		}
 	}
 	if work.slot {
 		if err := s.checkContentAccess(ctx); err != nil {
@@ -315,7 +323,7 @@ func (msg *searchMessage) load(fullContent bool) error {
 			return err
 		}
 		var err error
-		raw, err = work.session.messageContent(work.ctx, msg.UID)
+		raw, err = work.session.messageContent(work.ctx, msg.UID, 0)
 		if err != nil {
 			return err
 		}

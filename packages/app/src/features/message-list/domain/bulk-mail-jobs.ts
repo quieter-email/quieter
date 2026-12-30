@@ -53,6 +53,15 @@ const bulkMailActionCopy: Record<BulkMailAction["kind"], ActionCopy> = {
     stoppedAfter: (subject, labels) =>
       `Stopped after adding ${labels} to ${subject}`,
   },
+  "delete-permanently": {
+    finished: (subject) => `Permanently deleted ${subject}`,
+    imperative: (subject) => `Permanently delete ${subject}`,
+    preparing: () => "Finding messages to delete permanently…",
+    review: true,
+    running: (subject) => `Permanently deleting ${subject}`,
+    shortLabel: () => "Delete permanently",
+    stoppedAfter: (subject) => `Stopped after permanently deleting ${subject}`,
+  },
   done: {
     finished: (subject) => `Marked ${subject} Done`,
     imperative: (subject) => `Mark ${subject} Done`,

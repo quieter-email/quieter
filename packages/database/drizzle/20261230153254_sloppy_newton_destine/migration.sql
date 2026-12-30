@@ -1,0 +1,1 @@
+ALTER TABLE "inboundMailPause" ADD COLUMN "noticeOnly" boolean;

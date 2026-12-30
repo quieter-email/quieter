@@ -25,6 +25,7 @@ export const imapFolders = {
 
 export type ImapFolder = keyof typeof imapFolders;
 export type ImapMailboxActor = {
+  canDeletePermanently: boolean;
   canWrite: boolean;
   mailboxId: string;
   userId: string;
@@ -271,7 +272,7 @@ const selectImapSnapshotPage = async (
   const permanentFlags = actor.canWrite
     ? ["\\Seen", "\\Answered", "\\Flagged"]
     : [];
-  if (actor.canWrite && folder !== "Trash") {
+  if (actor.canWrite && (folder !== "Trash" || actor.canDeletePermanently)) {
     permanentFlags.push("\\Deleted");
   }
   return {

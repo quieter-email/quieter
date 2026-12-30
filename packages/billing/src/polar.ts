@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { PolarClientError } from "@polar-sh/sdk";
 import type { Polar } from "@polar-sh/sdk/2026-04";
 import { serverEnv } from "@quieter/env/server";
 
@@ -29,6 +30,14 @@ const getPolarAccessToken = () => {
 };
 
 export const getPolarSandboxMode = () => getPolarServer() === "sandbox";
+
+/**
+ * The card was declined, or this customer cannot be charged at all. Our own
+ * token or account problems (401, 403) are not the customer's fault.
+ */
+export const isPolarChargeRefused = (error: unknown) =>
+  error instanceof PolarClientError &&
+  [400, 402, 404, 422].includes(error.statusCode);
 
 /**
  * The Polar SDK is a thousand generated modules. Loading it on demand keeps it out of

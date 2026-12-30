@@ -27,7 +27,7 @@ import {
   sendGmailMessage,
   sendGmailUnsubscribe,
 } from "../gmail-compose";
-import { callGmail } from "../gmail-request";
+import { callGmail, createSendNotStartedError } from "../gmail-request";
 import type { MailRequestContext } from "../gmail-request";
 import { assertOwnedGmailMailbox } from "../mailbox/access";
 import { resolveComposeSenderAddress } from "../mailbox/sender";
@@ -40,6 +40,7 @@ import { sendManagedMailboxMessage } from "../managed-mail/messages/send";
 import {
   removeDraftMetadata,
   saveDraftMetadata,
+  assertRoomForDraftFields,
 } from "../reminders/draft-state";
 import { hashRequest } from "../request-hash";
 import {
@@ -194,6 +195,111 @@ type ComposeSendStatusRequest = Omit<
   "selectedMailbox"
 >;
 
+const submitComposeMessage = async ({
+  context,
+  input,
+  onSubmission,
+  scheduledSendId,
+}: {
+  context: MailRequestContext;
+  input: MailInputs["sendMessage"];
+  onSubmission: () => void;
+  scheduledSendId?: string;
+}) => {
+  const selectedMailbox = await assertAccessibleMailbox({
+    mailboxId: input.mailboxId,
+    userId: context.userId,
+  });
+  if (!selectedMailbox.capabilities.canSend) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "You do not have permission to send from this mailbox.",
+    });
+  }
+  if (selectedMailbox.provider === "gmail") {
+    await resolveComposeSenderAddress({
+      mailbox: selectedMailbox,
+      mode: "send",
+      senderAddress: input.message.senderAddress,
+    });
+  }
+  const sourceDraftId = await resolveComposeSourceDraftId({
+    ...input.message,
+    mailboxId: input.mailboxId,
+    provider: selectedMailbox.provider,
+  });
+  return await withMailComposeLock(
+    input.mailboxId,
+    `source:${sourceDraftId ?? input.message.localId}`,
+    async () => {
+      await assertComposeSendAttemptActive({
+        mailboxId: input.mailboxId,
+        scheduledSendId,
+        sendOperationId: input.message.sendOperationId ?? input.message.localId,
+        userId: context.userId,
+      });
+      await assertComposeNotScheduled({
+        ...input.message,
+        draftId: sourceDraftId,
+        mailboxId: input.mailboxId,
+        scheduledSendId,
+      });
+      if (selectedMailbox.provider === "managed") {
+        return await sendManagedMailboxMessage({
+          ...input,
+          onSubmission,
+          userId: context.userId,
+        });
+      }
+
+      return await callGmail(
+        context,
+        input.mailboxId,
+        async (accessToken) => {
+          const sent = await sendGmailMessage(
+            accessToken,
+            input.mailboxId,
+            input.message,
+            context.signal,
+            selectedMailbox.organizationId,
+            context.userId,
+            onSubmission
+          );
+          if (sourceDraftId) {
+            await removeDraftMetadata({
+              draftId: sourceDraftId,
+              mailboxId: input.mailboxId,
+              userId: context.userId,
+            });
+          }
+          await captureMailboxMessageMemory({
+            actorUserId: context.userId,
+            mailboxId: input.mailboxId,
+            message: {
+              bcc: input.message.recipients.bcc,
+              bodyHtml: input.message.bodyHtml,
+              bodyText: input.message.bodyText,
+              cc: input.message.recipients.cc,
+              date: new Date().toISOString(),
+              id: sent.id,
+              inReplyTo: input.message.replyContext?.messageHeaderId,
+              subject: input.message.subject,
+              threadId: sent.threadId ?? sent.id,
+              to: input.message.recipients.to,
+            },
+            source: "sent",
+          }).catch((error: unknown) => {
+            reportError(error, {
+              operation: "Could not record sent-message learning.",
+            });
+          });
+          return sent;
+        },
+        { kind: "send" }
+      );
+    }
+  );
+};
+
 export const composeMailOperations = {
   deleteDraft: async ({
     context,
@@ -345,9 +451,11 @@ export const composeMailOperations = {
   saveDraft: async ({
     context,
     input,
+    isRestoredSend = false,
     privateContext = false,
   }: {
     context: MailRequestContext;
+    isRestoredSend?: boolean;
     privateContext?: boolean;
     input: MailInputs["saveDraft"];
   }) => {
@@ -390,6 +498,7 @@ export const composeMailOperations = {
               ...input.draft.snippetSource,
               snippetSource: undefined,
             },
+            isRestoredSend,
             privateContext,
             userId: context.userId,
           });
@@ -424,6 +533,10 @@ export const composeMailOperations = {
               }),
               bodyText: input.draft.snippetSource.bodyText,
             };
+            if (snippetSource) {
+              // Before Gmail changes, or the fields would no longer match it.
+              await assertRoomForDraftFields(context.userId, snippetSource);
+            }
             const saved = await saveGmailDraft(
               accessToken,
               input.mailboxId,
@@ -466,97 +579,26 @@ export const composeMailOperations = {
     input: MailInputs["sendMessage"];
     scheduledSendId?: string;
   }) => {
-    const selectedMailbox = await assertAccessibleMailbox({
-      mailboxId: input.mailboxId,
-      userId: context.userId,
-    });
-    if (!selectedMailbox.capabilities.canSend) {
-      throw new ORPCError("FORBIDDEN", {
-        message: "You do not have permission to send from this mailbox.",
+    let mayBeSubmitted = false;
+    try {
+      return await submitComposeMessage({
+        context,
+        input,
+        onSubmission: () => {
+          mayBeSubmitted = true;
+        },
+        scheduledSendId,
       });
-    }
-    if (selectedMailbox.provider === "gmail") {
-      await resolveComposeSenderAddress({
-        mailbox: selectedMailbox,
-        mode: "send",
-        senderAddress: input.message.senderAddress,
-      });
-    }
-    const sourceDraftId = await resolveComposeSourceDraftId({
-      ...input.message,
-      mailboxId: input.mailboxId,
-      provider: selectedMailbox.provider,
-    });
-    return await withMailComposeLock(
-      input.mailboxId,
-      `source:${sourceDraftId ?? input.message.localId}`,
-      async () => {
-        await assertComposeSendAttemptActive({
-          mailboxId: input.mailboxId,
-          scheduledSendId,
-          sendOperationId:
-            input.message.sendOperationId ?? input.message.localId,
-          userId: context.userId,
-        });
-        await assertComposeNotScheduled({
-          ...input.message,
-          draftId: sourceDraftId,
-          mailboxId: input.mailboxId,
-          scheduledSendId,
-        });
-        if (selectedMailbox.provider === "managed") {
-          return await sendManagedMailboxMessage({
-            ...input,
-            userId: context.userId,
-          });
-        }
-
-        return await callGmail(
-          context,
-          input.mailboxId,
-          async (accessToken) => {
-            const sent = await sendGmailMessage(
-              accessToken,
-              input.mailboxId,
-              input.message,
-              context.signal,
-              selectedMailbox.organizationId,
-              context.userId
-            );
-            if (sourceDraftId) {
-              await removeDraftMetadata({
-                draftId: sourceDraftId,
-                mailboxId: input.mailboxId,
-                userId: context.userId,
-              });
-            }
-            await captureMailboxMessageMemory({
-              actorUserId: context.userId,
-              mailboxId: input.mailboxId,
-              message: {
-                bcc: input.message.recipients.bcc,
-                bodyHtml: input.message.bodyHtml,
-                bodyText: input.message.bodyText,
-                cc: input.message.recipients.cc,
-                date: new Date().toISOString(),
-                id: sent.id,
-                inReplyTo: input.message.replyContext?.messageHeaderId,
-                subject: input.message.subject,
-                threadId: sent.threadId ?? sent.id,
-                to: input.message.recipients.to,
-              },
-              source: "sent",
-            }).catch((error: unknown) => {
-              reportError(error, {
-                operation: "Could not record sent-message learning.",
-              });
-            });
-            return sent;
-          },
-          { kind: "send" }
-        );
+    } catch (error) {
+      const isRefusal =
+        error instanceof ORPCError && error.status >= 400 && error.status < 500;
+      // A direct send can be a repeat of one that already went out. Only the
+      // scheduler knows that nothing was submitted before.
+      if (scheduledSendId === undefined || mayBeSubmitted || isRefusal) {
+        throw error;
       }
-    );
+      throw createSendNotStartedError(error);
+    }
   },
   unsubscribeFromMessage: async ({
     context,

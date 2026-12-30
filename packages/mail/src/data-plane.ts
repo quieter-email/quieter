@@ -156,7 +156,10 @@ export const getMailboxCapabilities = (input: {
     input.role === "manager" ||
     input.role === "responder";
   return {
-    canDeletePermanently: false,
+    // Gmail empties its own Trash. In a shared mailbox this removes mail for
+    // everyone, so it needs a manager.
+    canDeletePermanently:
+      input.provider === "managed" && input.role === "manager",
     canManageKnowledge: input.provider === "gmail" || input.role === "manager",
     canManageLabels: input.provider === "gmail" || input.role === "manager",
     canMarkRead: canRespond,

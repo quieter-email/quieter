@@ -96,7 +96,9 @@ export const orpcActions = {
   },
   billing: {
     assistantAccess: "internal",
+    confirmTopUp: "internal",
     createCheckout: ["write", "Create a checkout URL for the user to open."],
+    createCreditsCheckout: "internal",
     createPortal: [
       "write",
       "Create a billing portal URL for the user to open.",
@@ -106,7 +108,7 @@ export const orpcActions = {
     resumeAccountBilling: "internal",
     syncCheckout: ["write", "Refresh the status of a completed checkout."],
     takeOverBilling: "internal",
-    updateAccountUsageSettings: "internal",
+    updateAutoTopUp: "internal",
   },
   calendar: {
     accounts: ["read", "List connected calendar accounts."],
@@ -176,7 +178,7 @@ export const orpcActions = {
   mail: {
     applyChanges: [
       "mail_change",
-      "Mark exact messages read or important, archive them as Done, change labels, or move them to Trash. Supports permanent deletion.",
+      "Mark exact messages read or important, archive them as Done, change labels, or move them to Trash. In hosted mailboxes, managers can also delete messages in Trash or Spam permanently, which cannot be undone.",
     ],
     applySnooze: [
       "write",
