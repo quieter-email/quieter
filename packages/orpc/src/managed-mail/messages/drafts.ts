@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
+import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
 import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
@@ -27,6 +28,7 @@ import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 
+import { assertRateLimit } from "../../abuse-protection";
 import { withMailComposeLock } from "../../mail/compose-lock";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
@@ -164,12 +166,22 @@ const assertPrivateDraftContext = async (
   }
 };
 
+/** Text drafts can be saved without storage room. Larger ones carry attachments. */
+export const FREE_DRAFT_BYTES = 250_000;
+const DAILY_NEW_DRAFT_LIMIT = 1000;
+const DAILY_NEW_DRAFT_LIMIT_WITHOUT_ROOM = 100;
+/** Every save stores the message again for a day, so large ones count more. */
+const DAILY_DRAFT_SAVE_MEGABYTES = 50_000;
+const MINIMUM_DRAFT_SAVE_MEGABYTES = 5;
+
 export const saveManagedDraft = async (input: {
   authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
   draft: ComposeDraftInput;
   importedMime?: { bytes: Uint8Array; message: ParsedRawMailMessage };
   initialRead?: boolean;
   internalDate?: Date;
+  /** A cancelled send comes back. Its content was already stored. */
+  isRestoredSend?: boolean;
   onSaved?: (tx: DatabaseTransaction, messageId: string) => Promise<void>;
   privateContext?: boolean;
   mailboxId: string;
@@ -293,6 +305,27 @@ export const saveManagedDraft = async (input: {
       })
     );
   if (
+    selectedMailbox.organizationId !== null &&
+    input.isRestoredSend !== true &&
+    (existing === undefined ||
+      (raw.byteLength > FREE_DRAFT_BYTES &&
+        raw.byteLength > (existing.rawSizeBytes ?? 0)))
+  ) {
+    try {
+      await assertHostedStorageRoom(selectedMailbox.organizationId);
+    } catch (error) {
+      if (!(error instanceof ORPCError) || raw.byteLength > FREE_DRAFT_BYTES) {
+        throw error;
+      }
+      await assertRateLimit({
+        key: `managed-draft-without-room:${input.userId}`,
+        limit: DAILY_NEW_DRAFT_LIMIT_WITHOUT_ROOM,
+        message: error.message,
+        windowMs: 86_400_000,
+      });
+    }
+  }
+  if (
     existing !== undefined &&
     draft.baseRevision !== existing.updatedAt.toISOString()
   ) {
@@ -363,6 +396,23 @@ export const saveManagedDraft = async (input: {
     throw new ORPCError("CONFLICT", {
       data: { draftConflict: true },
       message: "This draft changed elsewhere. Reopen it before saving again.",
+    });
+  }
+  if (input.isRestoredSend !== true) {
+    const isNew = existing === undefined;
+    await assertRateLimit({
+      cost: isNew
+        ? 1
+        : Math.max(
+            MINIMUM_DRAFT_SAVE_MEGABYTES,
+            Math.ceil(raw.byteLength / 1_000_000)
+          ),
+      key: `${isNew ? "managed-draft" : "managed-draft-save"}:${input.userId}`,
+      limit: isNew ? DAILY_NEW_DRAFT_LIMIT : DAILY_DRAFT_SAVE_MEGABYTES,
+      message: isNew
+        ? "You created many drafts today. Try again tomorrow."
+        : "You saved drafts many times today. Try again tomorrow.",
+      windowMs: 86_400_000,
     });
   }
   const parsed =

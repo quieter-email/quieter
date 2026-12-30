@@ -623,7 +623,8 @@ export const sendGmailMessage = async (
   inputMessage: ComposeDraftInput,
   signal?: AbortSignal,
   organizationId?: string | null,
-  actorUserId?: string
+  actorUserId?: string,
+  onSubmission?: () => void
 ): Promise<{
   id: string;
   threadId?: string;
@@ -747,6 +748,13 @@ export const sendGmailMessage = async (
         operationKey: `send:${message.sendOperationId ?? message.localId}`,
         requestHash,
       });
+      if (
+        operation.status === "accepted" ||
+        operation.status === "submitting" ||
+        operation.status === "unknown"
+      ) {
+        onSubmission?.();
+      }
       if (operation.status === "accepted" && operation.response) {
         return {
           ...operation.response,
@@ -815,6 +823,7 @@ export const sendGmailMessage = async (
         })
       ).toString("base64url");
       requestSignal.throwIfAborted();
+      onSubmission?.();
       await claimComposeOperation(operation);
       let sent: GmailMessage;
       try {

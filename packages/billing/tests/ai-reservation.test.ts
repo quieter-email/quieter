@@ -14,7 +14,6 @@ const state = vi.hoisted(() => ({
     vi.fn<
       (query: string, params: unknown[]) => Promise<{ rows: unknown[][] }>
     >(),
-  unlimited: false,
 }));
 
 vi.mock(import("../src/credits.ts"), async (original) => ({
@@ -31,15 +30,15 @@ vi.mock(import("../src/budget.ts"), async (original) => ({
   getBillingBudget: async () => {
     await Promise.resolve();
     return {
-      authorizedCostMicroCents: state.unlimited
-        ? null
-        : Math.max(0, state.available - state.held),
+      authorizedCostMicroCents: Math.max(0, state.available - state.held),
       includedRemainingMicroCents: Math.max(0, state.available - state.held),
-      overageRemainingMicroCents: 0,
+      isPlanOnly: false,
       pendingAiMicroCents: state.held,
       pendingMicroCents: state.held,
       settledIncludedRemainingMicroCents: state.available,
-      settledOverageRemainingMicroCents: state.unlimited ? null : 0,
+      settledTopUpBalanceMicroCents: 0,
+      settledTopUpRemainingMicroCents: 0,
+      topUpRemainingMicroCents: 0,
     };
   },
 }));
@@ -92,7 +91,6 @@ describe("AI reservation capacity", () => {
     state.available = 10_000_000;
     state.held = 0;
     state.oldestCreatedAt = null;
-    state.unlimited = false;
     state.query.mockReset();
     state.query.mockImplementation(async (query, params) => {
       await Promise.resolve();
@@ -152,16 +150,6 @@ describe("AI reservation capacity", () => {
     await expect(reserveAiCreditUsage(billing, 0.01)).rejects.toThrow(
       /current request/iu
     );
-  });
-
-  test("preserves an unlimited account's unbounded hold without creating zero-authorized siblings", async () => {
-    state.unlimited = true;
-    await reserveAiCreditUsage(billing);
-    const { held } = state;
-    await expect(reserveAiCreditUsage(billing, 0.01)).rejects.toThrow(
-      /current request/iu
-    );
-    expect(state.held).toBe(held);
   });
 
   test("admits a new-period request while retaining a prior-period hold", async () => {

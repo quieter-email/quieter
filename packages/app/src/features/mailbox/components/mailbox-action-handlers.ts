@@ -897,6 +897,9 @@ export const createMailboxActionHandlers = ({
         attempt,
         reportPartial: attempt === undefined,
       }),
+    get canDeletePermanently() {
+      return getSelectedMailbox()?.capabilities.canDeletePermanently === true;
+    },
     get canMarkRead() {
       return getSelectedMailbox()?.capabilities.canMarkRead === true;
     },
@@ -917,6 +920,8 @@ export const createMailboxActionHandlers = ({
     },
     deleteDraft,
     deleteDrafts,
+    deleteThreadsPermanently: async (threads: ThreadListEntry[]) =>
+      await runBulkMailboxCommand(threads, { kind: "delete-permanently" }),
     markMessageAsRead: async (messageId: string) => {
       await runMailboxMessageAction(messageId, "read");
     },
@@ -1127,6 +1132,7 @@ export const createMailboxActionHandlers = ({
 type ProductionMailboxActions = ReturnType<typeof createMailboxActionHandlers>;
 type BulkConversationAction =
   | "applyThreadsSnooze"
+  | "deleteThreadsPermanently"
   | "markThreadsAsRead"
   | "markThreadsAsSpam"
   | "markThreadsAsUnread"

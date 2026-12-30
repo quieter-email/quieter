@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 
 import { fullMcpAccess, MCP_MAIL_SCOPE } from "@quieter/auth/mcp";
 import type { McpAccount } from "@quieter/auth/mcp";
+import { rateLimitBucket } from "@quieter/database/schema";
 import { configureServerEnv } from "@quieter/env/server";
 import {
   afterAll,
@@ -18,6 +19,7 @@ import {
 import { deliverMcpEvents } from "../src/mcp-events/delivery";
 import { enqueueMcpNewMail } from "../src/mcp-events/enqueue";
 import { subscribeMcpEvent } from "../src/mcp-events/subscriptions";
+import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
 let postgres: Awaited<ReturnType<typeof createTestPostgres>>;
@@ -89,7 +91,9 @@ describe.skipIf(!canRunTestPostgres())("durable MCP mail delivery", () => {
     );
     postgres = await createTestPostgres(
       "quieter_mail_api_fixture",
-      [schema, ...migrations].join("\n")
+      [schema, createTableStatements([rateLimitBucket]), ...migrations].join(
+        "\n"
+      )
     );
     configureServerEnv({
       AGENT_WEBHOOK_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
@@ -102,6 +106,7 @@ describe.skipIf(!canRunTestPostgres())("durable MCP mail delivery", () => {
 
   beforeEach(async () => {
     await postgres.client`DELETE FROM "mcpEventSubscription"`;
+    await postgres.client`DELETE FROM "rateLimitBucket"`;
     await postgres.client`UPDATE "oauthConsent" SET "mcpAccess" = NULL`;
     ({ id } = await subscribe());
     await postgres.database.transaction(async (tx) => {
@@ -201,5 +206,20 @@ describe.skipIf(!canRunTestPostgres())("durable MCP mail delivery", () => {
     expect(request.headers.get("webhook-signature")?.split(" ")).toContain(
       `v1,${signature}`
     );
+  });
+
+  test("new mail stops adding events once the person used up the day", async () => {
+    await postgres.client`UPDATE "rateLimitBucket" SET count = 1000000`;
+    await postgres.database.transaction(async (tx) => {
+      await enqueueMcpNewMail(tx, {
+        mailboxId: "inbox",
+        messageId: "second",
+        receivedAt: new Date(),
+        threadId: "thread",
+      });
+    });
+    await expect(
+      postgres.client`SELECT "messageId" FROM "mcpEventDelivery"`
+    ).resolves.toMatchObject([{ messageId: "first" }]);
   });
 });

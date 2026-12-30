@@ -75,9 +75,13 @@ export const getBulkMailProviderTargetLimit = (input: BulkMailProviderPlan) => {
 export const validateBulkMailPlan = async (input: BulkMailProviderPlan) => {
   const { action, context, scope } = input;
   const recoveryFolder = scope.folder === "spam" || scope.folder === "trash";
-  if (recoveryFolder !== (action.kind === "restore")) {
+  if (
+    recoveryFolder !==
+    (action.kind === "restore" || action.kind === "delete-permanently")
+  ) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "Only restore is available for messages in Spam or Trash.",
+      message:
+        "Messages in Spam or Trash can only be restored or deleted permanently, and only messages in those folders can.",
     });
   }
   if (

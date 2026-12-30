@@ -6,15 +6,22 @@ import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import { isMailDomainAllowed } from "@quieter/mail/staging-recipients";
 import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 
+/** The identity and routing rules are shared by every pending claim. */
+export const lockMailDomain = async (
+  domain: string,
+  database: DatabaseTransaction
+) => {
+  await database.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${domain}, 0))`
+  );
+};
+
 export const withMailDomainLock = async <Result>(
   domain: string,
   run: (database: DatabaseTransaction) => Promise<Result>
 ) =>
   await db.transaction(async (database) => {
-    // The identity and routing rules are shared by every pending claim.
-    await database.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${domain}, 0))`
-    );
+    await lockMailDomain(domain, database);
     return await run(database);
   });
 

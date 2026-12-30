@@ -18,6 +18,7 @@ import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 
+import { assertRateLimit, lockCount } from "../abuse-protection";
 import { publishMailUpdate } from "../mail-updates";
 import { composeMailOperations } from "../mail/compose";
 import { withMailComposeLock } from "../mail/compose-lock";
@@ -32,6 +33,7 @@ import { readRawMailObject } from "../managed-mail/messages/raw-object";
 import { storeRawMailObject } from "../managed-mail/messages/raw-object-lifecycle";
 import { hashRequest } from "../request-hash";
 import {
+  assertCanHoldAnotherSend,
   assertScheduledSendAttemptActive,
   withScheduledSendAttemptLock,
 } from "./attempts";
@@ -41,6 +43,7 @@ import {
   scheduledSendPayloadSchema,
 } from "./payload";
 import { resolveComposeSourceDraftId } from "./reservation";
+import { assertRoomForHeldSend } from "./storage";
 import { requestScheduledSendWake } from "./wake";
 
 type ScheduledSend = typeof scheduledMailSend.$inferSelect;
@@ -51,6 +54,8 @@ type SendOperationScope = {
 };
 const LEASE_MS = 2 * 60_000;
 const RECONCILE_MS = 5 * 60_000;
+/** A send that still cannot start after a day needs its author. */
+const MAX_RETRY_MS = 24 * 60 * 60_000;
 const UNDO_SEND_WINDOW_MS = 5000;
 
 export const validateScheduledSendTime = (
@@ -173,6 +178,16 @@ const readPayload = async (row: ScheduledSend) => {
   return scheduledSendPayloadSchema.parse(value);
 };
 
+/** Every read loads the whole message with its files. */
+const assertCanReadPayload = async (userId: string) => {
+  await assertRateLimit({
+    key: `scheduled-send-read:${userId}`,
+    limit: 5000,
+    message: "You opened many scheduled messages today. Try again tomorrow.",
+    windowMs: 86_400_000,
+  });
+};
+
 const notifyMailbox = async ({
   mailboxId,
   userId,
@@ -183,6 +198,11 @@ const notifyMailbox = async ({
   );
 };
 
+/**
+ * After a failure, `leaseUntil` without a token is the time of the next try. An
+ * earlier `nextWakeAt` alone would wake the send at once, again and again. A
+ * person can still cancel or restore it meanwhile.
+ */
 const claimSend = async (row: ScheduledSend) => {
   const token = crypto.randomUUID();
   const now = new Date();
@@ -203,6 +223,7 @@ const claimSend = async (row: ScheduledSend) => {
           ? sql`${scheduledMailSend.sendAt} <= clock_timestamp()`
           : undefined,
         or(
+          isNull(scheduledMailSend.leaseToken),
           isNull(scheduledMailSend.leaseUntil),
           sql`${scheduledMailSend.leaseUntil} <= clock_timestamp()`
         )
@@ -289,13 +310,14 @@ const finishPreparation = async (row: ScheduledSend) => {
       row.deliveryKind === "undo"
         ? "Sending could not finish. Your message is saved."
         : "Scheduling could not finish. Your message is saved.";
+    const retryAt = expected ? null : new Date(Date.now() + 60_000);
     await db
       .update(scheduledMailSend)
       .set({
         errorMessage: expected ? error.message : fallbackMessage,
         leaseToken: null,
-        leaseUntil: null,
-        nextWakeAt: expected ? null : new Date(Date.now() + 60_000),
+        leaseUntil: retryAt,
+        nextWakeAt: retryAt,
         status: expected ? "failed" : "preparing",
         updatedAt: new Date(),
       })
@@ -513,10 +535,35 @@ const createScheduledSendWithinLock = async (
       });
     }
   }
+  const content = new TextEncoder().encode(JSON.stringify(payload));
+  await assertCanHoldAnotherSend(input, db);
+  // A cancelled message frees its place at once, but its files stay for a day.
+  await assertRateLimit({
+    key: `scheduled-send:${input.userId}`,
+    limit: 200,
+    message: "You sent or scheduled many messages. Try again in an hour.",
+    windowMs: 3_600_000,
+  });
+  await assertRateLimit({
+    cost: Math.ceil(content.byteLength / 1_000_000),
+    key: `scheduled-send-size:${input.userId}`,
+    limit: 5000,
+    message: "You sent many large attachments today. Try again tomorrow.",
+    windowMs: 86_400_000,
+  });
+  if (
+    selectedMailbox.provider === "managed" &&
+    selectedMailbox.organizationId !== null
+  ) {
+    await assertRoomForHeldSend({
+      bytes: content.byteLength,
+      deliveryKind: input.deliveryKind,
+      organizationId: selectedMailbox.organizationId,
+      userId: input.userId,
+    });
+  }
   const id = crypto.randomUUID();
-  const rawObject = await storeRawMailObject(
-    new TextEncoder().encode(JSON.stringify(payload))
-  );
+  const rawObject = await storeRawMailObject(content);
   const sourceDraftId = await resolveComposeSourceDraftId({
     ...input.message,
     mailboxId: input.mailboxId,
@@ -530,6 +577,8 @@ const createScheduledSendWithinLock = async (
         database,
         input.deliveryKind
       );
+      await lockCount(database, "scheduled-send", input.userId);
+      await assertCanHoldAnotherSend(input, database);
       const [created] = await database
         .insert(scheduledMailSend)
         .values({
@@ -558,7 +607,8 @@ const createScheduledSendWithinLock = async (
           status: "preparing",
           subject: payload.subject,
           timeZone: input.timeZone,
-          to: payload.recipients.to,
+          // Only shown in lists. The stored message has every recipient.
+          to: payload.recipients.to.slice(0, 2000),
           updatedAt: new Date(),
           userId: input.userId,
         })
@@ -743,6 +793,7 @@ export const getScheduledSendSummary = async (
       message: "This scheduled message is no longer available.",
     });
   }
+  await assertCanReadPayload(scope.userId);
   const { recipients, followUpReminder } = await readPayload(row);
   if (rescheduleAt !== undefined) {
     validateScheduledSendTime(rescheduleAt, followUpReminder?.dueAt);
@@ -766,6 +817,7 @@ export const getScheduledSendPreview = async (scope: ScheduledSendScope) => {
       message: "This scheduled message is no longer available.",
     });
   }
+  await assertCanReadPayload(scope.userId);
   const payload = await readPayload(row);
   return {
     attachments: [...payload.attachments, ...payload.inlineImages].map(
@@ -852,6 +904,8 @@ export const rescheduleSend = async (
     .update(scheduledMailSend)
     .set({
       errorMessage: null,
+      leaseToken: null,
+      leaseUntil: null,
       nextWakeAt: new Date(Math.min(sendAt.getTime(), Date.now() + 60_000)),
       sendAt,
       status: row.draftRemovedAt === null ? "preparing" : "scheduled",
@@ -866,6 +920,7 @@ export const rescheduleSend = async (
           : eq(scheduledMailSend.updatedAt, new Date(input.expectedUpdatedAt)),
         inArray(scheduledMailSend.status, ["scheduled", "failed"]),
         or(
+          isNull(scheduledMailSend.leaseToken),
           isNull(scheduledMailSend.leaseUntil),
           sql`${scheduledMailSend.leaseUntil} <= clock_timestamp()`
         )
@@ -911,6 +966,7 @@ const restoreCancelledSend = async (row: ScheduledSend) => {
         draft: { ...draft, snippetSource: payload.snippetSource },
         mailboxId: row.mailboxId,
       },
+      isRestoredSend: true,
     });
     const restoredDraftId = restored.draftId;
     if (
@@ -954,14 +1010,15 @@ const restoreCancelledSend = async (row: ScheduledSend) => {
     await notifyMailbox(row);
     return completed ?? (await getScopedSend(row));
   } catch (error) {
+    const retryAt = new Date(Date.now() + 60_000);
     await db
       .update(scheduledMailSend)
       .set({
         errorMessage:
           "Sending is canceled. Your message is saved here until it can return to Drafts.",
         leaseToken: null,
-        leaseUntil: null,
-        nextWakeAt: new Date(Date.now() + 60_000),
+        leaseUntil: retryAt,
+        nextWakeAt: retryAt,
         updatedAt: new Date(),
       })
       .where(
@@ -977,7 +1034,7 @@ const restoreCancelledSend = async (row: ScheduledSend) => {
 export const cancelScheduledSend = async (
   scope: z.infer<typeof scheduledSendChangeSchema> & { userId: string }
 ) => {
-  await assertCanSchedule(scope);
+  const { organizationId } = await assertCanSchedule(scope);
   const row = await getScopedSend(scope);
   if (row === null) {
     throw new ORPCError("NOT_FOUND", {
@@ -1043,15 +1100,33 @@ export const cancelScheduledSend = async (
                 ),
                 sql`${scheduledMailSend.sendAt} > clock_timestamp()`
               )
-            : undefined,
-          or(
-            eq(scheduledMailSend.status, "preparing"),
-            isNull(scheduledMailSend.leaseUntil),
-            sql`${scheduledMailSend.leaseUntil} <= clock_timestamp()`
-          )
+            : undefined
+          // A running attempt loses its lease here, so it can no longer submit.
         )
       )
       .returning();
+    if (updated !== undefined && organizationId !== null) {
+      // An attempt that never reached the provider still holds credits.
+      await database
+        .update(organizationMailSendIdempotency)
+        .set({
+          rawObjectBucket: null,
+          rawObjectKey: null,
+          rawObjectProvider: null,
+          status: "rejected",
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(organizationMailSendIdempotency.organizationId, organizationId),
+            eq(
+              organizationMailSendIdempotency.idempotencyKey,
+              `compose:${row.mailboxId}:${row.sendOperationId}`
+            ),
+            eq(organizationMailSendIdempotency.status, "prepared")
+          )
+        );
+    }
     return updated;
   });
   if (cancellation === undefined) {
@@ -1347,17 +1422,28 @@ export const dispatchScheduledSend = async (
       errorMessage =
         "Delivery is being confirmed. Check Sent before sending again.";
     } else if (retry) {
-      nextWakeAt = Date.now() + 60_000;
-      status = "scheduled";
-      errorMessage =
-        "Sending could not start. Your message is saved and will retry shortly.";
+      // Every try stores the message again, so tries get further apart.
+      const waitedMs = Date.now() - row.sendAt.getTime();
+      if (waitedMs < MAX_RETRY_MS) {
+        nextWakeAt =
+          Date.now() + Math.min(60 * 60_000, Math.max(60_000, waitedMs));
+        status = "scheduled";
+        errorMessage =
+          "Sending could not start. Your message is saved and will retry shortly.";
+      } else {
+        errorMessage =
+          "Sending could not start. Return this message to Drafts to review it and try again.";
+      }
     }
     await db
       .update(scheduledMailSend)
       .set({
         errorMessage,
         leaseToken: null,
-        leaseUntil: null,
+        leaseUntil:
+          status === "scheduled" && nextWakeAt !== null
+            ? new Date(nextWakeAt)
+            : null,
         nextWakeAt: nextWakeAt === null ? null : new Date(nextWakeAt),
         status,
         updatedAt: new Date(),

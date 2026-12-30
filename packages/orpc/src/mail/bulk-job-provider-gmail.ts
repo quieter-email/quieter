@@ -681,6 +681,7 @@ const matchesGmailBulkTarget = (
     case "move-trash": {
       return true;
     }
+    case "delete-permanently":
     case "restore": {
       return false;
     }
@@ -729,6 +730,9 @@ const applyGmailBulkChanges = async (
   signal: AbortSignal
 ): Promise<"changed" | "uncertain" | { restoreHistoryId: string }> => {
   switch (action.kind) {
+    case "delete-permanently": {
+      throw new Error("Gmail messages cannot be deleted permanently.");
+    }
     case "move-trash": {
       const updated = await mutateGmailMessage(
         accessToken,

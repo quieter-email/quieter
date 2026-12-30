@@ -3,7 +3,10 @@ import type { billingSubscription } from "@quieter/database/schema";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { syncBillingSubscription } from "../src/subscription-sync";
+import {
+  getPeriodCreditCents,
+  syncBillingSubscription,
+} from "../src/subscription-sync";
 import type { BillingPolarSubscription } from "../src/subscription-sync";
 
 const mocks = vi.hoisted(() => ({
@@ -156,5 +159,77 @@ describe("subscription synchronization", () => {
       })
     ).resolves.toStrictEqual({ synced: false });
     expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("included balance after a plan change", () => {
+  const periodStart = new Date("2026-06-01T00:00:00Z");
+  const period = { periodEnd: new Date("2026-07-01T00:00:00Z"), periodStart };
+  const managed = {
+    currentPeriodStart: periodStart,
+    periodCreditAmountCents: 1000,
+    plan: "managed" as const,
+    providerModifiedAt: periodStart,
+  };
+
+  test("a late upgrade adds only the rest of the period, and replays add nothing", () => {
+    const upgrade = {
+      ...period,
+      changedAt: new Date("2026-06-28T00:00:00Z"),
+      previous: managed,
+      product: "pro" as const,
+    };
+    const credit = getPeriodCreditCents(upgrade);
+    expect(credit).toBe(1100);
+    const previous = {
+      ...managed,
+      periodCreditAmountCents: credit,
+      plan: "pro" as const,
+      providerModifiedAt: upgrade.changedAt,
+    };
+    expect(getPeriodCreditCents({ ...upgrade, previous })).toBe(1100);
+
+    const delayed = { ...upgrade, changedAt: new Date("2026-06-16T00:00:00Z") };
+    expect(getPeriodCreditCents({ ...delayed, previous })).toBe(1500);
+    const later = { ...upgrade, changedAt: new Date("2026-06-29T00:00:00Z") };
+    expect(getPeriodCreditCents({ ...later, previous })).toBe(1100);
+  });
+
+  test("switching back and forth never grants more than one upgrade", () => {
+    let previous: Parameters<typeof getPeriodCreditCents>[0]["previous"] =
+      managed;
+    for (const [day, product] of [
+      ["11", "pro"],
+      ["12", "managed"],
+      ["13", "pro"],
+      ["14", "managed"],
+      ["15", "pro"],
+    ] as const) {
+      const changedAt = new Date(`2026-06-${day}T00:00:00Z`);
+      previous = {
+        currentPeriodStart: periodStart,
+        periodCreditAmountCents: getPeriodCreditCents({
+          ...period,
+          changedAt,
+          previous,
+          product,
+        }),
+        plan: product,
+        providerModifiedAt: changedAt,
+      };
+    }
+    expect(previous.periodCreditAmountCents).toBe(1667);
+  });
+
+  test("a new period starts with the full balance of the plan", () => {
+    expect(
+      getPeriodCreditCents({
+        changedAt: new Date("2026-07-20T00:00:00Z"),
+        periodEnd: new Date("2026-08-01T00:00:00Z"),
+        periodStart: period.periodEnd,
+        previous: managed,
+        product: "pro",
+      })
+    ).toBe(2000);
   });
 });

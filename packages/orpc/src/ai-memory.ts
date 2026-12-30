@@ -27,7 +27,7 @@ import {
 import { resolveBackgroundModel } from "@quieter/ai/model-config";
 import { reportAiUsage } from "@quieter/billing";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
-import { getBillingCreditUsage } from "@quieter/billing/credits";
+import { hasUsageBalance } from "@quieter/billing/credits";
 import { hasUserBillingFeature } from "@quieter/billing/entitlements";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
@@ -78,6 +78,7 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 
+import { assertRateLimit } from "./abuse-protection";
 import { assertCanUseAi } from "./ai-access";
 import { serializeAiMemoryProvenance } from "./ai-memory-provenance";
 import { backgroundFailureTags } from "./background-failure";
@@ -1647,8 +1648,7 @@ const canRunMemoryModel = async (input: {
   if (entitlement.hasUnlimitedAccess || !entitlement.account) {
     return true;
   }
-  const usage = await getBillingCreditUsage(entitlement.account);
-  return usage.costMicroCents < usage.creditAmountMicroCents;
+  return await hasUsageBalance(entitlement.account);
 };
 
 const forgetSensitiveAiMemory = async (input: {
@@ -3044,6 +3044,9 @@ export const searchAiMemory = async ({
   };
 };
 
+/** Free accounts can save memories, and every change keeps the old version. */
+const DAILY_MEMORY_SAVE_LIMIT = 500;
+
 export const saveAiMemory = async ({
   category,
   content,
@@ -3087,6 +3090,12 @@ export const saveAiMemory = async ({
         "Use valid email addresses for the people this memory applies to.",
     });
   }
+  await assertRateLimit({
+    key: `ai-memory-save:${userId}`,
+    limit: DAILY_MEMORY_SAVE_LIMIT,
+    message: "You saved many memories today. Try again tomorrow.",
+    windowMs: 86_400_000,
+  });
   return await db.transaction(async (tx) => {
     await lockAiMemoryScope(tx, target);
     const [existing] = memoryId

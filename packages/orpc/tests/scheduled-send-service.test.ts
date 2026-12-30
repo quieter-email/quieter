@@ -358,6 +358,11 @@ describe("scheduled send execution", () => {
       id: "sent-message",
       idempotent: false,
     });
+    // The database announces the retry at once. That wake must not run it.
+    fixture.readObject.mockClear();
+    await expect(dispatchScheduledSend(scope)).resolves.toStrictEqual(first);
+    expect(fixture.readObject).not.toHaveBeenCalled();
+    row.leaseUntil = new Date(Date.now() - 1);
     await dispatchScheduledSend(scope);
     expect(row.status).toBe("sent");
     expect(
@@ -365,6 +370,15 @@ describe("scheduled send execution", () => {
         ([input]) => input.input.message.sendOperationId
       )
     ).toStrictEqual([row.sendOperationId, row.sendOperationId]);
+  });
+
+  test("stops trying after a day", async () => {
+    row.sendAt = new Date(Date.now() - 25 * 60 * 60_000);
+    fixture.readObject.mockRejectedValue(new Error("The storage is down."));
+    await expect(dispatchScheduledSend(scope)).resolves.toStrictEqual({
+      nextWakeAt: null,
+    });
+    expect(row.status).toBe("failed");
   });
 
   test("does not erase an earlier uncertain submission on a later preparation failure", async () => {

@@ -46,6 +46,7 @@ export const bulkMailActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("move-spam") }),
   z.object({ kind: z.literal("move-trash") }),
   z.object({ kind: z.literal("restore") }),
+  z.object({ kind: z.literal("delete-permanently") }),
 ]);
 
 export const bulkMailPrepareSchema = z.object({

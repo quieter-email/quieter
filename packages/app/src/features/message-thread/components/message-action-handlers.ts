@@ -28,6 +28,7 @@ export type ThreadActionHandlers = {
     important: boolean
   ) => void | Promise<void>;
   onDeleteDraft?: (message: MessageListItem) => void | Promise<void>;
+  onDeletePermanently?: () => void;
   onMarkAsRead?: (threadId: string) => void | Promise<void>;
   onMarkAsSpam?: (threadId: string) => void | Promise<void>;
   onMarkAsUnread?: (threadId: string) => void | Promise<void>;

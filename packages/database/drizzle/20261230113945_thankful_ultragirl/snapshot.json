@@ -1,0 +1,559 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "56a8fac6-5ac8-4c1a-9da5-40a42e7a518b",
+  "prevIds": ["7786142d-4239-4045-9e44-d254b402e937"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "billingTopUp"],
+      "writes": [
+        "s|tbl|public.billingTopUp",
+        "n|tbl|public.billingTopUp",
+        "e|tbl|public.billingTopUp",
+        "n|rel|public.billingTopUp",
+        "n|type|public.billingTopUp",
+        "n|rel|public.billingTopUp_pkey",
+        "n|rel|public.billing_top_up_order_unique"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billingAccountSettings",
+        "autoTopUpAmountCents"
+      ],
+      "writes": [
+        "s|col|public.billingAccountSettings.autoTopUpAmountCents",
+        "n|col|public.billingAccountSettings.autoTopUpAmountCents",
+        "e|col|public.billingAccountSettings.autoTopUpAmountCents"
+      ],
+      "reads": ["n|tbl|public.billingAccountSettings", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billingAccountSettings",
+        "autoTopUpEnabled"
+      ],
+      "writes": [
+        "s|col|public.billingAccountSettings.autoTopUpEnabled",
+        "n|col|public.billingAccountSettings.autoTopUpEnabled",
+        "e|col|public.billingAccountSettings.autoTopUpEnabled"
+      ],
+      "reads": ["n|tbl|public.billingAccountSettings", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billingAccountSettings",
+        "autoTopUpMonthlyLimitCents"
+      ],
+      "writes": [
+        "s|col|public.billingAccountSettings.autoTopUpMonthlyLimitCents",
+        "n|col|public.billingAccountSettings.autoTopUpMonthlyLimitCents",
+        "e|col|public.billingAccountSettings.autoTopUpMonthlyLimitCents"
+      ],
+      "reads": ["n|tbl|public.billingAccountSettings", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billingAccountSettings",
+        "autoTopUpThresholdCents"
+      ],
+      "writes": [
+        "s|col|public.billingAccountSettings.autoTopUpThresholdCents",
+        "n|col|public.billingAccountSettings.autoTopUpThresholdCents",
+        "e|col|public.billingAccountSettings.autoTopUpThresholdCents"
+      ],
+      "reads": ["n|tbl|public.billingAccountSettings", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billingAccountSettings",
+        "topUpsBlockedAt"
+      ],
+      "writes": [
+        "s|col|public.billingAccountSettings.topUpsBlockedAt",
+        "n|col|public.billingAccountSettings.topUpsBlockedAt",
+        "e|col|public.billingAccountSettings.topUpsBlockedAt"
+      ],
+      "reads": ["n|tbl|public.billingAccountSettings", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billingCreditUsageEvent",
+        "topUpCostMicroCents"
+      ],
+      "writes": [
+        "s|col|public.billingCreditUsageEvent.topUpCostMicroCents",
+        "n|col|public.billingCreditUsageEvent.topUpCostMicroCents",
+        "e|col|public.billingCreditUsageEvent.topUpCostMicroCents"
+      ],
+      "reads": ["n|tbl|public.billingCreditUsageEvent", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "billingTopUp",
+        "billing_top_up_user_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.billing_top_up_user_created_idx",
+        "n|idx|public.billing_top_up_user_created_idx",
+        "e|idx|public.billing_top_up_user_created_idx",
+        "n|rel|public.billing_top_up_user_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.billingTopUp",
+        "n|sch|public",
+        "n|col|public.billingTopUp.userId",
+        "n|col|public.billingTopUp.createdAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "billingTopUp",
+        "billing_top_up_running_auto_unique"
+      ],
+      "writes": [
+        "s|idx|public.billing_top_up_running_auto_unique",
+        "n|idx|public.billing_top_up_running_auto_unique",
+        "e|idx|public.billing_top_up_running_auto_unique",
+        "n|rel|public.billing_top_up_running_auto_unique"
+      ],
+      "reads": [
+        "n|tbl|public.billingTopUp",
+        "n|sch|public",
+        "n|col|public.billingTopUp.userId"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "billingTopUp",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingAccountSettings",
+        "name": "autoTopUpAmountCents",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingAccountSettings",
+        "name": "autoTopUpEnabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingAccountSettings",
+        "name": "autoTopUpMonthlyLimitCents",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingAccountSettings",
+        "name": "autoTopUpThresholdCents",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingAccountSettings",
+        "name": "topUpsBlockedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingCreditUsageEvent",
+        "name": "topUpCostMicroCents",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "amountCents",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "checkoutId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "createdAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "disputedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "orderId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "paidAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "reversedCents",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "updatedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "userId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "billing_top_up_user_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "createdAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "billing_top_up_running_auto_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"kind\" = 'auto' and \"status\" = 'pending'",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "billingTopUp_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "billing_top_up_order_unique",
+        "nameExplicit": true,
+        "columns": ["orderId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "billing_top_up_amount_check",
+        "value": "\"amountCents\" > 0 and \"reversedCents\" between 0 and \"amountCents\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "billing_top_up_kind_check",
+        "value": "\"kind\" in ('auto', 'manual')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "billing_top_up_status_check",
+        "value": "\"status\" in ('failed', 'held', 'paid', 'pending')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

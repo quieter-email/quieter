@@ -1,6 +1,7 @@
 import type * as Ses from "@aws-sdk/client-sesv2";
 import { SESv2ServiceException } from "@aws-sdk/client-sesv2";
 import { ORPCError } from "@orpc/server";
+import type { consumeRateLimit } from "@quieter/database/rate-limit";
 import { reportError } from "@quieter/observability";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
@@ -11,6 +12,9 @@ const fixtures = vi.hoisted(() => ({
   deleteCleanup: vi.fn<() => Promise<void>>(),
   deleteObject: vi.fn<() => Promise<void>>(),
   read: vi.fn<() => Promise<Uint8Array>>(),
+  refusedOften: vi.fn<() => Promise<boolean>>(
+    async () => await Promise.resolve(false)
+  ),
   reserve: vi.fn<() => Promise<unknown>>(),
   storeObject:
     vi.fn<() => Promise<{ bucket: string; key: string; provider: "r2" }>>(),
@@ -34,6 +38,10 @@ vi.mock("@quieter/database/client", () => ({
     transaction: fixtures.claim,
     update: () => ({ set: () => ({ where: fixtures.update }) }),
   },
+}));
+vi.mock(import("@quieter/database/rate-limit"), () => ({
+  consumeRateLimit: vi.fn<typeof consumeRateLimit>(),
+  isRateLimitUsedUp: fixtures.refusedOften,
 }));
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- The fixture controls billing admission outcomes.
 vi.mock("@quieter/billing/mail-send-reservation", () => ({
@@ -131,10 +139,23 @@ describe("mail send raw object ownership", () => {
     expect(fixtures.deleteCleanup).toHaveBeenCalledOnce();
   });
 
-  test("reports an SES rejection once without including the raw error", async () => {
-    fixtures.reserve.mockResolvedValueOnce({ ...input, status: "prepared" });
+  test("reports an SES rejection once and deletes the stored message", async () => {
+    const stored = {
+      rawObjectBucket: "raw-mail",
+      rawObjectKey: "messages/send-1.eml",
+      rawObjectProvider: "r2",
+    };
+    fixtures.reserve.mockResolvedValueOnce({
+      ...input,
+      ...stored,
+      status: "prepared",
+    });
     fixtures.read.mockResolvedValueOnce(Buffer.from(input.raw));
-    fixtures.claim.mockResolvedValueOnce({ ...input, status: "submitting" });
+    fixtures.claim.mockResolvedValueOnce({
+      ...input,
+      ...stored,
+      status: "submitting",
+    });
     fixtures.submit.mockRejectedValueOnce(
       new SESv2ServiceException({
         $fault: "client",
@@ -151,6 +172,31 @@ describe("mail send raw object ownership", () => {
       { operation: "mail:ses-rejected", status: 403 }
     );
     expect(fixtures.update).toHaveBeenCalledOnce();
+    expect(fixtures.deleteObject).toHaveBeenCalledOnce();
+  });
+
+  test("keeps the stored message while delivery is uncertain", async () => {
+    const stored = {
+      rawObjectBucket: "raw-mail",
+      rawObjectKey: "messages/send-1.eml",
+      rawObjectProvider: "r2",
+    };
+    fixtures.reserve.mockResolvedValueOnce({
+      ...input,
+      ...stored,
+      status: "prepared",
+    });
+    fixtures.read.mockResolvedValueOnce(Buffer.from(input.raw));
+    fixtures.claim.mockResolvedValueOnce({
+      ...input,
+      ...stored,
+      status: "submitting",
+    });
+    fixtures.submit.mockRejectedValueOnce(new Error("timed out"));
+    await expect(sendPreparedMail(input)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(fixtures.deleteObject).not.toHaveBeenCalled();
   });
 
   test("keeps the object after a valid reservation", async () => {
@@ -170,6 +216,14 @@ describe("mail send raw object ownership", () => {
     });
     expect(fixtures.deleteObject).not.toHaveBeenCalled();
     expect(fixtures.deleteCleanup).not.toHaveBeenCalled();
+  });
+
+  test("stops storing messages after many refused sends", async () => {
+    fixtures.refusedOften.mockResolvedValueOnce(true);
+    await expect(sendPreparedMail(input)).rejects.toMatchObject({
+      code: "TOO_MANY_REQUESTS",
+    });
+    expect(fixtures.storeObject).not.toHaveBeenCalled();
   });
 
   test("keeps the object when a reservation commit becomes uncertain", async () => {

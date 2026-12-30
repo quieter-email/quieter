@@ -225,6 +225,16 @@ export const billingCreditUsageKind = sql<BillingUsageKind>`case
     else 'other'
   end`;
 
+/** Whether a new request can still be paid from the plan or from added credits. */
+export const hasUsageBalance = async (account: BillingAccount) => {
+  const budget = await getBillingBudget(account, db);
+  return (
+    budget.settledIncludedRemainingMicroCents +
+      budget.settledTopUpRemainingMicroCents >
+    0
+  );
+};
+
 export const getBillingCreditUsage = async (
   account: BillingAccount,
   client: Pick<typeof db, "select"> = db
@@ -236,8 +246,8 @@ export const getBillingCreditUsage = async (
   const [[usage], breakdown, organizationBreakdown] = await Promise.all([
     client
       .select({
-        billableCostMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.billableCostMicroCents)}, 0)`.mapWith(
+        beyondPlanMicroCents:
+          sql`coalesce(sum(${billingCreditUsageEvent.billableCostMicroCents} + coalesce(${billingCreditUsageEvent.topUpCostMicroCents}, 0)), 0)`.mapWith(
             Number
           ),
         chargeableCostMicroCents:
@@ -265,8 +275,8 @@ export const getBillingCreditUsage = async (
       .groupBy((selection) => selection.kind),
     client
       .select({
-        billableCostMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.billableCostMicroCents)}, 0)`.mapWith(
+        beyondPlanMicroCents:
+          sql`coalesce(sum(${billingCreditUsageEvent.billableCostMicroCents} + coalesce(${billingCreditUsageEvent.topUpCostMicroCents}, 0)), 0)`.mapWith(
             Number
           ),
         costMicroCents:
@@ -296,21 +306,21 @@ export const getBillingCreditUsage = async (
     {
       organizationId: string | null;
       organizationName: string;
-      billableCostMicroCents: number;
+      beyondPlanMicroCents: number;
       costMicroCents: number;
       breakdown: { kind: BillingUsageKind; costMicroCents: number }[];
     }
   >();
   for (const item of organizationBreakdown) {
     const entry = organizations.get(item.organizationId) ?? {
-      billableCostMicroCents: 0,
+      beyondPlanMicroCents: 0,
       breakdown: [],
       costMicroCents: 0,
       organizationId: item.organizationId,
       organizationName: item.organizationName ?? "Deleted team",
     };
     entry.costMicroCents += item.costMicroCents;
-    entry.billableCostMicroCents += item.billableCostMicroCents;
+    entry.beyondPlanMicroCents += item.beyondPlanMicroCents;
     entry.breakdown.push({
       costMicroCents: item.costMicroCents,
       kind: item.kind,
@@ -319,7 +329,7 @@ export const getBillingCreditUsage = async (
   }
 
   return {
-    billableCostMicroCents: usage?.billableCostMicroCents ?? 0,
+    beyondPlanMicroCents: usage?.beyondPlanMicroCents ?? 0,
     breakdown: breakdown.map((item) => ({
       costMicroCents: item.costMicroCents ?? 0,
       kind: item.kind,
@@ -612,6 +622,7 @@ export const recordBillingCreditUsage = async (
       };
     }
     const funding = await lockBillingAccount(account, transaction);
+    let isIncludedOnly = input.account.includedOnly === true;
     if (input.aiReservationId !== undefined) {
       const [reservation] = await transaction
         .select({
@@ -638,6 +649,7 @@ export const recordBillingCreditUsage = async (
         throw new Error("The AI billing reservation is unavailable.");
       }
       if (reservation.account !== null) {
+        isIncludedOnly = reservation.account.includedOnly === true;
         account = {
           ...reservation.account,
           authorizedCostMicroCents:
@@ -743,21 +755,28 @@ export const recordBillingCreditUsage = async (
         defaultAuthorization = 0;
       }
     }
-    const { billableCostMicroCents, chargeableCostMicroCents } =
+    // The team limit decides whether a request may start. Once it ran, it is paid
+    // in full, so lowering the limit or a last cent cannot make it free.
+    const isAdmitted = account.authorizedCostMicroCents !== undefined;
+    let topUpRemainingMicroCents = isAdmitted
+      ? budget.settledTopUpBalanceMicroCents
+      : budget.settledTopUpRemainingMicroCents;
+    if (isIncludedOnly) {
+      topUpRemainingMicroCents = 0;
+    }
+    const { chargeableCostMicroCents, topUpCostMicroCents } =
       calculateBillingLiability({
-        ...budget,
-        authorizedCostMicroCents:
-          account.authorizedCostMicroCents === undefined
-            ? defaultAuthorization
-            : account.authorizedCostMicroCents,
+        authorizedCostMicroCents: isAdmitted ? null : defaultAuthorization,
         costMicroCents: input.costMicroCents,
         includedRemainingMicroCents: budget.settledIncludedRemainingMicroCents,
+        topUpRemainingMicroCents,
       });
     const createdAt = input.createdAt ?? new Date();
     const [event] = await transaction
       .insert(billingCreditUsageEvent)
       .values({
-        billableCostMicroCents,
+        // Usage is never invoiced afterwards. Older events can still be billable.
+        billableCostMicroCents: 0,
         billingPeriodEnd: account.currentPeriodEnd,
         billingPeriodStart: account.currentPeriodStart,
         category: input.category,
@@ -772,6 +791,7 @@ export const recordBillingCreditUsage = async (
         providerSubscriptionId: account.providerSubscriptionId ?? null,
         scope: account.scope ?? "team",
         sourceOrganizationId: account.organizationId,
+        topUpCostMicroCents,
         userId: account.billingOwnerUserId ?? null,
       })
       .onConflictDoNothing({ target: billingCreditUsageEvent.dedupeKey })
@@ -780,7 +800,7 @@ export const recordBillingCreditUsage = async (
       });
 
     return {
-      billableCostMicroCents: event === undefined ? 0 : billableCostMicroCents,
+      billableCostMicroCents: 0,
       category: input.category,
       chargeableCostMicroCents,
       costMicroCents: input.costMicroCents,

@@ -4,9 +4,10 @@ import { gmailComposeOperation } from "@quieter/database/schema";
 import { composeSnippetSourceSchema } from "@quieter/mail/compose/schema";
 import type { FollowUpReminderIntent } from "@quieter/mail/reminders";
 import { reportError } from "@quieter/observability";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { assertRateLimit } from "../abuse-protection";
 import { decryptSecret, encryptSecret } from "../gmail-mailbox-access";
 
 type DraftScope = {
@@ -15,6 +16,9 @@ type DraftScope = {
   draftId: string;
 };
 
+const DAILY_DRAFT_FIELD_KILOBYTES = 100_000;
+const MAX_STORED_DRAFT_FIELD_BYTES = 100_000_000;
+
 const sealedSourceSchema = z.object({
   draftId: z.string(),
   mailboxId: z.string(),
@@ -22,6 +26,62 @@ const sealedSourceSchema = z.object({
   snippetSource: composeSnippetSourceSchema,
   userId: z.string(),
 });
+
+/** Free accounts can save drafts too, and we keep these fields for them. */
+export const assertRoomForDraftFields = async (
+  userId: string,
+  snippetSource: z.infer<typeof composeSnippetSourceSchema>
+) => {
+  // Encryption adds a third.
+  const bytes = Buffer.byteLength(JSON.stringify(snippetSource)) * (4 / 3);
+  await assertRateLimit({
+    cost: Math.ceil(bytes / 1000),
+    key: `draft-fields:${userId}`,
+    limit: DAILY_DRAFT_FIELD_KILOBYTES,
+    message: "You saved very large drafts many times. Try again tomorrow.",
+    windowMs: 86_400_000,
+  });
+};
+
+/**
+ * Drafts deleted in Gmail leave their fields here. Over the limit, the oldest
+ * drafts lose them and open as plain text and HTML. The stored size is known
+ * without reading the fields.
+ */
+const dropOldestDraftFields = async ({
+  mailboxId,
+  userId,
+}: Pick<DraftScope, "mailboxId" | "userId">) => {
+  const stored = db
+    .select({
+      id: gmailComposeOperation.id,
+      total:
+        sql<number>`sum(pg_column_size(${gmailComposeOperation.response})) over (order by ${gmailComposeOperation.updatedAt} desc, ${gmailComposeOperation.id})`.as(
+          "total"
+        ),
+    })
+    .from(gmailComposeOperation)
+    .where(
+      and(
+        eq(gmailComposeOperation.mailboxId, mailboxId),
+        like(gmailComposeOperation.operationKey, `reminder-draft:${userId}:%`),
+        isNotNull(gmailComposeOperation.response)
+      )
+    )
+    .as("stored");
+  await db
+    .update(gmailComposeOperation)
+    .set({ response: null })
+    .where(
+      inArray(
+        gmailComposeOperation.id,
+        db
+          .select({ id: stored.id })
+          .from(stored)
+          .where(gt(stored.total, MAX_STORED_DRAFT_FIELD_BYTES))
+      )
+    );
+};
 
 export const saveDraftMetadata = async (
   input: DraftScope & {
@@ -77,6 +137,9 @@ export const saveDraftMetadata = async (
         gmailComposeOperation.operationKey,
       ],
     });
+  if (response !== null) {
+    await dropOldestDraftFields(input);
+  }
 };
 
 export const loadDraftMetadata = async (

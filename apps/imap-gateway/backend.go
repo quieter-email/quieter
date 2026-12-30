@@ -53,6 +53,10 @@ type request struct {
 	Flags        *[]imap.Flag    `json:"flags,omitempty"`
 	Subscribed   *bool           `json:"subscribed,omitempty"`
 	Cursor       *snapshotCursor `json:"cursor,omitempty"`
+	// The most the client receives of a message, before anything is measured.
+	DeliveredBytes *int64 `json:"deliveredBytes,omitempty"`
+	// Counts parts of a message that was already read. No content comes back.
+	MeasuredBytes int `json:"measuredBytes,omitempty"`
 }
 
 type snapshotCursor struct {
@@ -279,6 +283,9 @@ func backendError(operation string, status int) error {
 	case http.StatusRequestEntityTooLarge:
 		return tooBig
 	case http.StatusTooManyRequests:
+		if operation == "mime" || operation == "headers" {
+			return no("LIMIT", "Download limit reached. Try again later, or tomorrow if this continues.")
+		}
 		return no("LIMIT", "Too many requests. Try again shortly.")
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		return no("CANNOT", "The requested operation or data is invalid")
