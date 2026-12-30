@@ -31,6 +31,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { getTopUpBalanceMicroCents } from "./budget.ts";
 import { recoverBillingCheckout } from "./checkout-recovery.ts";
@@ -155,7 +156,15 @@ const getUnresolvedTopUp = async (
     : null;
 };
 
-const checkAccountDeletion = async (userId: string, close: boolean) =>
+/**
+ * "close" stops everything that could add to the bill, and can be undone.
+ * "cleanup" confirms that the plan has ended, and cannot.
+ */
+type DeletionStep =
+  | { closingAt: Date; step: "cleanup" | "close" }
+  | { step: "check" };
+
+const checkAccountDeletion = async (userId: string, input: DeletionStep) =>
   await db.transaction(async (transaction) => {
     const [payer] = await transaction
       .select({ id: user.id })
@@ -219,7 +228,7 @@ const checkAccountDeletion = async (userId: string, close: boolean) =>
         return failure;
       }
     }
-    if (!close) {
+    if (input.step === "check") {
       return null;
     }
     const [checkout] = await transaction
@@ -242,30 +251,33 @@ const checkAccountDeletion = async (userId: string, close: boolean) =>
         )
       )
       .limit(1);
-    if (checkout !== undefined || subscription !== undefined) {
+    if (
+      checkout !== undefined ||
+      (input.step === "cleanup" && subscription !== undefined)
+    ) {
       return "Your billing account changed. Check for an open checkout or subscription before deleting.";
     }
-    const now = new Date();
+    const { closingAt } = input;
     await transaction
       .insert(billingAccountSettings)
       .values({
-        deletionCleanupStartedAt: now,
-        deletionRequestedAt: now,
-        updatedAt: now,
+        deletionCleanupStartedAt: input.step === "cleanup" ? closingAt : null,
+        deletionRequestedAt: closingAt,
+        updatedAt: closingAt,
         userId,
       })
       .onConflictDoUpdate({
         set: {
           deletionCleanupStartedAt: sql`coalesce(${billingAccountSettings.deletionCleanupStartedAt}, excluded."deletionCleanupStartedAt")`,
           deletionRequestedAt: sql`coalesce(${billingAccountSettings.deletionRequestedAt}, excluded."deletionRequestedAt")`,
-          updatedAt: now,
+          updatedAt: closingAt,
         },
         target: billingAccountSettings.userId,
       });
     for (const team of fundedTeams) {
       await transaction
         .update(organization)
-        .set({ billingDeletionRequestedAt: now })
+        .set({ billingDeletionRequestedAt: closingAt })
         .where(
           and(
             eq(organization.id, team.id),
@@ -416,7 +428,7 @@ const closeProviderSubscriptions = async (
 };
 
 const getLocalDeletionBlocker = async (userId: string) => {
-  const failure = await checkAccountDeletion(userId, false);
+  const failure = await checkAccountDeletion(userId, { step: "check" });
   if (failure !== null) {
     return failure;
   }
@@ -448,16 +460,76 @@ export const preflightAccountDeletion = async (userId: string) => {
     : { blocker, endsPlan: false, unusedCreditCents };
 };
 
-/** Ends the plan only after everything else allows the deletion. */
+const reopenAccount = async (
+  userId: string,
+  closingAt: Date | SQL<Date>,
+  transaction: DatabaseTransaction
+) => {
+  const [closing] = await transaction
+    .select({
+      cleanupStartedAt: billingAccountSettings.deletionCleanupStartedAt,
+    })
+    .from(billingAccountSettings)
+    .where(
+      and(
+        eq(billingAccountSettings.userId, userId),
+        eq(billingAccountSettings.deletionRequestedAt, closingAt)
+      )
+    )
+    .for("update");
+  // Another request may have closed the account, or already gone further.
+  if (closing === undefined || closing.cleanupStartedAt !== null) {
+    return;
+  }
+  await transaction
+    .update(organization)
+    .set({ billingDeletionRequestedAt: null })
+    .where(
+      and(
+        eq(organization.billingOwnerUserId, userId),
+        eq(organization.billingDeletionRequestedAt, closingAt)
+      )
+    );
+  await transaction
+    .update(billingAccountSettings)
+    .set({ deletionRequestedAt: null, updatedAt: new Date() })
+    .where(eq(billingAccountSettings.userId, userId));
+};
+
+/**
+ * Ending the plan cannot be undone, so the account closes first. Nothing new
+ * can then be charged that would refuse the deletion after the plan is gone.
+ */
 export const requestAccountDeletion = async (userId: string) => {
   const failure = await getLocalDeletionBlocker(userId);
   if (failure !== null) {
     return failure;
   }
+  const preview = await closeProviderSubscriptions(userId, { cancel: false });
+  if (preview.blocker !== null) {
+    return preview.blocker;
+  }
+  const closingAt = new Date();
+  const refused = await checkAccountDeletion(userId, {
+    closingAt,
+    step: "close",
+  });
+  if (refused !== null) {
+    return refused;
+  }
   const { blocker } = await closeProviderSubscriptions(userId, {
     cancel: true,
   });
-  return blocker ?? (await checkAccountDeletion(userId, true));
+  const remaining =
+    blocker ??
+    (await checkAccountDeletion(userId, { closingAt, step: "cleanup" }));
+  if (remaining !== null) {
+    // Only undoes what this request closed.
+    await db.transaction(async (transaction) => {
+      await reopenAccount(userId, closingAt, transaction);
+    });
+  }
+  return remaining;
 };
 
 export const resumeAccountBilling = async (userId: string) =>
@@ -511,19 +583,7 @@ export const resumeAccountBilling = async (userId: string) =>
           "We could not confirm an open subscription. Contact support to restore billing.",
       });
     }
-    await transaction
-      .update(organization)
-      .set({ billingDeletionRequestedAt: null })
-      .where(
-        and(
-          eq(organization.billingOwnerUserId, userId),
-          eq(organization.billingDeletionRequestedAt, closingAt)
-        )
-      );
-    await transaction
-      .update(billingAccountSettings)
-      .set({ deletionRequestedAt: null, updatedAt: new Date() })
-      .where(eq(billingAccountSettings.userId, userId));
+    await reopenAccount(userId, closingAt, transaction);
     return { resumed: true };
   });
 
