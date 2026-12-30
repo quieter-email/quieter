@@ -64,7 +64,7 @@ With `ttlMs: null`, a successful response has `refreshBefore: null`. The subscri
 
 Each new message triggers an event with an `eventId`, timestamp, name, null cursor and a `data` object containing `mailboxId`, `messageId` and `threadId`. Use `mail.getThread` to read the conversation with a current OAuth token. Clients still need to renew tokens for tool calls. Quieter checks the connected app and mailbox permissions before every delivery. Disconnecting the app in Quieter removes its subscriptions and pending notifications.
 
-Delivery is best effort. Deduplicate by `eventId` and reconcile with `mail.listThreads` after interruptions. There is no replay. Quieter retries temporary failures with increasing delays and drops queued events 24 hours after enqueue. HTTP 410 cancels the subscription. Each subscription queues up to 100 pending messages, dropping additional notifications while full. Each connection supports 32 subscriptions. An account can start or refresh 12 per minute.
+Delivery is best effort. Deduplicate by `eventId` and reconcile with `mail.listThreads` after interruptions. There is no replay. Quieter retries temporary failures with increasing delays and drops queued events 24 hours after enqueue. HTTP 410 cancels the subscription. Each subscription queues up to 100 pending messages, dropping additional notifications while full. Each connection supports 32 subscriptions, and each person 128. A person receives up to 5,000 events a day across all apps, and new mail adds none after that. An account can start or refresh 12 per minute.
 
 ### Verify locally
 
