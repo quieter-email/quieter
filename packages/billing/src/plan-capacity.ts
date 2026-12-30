@@ -12,8 +12,8 @@ import {
   agentCredential,
   agentInbox,
   apikey,
-  inboundMailPause,
   mailbox,
+  mailboxStorage,
   mailDomain,
   member,
   organization,
@@ -23,7 +23,6 @@ import {
   and,
   count,
   eq,
-  gte,
   inArray,
   isNotNull,
   isNull,
@@ -299,49 +298,43 @@ export const lockPlanCapacity = async (
   };
 };
 
-/**
- * Stored mail is measured in the background, which records teams over the limit.
- * Reading that record keeps a write from summing every message on the bill.
- */
+/** Mail in every mailbox on one bill. Email sent through the API is not part of it. */
+export const getStoredMailBytes = async (
+  payerUserId: string,
+  database: CapacityDatabase
+) => {
+  const [stored] = await database
+    .select({
+      bytes: sql`coalesce(sum(${mailboxStorage.bytes}), 0)`.mapWith(Number),
+    })
+    .from(organization)
+    .innerJoin(mailbox, eq(mailbox.organizationId, organization.id))
+    .innerJoin(mailboxStorage, eq(mailboxStorage.mailboxId, mailbox.id))
+    .where(eq(organization.billingOwnerUserId, payerUserId));
+  return stored?.bytes ?? 0;
+};
+
 export const assertHostedStorageRoom = async (
   organizationId: string,
   database: CapacityDatabase = db
 ) => {
-  const [full] = await database
-    .select({ organizationId: inboundMailPause.organizationId })
-    .from(inboundMailPause)
-    .innerJoin(
-      organization,
-      eq(organization.id, inboundMailPause.organizationId)
-    )
-    .where(
-      and(
-        eq(inboundMailPause.reason, "storage"),
-        // A notice to the previous payer says nothing about this bill.
-        or(
-          isNull(organization.billingOwnerChangedAt),
-          gte(inboundMailPause.noticeSentAt, organization.billingOwnerChangedAt)
-        ),
-        inArray(
-          inboundMailPause.organizationId,
-          organizationsOnSameBill(database, organizationId)
-        )
-      )
-    )
-    .limit(1);
   const payerUserId = await getOrganizationBillingOwnerId(
     organizationId,
     database
   );
-  if (
-    payerUserId === null ||
-    (await getStoredAccountPlan(payerUserId, database)) === "free"
-  ) {
+  const plan =
+    payerUserId === null
+      ? "free"
+      : await getStoredAccountPlan(payerUserId, database);
+  if (payerUserId === null || plan === "free") {
     throw new ORPCError("FORBIDDEN", {
       message: "This team needs Managed or Pro to store more mail.",
     });
   }
-  if (full !== undefined) {
+  if (
+    (await getStoredMailBytes(payerUserId, database)) >
+    PLAN_LIMITS[plan].hostedStorageBytes
+  ) {
     throw new ORPCError("FORBIDDEN", {
       message:
         "The teams on this bill are out of mail storage. Delete mail permanently from Trash and Spam, or upgrade the plan.",

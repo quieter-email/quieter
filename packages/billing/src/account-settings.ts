@@ -105,14 +105,20 @@ export const takeOverOrganizationBilling = async (input: {
         updatedAt: now,
       })
       .where(eq(organization.id, input.organizationId));
-    // The team now follows the plan and the allowance of its new payer.
-    await scheduleAccountDeadline(transaction, {
-      kind: "plan",
-      subjectId: input.userId,
-    });
-    await scheduleAccountDeadline(transaction, {
-      kind: "incomingMail",
-      subjectId: input.userId,
-    });
+    // The team now follows the plan, allowance, and storage of its new payer.
+    for (const kind of ["incomingMail", "plan", "storage"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- One transaction runs one query at a time.
+      await scheduleAccountDeadline(transaction, {
+        kind,
+        subjectId: input.userId,
+      });
+    }
+    if (team.billingOwnerUserId !== null) {
+      // Its mail no longer counts for the previous one.
+      await scheduleAccountDeadline(transaction, {
+        kind: "storage",
+        subjectId: team.billingOwnerUserId,
+      });
+    }
     return { transferred: true };
   });

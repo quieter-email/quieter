@@ -4,6 +4,7 @@ import {
   recordUnpaidIncomingMail,
 } from "@quieter/billing/incoming-mail";
 import { recordInboundOrganizationMailUsage } from "@quieter/billing/organization-mail-usage";
+import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
 import {
   accountDeadline,
   agentInbox,
@@ -39,11 +40,19 @@ import {
 } from "vite-plus/test";
 
 import { runDueAccountDeadlines } from "../src/account-deadlines";
-import { getBillingTotalsMigration } from "./billing-totals";
+import {
+  getBillingTotalsMigration,
+  getMailStorageMigration,
+} from "./billing-totals";
 import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
-type Notice = { email: string; stopsAt: unknown; teamNames: string[] };
+type Notice = {
+  email: string;
+  reason: string;
+  stopsAt: unknown;
+  teamNames: string[];
+};
 const fixture = vi.hoisted(() => ({
   database: vi.fn<() => PostgresJsDatabase>(),
   send: vi.fn<(notice: Notice) => Promise<void>>(),
@@ -166,6 +175,19 @@ const takeRerouted = async () => {
     DELETE FROM "mailDomainCleanup" RETURNING "domain"`;
   return rows.map(({ domain }) => domain).toSorted();
 };
+/** Stores files of up to 2 GB each. Pro has room for 50 GB. */
+const store = async (mailboxId: string, gigabytes: number, name = "file") => {
+  await database.client`
+    INSERT INTO "mailbox" ("id", "organizationId", "provider") VALUES (${mailboxId}, ${mailboxId}, 'managed') ON CONFLICT DO NOTHING`;
+  await database.client`
+    INSERT INTO "managedMailMessage" ("id", "mailboxId", "rawSizeBytes")
+    SELECT ${`${mailboxId}-${name}-`} || file, ${mailboxId}, 1000000000 FROM generate_series(1, ${gigabytes}::int) file`;
+};
+const readStored = async () => {
+  const [row] = await database.client<{ bytes: string }[]>`
+    SELECT coalesce(sum("bytes"), 0) AS bytes FROM "mailboxStorage"`;
+  return Number(row?.bytes);
+};
 const receiveUnpaid = async (subjectId: string, dollars: number) => {
   await database.database.transaction(async (transaction) => {
     await recordUnpaidIncomingMail(transaction, {
@@ -175,14 +197,15 @@ const receiveUnpaid = async (subjectId: string, dollars: number) => {
   });
 };
 
-describe.skipIf(!canRunTestPostgres())("incoming mail without a plan", () => {
+describe.skipIf(!canRunTestPostgres())("what stops incoming mail", () => {
   beforeAll(async () => {
     database = await createTestPostgres(
       "held_send_test",
       `${createTableStatements(tables)}
       CREATE UNIQUE INDEX ON "billingCreditUsageEvent" ("dedupeKey");
       CREATE UNIQUE INDEX ON "organizationMailUsageEvent" ("dedupeKey");
-      ${getBillingTotalsMigration()}`
+      ${getBillingTotalsMigration()}
+      ${getMailStorageMigration()}`
     );
   }, 60_000);
 
@@ -190,17 +213,12 @@ describe.skipIf(!canRunTestPostgres())("incoming mail without a plan", () => {
     start = new Date();
     fixture.database.mockReturnValue(database.database);
     fixture.send.mockReset().mockResolvedValue();
+    const names = tables.map(
+      (table) =>
+        /"(?<name>\w+)"/u.exec(createTableStatements([table]))?.groups?.name
+    );
     await database.client.unsafe(
-      [
-        ...tables.map(
-          (table) =>
-            /"(?<name>\w+)"/u.exec(createTableStatements([table]))?.groups?.name
-        ),
-        "billingCreditBalance",
-        "billingPeriodUsage",
-      ]
-        .map((name) => `TRUNCATE "${name}";`)
-        .join("")
+      `TRUNCATE ${[...names, "billingCreditBalance", "billingPeriodUsage", "mailboxStorage"].map((name) => `"${name}"`).join(", ")}`
     );
     await addTeam("one", "payer");
     await addTeam("two", "payer");
@@ -416,5 +434,112 @@ describe.skipIf(!canRunTestPostgres())("incoming mail without a plan", () => {
     const first = await receive("first");
     expect(first).toBeGreaterThan(0);
     await expect(receive("second")).resolves.toBe(first * 2);
+  });
+
+  test("the size of a mailbox follows every change to its mail", async () => {
+    await store("one", 3);
+    await store("two", 2);
+    await expect(readStored()).resolves.toBe(5_000_000_000);
+    await database.client`
+      UPDATE "managedMailMessage" SET "rawSizeBytes" = 500000000 WHERE "id" = 'one-file-1'`;
+    await database.client`
+      UPDATE "managedMailMessage" SET "mailboxId" = 'two' WHERE "id" = 'one-file-2'`;
+    await database.client`DELETE FROM "managedMailMessage" WHERE "id" = 'one-file-3'`;
+    const rows = await database.client`
+      SELECT "mailboxId", "bytes"::float8 FROM "mailboxStorage" ORDER BY 1`;
+    expect(rows).toMatchObject([
+      { bytes: 500_000_000, mailboxId: "one" },
+      { bytes: 3_000_000_000, mailboxId: "two" },
+    ]);
+    await expect(
+      database.client.begin(async (transaction) => {
+        await transaction`DELETE FROM "managedMailMessage"`;
+        throw new Error("rolled back");
+      })
+    ).rejects.toThrow("rolled back");
+    await expect(readStored()).resolves.toBe(3_500_000_000);
+    // Deleting a mailbox removes its mail and its counter together.
+    await database.client.begin(async (transaction) => {
+      await transaction`DELETE FROM "managedMailMessage" WHERE "mailboxId" = 'two'`;
+      await transaction`DELETE FROM "mailbox" WHERE "id" = 'two'`;
+    });
+    await expect(readStored()).resolves.toBe(500_000_000);
+  });
+
+  test("small messages leave nothing to do", async () => {
+    await database.client`
+      INSERT INTO "mailbox" ("id", "organizationId", "provider") VALUES ('one', 'one', 'managed')`;
+    await database.client`
+      INSERT INTO "managedMailMessage" ("id", "mailboxId", "rawSizeBytes")
+      SELECT 'small-' || file, 'one', 50000 FROM generate_series(1, 1000) file`;
+    await expect(readDueDate("storage")).resolves.toBeNull();
+  });
+
+  test("a full bill refuses uploads at once while mail keeps arriving", async () => {
+    await setPlan("payer", "active");
+    await store("one", 30);
+    await store("two", 19);
+    await runDue(new Date());
+    expect(fixture.send).not.toHaveBeenCalled();
+    await expect(assertHostedStorageRoom("one")).resolves.toBeUndefined();
+
+    await store("two", 2, "more");
+    await expect(assertHostedStorageRoom("one")).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await runDue(new Date());
+    await store("two", 1, "again");
+    await runDue(new Date());
+    expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        reason: "storage",
+        stopsAt: "never",
+        teamNames: ["one", "two"],
+      })
+    );
+    await runDue(days(60));
+    await expect(readStopped()).resolves.toStrictEqual([]);
+    await database.client`DELETE FROM "managedMailMessage" WHERE "mailboxId" = 'two'`;
+    await expect(assertHostedStorageRoom("one")).resolves.toBeUndefined();
+  });
+
+  test("mail stops after 30 days at three times the storage, and returns with room", async () => {
+    await setPlan("payer", "active");
+    await store("one", 60);
+    await runDue(new Date());
+    await store("one", 91, "more");
+    start = new Date();
+    await runDue(start);
+    expect(fixture.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ reason: "storage", stopsAt: days(30) })
+    );
+    await runDue(days(23));
+    await runDue(days(29));
+    await expect(readStopped()).resolves.toStrictEqual([]);
+    await runDue(days(30));
+    await expect(readStopped()).resolves.toStrictEqual(["one", "two"]);
+    expect(fixture.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ reason: "storage", stopsAt: null })
+    );
+    await takeRerouted();
+
+    await database.client`DELETE FROM "managedMailMessage" WHERE "id" = 'one-file-1'`;
+    await database.client`DELETE FROM "managedMailMessage" WHERE "id" = 'one-file-2'`;
+    await runDue(new Date());
+    await expect(readStopped()).resolves.toStrictEqual([]);
+    await expect(takeRerouted()).resolves.toHaveLength(2);
+    await expect(assertHostedStorageRoom("one")).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  });
+
+  test("messages stored at the same time are all counted", async () => {
+    await store("one", 1);
+    await Promise.all(
+      Array.from({ length: 20 }, async (_, index) => {
+        await store("one", 1, `parallel-${index}`);
+      })
+    );
+    await expect(readStored()).resolves.toBe(21_000_000_000);
   });
 });
