@@ -40,7 +40,7 @@ type Subscription = Parameters<typeof syncBillingSubscription>[0];
 
 const fixture = vi.hoisted(() => ({
   database: vi.fn<() => PostgresJsDatabase>(),
-  revoke: vi.fn<(id: string) => void>(),
+  revoke: vi.fn<(id: string) => Promise<void> | void>(),
   subscriptions: new Map<string, Subscription>(),
 }));
 
@@ -86,7 +86,7 @@ vi.mock("../../billing/src/polar.ts", () => ({
         },
         revoke: async (id: string) => {
           await Promise.resolve();
-          fixture.revoke(id);
+          await fixture.revoke(id);
           const current = fixture.subscriptions.get(id);
           if (current === undefined) {
             throw new Error("No such subscription.");
@@ -150,6 +150,13 @@ const addSubscription = (id: string, ownerId: string) => {
     status: "active",
   };
   fixture.subscriptions.set(id, subscription);
+};
+const readClosing = async () => {
+  const [row] = await database.client<{ account: boolean; team: boolean }[]>`
+    SELECT "deletionRequestedAt" IS NOT NULL AS account,
+      (SELECT "billingDeletionRequestedAt" IS NOT NULL FROM "organization") AS team
+    FROM "billingAccountSettings"`;
+  return row ?? { account: false, team: false };
 };
 const readStatus = async () => {
   const [row] = await database.client<{ status: string }[]>`
@@ -225,5 +232,27 @@ describe.skipIf(!canRunTestPostgres())("account deletion", () => {
     addSubscription("foreign", "someone-else");
     await expect(requestAccountDeletion("payer")).resolves.not.toBeNull();
     expect(fixture.subscriptions.get("foreign")?.status).toBe("active");
+  });
+
+  test("closes the account before it ends the plan", async () => {
+    const closing: unknown[] = [];
+    fixture.revoke.mockImplementation(async () => {
+      closing.push(await readClosing());
+    });
+
+    await expect(requestAccountDeletion("payer")).resolves.toBeNull();
+    expect(closing).toStrictEqual([{ account: true, team: true }]);
+  });
+
+  test("opens the account again when the plan could not be ended", async () => {
+    fixture.revoke.mockRejectedValueOnce(new Error("unavailable"));
+
+    await expect(requestAccountDeletion("payer")).resolves.not.toBeNull();
+    await expect(readClosing()).resolves.toStrictEqual({
+      account: false,
+      team: false,
+    });
+    await expect(readStatus()).resolves.toBe("active");
+    await expect(requestAccountDeletion("payer")).resolves.toBeNull();
   });
 });

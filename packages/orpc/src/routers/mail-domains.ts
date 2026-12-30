@@ -17,7 +17,8 @@ import { z } from "zod";
 import { assertRateLimit } from "../abuse-protection";
 import { assertDomainBillingAccess } from "../mail-domain/billing";
 import { setMailDomainCatchAll } from "../mail-domain/catch-all";
-import { cleanupRemovedMailDomain } from "../mail-domain/cleanup";
+import { syncMailDomainNow } from "../mail-domain/cleanup";
+import { requestMailDomainCleanup } from "../mail-domain/cleanup-queue";
 import {
   getDomainConnectAvailability,
   startDomainConnect,
@@ -38,7 +39,6 @@ import {
   assertUserCanManageMailDomains,
   assertUserOrganizationMember,
   createOrLoadEmailIdentity,
-  deleteMailDomainReceiptRule,
   ensureMailFromDomain,
   getAwsRegion,
   getDkimTokens,
@@ -460,7 +460,7 @@ export const mailDomainsRouter = {
         });
       }
 
-      return await withMailDomainLock(storedDomain.domain, async (database) => {
+      await withMailDomainLock(storedDomain.domain, async (database) => {
         const [lockedDomain] = await database
           .select()
           .from(mailDomain)
@@ -488,28 +488,17 @@ export const mailDomainsRouter = {
           });
         }
 
-        const awsCleanupCompleted = await cleanupRemovedMailDomain({
-          database,
-          domain: storedDomain.domain,
-          removedOwner: readMailDomainStatus(lockedDomain).ownershipVerified,
-          removingClaimId: lockedDomain.id,
-        });
-        if (!awsCleanupCompleted) {
-          throw new ORPCError("INTERNAL_SERVER_ERROR", {
-            message: "The domain could not be removed completely. Try again.",
-          });
-        }
+        // A trigger queues the domain, so its route and identity go too.
         await database
           .delete(mailDomain)
           .where(eq(mailDomain.id, storedDomain.id));
-
-        return {
-          awsCleanupCompleted,
-          domain: storedDomain.domain,
-          domainId: storedDomain.id,
-          removed: true,
-        };
       });
+      await syncMailDomainNow(storedDomain.domain);
+      return {
+        domain: storedDomain.domain,
+        domainId: storedDomain.id,
+        removed: true,
+      };
     }),
 
   setCatchAll: protectedProcedure
@@ -582,90 +571,96 @@ export const mailDomainsRouter = {
           message: "Mail domain was not found in the active team.",
         });
       }
-      return await withMailDomainLock(storedDomain.domain, async (database) => {
-        await assertMailDomainOwnerAvailable({
-          database,
-          domain: storedDomain.domain,
-          organizationId: input.organizationId,
-        });
-        const [currentDomain] = await database
-          .select()
-          .from(mailDomain)
-          .where(
-            and(
-              eq(mailDomain.id, storedDomain.id),
-              eq(mailDomain.organizationId, input.organizationId)
-            )
-          )
-          .limit(1)
-          .for("update");
-        if (currentDomain === undefined) {
-          throw new ORPCError("NOT_FOUND", {
-            message: "Mail domain was not found in the active team.",
-          });
-        }
-        const status = readMailDomainStatus(currentDomain);
-        if (currentDomain.mode === input.mode) {
-          return { mode: currentDomain.mode, ...status };
-        }
-        const records = currentDomain.requiredDnsRecords.filter(
-          (record) => record.purpose !== "inbound_mx"
-        );
-        const inboundStatus =
-          input.mode === "send_and_receive" ? "pending_dns" : null;
-        if (inboundStatus !== null) {
-          records.push(
-            createMailDomainInboundRecord(currentDomain.domain, getAwsRegion())
-          );
-        }
-        const now = new Date();
-        if (input.mode === "send_only") {
-          const managedMailboxCount = await countManagedMailboxesForDomain({
+      const updated = await withMailDomainLock(
+        storedDomain.domain,
+        async (database) => {
+          await assertMailDomainOwnerAvailable({
             database,
-            domain: currentDomain.domain,
+            domain: storedDomain.domain,
             organizationId: input.organizationId,
           });
-          if (managedMailboxCount > 0) {
-            throw new ORPCError("CONFLICT", {
-              message: `${managedMailboxCount} shared ${managedMailboxCount === 1 ? "inbox uses" : "inboxes use"} incoming mail on this domain. Remove or migrate them before switching to send only.`,
+          const [currentDomain] = await database
+            .select()
+            .from(mailDomain)
+            .where(
+              and(
+                eq(mailDomain.id, storedDomain.id),
+                eq(mailDomain.organizationId, input.organizationId)
+              )
+            )
+            .limit(1)
+            .for("update");
+          if (currentDomain === undefined) {
+            throw new ORPCError("NOT_FOUND", {
+              message: "Mail domain was not found in the active team.",
             });
           }
-          if (!(await deleteMailDomainReceiptRule(currentDomain.domain))) {
-            throw new ORPCError("INTERNAL_SERVER_ERROR", {
-              message: "Incoming mail could not be disabled. Try again.",
-            });
+          const status = readMailDomainStatus(currentDomain);
+          if (currentDomain.mode === input.mode) {
+            return { mode: currentDomain.mode, ...status };
           }
+          const records = currentDomain.requiredDnsRecords.filter(
+            (record) => record.purpose !== "inbound_mx"
+          );
+          const inboundStatus =
+            input.mode === "send_and_receive" ? "pending_dns" : null;
+          if (inboundStatus !== null) {
+            records.push(
+              createMailDomainInboundRecord(
+                currentDomain.domain,
+                getAwsRegion()
+              )
+            );
+          }
+          const now = new Date();
+          if (input.mode === "send_only") {
+            const managedMailboxCount = await countManagedMailboxesForDomain({
+              database,
+              domain: currentDomain.domain,
+              organizationId: input.organizationId,
+            });
+            if (managedMailboxCount > 0) {
+              throw new ORPCError("CONFLICT", {
+                message: `${managedMailboxCount} shared ${managedMailboxCount === 1 ? "inbox uses" : "inboxes use"} incoming mail on this domain. Remove or migrate them before switching to send only.`,
+              });
+            }
+            await requestMailDomainCleanup([currentDomain.domain], database);
+          }
+          await database
+            .update(mailDomain)
+            .set({
+              inboundStatus,
+              lastCheckResult:
+                currentDomain.lastCheckResult === null
+                  ? null
+                  : {
+                      ...currentDomain.lastCheckResult,
+                      checks: currentDomain.lastCheckResult.checks.filter(
+                        (check) =>
+                          check.purpose !== "inbound_mx" &&
+                          check.purpose !== "receipt_rule"
+                      ),
+                    },
+              mode: input.mode,
+              modeUpdatedAt: now,
+              modeUpdatedByUserId: context.userId,
+              outboundStatus: status.outboundStatus,
+              ownershipVerifiedAt:
+                currentDomain.ownershipVerifiedAt ??
+                (status.ownershipVerified
+                  ? (currentDomain.verifiedAt ?? now)
+                  : null),
+              requiredDnsRecords: records,
+              status: inboundStatus ?? status.outboundStatus,
+              updatedAt: now,
+            })
+            .where(eq(mailDomain.id, currentDomain.id));
+          return { ...status, inboundStatus, mode: input.mode };
         }
-        await database
-          .update(mailDomain)
-          .set({
-            inboundStatus,
-            lastCheckResult:
-              currentDomain.lastCheckResult === null
-                ? null
-                : {
-                    ...currentDomain.lastCheckResult,
-                    checks: currentDomain.lastCheckResult.checks.filter(
-                      (check) =>
-                        check.purpose !== "inbound_mx" &&
-                        check.purpose !== "receipt_rule"
-                    ),
-                  },
-            mode: input.mode,
-            modeUpdatedAt: now,
-            modeUpdatedByUserId: context.userId,
-            outboundStatus: status.outboundStatus,
-            ownershipVerifiedAt:
-              currentDomain.ownershipVerifiedAt ??
-              (status.ownershipVerified
-                ? (currentDomain.verifiedAt ?? now)
-                : null),
-            requiredDnsRecords: records,
-            status: inboundStatus ?? status.outboundStatus,
-            updatedAt: now,
-          })
-          .where(eq(mailDomain.id, currentDomain.id));
-        return { ...status, inboundStatus, mode: input.mode };
-      });
+      );
+      if (updated.mode === "send_only") {
+        await syncMailDomainNow(storedDomain.domain);
+      }
+      return updated;
     }),
 };

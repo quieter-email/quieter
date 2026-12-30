@@ -149,22 +149,31 @@ type SubscriptionRow = {
   userId: string;
 };
 
-const BILLING_RECONCILIATION_INTERVAL_MS = 5 * 60 * 1000;
+/** Webhooks report every change. This only finds one that got lost. */
+const CONFIRMED_PLAN_CHECK_MS = 24 * 60 * 60_000;
+/** Someone may be waiting for access that a payment or a retry gives back. */
+const UNCONFIRMED_PLAN_CHECK_MS = 5 * 60_000;
 const BILLING_RECONCILIATION_TIMEOUT_MS = 5000;
 
 const shouldReconcileBillingSubscription = (
   row: Pick<
     SubscriptionRow,
-    "currentPeriodEnd" | "lastReconciliationFailureAt" | "updatedAt"
+    "currentPeriodEnd" | "lastReconciliationFailureAt" | "status" | "updatedAt"
   >,
   now = new Date()
 ) => {
   const lastAttemptAt = row.lastReconciliationFailureAt ?? row.updatedAt;
-
+  if (row.currentPeriodEnd <= now && lastAttemptAt < row.currentPeriodEnd) {
+    return true;
+  }
+  const isConfirmed =
+    row.lastReconciliationFailureAt === null &&
+    (row.status === "canceled" ||
+      row.status === "expired" ||
+      (isActiveBillingStatus(row.status) && row.currentPeriodEnd > now));
   return (
-    (row.currentPeriodEnd <= now && lastAttemptAt < row.currentPeriodEnd) ||
     now.getTime() - lastAttemptAt.getTime() >=
-      BILLING_RECONCILIATION_INTERVAL_MS
+    (isConfirmed ? CONFIRMED_PLAN_CHECK_MS : UNCONFIRMED_PLAN_CHECK_MS)
   );
 };
 

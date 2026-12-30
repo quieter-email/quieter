@@ -18,3 +18,11 @@ export const getBillingTotalsMigration = () =>
 /** The same for the size of the mail in each mailbox. */
 export const getMailStorageMigration = () =>
   readMigration("_awesome_sharon_ventura");
+
+/** Queues a removed domain, so its route and identity are removed too. */
+export const getDomainCleanupTrigger = () => {
+  const migration = readMigration("_famous_clint_barton");
+  const start = migration.indexOf('CREATE FUNCTION "queueMailDomainCleanup"');
+  const trigger = 'EXECUTE FUNCTION "queueMailDomainCleanup"();';
+  return migration.slice(start, migration.indexOf(trigger) + trigger.length);
+};

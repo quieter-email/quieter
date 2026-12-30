@@ -1,12 +1,15 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import { readMailDomainStatus } from "@quieter/database/mail-domain-state";
 import type { MailDomainCheckResult } from "@quieter/database/schema";
-import { mailDomain } from "@quieter/database/schema";
+import { mailDomain, mailReceiptRoute } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { and, eq } from "drizzle-orm";
 
+import { syncMailDomainNow, syncSelfHostRoute } from "./cleanup";
+import { requestMailDomainCleanup } from "./cleanup-queue";
 import { isInboundMailPaused } from "./inbound-pause-state";
 import {
   assertMailDomainOwnerAvailable,
@@ -24,41 +27,52 @@ import {
   createSesIdentityCheck,
   createSesMailFromCheck,
   defaultDnsLookup,
-  ensureReceiptRule,
   getEmailIdentity,
 } from "./service";
 
 const checkSendingProvider = async (
   domain: string
-): Promise<MailDomainCheck[]> => {
+): Promise<{ identityOwned: boolean; checks: MailDomainCheck[] }> => {
   try {
     const identity = await getEmailIdentity(domain);
-    return [
-      createSesIdentityCheck(identity),
-      createSesMailFromCheck(identity, domain),
-    ];
+    return {
+      checks: [
+        createSesIdentityCheck(identity),
+        createSesMailFromCheck(identity, domain),
+      ],
+      identityOwned: true,
+    };
   } catch (error) {
     if (error instanceof ORPCError && error.code === "CONFLICT") {
-      return [{ message: error.message, ok: false, purpose: "ses_identity" }];
+      return {
+        checks: [
+          { message: error.message, ok: false, purpose: "ses_identity" },
+        ],
+        identityOwned: false,
+      };
     }
     reportError(error, { boundary: "mail-domain-sending" });
-    return [
-      {
-        message: "Sending could not be checked. Try again.",
-        ok: false,
-        purpose: "ses_identity",
-        unavailable: true,
-      },
-    ];
+    return {
+      checks: [
+        {
+          message: "Sending could not be checked. Try again.",
+          ok: false,
+          purpose: "ses_identity",
+          unavailable: true,
+        },
+      ],
+      identityOwned: false,
+    };
   }
 };
 
 const checkReceiptRule = async (
   domain: string,
-  configureReceiving: boolean
+  configureReceiving: boolean,
+  database: DatabaseTransaction
 ): Promise<MailDomainCheck> => {
   try {
-    await ensureReceiptRule(domain, configureReceiving);
+    await syncSelfHostRoute(domain, configureReceiving, database);
     return {
       message: "Incoming mail routing is configured.",
       ok: true,
@@ -77,7 +91,16 @@ const checkReceiptRule = async (
   }
 };
 
-export const verifyMailDomainSetup = async (input: {
+const isRouted = async (domain: string, database: DatabaseTransaction) => {
+  const [route] = await database
+    .select({ rule: mailReceiptRoute.rule })
+    .from(mailReceiptRoute)
+    .where(eq(mailReceiptRoute.domain, domain))
+    .limit(1);
+  return route !== undefined;
+};
+
+const checkMailDomainSetup = async (input: {
   configureReceiving?: boolean;
   domainId: string;
   organizationId: string;
@@ -124,10 +147,11 @@ export const verifyMailDomainSetup = async (input: {
             createMailDomainOwnershipRecord(storedDomain.domain),
           ]
     );
-    const [checks, sendingChecks] = await Promise.all([
-      checkMailDomainDnsRecords(defaultDnsLookup, requiredDnsRecords),
-      checkSendingProvider(storedDomain.domain),
-    ]);
+    const [checks, { checks: sendingChecks, identityOwned }] =
+      await Promise.all([
+        checkMailDomainDnsRecords(defaultDnsLookup, requiredDnsRecords),
+        checkSendingProvider(storedDomain.domain),
+      ]);
     const previous = readMailDomainStatus(storedDomain);
     const dns = evaluateMailDomainDns(checks, previous);
     const { ownershipVerified, inboundReady } = dns;
@@ -141,6 +165,7 @@ export const verifyMailDomainSetup = async (input: {
         ? "failed"
         : dns.outboundStatus;
 
+    let needsRoute = false;
     let inboundStatus: typeof previous.inboundStatus = null;
     if (storedDomain.mode === "send_and_receive") {
       inboundStatus = "failed";
@@ -159,13 +184,30 @@ export const verifyMailDomainSetup = async (input: {
           ok: false,
           purpose: "receipt_rule",
         });
-      } else if (inboundReady || configureReceiving) {
-        const receiptCheck = await checkReceiptRule(
-          storedDomain.domain,
-          configureReceiving
-        );
-        checks.push(receiptCheck);
-        if (receiptCheck.ok && inboundReady) {
+      } else if (serverEnv.QUIETER_SELF_HOSTED === true) {
+        if (identityOwned && (inboundReady || configureReceiving)) {
+          const receiptCheck = await checkReceiptRule(
+            storedDomain.domain,
+            configureReceiving,
+            database
+          );
+          checks.push(receiptCheck);
+          if (receiptCheck.ok && inboundReady) {
+            inboundStatus = "verified";
+          }
+        }
+      } else if (inboundReady) {
+        needsRoute = !(await isRouted(storedDomain.domain, database));
+        checks.push({
+          message: needsRoute
+            ? "Incoming mail routing could not be confirmed. Try again."
+            : "Incoming mail routing is configured.",
+          ok: !needsRoute,
+          purpose: "receipt_rule",
+        });
+        if (needsRoute) {
+          await requestMailDomainCleanup([storedDomain.domain], database);
+        } else {
           inboundStatus = "verified";
         }
       }
@@ -208,15 +250,31 @@ export const verifyMailDomainSetup = async (input: {
       .where(scope);
 
     return {
-      checks: lastCheckResult.checks,
-      domain: storedDomain.domain,
-      domainId: storedDomain.id,
-      inboundStatus,
-      mode: storedDomain.mode,
-      outboundStatus,
-      ownershipVerified,
-      status,
-      verifiedAt,
+      needsRoute,
+      result: {
+        checks: lastCheckResult.checks,
+        domain: storedDomain.domain,
+        domainId: storedDomain.id,
+        inboundStatus,
+        mode: storedDomain.mode,
+        outboundStatus,
+        ownershipVerified,
+        status,
+        verifiedAt,
+      },
     };
   });
+};
+
+export const verifyMailDomainSetup = async (
+  input: Parameters<typeof checkMailDomainSetup>[0]
+) => {
+  const first = await checkMailDomainSetup(input);
+  if (!first.needsRoute) {
+    return first.result;
+  }
+  // The first check stored that the team owns the domain and queued its route.
+  await syncMailDomainNow(first.result.domain);
+  const second = await checkMailDomainSetup(input);
+  return second.result;
 };

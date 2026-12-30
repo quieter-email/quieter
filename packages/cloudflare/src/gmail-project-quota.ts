@@ -1,10 +1,4 @@
 import { serverEnv } from "@quieter/env/server";
-import {
-  AiProviderDeferredError,
-  GmailBackgroundQuotaDeferredError,
-  withAiProviderAdmission,
-  withGmailBackgroundQuota,
-} from "@quieter/orpc/gmail-work";
 import { DurableObject } from "cloudflare:workers";
 
 import { withDurableObjectReporting } from "./durable-object";
@@ -464,6 +458,12 @@ export const withProjectGmailQuota = async <T>(
     | { task: "older-mail"; mailboxId: string },
   execute: () => Promise<T>
 ) => {
+  const {
+    AiProviderDeferredError,
+    GmailBackgroundQuotaDeferredError,
+    withAiProviderAdmission,
+    withGmailBackgroundQuota,
+  } = await import("@quieter/orpc/gmail-work");
   const bulk = dispatch.task === "bulk-mail-jobs";
   const digest = new Uint8Array(
     await crypto.subtle.digest(

@@ -1,4 +1,7 @@
+import { lockPlanCapacity } from "@quieter/billing/plan-capacity";
+import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import {
+  billingAccountSettings,
   billingEntitlementOverride,
   billingSubscription,
   mailbox,
@@ -6,6 +9,7 @@ import {
   mailboxChangeJournal,
   mailboxDivisionGrant,
   mailboxGrant,
+  mailDomain,
   mailMessageImportance,
   mailObjectCleanup,
   mailPlacementOperation,
@@ -20,6 +24,7 @@ import {
   teamEnvironment,
   user,
 } from "@quieter/database/schema";
+import { sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
   afterAll,
@@ -33,6 +38,7 @@ import {
 
 import { applyManagedBulkMailBatch } from "../src/mail/bulk-job-provider-managed";
 import { mailInputSchemas } from "../src/mail/inputs";
+import { deleteManagedMailbox } from "../src/mailbox/deletion";
 import {
   expungeImapMessages,
   storeImapFlags,
@@ -53,6 +59,7 @@ vi.mock("@quieter/database/client", () => ({
 }));
 
 const tables = [
+  billingAccountSettings,
   billingEntitlementOverride,
   billingSubscription,
   mailbox,
@@ -60,6 +67,7 @@ const tables = [
   mailboxChangeJournal,
   mailboxDivisionGrant,
   mailboxGrant,
+  mailDomain,
   mailMessageImportance,
   mailObjectCleanup,
   mailPlacementOperation,
@@ -229,6 +237,30 @@ describe.skipIf(!canRunTestPostgres())("permanent mail deletion", () => {
     await expect(removeConversation()).resolves.toMatchObject({
       targets: [{ appliedMessageIds: [], status: "failed" }],
     });
+  });
+
+  test("a payer can delete their default mailbox while the team adds another", async () => {
+    await database.client`
+      UPDATE "user" SET "defaultMailboxId" = 'box' WHERE "id" = 'manager'`;
+    await database.client`
+      UPDATE "member" SET "role" = 'owner' WHERE "id" = 'manager'`;
+    const { db } = await import("@quieter/database/client");
+    const { deletion } = await db.transaction(async (transaction) => {
+      await lockPlanCapacity(transaction, "team");
+      const started = deleteManagedMailbox({
+        mailboxId: "box",
+        userId: "manager",
+      });
+      await vi.waitFor(async () => {
+        const waiting = await transaction.execute(
+          sql`SELECT 1 FROM pg_locks WHERE NOT granted`
+        );
+        expect(waiting).toHaveLength(1);
+      });
+      await lockOrganizationMailboxAccess(transaction, "team");
+      return { deletion: started };
+    });
+    await expect(deletion).resolves.toMatchObject({ deleted: true });
   });
 
   test("a sent message stays until its send is fully recorded", async () => {

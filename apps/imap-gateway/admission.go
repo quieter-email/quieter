@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -151,6 +152,13 @@ type admittedConn struct {
 	limits *admission
 	ip     netip.Addr
 	once   sync.Once
+	sent   atomic.Int64
+}
+
+func (c *admittedConn) Write(data []byte) (int, error) {
+	n, err := c.Conn.Write(data)
+	c.sent.Add(int64(n))
+	return n, err
 }
 
 func (c *admittedConn) Close() error {

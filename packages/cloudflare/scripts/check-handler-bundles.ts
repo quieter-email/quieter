@@ -18,6 +18,12 @@ const entrypoints = [
   path.join(packageRoot, "src", "mcp-worker.ts"),
 ];
 
+/**
+ * Cloudflare refuses a worker that takes too long to start, and only says so
+ * during a deploy. About 11 MB was too much.
+ */
+const maxStartupBytes = 8_000_000;
+
 await rm(outputDirectory, { force: true, recursive: true });
 try {
   const bundle = await rolldown({
@@ -32,11 +38,35 @@ try {
     platform: "node",
   });
   try {
-    await bundle.write({
+    const { output } = await bundle.write({
       dir: outputDirectory,
       format: "esm",
       sourcemap: false,
     });
+    const chunks = new Map(
+      output.flatMap((file) =>
+        file.type === "chunk" ? [[file.fileName, file] as const] : []
+      )
+    );
+    for (const entry of chunks.values()) {
+      if (!entry.isEntry) {
+        continue;
+      }
+      const loaded = new Set([entry.fileName]);
+      let bytes = 0;
+      for (const name of loaded) {
+        const chunk = chunks.get(name);
+        bytes += Buffer.byteLength(chunk?.code ?? "");
+        for (const imported of chunk?.imports ?? []) {
+          loaded.add(imported);
+        }
+      }
+      if (bytes > maxStartupBytes) {
+        throw new Error(
+          `${entry.name} loads ${(bytes / 1_000_000).toFixed(1)} MB at startup. Import code with import() where it is used.`
+        );
+      }
+    }
   } finally {
     await bundle.close();
   }

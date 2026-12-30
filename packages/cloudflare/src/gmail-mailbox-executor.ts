@@ -236,12 +236,21 @@ const runAdmittedTask = async (
   dispatch: GmailDispatch,
   env: Env
 ): Promise<ExecutionOutcome> => {
-  const { pauseIdleGmailMailbox } =
+  const { pauseIdleGmailMailbox, pruneFreeGmailCopies } =
     await import("@quieter/orpc/gmail-free-usage");
-  if (
-    serverEnv.QUIETER_SELF_HOSTED !== true &&
-    (await pauseIdleGmailMailbox(dispatch.mailboxId))
-  ) {
+  const applyFreeLimits = serverEnv.QUIETER_SELF_HOSTED !== true;
+  if (applyFreeLimits && dispatch.task === "sync" && dispatch.notification === undefined) {
+    try {
+      await pruneFreeGmailCopies(dispatch.mailboxId);
+    } catch (error) {
+      // New mail matters more than removing old copies on time.
+      reportWorkerError(error, {
+        category: "gmail_copy_pruning_failed",
+        route: "queue",
+      });
+    }
+  }
+  if (applyFreeLimits && (await pauseIdleGmailMailbox(dispatch.mailboxId))) {
     return dispatch.task === "sync"
       ? { nextAt: Date.now() + INACTIVE_RECHECK_MS, wakes: {} }
       : { nextAt: null };
