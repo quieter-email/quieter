@@ -2237,7 +2237,7 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
     enabled: needsLoading && recoveredCopy === null,
     gcTime: 0,
     networkMode: "always",
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ client, signal }) => {
       const seed = seedRef.current;
       if (!mailboxId) {
         throw new Error("Select a draft to open.");
@@ -2308,7 +2308,9 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
         const prepared = await prepareLoadedComposeDraft(
           mailboxId,
           draft,
-          signal
+          signal,
+          false,
+          client
         );
         loadedRuntimeRef.current = prepared;
         return prepared;
@@ -2356,7 +2358,11 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
             onOpenSidebar={props.onOpenSidebar}
           />
         )}
-        <output className="flex flex-col items-center justify-center gap-3 p-6">
+        <output
+          className={cn("flex flex-col items-center justify-center gap-3 p-6", {
+            "min-h-42": props.variant === "inline",
+          })}
+        >
           {isError ? (
             <>
               <Text>Could not load your draft.</Text>
@@ -2392,10 +2398,11 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
               ) : null}
             </>
           ) : (
-            <>
+            // Most drafts are ready within a few frames, so wait before saying so.
+            <span className="flex flex-col items-center gap-3 transition-opacity delay-300 starting:opacity-0">
               <Icon aria-hidden animation="spin" icon={Loading03Icon} />
               <Text>Loading draft…</Text>
-            </>
+            </span>
           )}
         </output>
       </>

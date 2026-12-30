@@ -3,6 +3,7 @@ import { mailFeatures } from "@quieter/app/env";
 import {
   resolveWorkspace,
   mailboxSearchSchema,
+  workspaceSearchSchema,
 } from "@quieter/app/route-search";
 import { loadAuthorizedSessionUser } from "@quieter/app/session-user";
 import { createFileRoute, redirect } from "@tanstack/react-router";
@@ -13,7 +14,11 @@ import { getGmailCallbackError } from "#/lib/gmail-callback-result.functions";
 
 export const Route = createFileRoute("/_app/")({
   validateSearch: zodValidator(mailboxSearchSchema),
-  loaderDeps: ({ search }) => ({ gmail: search.gmail }),
+  loaderDeps: ({ search }) => ({
+    billing: search.billing,
+    checkoutId: search.checkoutId,
+    gmail: search.gmail,
+  }),
   ssr: "data-only",
   loader: async ({ deps, location }) => {
     const user = await loadAuthorizedSessionUser(getSessionUser);
@@ -29,7 +34,10 @@ export const Route = createFileRoute("/_app/")({
 
     if (user.needsOnboarding) {
       return redirect({
-        search: { returnTo: location.href },
+        search:
+          deps.billing === undefined
+            ? { returnTo: location.href }
+            : { billing: deps.billing, checkoutId: deps.checkoutId, step: 2 },
         to: "/onboarding",
       });
     }
@@ -41,7 +49,13 @@ export const Route = createFileRoute("/_app/")({
         preference: user.defaultWorkspace,
       }) === "console"
     ) {
-      throw redirect({ to: "/console", replace: true });
+      throw redirect({
+        replace: true,
+        search: {
+          settings: workspaceSearchSchema.parse(location.search).settings,
+        },
+        to: "/console",
+      });
     }
 
     return {

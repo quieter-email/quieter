@@ -17,7 +17,7 @@ export const Route = createFileRoute("/api/connectors/callback")({
         const code = url.searchParams.get("code");
         const state = url.searchParams.get("state");
         const providerError = url.searchParams.get("error");
-        let returnTo = "/settings?tab=connectors";
+        let returnTo = "/?settings=connectors";
         let status: ConnectionResult = "expired";
         const {
           claimConnectorOAuthCallback,

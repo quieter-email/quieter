@@ -19,7 +19,6 @@ import {
 import {
   SettingsCard,
   SettingsErrorState,
-  SettingsLoadingState,
   SettingsNavigationRow,
   SettingsPageHeader,
   SettingsRow,
@@ -37,6 +36,7 @@ import type { RouterOutputs } from "@quieter/orpc";
 import { Button, LinkButton } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Pill } from "@quieter/ui/pill";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -105,11 +105,13 @@ const MailboxesListContent = ({
   groups,
   onNavigateToMailbox,
   queryClient,
+  viewerId,
 }: {
   defaultMailboxId: string | null;
   groups: MailboxGroup[];
   onNavigateToMailbox: (mailboxId: string) => Promise<void>;
   queryClient: QueryClient;
+  viewerId: string;
 }) => {
   if (groups.length === 0) {
     return (
@@ -158,7 +160,11 @@ const MailboxesListContent = ({
                 }}
                 onIntent={() => {
                   runDetached(async () => {
-                    await prefetchMailboxSettingsDetail(queryClient, mailbox);
+                    await prefetchMailboxSettingsDetail(
+                      queryClient,
+                      mailbox,
+                      viewerId
+                    );
                   });
                 }}
                 title={getMailboxDisplayTitle(
@@ -190,7 +196,7 @@ export const MailboxesListSettingsView = ({
     refetch: refetchMailboxes,
   } = useQuery(mailboxesQueryOptions());
   const { teamId, team } = useSettingsTeam();
-  const viewerId = authClient.useSession().data?.user.id;
+  const viewerId = authClient.useSession().data?.user.id ?? "";
   const { data: fullTeam } = useQuery({
     ...fullOrganizationQueryOptions(teamId),
     enabled: mailFeatures.managed && team !== undefined,
@@ -241,7 +247,7 @@ export const MailboxesListSettingsView = ({
     }
 
     if (areMailboxesPending) {
-      return <SettingsLoadingState label="Loading mailboxes" />;
+      return <SettingsRowsLoading label="Loading mailboxes" />;
     }
 
     return (
@@ -250,6 +256,7 @@ export const MailboxesListSettingsView = ({
         groups={groups}
         onNavigateToMailbox={onNavigateToMailbox}
         queryClient={queryClient}
+        viewerId={viewerId}
       />
     );
   };

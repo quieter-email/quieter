@@ -12,7 +12,7 @@ import type { OlderMailReview } from "../domain/older-mail";
 const RUNNING_POLL_MS = 5000;
 const PREVIEW_FRESH_MS = (OLDER_MAIL_PREVIEW_TTL_MS * 2) / 3;
 
-const olderMailQueryOptions = (mailboxId: string) =>
+export const olderMailQueryOptions = (mailboxId: string) =>
   orpc.search.olderMail.queryOptions({ input: { mailboxId } });
 
 /** Undefined until loaded, then how far back a feature reaches. */

@@ -179,7 +179,6 @@ export default defineConfig({
       {
         files: [
           "apps/web/src/routes/_app/auth.tsx",
-          "apps/web/src/routes/_app/settings.tsx",
           "apps/web/src/routes/_app/site-password.tsx",
           "packages/app/src/route-search.ts",
         ],

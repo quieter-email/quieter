@@ -7,7 +7,6 @@ import {
   SettingsCard,
   SettingsErrorState,
   SettingsInsetRows,
-  SettingsLoadingState,
   SettingsPageHeader,
   SettingsSection,
   settingsSurfaceVariants,
@@ -18,6 +17,7 @@ import { invalidateMailboxMessageQueries } from "@quieter/app/lib/mail/inbox-que
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export const MailboxDefaultsView = ({
@@ -67,7 +67,7 @@ export const MailboxDefaultsView = ({
 
   let content;
   if (preferences.isPending) {
-    content = <SettingsLoadingState label="Loading mailbox defaults" />;
+    content = <SettingsRowsLoading label="Loading mailbox defaults" />;
   } else if (preferences.isError) {
     content = (
       <SettingsErrorState

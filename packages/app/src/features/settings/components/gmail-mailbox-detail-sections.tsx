@@ -18,13 +18,14 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { Button } from "@quieter/ui/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useSearch } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 
 import {
   MailboxIntelligenceSection,
   useFeatureCoverageLabel,
 } from "./mailbox-intelligence-section";
+import { useMailboxRoute } from "./use-mailbox-route";
 
 export const GmailCalendarConnectionRow = ({
   connectionStatus,
@@ -37,11 +38,9 @@ export const GmailCalendarConnectionRow = ({
 }) => {
   const userId = authClient.useSession().data?.user.id;
   const queryClient = useQueryClient();
-  const calendarResult = useSearch({
-    select: (search) =>
-      search.mailboxId === mailboxId ? search.gmail : undefined,
-    strict: false,
-  });
+  const route = useMailboxRoute();
+  const calendarResult =
+    route.mailboxId === mailboxId ? route.gmail : undefined;
   const returnTo = useLocation({ select: (location) => location.href });
   const accounts = useQuery({
     ...calendarAccountsQueryOptions(userId ?? ""),

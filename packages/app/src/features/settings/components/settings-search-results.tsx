@@ -86,11 +86,9 @@ export const SettingsSearchResults = ({
   query: string;
 }) => (
   <SettingsAnchorsEnabled value={false}>
-    <div aria-live="polite">
-      <SettingsPageHeader title={resultsTitle(entries.length, query)}>
-        {entries.length === 0 ? "Try a different word." : null}
-      </SettingsPageHeader>
-    </div>
+    <SettingsPageHeader title={resultsTitle(entries.length, query)}>
+      {entries.length === 0 ? "Try a different word." : null}
+    </SettingsPageHeader>
     {groupSettingsEntries(entries).map((group) => (
       <SettingsSection key={group.id} title={group.title}>
         <SettingsRows>
@@ -114,5 +112,8 @@ export const SettingsSearchResults = ({
       </SettingsSection>
     ))}
     {footer}
+    <span aria-live="polite" className="sr-only">
+      {resultsTitle(entries.length, query)}
+    </span>
   </SettingsAnchorsEnabled>
 );

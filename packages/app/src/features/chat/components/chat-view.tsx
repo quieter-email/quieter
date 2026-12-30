@@ -34,6 +34,7 @@ import type { ForegroundSnapshot } from "@quieter/ai/chat-tools";
 import { toCanonicalTranscript } from "@quieter/ai/chat-transcript";
 import { showHeldSendToast } from "@quieter/app/features/compose/components/held-send-toast";
 import { USER_BILLING_QUERY_KEY } from "@quieter/app/features/settings/domain/billing";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { authClient } from "@quieter/app/lib/auth";
 import { applyCalendarMutationReceipt } from "@quieter/app/lib/calendar-cache-lifecycle";
 import {
@@ -71,7 +72,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { DefaultChatTransport, isToolUIPart } from "ai";
 import type { UIMessage } from "ai";
@@ -111,7 +112,6 @@ import { executeWorkspaceTool } from "../domain/workspace-tools";
 import type { ChatViewProps } from "../types";
 import { ChatComposer } from "./chat-composer";
 import { ChatContextPicker } from "./chat-context-picker";
-import { preloadChatMarkdown } from "./chat-message";
 import { ChatTranscript } from "./chat-transcript";
 
 type ChatEdit = {
@@ -146,7 +146,6 @@ const ChatSession = ({
   }
   const queryClient = useQueryClient();
   const router = useRouter();
-  const returnTo = useLocation({ select: (location) => location.href });
   const billing = useQuery({
     queryFn: async ({ signal }) =>
       await rpc.billing.assistantAccess(
@@ -170,9 +169,6 @@ const ChatSession = ({
   });
   const canUseAiChat = billing.data?.hasAccess === true;
   const canSend = canUseAiChat && historyInitialized;
-  useEffect(() => {
-    void Promise.allSettled([preloadChatMarkdown()]);
-  }, []);
   const userId = authClient.useSession().data?.user.id;
   const activeWorkspace = inboxRouteApi.useSearch({
     select: (search) => search.workspace,
@@ -877,21 +873,17 @@ const ChatSession = ({
           isUnconfirmedConnectorTool
         );
         if (opensSettings) {
-          // Settings has its own route. Let the chat finish persisting its
-          // response, then retain the conversation in the return location.
-          const from = new URL(
-            router.state.location.href,
-            window.location.origin
+          // Let the chat finish persisting its response, then keep the
+          // conversation selected behind settings.
+          const open = openSettings(
+            panel.tab === undefined ? undefined : { tab: panel.tab }
           );
-          from.searchParams.set("chatId", edit?.chatId ?? threadId);
           void (async () => {
             try {
               await router.navigate({
-                search: {
-                  from: `${from.pathname}${from.search}`,
-                  tab: panel.tab ?? "overview",
-                },
-                to: "/settings",
+                search: (previous) =>
+                  open({ ...previous, chatId: edit?.chatId ?? threadId }),
+                to: ".",
               });
             } catch (error) {
               toastError(error, { boundary: "assistant-settings" });
@@ -1832,12 +1824,7 @@ const ChatSession = ({
           </p>
           <Button
             nativeButton={false}
-            render={
-              <Link
-                to="/settings"
-                search={{ from: returnTo, tab: "billing" }}
-              />
-            }
+            render={<Link to="." search={openSettings({ tab: "billing" })} />}
             size="text"
             variant="subtle-link"
           >

@@ -98,6 +98,7 @@ import type { RefObject } from "react";
 import { MailSnoozePopover } from "../../mailbox/components/mail-snooze-popover";
 import { getMailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 import type { MailSnoozeAction } from "../../mailbox/domain/mail-snooze";
+import { ScheduledSentRows } from "../../scheduled-send/components/scheduled-sent-rows";
 import { useScheduledSentRows } from "../../scheduled-send/components/use-scheduled-sent-rows";
 import {
   bulkMailActionNeedsReview,
@@ -1652,11 +1653,8 @@ export const MessageList = (props: MessageListProps) => {
     ])
   );
   const gmailLabels = labelsByMailboxId.get(props.mailboxId) ?? NO_LABELS;
-  const {
-    component: ScheduledSentRows,
-    isPending: scheduledSentPending,
-    queries: scheduledSentQueries,
-  } = useScheduledSentRows(props.scheduledSentSources);
+  const { isPending: scheduledSentPending, queries: scheduledSentQueries } =
+    useScheduledSentRows(props.scheduledSentSources);
   const hasScheduledSent = (props.scheduledSentSources?.length ?? 0) > 0;
   const isPending = props.isPending || scheduledSentPending;
   const hideSentRows = hasScheduledSent && isPending;
@@ -2154,7 +2152,7 @@ export const MessageList = (props: MessageListProps) => {
             isPending={isPending}
             mixedScope={mixedScope}
             leadingRows={
-              !isPending && ScheduledSentRows && props.scheduledSentSources ? (
+              !isPending && props.scheduledSentSources ? (
                 <ScheduledSentRows
                   queries={scheduledSentQueries}
                   searchQuery={props.searchQuery}

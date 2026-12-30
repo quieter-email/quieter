@@ -2,7 +2,12 @@
 
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 export type SemanticSearchKind = "chat" | "mail";
 export type SemanticSearchItem = Awaited<
@@ -19,6 +24,17 @@ export const useSemanticSearchPayer = (mailboxId: string, active: boolean) =>
     retry: false,
   });
 
+export const semanticIndexStatusQueryOptions = (
+  kind: SemanticSearchKind,
+  mailboxId: string
+) =>
+  queryOptions({
+    queryFn: async ({ signal }) =>
+      await rpc.search.status({ kind, mailboxId }, { signal }),
+    queryKey: ["mailbox", mailboxId, "semantic-index-status", kind],
+    retry: false,
+  });
+
 export const useSemanticSearchPreparation = ({
   active,
   kind,
@@ -32,12 +48,10 @@ export const useSemanticSearchPreparation = ({
 }) => {
   const queryClient = useQueryClient();
   const payer = useSemanticSearchPayer(mailboxId, active);
-  const statusKey = ["mailbox", mailboxId, "semantic-index-status", kind];
+  const statusOptions = semanticIndexStatusQueryOptions(kind, mailboxId);
   const preparation = useQuery({
+    ...statusOptions,
     enabled: active && mailboxId !== "",
-    queryFn: async ({ signal }) =>
-      await rpc.search.status({ kind, mailboxId }, { signal }),
-    queryKey: statusKey,
     refetchInterval: (query) =>
       poll &&
       active &&
@@ -45,7 +59,6 @@ export const useSemanticSearchPreparation = ({
       !query.state.data.complete
         ? 5000
         : false,
-    retry: false,
   });
   const status = preparation.data;
   useQuery({
@@ -68,7 +81,10 @@ export const useSemanticSearchPreparation = ({
         mailboxId,
         payer: payer.data.payer,
       });
-      await queryClient.invalidateQueries({ exact: true, queryKey: statusKey });
+      await queryClient.invalidateQueries({
+        exact: true,
+        queryKey: statusOptions.queryKey,
+      });
       return true;
     },
     queryKey: [

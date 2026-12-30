@@ -26,6 +26,7 @@ import {
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import type { OrganizationSummary } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { ConsoleView } from "@quieter/app/route-search";
 import { Button } from "@quieter/ui/button";
@@ -442,13 +443,12 @@ export const ConsoleSidebar = ({
                     onCustomize={() => {
                       close?.();
                       void router.navigate({
-                        search: {
-                          from,
+                        search: openSettings({
                           organizationId: organization?.id,
                           section: "workspace-shortcut",
                           tab: "overview",
-                        },
-                        to: "/settings",
+                        }),
+                        to: ".",
                       });
                     }}
                   />

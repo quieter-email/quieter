@@ -1,5 +1,5 @@
+import { useOptionalSettingsLocation } from "@quieter/app/features/settings/components/settings-location-context";
 import type { SettingsSectionId } from "@quieter/app/features/settings/domain/settings-destination";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { useLocation } from "@tanstack/react-router";
 import { createContext, useContext, useLayoutEffect, useRef } from "react";
 
@@ -11,10 +11,7 @@ export const SettingsAnchorsEnabled = createContext(true);
 
 export const useSettingsAnchor = (anchor: SettingsSectionId | undefined) => {
   const enabled = useContext(SettingsAnchorsEnabled);
-  const section = settingsRouteApi.useSearch({
-    select: (search) => search.section,
-    shouldThrow: false,
-  });
+  const section = useOptionalSettingsLocation()?.section;
   const ref = useRef<HTMLDivElement>(null);
   const selected = enabled && anchor !== undefined && section === anchor;
   const selection = useLocation({

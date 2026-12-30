@@ -17,7 +17,6 @@ import { Route as AppConsoleRouteImport } from './routes/_app/console'
 import { Route as AppDesignSystemRouteImport } from './routes/_app/design-system'
 import { Route as AppOnboardingRouteImport } from './routes/_app/onboarding'
 import { Route as AppOperationsRouteImport } from './routes/_app/operations'
-import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSitePasswordRouteImport } from './routes/_app/site-password'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiPreviewPersonaRouteImport } from './routes/api/preview-persona'
@@ -81,11 +80,6 @@ const AppOperationsRoute = AppOperationsRouteImport.update({
 } as any).lazy(() =>
   import('./routes/_app/operations.lazy').then((d) => d.Route),
 )
-const AppSettingsRoute = AppSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => AppRoute,
-} as any).lazy(() => import('./routes/_app/settings.lazy').then((d) => d.Route))
 const AppSitePasswordRoute = AppSitePasswordRouteImport.update({
   id: '/site-password',
   path: '/site-password',
@@ -206,7 +200,6 @@ export interface FileRoutesByFullPath {
   '/design-system': typeof AppDesignSystemRoute
   '/onboarding': typeof AppOnboardingRoute
   '/operations': typeof AppOperationsRoute
-  '/settings': typeof AppSettingsRoute
   '/site-password': typeof AppSitePasswordRoute
   '/api/chat': typeof ApiChatRoute
   '/api/preview-persona': typeof ApiPreviewPersonaRoute
@@ -236,7 +229,6 @@ export interface FileRoutesByTo {
   '/design-system': typeof AppDesignSystemRoute
   '/onboarding': typeof AppOnboardingRoute
   '/operations': typeof AppOperationsRoute
-  '/settings': typeof AppSettingsRoute
   '/site-password': typeof AppSitePasswordRoute
   '/api/chat': typeof ApiChatRoute
   '/api/preview-persona': typeof ApiPreviewPersonaRoute
@@ -269,7 +261,6 @@ export interface FileRoutesById {
   '/_app/design-system': typeof AppDesignSystemRoute
   '/_app/onboarding': typeof AppOnboardingRoute
   '/_app/operations': typeof AppOperationsRoute
-  '/_app/settings': typeof AppSettingsRoute
   '/_app/site-password': typeof AppSitePasswordRoute
   '/api/chat': typeof ApiChatRoute
   '/api/preview-persona': typeof ApiPreviewPersonaRoute
@@ -303,7 +294,6 @@ export interface FileRouteTypes {
     | '/design-system'
     | '/onboarding'
     | '/operations'
-    | '/settings'
     | '/site-password'
     | '/api/chat'
     | '/api/preview-persona'
@@ -333,7 +323,6 @@ export interface FileRouteTypes {
     | '/design-system'
     | '/onboarding'
     | '/operations'
-    | '/settings'
     | '/site-password'
     | '/api/chat'
     | '/api/preview-persona'
@@ -365,7 +354,6 @@ export interface FileRouteTypes {
     | '/_app/design-system'
     | '/_app/onboarding'
     | '/_app/operations'
-    | '/_app/settings'
     | '/_app/site-password'
     | '/api/chat'
     | '/api/preview-persona'
@@ -467,13 +455,6 @@ declare module '@tanstack/react-router' {
       path: '/operations'
       fullPath: '/operations'
       preLoaderRoute: typeof AppOperationsRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/settings': {
-      id: '/_app/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/site-password': {
@@ -632,7 +613,6 @@ interface AppRouteChildren {
   AppDesignSystemRoute: typeof AppDesignSystemRoute
   AppOnboardingRoute: typeof AppOnboardingRoute
   AppOperationsRoute: typeof AppOperationsRoute
-  AppSettingsRoute: typeof AppSettingsRoute
   AppSitePasswordRoute: typeof AppSitePasswordRoute
   AppIndexRoute: typeof AppIndexRoute
   AppDesktopAuthRoute: typeof AppDesktopAuthRoute
@@ -647,7 +627,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppDesignSystemRoute: AppDesignSystemRoute,
   AppOnboardingRoute: AppOnboardingRoute,
   AppOperationsRoute: AppOperationsRoute,
-  AppSettingsRoute: AppSettingsRoute,
   AppSitePasswordRoute: AppSitePasswordRoute,
   AppIndexRoute: AppIndexRoute,
   AppDesktopAuthRoute: AppDesktopAuthRoute,

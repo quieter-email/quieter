@@ -20,10 +20,6 @@ import {
   claimAppShortcut,
 } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import { KEYBOARD_SHORTCUTS } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
-import {
-  loadAutomationsWorkspace,
-  loadSnippetWorkspace,
-} from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import {
   isUnifiedMailboxIncluded,
@@ -43,13 +39,15 @@ import {
 import type { TeamEnvironment } from "@quieter/app/features/settings/components/organization-settings/team-environment";
 import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import {
+  prefetchSnippets,
+  scheduleBackgroundPrefetch,
   warmCalendarDestination,
-  warmComposeDestination,
 } from "@quieter/app/lib/background-prefetch";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { managedRulesQueryOptions } from "@quieter/app/lib/managed-mailbox-organization-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { MailboxCapabilities } from "@quieter/mail/data-plane";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -69,11 +67,12 @@ import {
 import type { SidebarSize } from "@quieter/ui/workspace-sidebar";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { LayoutGroup, LazyMotion, domMax, m } from "motion/react";
-import { use, useCallback, useRef, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { prefetchCalendarWorkspace } from "../../calendar/domain/calendar-prefetch";
 import {
   SIDEBAR_MAIL,
   SIDEBAR_SECTIONS,
@@ -98,6 +97,8 @@ import {
   SidebarSectionItems,
 } from "./sidebar-section-items";
 import { UnifiedSidebarLabelNav } from "./unified-sidebar-label-nav";
+
+const CALENDAR_PREFETCH_TIMEOUT_MS = 30_000;
 
 type MailSidebarProps = {
   accountLabel?: string;
@@ -196,6 +197,7 @@ const SidebarInboxSection = ({
   excludedIds: readonly string[];
   setCustomizing: (open: boolean) => void;
 }) => {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const mailboxes = groups.flatMap((group) => group.mailboxes);
   const mode = use(SidebarMode);
@@ -241,34 +243,68 @@ const SidebarInboxSection = ({
     [labelOrderKey]
   );
   const preview = usePreviewPersona();
-  const preloadCalendar = () => {
-    void warmCalendarDestination({
+  const fetchCalendar = useCallback(async () => {
+    await warmCalendarDestination({
       isSandboxMode: preview !== null,
       queryClient,
       userId,
     });
-  };
-  const preloadCompose = () => {
-    void warmComposeDestination({
+  }, [preview, queryClient, userId]);
+  const fetchSnippets = useCallback(async () => {
+    await prefetchSnippets({
       isSandboxMode: preview !== null,
       mailboxId: selectedMailboxId,
       queryClient,
     });
+  }, [preview, queryClient, selectedMailboxId]);
+  const fetchActions = useCallback(async () => {
+    if (
+      selectedMailboxId === null ||
+      selectedMailboxProvider === "api" ||
+      preview !== null
+    ) {
+      return;
+    }
+    await Promise.allSettled([
+      selectedMailboxProvider === "managed"
+        ? queryClient.query({
+            ...managedRulesQueryOptions(selectedMailboxId),
+            gcTime: Infinity,
+          })
+        : undefined,
+      queryClient.query(
+        orpc.mailAgent.list.queryOptions({
+          gcTime: Infinity,
+          input: { mailboxId: selectedMailboxId },
+        })
+      ),
+    ]);
+  }, [preview, queryClient, selectedMailboxId, selectedMailboxProvider]);
+  // Fetch the tools while mail is idle so they open without a loading state.
+  useEffect(
+    () =>
+      scheduleBackgroundPrefetch(queryClient, async (signal) => {
+        await fetchSnippets();
+        if (!signal.aborted) {
+          await Promise.allSettled([fetchActions(), fetchCalendar()]);
+        }
+      }),
+    [fetchActions, fetchCalendar, fetchSnippets, queryClient]
+  );
+  const preloadCalendar = () => {
+    if (preview === null && userId !== "preview") {
+      void prefetchCalendarWorkspace(queryClient, {
+        route: mailboxSearchSchema.parse(router.state.location.search),
+        signal: AbortSignal.timeout(CALENDAR_PREFETCH_TIMEOUT_MS),
+        userId,
+      });
+    }
+  };
+  const preloadSnippets = () => {
+    void fetchSnippets();
   };
   const preloadActions = () => {
-    void loadAutomationsWorkspace();
-    if (selectedMailboxId !== null && preview === null) {
-      void Promise.allSettled([
-        selectedMailboxProvider === "managed"
-          ? queryClient.query(managedRulesQueryOptions(selectedMailboxId))
-          : undefined,
-        queryClient.query(
-          orpc.mailAgent.list.queryOptions({
-            input: { mailboxId: selectedMailboxId },
-          })
-        ),
-      ]);
-    }
+    void fetchActions();
   };
   const selectedMailboxGrantRole = groups
     .flatMap((group) => group.mailboxes)
@@ -296,9 +332,9 @@ const SidebarInboxSection = ({
             workspace: null,
           }}
           onClick={onRequestClose}
-          onFocus={() => void loadSnippetWorkspace()}
-          onMouseEnter={() => void loadSnippetWorkspace()}
-          onPointerDown={() => void loadSnippetWorkspace()}
+          onFocus={preloadSnippets}
+          onMouseEnter={preloadSnippets}
+          onPointerDown={preloadSnippets}
           type="button"
           variant="ghost"
         >
@@ -375,14 +411,14 @@ const SidebarInboxSection = ({
           : selectedMailboxGrantRole === "reader")
       }
       onClick={handleComposeNewMail}
-      onFocus={preloadCompose}
-      onMouseEnter={preloadCompose}
+      onFocus={preloadSnippets}
+      onMouseEnter={preloadSnippets}
       onPointerDown={(event) => {
         if (event.button !== 0) {
           event.preventDefault();
           return;
         }
-        preloadCompose();
+        preloadSnippets();
       }}
       type="button"
     >

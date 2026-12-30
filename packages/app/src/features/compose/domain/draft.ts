@@ -1,5 +1,6 @@
 import { loadDemoComposeFile } from "@quieter/app/lib/demo-mail/compose-files";
 import type { MessageAttachment } from "@quieter/app/lib/mail";
+import { loadMessageAttachment } from "@quieter/app/lib/mail/attachments";
 import { rpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import {
@@ -9,6 +10,7 @@ import {
 import type { ComposeDraftAnchor } from "@quieter/mail/compose/schema";
 import type { FollowUpReminderIntent } from "@quieter/mail/reminders";
 import type { ScheduledSendTime } from "@quieter/mail/scheduled-send";
+import type { QueryClient } from "@tanstack/react-query";
 
 export {
   escapeComposeHtml,
@@ -524,7 +526,8 @@ export const loadComposeRuntimeFile = async <
   asset: T,
   mailboxId: string,
   messageId: string | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  queryClient?: QueryClient
 ) => {
   const runtimeFile = runtimeBinaryById.get(asset.id)?.file;
   if (!runtimeFile) {
@@ -547,16 +550,17 @@ export const loadComposeRuntimeFile = async <
           }
           return { ...asset, file };
         }
-        const { file } = await rpc.mail.getAttachment(
-          {
+        const file = await loadMessageAttachment({
+          attachment: {
             attachmentId: asset.gmailAttachmentId,
             fileName: asset.name,
-            mailboxId,
-            messageId: sourceMessageId,
             mimeType: asset.mimeType,
           },
-          { signal }
-        );
+          mailboxId,
+          messageId: sourceMessageId,
+          queryClient,
+          signal,
+        });
         signal?.throwIfAborted();
         if (!pending.removed) {
           rememberRuntimeFile(asset.id, file);
@@ -779,14 +783,36 @@ export const prepareLoadedComposeDraft = async (
   mailboxId: string,
   draft: ComposeDraftState,
   signal?: AbortSignal,
-  requireFiles = false
+  requireFiles = false,
+  queryClient?: QueryClient
 ): Promise<ComposeDraftState> => {
+  const doc = new DOMParser().parseFromString(draft.bodyHtml, "text/html");
+  const shown = [...doc.querySelectorAll<HTMLImageElement>("img")].flatMap(
+    (element) => {
+      const image = draft.inlineImages.find(
+        (asset) =>
+          asset.id === element.dataset.composeInlineId ||
+          asset.contentId ===
+            `${CONTENT_ID_PREFIX}-${element.dataset.composeInlineId ?? ""}` ||
+          element.getAttribute("src")?.toLowerCase() ===
+            `cid:${asset.contentId.toLowerCase()}`
+      );
+      return image ? [{ element, image }] : [];
+    }
+  );
+  // Opening a draft only waits for the images its body shows. Saving loads the rest.
   const assets = requireFiles
     ? [...draft.attachments, ...draft.inlineImages]
-    : draft.inlineImages;
+    : [...new Set(shown.map(({ image }) => image))];
   const loading = assets.map(
     async (asset) =>
-      await loadComposeRuntimeFile(asset, mailboxId, draft.messageId, signal)
+      await loadComposeRuntimeFile(
+        asset,
+        mailboxId,
+        draft.messageId,
+        signal,
+        queryClient
+      )
   );
   if (requireFiles) {
     await Promise.all(loading);
@@ -794,23 +820,12 @@ export const prepareLoadedComposeDraft = async (
     await Promise.allSettled(loading);
   }
   signal?.throwIfAborted();
-  const doc = new DOMParser().parseFromString(draft.bodyHtml, "text/html");
-  for (const element of doc.querySelectorAll<HTMLImageElement>("img")) {
-    const image = draft.inlineImages.find(
-      (asset) =>
-        asset.id === element.dataset.composeInlineId ||
-        asset.contentId ===
-          `${CONTENT_ID_PREFIX}-${element.dataset.composeInlineId ?? ""}` ||
-        element.getAttribute("src")?.toLowerCase() ===
-          `cid:${asset.contentId.toLowerCase()}`
+  for (const { element, image } of shown) {
+    element.setAttribute(
+      "src",
+      getComposeRuntimeObjectUrl(image.id) ?? `cid:${image.contentId}`
     );
-    if (image) {
-      element.setAttribute(
-        "src",
-        getComposeRuntimeObjectUrl(image.id) ?? `cid:${image.contentId}`
-      );
-      element.dataset.composeInlineId = image.id;
-    }
+    element.dataset.composeInlineId = image.id;
   }
   return { ...draft, bodyHtml: doc.body.innerHTML };
 };

@@ -2,6 +2,7 @@
 
 import { ArrowLeft01Icon, Menu01Icon } from "@hugeicons/core-free-icons";
 import { GmailConnectionResult } from "@quieter/app/features/settings/components/gmail-connection-result";
+import { MailboxesSettingsPanel } from "@quieter/app/features/settings/components/mailboxes-settings-panel";
 import {
   fullOrganizationQueryOptions,
   getFullOrganizationQueryKey,
@@ -21,7 +22,6 @@ import {
   settingsFrameClassName,
   SettingsPanelLoading,
 } from "@quieter/app/features/settings/components/settings-loading-page";
-import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { subscribeMailboxAccessLoss } from "@quieter/app/lib/mail-cache-lifecycle";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { getBlockingQueryError } from "@quieter/app/lib/orpc-errors";
@@ -35,7 +35,7 @@ import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Navigate, useNavigate } from "@tanstack/react-router";
-import { Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { consoleAccess } from "../domain/console-access";
 import { ConsoleEmails } from "./console-emails";
@@ -43,10 +43,9 @@ import { ConsoleSetup } from "./console-setup";
 import { ConsoleSidebar } from "./console-sidebar";
 
 const route = getRouteApi("/_app/console");
-const MailboxesPanel = settingsTabPanels.mailboxes.Panel;
 
 export const ConsoleRouteComponent = () => {
-  const { user } = route.useLoaderData();
+  const { gmailError, user } = route.useLoaderData();
   const search = route.useSearch();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -240,11 +239,7 @@ export const ConsoleRouteComponent = () => {
             </Surface>
           )}
         {isMailboxPage && search.mailboxView !== "defaults" ? (
-          <Suspense
-            fallback={<SettingsPanelLoading label="Loading mailboxes" />}
-          >
-            <MailboxesPanel />
-          </Suspense>
+          <MailboxesSettingsPanel />
         ) : (
           <OrganizationDetailView
             key={organizationId}
@@ -288,7 +283,9 @@ export const ConsoleRouteComponent = () => {
           search={{ ...search, organizationId: team.id }}
         />
       )}
-      <GmailConnectionResult />
+      {!search.settings && (
+        <GmailConnectionResult gmailError={gmailError} userId={user.id} />
+      )}
       <ConsoleSidebar
         organization={team}
         teams={teams}

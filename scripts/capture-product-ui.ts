@@ -136,24 +136,24 @@ const scenarios: readonly CaptureScenario[] = [
   },
   {
     name: "preferences",
-    path: "/settings?tab=overview",
+    path: "/?settings=overview",
     ready: '[aria-label="Default view"]',
   },
   {
     name: "shortcuts",
-    path: `/settings?tab=${phase === "before" ? "overview" : "appearance"}`,
+    path: `/?settings=${phase === "before" ? "overview" : "appearance"}`,
     ready: '[aria-label="Theme"]',
     steps: [
       ["find", "role", "button", "click", "--name", "View", "--exact"],
       ["wait", '[role="dialog"]'],
     ],
   },
-  { name: "account", path: "/settings?tab=account", ready: "h1" },
-  { name: "connections", path: "/settings?tab=connectors", ready: "h1" },
-  { name: "mailboxes", path: "/settings?tab=mailboxes", ready: "h1" },
+  { name: "account", path: "/?settings=account", ready: "h1" },
+  { name: "connections", path: "/?settings=connectors", ready: "h1" },
+  { name: "mailboxes", path: "/?settings=mailboxes", ready: "h1" },
   {
     name: "add-mailbox",
-    path: "/settings?tab=mailboxes&mailboxView=add",
+    path: "/?settings=mailboxes%3FmailboxView%3Dadd",
     ready: "h1",
   },
   {
@@ -258,7 +258,7 @@ try {
     );
     browser("wait", '[aria-label^="Open conversation:"]');
     if (phase === "after") {
-      browser("open", new URL("/settings?tab=appearance", origin).href);
+      browser("open", new URL("/?settings=appearance", origin).href);
       browser("wait", '[aria-label="Mail layout"]');
       browser("click", '[aria-label="Mail layout"]');
       browser("wait", '[role="option"]');
@@ -296,7 +296,7 @@ try {
     }
     if (phase === "after") {
       browser("set", "viewport", "1440", "960");
-      browser("open", new URL("/settings?tab=appearance", origin).href);
+      browser("open", new URL("/?settings=appearance", origin).href);
       browser("wait", '[aria-label="Mail layout"]');
       browser("click", '[aria-label="Mail layout"]');
       browser("wait", '[role="option"]');
@@ -332,7 +332,7 @@ try {
         },
         {
           name: "mail-layout-options",
-          path: "/settings?tab=appearance",
+          path: "/?settings=appearance",
           ready: '[aria-label="Mail layout"]',
           steps: [
             ["click", '[aria-label="Mail layout"]'],
@@ -341,7 +341,7 @@ try {
         },
         {
           name: "add-mailbox-gmail",
-          path: "/settings?tab=mailboxes&mailboxView=add",
+          path: "/?settings=mailboxes%3FmailboxView%3Dadd",
           ready: "h1",
           steps: [
             [
@@ -358,7 +358,7 @@ try {
         },
         {
           name: "add-mailbox-address",
-          path: "/settings?tab=mailboxes&mailboxView=add",
+          path: "/?settings=mailboxes%3FmailboxView%3Dadd",
           ready: "h1",
           steps: [
             [
