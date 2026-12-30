@@ -252,7 +252,7 @@ const AutoTopUp = ({ topUps }: { topUps: TopUps }) => {
                       This must cover at least one top-up.
                     </span>
                   ) : (
-                    "Automatic top-ups stop here until earlier ones are 30 days old."
+                    "Before tax. Automatic top-ups stop here until earlier ones are 30 days old."
                   )}
                 </SettingsRowText>
                 <DollarField
