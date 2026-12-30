@@ -4319,6 +4319,55 @@ export const billingCreditUsageEvent = pgTable(
   ]
 );
 
+/**
+ * What a payer used in one billing period, split by team and kind of usage.
+ * Triggers on `billingCreditUsageEvent` keep it in step with the ledger, so a
+ * request never has to add up past usage.
+ */
+export const billingPeriodUsage = pgTable(
+  "billingPeriodUsage",
+  {
+    /** The part of the chargeable cost that the plan balance did not pay. */
+    beyondPlanMicroCents: bigint("beyondPlanMicroCents", {
+      mode: "number",
+    }).notNull(),
+    billingPeriodStart: timestamp("billingPeriodStart").notNull(),
+    category: text("category").$type<BillingUsageCategory>().notNull(),
+    chargeableCostMicroCents: bigint("chargeableCostMicroCents", {
+      mode: "number",
+    }).notNull(),
+    costMicroCents: bigint("costMicroCents", { mode: "number" }).notNull(),
+    /** The event's `usageKind`, or the direction of a message. */
+    kind: text("kind").notNull(),
+    // Kept after the team is gone, like the rest of the ledger.
+    organizationId: text("organizationId").notNull(),
+    providerSubscriptionId: text("providerSubscriptionId").notNull(),
+    userId: text("userId").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.userId,
+        table.providerSubscriptionId,
+        table.billingPeriodStart,
+        table.organizationId,
+        table.category,
+        table.kind,
+      ],
+    }),
+  ]
+);
+
+/**
+ * Paid top-up credits minus what was spent of them. Below zero when credits
+ * were refunded after they were spent. Kept by triggers on `billingTopUp` and
+ * `billingCreditUsageEvent`.
+ */
+export const billingCreditBalance = pgTable("billingCreditBalance", {
+  microCents: bigint("microCents", { mode: "number" }).notNull(),
+  userId: text("userId").primaryKey(),
+});
+
 export const aiCreditReservation = pgTable(
   "aiCreditReservation",
   {

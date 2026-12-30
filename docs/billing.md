@@ -4,7 +4,7 @@
 
 Personal settings owns Billing, including the account plan, payments, shared usage balance, extra credits, and automatic top-ups. A team's Usage & limits page shows its own usage and limits on using extra credits. Only the account payer can manage the plan or view usage from sibling teams. Organization admins cannot open the payer's customer portal.
 
-`user.id` is the canonical account payer and production external customer identity. `organization.billingOwnerUserId` records explicit funding consent for that organization. Every admission verifies that the payer still has an owner membership. One allowance covers all organizations explicitly funded by that account. Admission and settlement lock the payer before the originating organization. Reservations and ledger events freeze the payer, source organization, destination, subscription, and admitted period.
+`user.id` is the canonical account payer and production external customer identity. `organization.billingOwnerUserId` records explicit funding consent for that organization. Every admission verifies that the payer still has an owner membership. One allowance covers all organizations explicitly funded by that account. Admission and settlement lock the payer before the originating organization. That lock does not block rows that only refer to the payer, such as a sign-in. Reservations and ledger events freeze the payer, source organization, destination, subscription, and admitted period.
 
 Live billing uses account subscriptions only. There is no team-plan fallback, legacy plan adoption action, or automatic choice of another owner. A new payer must personally accept funding through the account takeover flow. The current payer cannot leave, be removed, or lose their owner role before funding transfers. Nothing is charged after use. Usage beyond the plan balance needs [top-up credits](#top-up-credits) bought in advance, and a team can be kept from using them or limited per month.
 
@@ -21,6 +21,17 @@ Stripe merchant activation remains deferred until the user supplies the pending 
 Use the protected deployment and account administration workflows below. Before account-only writers publish, verify the exact authorized founder's permanent unlimited override and explicit organization funding. Active overrides resolve before provider reconciliation, so unavailable renewal capability does not remove authorized unlimited access.
 
 Drain or preserve outstanding provider calls, mail submissions, and reporting obligations. Reconcile ambiguous provider attempts separately. Retire old subscriptions through the explicitly authorized provider operation. Apply migrations and deploy every billing writer together, including web, background Workers, receipt processing, and mail sending. The bootstrap grants access only. It does not drain work or cancel subscriptions. Verify the deployed application and remove the temporary bootstrap variables afterward.
+
+### How the balance is kept
+
+`billingCreditUsageEvent` is the ledger. Two tables hold its totals, so that no request adds up past usage:
+
+- `billingPeriodUsage` has one row per payer, billing period, team, and kind of usage.
+- `billingCreditBalance` has one row per payer: paid credits minus what was spent of them.
+
+Triggers on the ledger and on `billingTopUp` change the totals in the same transaction, whichever code or script writes the row. Never write the totals directly.
+
+A request holds the most it can cost before it starts, and settlement replaces that with the real cost. For AI, the maximum comes from the current model prices, the size of the input, and the output limit. Requests on one bill run side by side. Settlement never takes what another request holds, and never passes the team's limit. The last request on a balance may cost more than what is left. We bear that part.
 
 Plan limits are pooled in the same way. See [Plan limits](#plan-limits).
 
@@ -171,6 +182,8 @@ On metered accounts the editable maximum defaults to $1. The included balance pa
 
 A run records both the total maximum and how much of it may come from added credits. For a multi-batch run, the manager can approve extra use of added credits within that same maximum if other work uses the included balance first. This option starts off. Existing runs without an added-credit authorization default to zero. Each request reserves against both amounts. Settlement can use only the added credits reserved for that request, even if another task has since used the included balance. Calls with a known price bound use it. Other calls hold at most one cent at a time to leave room for live mail. Quieter absorbs costs above the reservation.
 
+Older mail retries wait for an outstanding request for the same work. If settlement succeeded before the result was saved, Quieter pays for the retry. Only for these older mail runs, an unanswered request with no recorded cost releases its hold after 15 minutes. A provider ID stays on file for reconciliation. Quieter bears any late cost and the user cannot be charged again.
+
 Pausing or stopping keeps completed work. Calls already underway can settle. A change in the available balance can pause a run before it reaches its maximum. The initiator can review the remaining funding and resume at the same maximum. Once the maximum is spent, continuing requires a new approval for the increase. A change of payer or billing period requires a fresh run.
 
 ## AI admission and interrupted requests
@@ -179,7 +192,7 @@ Every metered AI provider call creates an `aiCreditReservation` before sending t
 
 The provider endpoints do not all support a monetary request cap. AI reserves the available authorization under the payer and organization locks. Authorization is the plan balance plus the top-up credits that the team may use. Unbounded AI admission stays exclusive within the current billing period. Bounded AI and outbound mail can use capacity left after existing commitments. A hold from a previous period keeps its original liability. Only the part held against added credits still counts in the current period. Existing mail holds reduce AI headroom. The provider may still incur more expense than authorized. Settlement charges it while the account has balance or added credits, and leaves only the rest with the merchant.
 
-Known provider rejection releases its hold. Known zero-cost completion also restores admission. A timeout, cancellation without final usage, missing cost, or process crash retains its hold. Do not release those holds based on elapsed time. Confirm the provider outcome before using the single-reservation recovery procedure below, or obtain named merchant authorization to accept all provider liability for that operation. Production resolution requires the protected operational workflow and explicit authorization. Provider callbacks keep using the existing settlement and release functions.
+Known provider rejection releases its hold. Known zero-cost completion also restores admission. A timeout, cancellation without final usage, missing cost, or process crash retains its hold. Outside the older mail exception above, do not release those holds based on elapsed time. Confirm the provider outcome before using the single-reservation recovery procedure below, or obtain named merchant authorization to accept all provider liability for that operation. Production resolution requires the protected operational workflow and explicit authorization. Provider callbacks keep using the existing settlement and release functions.
 
 When a hold blocks a new AI request after one minute, admission tries to reconcile that reservation outside the billing lock. It then checks the budget again under the lock. This also works in local development. For an interrupted stream with a null finish reason, the matching generation must report positive completion tokens, a positive duration and identical positive usage and total cost. At least one minute must have passed since the generation's reported start plus duration. Missing or inconsistent evidence leaves the hold in place.
 

@@ -8,11 +8,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import {
-  getBillingCreditUsage,
-  recordBillingCreditUsage,
-  syncUnreportedBillingCreditUsage,
-} from "../src/credits";
+import { syncUnreportedBillingCreditUsage } from "../src/credits";
 import type * as PolarModule from "../src/polar";
 
 const mocks = vi.hoisted(() => ({
@@ -64,7 +60,7 @@ const account = {
   product: "pro" as const,
 };
 
-describe("credit accounting with PostgreSQL numeric aggregates", () => {
+describe("reporting usage to the payment provider", () => {
   const payerAccount = {
     ...account,
     authorizedCostMicroCents: 3_000_000,
@@ -203,48 +199,6 @@ describe("credit accounting with PostgreSQL numeric aggregates", () => {
 
   afterAll(() => {
     vi.useRealTimers();
-  });
-
-  test("decodes totals and breakdown amounts before doing arithmetic", async () => {
-    const usage = await getBillingCreditUsage(payerAccount);
-
-    expect(usage).toMatchObject({
-      beyondPlanMicroCents: 0,
-      breakdown: [{ costMicroCents: 78_000_000, kind: "aiChat" }],
-      costMicroCents: 78_000_000,
-      creditAmountMicroCents: 2_000_000_000,
-    });
-  });
-
-  test("uses no added credits for a small charge within the included balance", async () => {
-    const result = await recordBillingCreditUsage({
-      account: payerAccount,
-      category: "ai",
-      costMicroCents: 50_000,
-      dedupeKey: "usage-a",
-    });
-
-    expect(persistedEvent).toMatchObject({ topUpCostMicroCents: 0 });
-    expect(result.chargeableCostMicroCents).toBe(50_000);
-    expect(result.polarEventReportedAt).toBeNull();
-    expect(mocks.ingest).not.toHaveBeenCalled();
-  });
-
-  test("takes only what added credits hold beyond the included balance", async () => {
-    periodCreditAmountCents = 80;
-    const result = await recordBillingCreditUsage({
-      account: { ...payerAccount, creditAmountCents: 80 },
-      category: "ai",
-      costMicroCents: 5_000_000,
-      dedupeKey: "usage-b",
-    });
-
-    expect(result.chargeableCostMicroCents).toBe(3_000_000);
-    expect(persistedEvent).toMatchObject({
-      billableCostMicroCents: 0,
-      topUpCostMicroCents: 1_000_000,
-    });
-    expect(mocks.ingest).not.toHaveBeenCalled();
   });
 
   test("retries persisted events with their original time and identity", async () => {

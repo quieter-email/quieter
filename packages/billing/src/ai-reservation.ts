@@ -5,18 +5,7 @@ import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import { aiCreditReservation, mailbox, user } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import {
-  and,
-  desc,
-  eq,
-  gte,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { AiCreditAdmissionBusyError } from "./ai-credit-errors.ts";
@@ -135,19 +124,21 @@ export const createMailboxAiBillingContext = async (input: {
 };
 
 const generationLookupDelayMs = 60_000;
-// Unpriced background calls must leave capacity for live mail. Quieter
-// absorbs any provider cost beyond this hold.
+const UNKNOWN_MAXIMUM_MICRO_CENTS = 1_000_000_000;
+// Leave room for live mail when the background request has no price bound.
 const historyOpenHoldMicroCents = 1_000_000;
 
-/** After this long, a request without an answer no longer blocks new ones. */
-const STALE_RESERVATION_MS = 15 * 60_000;
-/**
- * Held for one request without a known maximum. It pays its real cost either
- * way, so a lost answer cannot lock everything the customer added.
- */
-const MAX_OPEN_HOLD_MICRO_CENTS = 1_000_000_000;
+// After the worker's retry window Quieter bears any late provider cost.
+// Keep the provider ID for audit. A recorded cost always goes to settlement.
+const abandonedHistoryHold = () =>
+  and(
+    isNotNull(aiCreditReservation.mailHistoryRunId),
+    eq(aiCreditReservation.status, "reserved"),
+    isNull(aiCreditReservation.actualCostMicroCents),
+    lt(aiCreditReservation.createdAt, new Date(Date.now() - 15 * 60_000))
+  );
 
-const tryReserveAiCreditUsage = async (
+export const reserveAiCreditUsage = async (
   context: AiBillingContext,
   maximumCostUsd?: number
 ) => {
@@ -191,10 +182,7 @@ const tryReserveAiCreditUsage = async (
     throw new Error("Invalid older mail billing request.");
   }
   return await db.transaction(async (tx) => {
-    if (account === null || mailStarter) {
-      if (mailHistoryRunId !== undefined) {
-        await lockMailHistoryRun(tx, context, mailHistoryRunId);
-      }
+    const recordFreeRequest = async () => {
       const id = mailStarter
         ? `mail-starter:${crypto.randomUUID()}`
         : crypto.randomUUID();
@@ -212,46 +200,44 @@ const tryReserveAiCreditUsage = async (
         usageKind,
       });
       return id;
+    };
+    if (account === null || mailStarter) {
+      if (mailHistoryRunId !== undefined) {
+        await lockMailHistoryRun(tx, context, mailHistoryRunId);
+      }
+      return await recordFreeRequest();
     }
     await lockBillingAccount(account, tx, { admission: true });
-    const budget = await getBillingBudget(account, tx);
-    let authorizedCostMicroCents =
-      context.includedOnly === true
-        ? budget.includedRemainingMicroCents
-        : budget.authorizedCostMicroCents;
+    let history;
     if (mailHistoryRunId !== undefined) {
       const maximum = await lockMailHistoryRun(tx, context, mailHistoryRunId);
-      if (usageKind === "importance" || usageKind === "autoLabel") {
-        const [paid] = await tx
-          .select({ id: aiCreditReservation.id })
-          .from(aiCreditReservation)
-          .where(
-            and(
-              eq(aiCreditReservation.mailHistoryRunId, mailHistoryRunId),
-              eq(aiCreditReservation.usageKind, usageKind),
-              eq(aiCreditReservation.groupId, context.groupId),
-              eq(aiCreditReservation.status, "settled")
-            )
+      await tx
+        .update(aiCreditReservation)
+        .set({ status: "released" })
+        .where(
+          and(
+            eq(aiCreditReservation.mailHistoryRunId, mailHistoryRunId),
+            abandonedHistoryHold()
           )
-          .limit(1);
-        if (paid !== undefined) {
-          // A retry after settlement but before saving the decision is on us.
-          const id = crypto.randomUUID();
-          await tx.insert(aiCreditReservation).values({
-            account: null,
-            createdAt: context.admittedAt,
-            groupId: context.groupId,
-            id,
-            mailHistoryRunId,
-            mailboxId,
-            organizationId: context.organizationId,
-            reservedCostMicroCents: 0,
-            status: "settled",
-            strictAiPrivacy: context.strictAiPrivacy,
-            usageKind,
-          });
-          return id;
-        }
+        );
+      const [prior] = await tx
+        .select({ status: aiCreditReservation.status })
+        .from(aiCreditReservation)
+        .where(
+          and(
+            eq(aiCreditReservation.mailHistoryRunId, mailHistoryRunId),
+            eq(aiCreditReservation.usageKind, usageKind),
+            eq(aiCreditReservation.groupId, context.groupId),
+            inArray(aiCreditReservation.status, ["reserved", "settled"])
+          )
+        )
+        .limit(1);
+      if (prior?.status === "reserved") {
+        throw new AiCreditAdmissionBusyError();
+      }
+      if (prior?.status === "settled") {
+        // A retry after settlement but before saving the result is on us.
+        return await recordFreeRequest();
       }
       const usage = await readMailHistoryUsage(tx, context, mailHistoryRunId);
       if (usage.spent >= maximum.max) {
@@ -259,47 +245,39 @@ const tryReserveAiCreditUsage = async (
           message: MAIL_HISTORY_LIMIT_MESSAGE,
         });
       }
-      authorizedCostMicroCents = Math.max(
-        0,
-        Math.min(
-          authorizedCostMicroCents,
-          budget.includedRemainingMicroCents +
-            Math.max(0, maximum.added - usage.added),
-          maximumCostMicroCents ?? historyOpenHoldMicroCents,
-          maximum.max - usage.spent - usage.held
-        )
+      history = {
+        added: Math.max(0, maximum.added - usage.added),
+        remaining: Math.max(0, maximum.max - usage.spent - usage.held),
+      };
+    }
+    const budget = await getBillingBudget(account, tx);
+    let authorizedCostMicroCents =
+      context.includedOnly === true
+        ? budget.includedRemainingMicroCents
+        : budget.authorizedCostMicroCents;
+    const holdMicroCents =
+      maximumCostMicroCents ??
+      (history === undefined
+        ? UNKNOWN_MAXIMUM_MICRO_CENTS
+        : historyOpenHoldMicroCents);
+    if (history !== undefined) {
+      authorizedCostMicroCents = Math.min(
+        authorizedCostMicroCents,
+        budget.includedRemainingMicroCents + history.added,
+        history.remaining
       );
     }
-    const [openReservation] = await tx
-      .select({
-        createdAt: aiCreditReservation.createdAt,
-        id: aiCreditReservation.id,
-      })
-      .from(aiCreditReservation)
-      .where(
-        and(
-          account.scope === "account" &&
-            account.billingOwnerUserId !== undefined
-            ? eq(aiCreditReservation.billingUserId, account.billingOwnerUserId)
-            : eq(aiCreditReservation.organizationId, account.organizationId),
-          eq(aiCreditReservation.status, "reserved"),
-          mailHistoryRunId === undefined && authorizedCostMicroCents !== 0
-            ? isNull(aiCreditReservation.mailHistoryRunId)
-            : undefined,
-          gte(aiCreditReservation.createdAt, account.currentPeriodStart),
-          lt(aiCreditReservation.createdAt, account.currentPeriodEnd)
-        )
-      )
-      .orderBy(desc(aiCreditReservation.createdAt))
-      .limit(1);
     if (
-      openReservation !== undefined &&
-      ((maximumCostMicroCents === undefined &&
-        Date.now() - openReservation.createdAt.getTime() <=
-          STALE_RESERVATION_MS) ||
-        authorizedCostMicroCents === 0)
+      holdMicroCents > authorizedCostMicroCents &&
+      budget.pendingMicroCents > 0 &&
+      budget.settledIncludedRemainingMicroCents +
+        (context.includedOnly === true
+          ? 0
+          : budget.settledTopUpRemainingMicroCents) >
+        0
     ) {
-      return openReservation;
+      // Requests that still run hold the rest and usually cost less.
+      throw new AiCreditAdmissionBusyError();
     }
     if (authorizedCostMicroCents === 0) {
       if (mailHistoryRunId !== undefined) {
@@ -314,15 +292,9 @@ const tryReserveAiCreditUsage = async (
             : "AI features require available usage balance.",
       });
     }
-    if (
-      maximumCostMicroCents !== undefined &&
-      maximumCostMicroCents > authorizedCostMicroCents &&
-      openReservation !== undefined
-    ) {
-      return openReservation;
-    }
+    // The last request may cost more than what is left. We bear that part.
     const reservedCostMicroCents = Math.min(
-      maximumCostMicroCents ?? MAX_OPEN_HOLD_MICRO_CENTS,
+      holdMicroCents,
       authorizedCostMicroCents
     );
     const id = crypto.randomUUID();
@@ -330,10 +302,7 @@ const tryReserveAiCreditUsage = async (
       account: {
         ...account,
         aiCostRecoveryBasisPoints: AI_COST_RECOVERY_BASIS_POINTS,
-        authorizedCostMicroCents:
-          maximumCostMicroCents === undefined
-            ? authorizedCostMicroCents
-            : reservedCostMicroCents,
+        authorizedCostMicroCents: reservedCostMicroCents,
         currentPeriodEnd: account.currentPeriodEnd.toISOString(),
         currentPeriodStart: account.currentPeriodStart.toISOString(),
         // Fixed now: a team without added credits never spends them, and a limit
@@ -568,14 +537,7 @@ export const reconcileAiCreditReservations = async (
     input.reservationId === undefined
       ? undefined
       : eq(aiCreditReservation.id, input.reservationId),
-    isNotNull(aiCreditReservation.mailHistoryRunId),
-    eq(aiCreditReservation.status, "reserved"),
-    isNull(aiCreditReservation.providerGenerationId),
-    isNull(aiCreditReservation.actualCostMicroCents),
-    lt(
-      aiCreditReservation.createdAt,
-      new Date(Date.now() - STALE_RESERVATION_MS)
-    )
+    abandonedHistoryHold()
   );
   const stale = await db
     .select({ id: aiCreditReservation.id })
@@ -688,26 +650,6 @@ export const reconcileAiCreditReservations = async (
     }
   }
   return await settleKnownAiCosts({ ...input, recovered: true });
-};
-
-export const reserveAiCreditUsage = async (
-  context: AiBillingContext,
-  maximumCostUsd?: number
-) => {
-  const attempt = await tryReserveAiCreditUsage(context, maximumCostUsd);
-  if (attempt === null || typeof attempt === "string") {
-    return attempt;
-  }
-  if (Date.now() - attempt.createdAt.getTime() <= generationLookupDelayMs) {
-    throw new AiCreditAdmissionBusyError();
-  }
-  // Provider I/O must run outside the admission lock. Another worker may settle first.
-  await reconcileAiCreditReservations({ reservationId: attempt.id });
-  const retry = await tryReserveAiCreditUsage(context, maximumCostUsd);
-  if (retry !== null && typeof retry !== "string") {
-    throw new AiCreditAdmissionBusyError();
-  }
-  return retry;
 };
 
 export const settleAiCreditUsage = async (input: {

@@ -6,6 +6,7 @@ import {
   readMailHistoryUsage,
 } from "@quieter/billing/ai-reservation";
 import { getBillingBudget } from "@quieter/billing/budget";
+import { ledgerUsageKind } from "@quieter/billing/credits";
 import { areAutoTopUpsConfigured } from "@quieter/billing/top-ups";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
@@ -162,7 +163,7 @@ const readUsage = async (
     return usage;
   }
   const event = billingCreditUsageEvent;
-  const kind = sql<string>`${event.metadata}->>'usageKind'`;
+  const kind = ledgerUsageKind;
   const older = sql<boolean>`(${event.metadata}->>'mailHistoryRunId') is not null`;
   const rows = await db
     .select({

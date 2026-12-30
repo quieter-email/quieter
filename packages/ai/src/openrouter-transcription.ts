@@ -8,6 +8,8 @@ import { OPENROUTER_TRANSCRIPTION_MODEL } from "./transcription-format";
 import type { OpenRouterAudioFormat } from "./transcription-format";
 
 const OPENROUTER_TRANSCRIPTION_TIMEOUT_MS = 60_000;
+/** Recordings are at most a minute long, which costs well below this. */
+const MAXIMUM_TRANSCRIPTION_COST_USD = 0.05;
 
 export type OpenRouterTranscriptionUsage = {
   completionTokens: number;
@@ -72,6 +74,8 @@ export const generateOpenRouterTranscription = async (input: {
     const payload = await runBilledAiRequest({
       abortSignal: signal,
       billing: input.billing,
+      isMaximumEstimated: true,
+      maximumCostUsd: MAXIMUM_TRANSCRIPTION_COST_USD,
       run: async () => {
         // The browser transport may send a data URL; only the payload after the
         // comma is valid base64 audio data.

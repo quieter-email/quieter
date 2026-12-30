@@ -44,6 +44,7 @@ import { z } from "zod";
 import { backgroundFailureTags } from "./background-failure";
 import { normalizeCapturedMailMetadata } from "./mail-capture-normalization";
 import { assertAccessibleMailbox } from "./mailbox/service";
+import { hashRequest } from "./request-hash";
 import {
   assertSearchPayer,
   effectiveMailBackfillStart,
@@ -538,7 +539,20 @@ const runSemanticPreparation = async (
         ? "semanticSearch"
         : "searchPreparation";
       const usageKind = input.kind === "memory" ? "aiMemory" : searchUsageKind;
-      const externalId = `${usageKind}:${crypto.randomUUID()}`;
+      const requestId =
+        olderMail === null || mailStarter
+          ? crypto.randomUUID()
+          : hashRequest({
+              chunks: pending.map(
+                ({ sourceKey, sourceRevision, chunkIndex }) => [
+                  sourceKey,
+                  sourceRevision,
+                  chunkIndex,
+                ]
+              ),
+              run: olderMail.mailHistoryRunId,
+            });
+      const externalId = `${usageKind}:${requestId}`;
       recordStage("billingContext");
       const billing = await createMailboxAiBillingContext({
         chatPreparation: input.kind === "chat",

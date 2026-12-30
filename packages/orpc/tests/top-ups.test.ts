@@ -42,6 +42,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { getBillingTotalsMigration } from "./billing-totals";
 import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
@@ -234,10 +235,14 @@ const use = async (
     costMicroCents: dollars * DOLLAR,
     dedupeKey: crypto.randomUUID(),
   });
-const reserve = async (account: Account, includedOnly = false) => {
+const reserve = async (
+  account: Account,
+  includedOnly = false,
+  admittedAt = new Date()
+) => {
   const id = await reserveAiCreditUsage({
     account,
-    admittedAt: new Date(account.currentPeriodStart.getTime() + 1000),
+    admittedAt,
     groupId: "group",
     includedOnly,
     kind: "team",
@@ -285,7 +290,8 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
       `${createTableStatements(tables)}
       ALTER TABLE "billingTopUp" ALTER COLUMN "reversedCents" SET DEFAULT 0;
       CREATE UNIQUE INDEX ON "billingTopUp" ("userId") WHERE "kind" = 'auto' and "status" = 'pending';
-      CREATE UNIQUE INDEX ON "billingCreditUsageEvent" ("dedupeKey");`
+      CREATE UNIQUE INDEX ON "billingCreditUsageEvent" ("dedupeKey");
+      ${getBillingTotalsMigration()}`
     );
   }, 60_000);
 
@@ -301,9 +307,14 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
       .mockImplementation((order) => ({ ...order, status: "paid" }));
     fixture.database.mockReturnValue(database.database);
     await database.client.unsafe(
-      tables
-        .map((table) => createTableStatements([table]))
-        .map((statement) => /"(?<name>\w+)"/u.exec(statement)?.groups?.name)
+      [
+        ...tables.map(
+          (table) =>
+            /"(?<name>\w+)"/u.exec(createTableStatements([table]))?.groups?.name
+        ),
+        "billingCreditBalance",
+        "billingPeriodUsage",
+      ]
         .map((name) => `TRUNCATE "${name}";`)
         .join("")
     );
@@ -442,8 +453,8 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
   test("a request that may only use the plan balance never holds added credits", async () => {
     await pay(await openCheckout(1000));
     const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
+    await use(account, 15);
     await reserve(account, true);
-    await use(account, 20);
     await expect(
       getBillingBudget(account, database.database)
     ).resolves.toMatchObject({ topUpRemainingMicroCents: 10 * DOLLAR });
@@ -525,25 +536,24 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     await expect(balance()).resolves.toBe(25);
   });
 
-  test("a request without an answer holds little and does not block for long", async () => {
-    await pay(await openCheckout(10_000));
+  test("a request without an answer does not hold credits for long", async () => {
+    await pay(await openCheckout(1000));
     const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
-    await reserve(account);
-    await reserve(account);
-    const { authorizedCostMicroCents } = await getBillingBudget(
-      account,
-      database.database
-    );
-    expect(authorizedCostMicroCents).toBe(100 * DOLLAR);
+    const threeHoursAgo = new Date(Date.now() - 3 * 3_600_000);
+    await reserve(account, false, threeHoursAgo);
+    await expect(
+      getBillingBudget(account, database.database)
+    ).resolves.toMatchObject({ authorizedCostMicroCents: 30 * DOLLAR });
   });
 
-  test("a running request pays its real cost after the team limit drops", async () => {
+  test("a running request pays what it held after the team limit drops", async () => {
     await pay(await openCheckout(2500));
     const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
+    await use(account, 20);
     const reservation = await reserve(account);
     await database.client`
       INSERT INTO "organizationMailUsageSettings" ("organizationId", "overageEnabled") VALUES ('team', false)`;
-    await use(account, 30, reservation);
+    await use(account, 10, reservation);
     await expect(balance()).resolves.toBe(15);
   });
 
@@ -558,8 +568,9 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     await pay(await openCheckout(2500));
     const first = await startPeriod(new Date(Date.now() - 29 * DAY_MS));
     await use(first, 20);
-    const reservation = await reserve(first);
-    const second = await startPeriod(new Date(Date.now() - DAY_MS));
+    const beforeRenewal = new Date(Date.now() - 3_600_000);
+    const reservation = await reserve(first, false, beforeRenewal);
+    const second = await startPeriod(new Date(Date.now() - 1_800_000));
     const admitted = await getBillingBudget(second, database.database);
     // The plan balance of $20 and the $15 that the request does not hold.
     expect(admitted.authorizedCostMicroCents).toBe(35 * DOLLAR);
