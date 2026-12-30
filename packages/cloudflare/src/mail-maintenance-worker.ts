@@ -9,7 +9,7 @@ import {
   mailMaintenanceDispatchSchema,
   wakeDueBulkMailboxes,
   wakeMaintenance,
-  wakeSearchEnrollment,
+  wakeRecurringTasks,
 } from "./mail-maintenance-dispatch";
 import type { MailMaintenanceDispatch } from "./mail-maintenance-dispatch";
 import { requestErrorResponse } from "./request-error";
@@ -88,7 +88,7 @@ class MailMaintenanceSchedulerBase extends DurableObject<Env> {
         cursor = null;
       }
       if (pending.task === "billing-recovery") {
-        await wakeSearchEnrollment(this.env);
+        await wakeRecurringTasks(this.env);
       }
     } catch (error) {
       reportWorkerError(error, {
