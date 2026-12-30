@@ -27,6 +27,9 @@ on:
       reason:
         description: Restricted incident or authorization reference, required for mutations
         type: string
+      reviewed_at:
+        description: The topUpsReviewedAt time printed by inspect, required for release-top-ups
+        type: string
       permanent:
         description: Explicit permanent grant, mutually exclusive with expires_at
         type: boolean
@@ -70,7 +73,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/prod" --jq '.object.sha')" = "$GITHUB_SHA"
       - name: Reject public account inputs for the AI memory report
         if: >-
-          inputs.action == 'inspect-ai-memory-usage' && (inputs.user_id != '' || inputs.event_id != '' || inputs.reason != '' || inputs.expires_at != '' || inputs.permanent || inputs.accept_unfunded_owned_organizations)
+          inputs.action == 'inspect-ai-memory-usage' && (inputs.user_id != '' || inputs.event_id != '' || inputs.reason != '' || inputs.expires_at != '' || inputs.reviewed_at != '' || inputs.permanent || inputs.accept_unfunded_owned_organizations)
         run: |
           echo '::error::For the AI memory report, supply only the random report request ID.'
           exit 1
@@ -127,6 +130,7 @@ jobs:
           BILLING_REASON: ${{ inputs.reason }}
           BILLING_PERMANENT: ${{ inputs.permanent }}
           BILLING_EXPIRES_AT: ${{ inputs.expires_at }}
+          BILLING_REVIEWED_AT: ${{ inputs.reviewed_at }}
           BILLING_ACCEPT_FUNDING: ${{ inputs.accept_unfunded_owned_organizations }}
         run: |
           set -euo pipefail
@@ -137,6 +141,7 @@ jobs:
           if [[ -n "$BILLING_EVENT_ID" ]]; then args+=(--event-id "$BILLING_EVENT_ID"); fi
           if [[ "$BILLING_PERMANENT" == true ]]; then args+=(--permanent); fi
           if [[ -n "$BILLING_EXPIRES_AT" ]]; then args+=(--expires-at "$BILLING_EXPIRES_AT"); fi
+          if [[ -n "$BILLING_REVIEWED_AT" ]]; then args+=(--reviewed-at "$BILLING_REVIEWED_AT"); fi
           if [[ "$BILLING_ACCEPT_FUNDING" == true ]]; then args+=(--accept-unfunded-owned-organizations); fi
           vp exec node packages/database/scripts/billing-account-admin.ts "${args[@]}"
       - name: Install report encryption tool

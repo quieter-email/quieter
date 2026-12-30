@@ -11,11 +11,22 @@ import {
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 
-import { getBillingBudget, getTopUpBalanceMicroCents } from "./budget.ts";
+import { getBillingBudget, getTopUpLedgerMicroCents } from "./budget.ts";
 import { getAccountBillingEntitlement } from "./entitlements.ts";
+import type { BillingAccount } from "./entitlements.ts";
 import {
   AUTO_TOP_UPS_PER_DAY,
   getTopUpLimitCents,
@@ -105,9 +116,13 @@ const getRecentTopUps = async (
           ? undefined
           : eq(billingTopUp.kind, input.kind),
         inArray(billingTopUp.status, ["paid", "held"]),
+        // A checkout can be paid long after it was opened.
         gte(
-          billingTopUp.createdAt,
-          new Date(input.now.getTime() - input.windowMs)
+          sql`coalesce(${billingTopUp.paidAt}, ${billingTopUp.createdAt})`,
+          sql.param(
+            new Date(input.now.getTime() - input.windowMs),
+            billingTopUp.createdAt
+          )
         )
       )
     );
@@ -146,9 +161,9 @@ const hasBoughtOnce = async (
 };
 
 export const getTopUpOverview = async (userId: string, now = new Date()) => {
-  const [balance, boughtOnce, settings, renewals, recent, history] =
+  const [ledger, boughtOnce, settings, renewals, recent, history] =
     await Promise.all([
-      getTopUpBalanceMicroCents(userId, db),
+      getTopUpLedgerMicroCents(userId, db),
       hasBoughtOnce(db, userId),
       getSettings(db, userId),
       countPaidRenewals(db, userId, now),
@@ -181,11 +196,13 @@ export const getTopUpOverview = async (userId: string, now = new Date()) => {
       monthlyLimitCents: settings?.autoTopUpMonthlyLimitCents ?? null,
       thresholdCents: settings?.autoTopUpThresholdCents ?? null,
     },
-    balanceCents: balance / 1_000_000,
+    balanceCents: Math.max(0, ledger) / 1_000_000,
     history,
     isAvailable: areTopUpsConfigured(),
     isBlocked: (settings?.topUpsBlockedAt ?? null) !== null,
     monthlyLimitCents: getTopUpLimitCents(renewals),
+    /** Credits refunded or disputed after they were spent. */
+    owedCents: Math.max(0, -ledger) / 1_000_000,
     remainingThisMonthCents: Math.max(
       0,
       getTopUpLimitCents(renewals) - recent.cents
@@ -295,6 +312,7 @@ export const createTopUpCheckout = async (input: {
 };
 
 export const topUpOrderSchema = z.object({
+  currency: z.string(),
   customer: z.object({ external_id: z.string().nullish() }),
   id: z.string().min(1),
   metadata: z.record(
@@ -302,13 +320,21 @@ export const topUpOrderSchema = z.object({
     z.union([z.string(), z.number(), z.boolean()])
   ),
   net_amount: z.number().int().nonnegative(),
-  product_id: z.string().nullable(),
   refunded_amount: z.number().int().nonnegative(),
   status: z.string(),
   total_amount: z.number().int().nonnegative(),
 });
 
 type TopUpOrder = z.infer<typeof topUpOrderSchema>;
+
+const getOrderTopUpId = (metadata: TopUpOrder["metadata"]) => {
+  const id = metadata[TOP_UP_METADATA];
+  return typeof id === "string" &&
+    metadata[ENVIRONMENT_METADATA] ===
+      (serverEnv.QUIETER_DEPLOYMENT_ENV ?? "production")
+    ? id
+    : null;
+};
 
 /** Repeating the event cannot fix these, so they are reported and not retried. */
 const reportMismatch = (message: string) => {
@@ -334,12 +360,8 @@ const blockTopUps = async (
  * run out of order, because it always reads the whole order.
  */
 export const syncTopUpOrder = async (order: TopUpOrder, now = new Date()) => {
-  const id = order.metadata[TOP_UP_METADATA];
-  if (
-    typeof id !== "string" ||
-    order.metadata[ENVIRONMENT_METADATA] !==
-      (serverEnv.QUIETER_DEPLOYMENT_ENV ?? "production")
-  ) {
+  const id = getOrderTopUpId(order.metadata);
+  if (id === null) {
     return { status: "pending" as const };
   }
   if (
@@ -358,7 +380,7 @@ export const syncTopUpOrder = async (order: TopUpOrder, now = new Date()) => {
       reportMismatch("A paid top-up has no matching purchase.");
       return { status: "pending" as const };
     }
-    await lockPayer(transaction, found.userId);
+    const hasPayer = await lockPayer(transaction, found.userId);
     const [topUp] = await transaction
       .select()
       .from(billingTopUp)
@@ -366,10 +388,12 @@ export const syncTopUpOrder = async (order: TopUpOrder, now = new Date()) => {
       .for("update");
     if (
       topUp === undefined ||
-      order.product_id !== getCreditsProductId() ||
       order.customer.external_id !==
         getBillingExternalIdentity("user", topUp.userId) ||
-      order.total_amount < topUp.amountCents ||
+      order.currency.toLowerCase() !== "usd" ||
+      // Tax is on top of the price or part of it, depending on the country.
+      (order.net_amount !== topUp.amountCents &&
+        order.total_amount !== topUp.amountCents) ||
       (topUp.orderId !== null && topUp.orderId !== order.id)
     ) {
       reportMismatch("A paid top-up does not match its purchase.");
@@ -399,7 +423,7 @@ export const syncTopUpOrder = async (order: TopUpOrder, now = new Date()) => {
       const isOverLimit =
         recent.cents + topUp.amountCents > getTopUpLimitCents(renewals);
       status =
-        isOverLimit || (settings?.topUpsBlockedAt ?? null) !== null
+        !hasPayer || isOverLimit || (settings?.topUpsBlockedAt ?? null) !== null
           ? "held"
           : "paid";
     }
@@ -414,7 +438,9 @@ export const syncTopUpOrder = async (order: TopUpOrder, now = new Date()) => {
       })
       .where(eq(billingTopUp.id, id));
     if (isNew && status === "held") {
-      await blockTopUps(transaction, topUp.userId, now);
+      if (hasPayer) {
+        await blockTopUps(transaction, topUp.userId, now);
+      }
       reportError(new Error("A paid top-up is held for review."), {
         operation: "billing:top-up-held",
       });
@@ -425,14 +451,7 @@ export const syncTopUpOrder = async (order: TopUpOrder, now = new Date()) => {
 
 export const topUpDisputeSchema = z.object({
   order_id: z.string().min(1),
-  status: z.enum([
-    "early_warning",
-    "lost",
-    "needs_response",
-    "prevented",
-    "under_review",
-    "won",
-  ]),
+  status: z.string(),
 });
 
 /** Disputed credits stop counting at once, and only a won dispute returns them. */
@@ -440,24 +459,40 @@ export const syncTopUpDispute = async (
   dispute: z.infer<typeof topUpDisputeSchema>,
   now = new Date()
 ) => {
+  const polar = await getPolarClient();
+  const order = await polar.orders.get(dispute.order_id, { timeout: 10 });
+  const id = getOrderTopUpId(order.metadata);
+  if (id === null) {
+    // Plan payments are disputed too. Their subscription events cover those.
+    return;
+  }
+  // The dispute can arrive before the payment it belongs to.
+  await syncTopUpOrder(topUpOrderSchema.parse(order), now);
   await db.transaction(async (transaction) => {
     const [found] = await transaction
-      .select({ id: billingTopUp.id, userId: billingTopUp.userId })
+      .select({ userId: billingTopUp.userId })
       .from(billingTopUp)
-      .where(eq(billingTopUp.orderId, dispute.order_id));
+      .where(
+        and(eq(billingTopUp.id, id), eq(billingTopUp.orderId, dispute.order_id))
+      );
     if (found === undefined) {
-      // Plan payments are disputed too. Their subscription events cover those.
+      reportMismatch("A disputed top-up has no matching purchase.");
       return;
     }
-    await lockPayer(transaction, found.userId);
+    const hasPayer = await lockPayer(transaction, found.userId);
+    // Events can arrive out of order. Read under the lock, the newest state wins.
+    const { items } = await polar.disputes.list(
+      { limit: 100, order_id: [dispute.order_id] },
+      { timeout: 10 }
+    );
+    const isDisputed = (items.length === 0 ? [dispute] : items).some(
+      ({ status }) => status !== "won"
+    );
     await transaction
       .update(billingTopUp)
-      .set({
-        disputedAt: dispute.status === "won" ? null : now,
-        updatedAt: now,
-      })
-      .where(eq(billingTopUp.id, found.id));
-    if (dispute.status !== "won") {
+      .set({ disputedAt: isDisputed ? now : null, updatedAt: now })
+      .where(eq(billingTopUp.id, id));
+    if (isDisputed && hasPayer) {
       await blockTopUps(transaction, found.userId, now);
     }
   });
@@ -546,25 +581,88 @@ export const updateAutoTopUp = async (input: {
   });
 };
 
-/** Turned off after the claim. An order that may have been charged is kept. */
-const stopUnchargedTopUp = async (topUp: typeof billingTopUp.$inferSelect) => {
-  if (topUp.orderId !== null) {
-    const polar = await getPolarClient();
-    const order = await polar.orders.get(topUp.orderId, { timeout: 10 });
-    if (order.status !== "draft") {
-      await syncTopUpOrder(topUpOrderSchema.parse(order));
-      return;
-    }
+/** The account that pays, while its plan runs and it still belongs to a team. */
+const getAutoTopUpAccount = async (userId: string) => {
+  const { account } = await getAccountBillingEntitlement(userId);
+  if (account === null) {
+    return null;
   }
-  await db
-    .update(billingTopUp)
-    .set({ status: "failed", updatedAt: new Date() })
-    .where(
-      and(eq(billingTopUp.id, topUp.id), eq(billingTopUp.status, "pending"))
-    );
+  const [team] = await db
+    .select({ id: organization.id })
+    .from(organization)
+    .innerJoin(
+      member,
+      and(eq(member.organizationId, organization.id), eq(member.userId, userId))
+    )
+    .where(eq(organization.billingOwnerUserId, userId))
+    .limit(1);
+  return team === undefined ? null : account;
 };
 
-const stopAutoTopUp = async (topUp: { id: string; userId: string }) => {
+/** What to charge right now, or null. Asked for the claim and again for the charge. */
+const getDueTopUpCents = async (
+  transaction: DatabaseTransaction,
+  account: BillingAccount,
+  input: { now: Date; userId: string }
+) => {
+  const { now, userId } = input;
+  const settings = await getSettings(transaction, userId);
+  const amountCents = settings?.autoTopUpAmountCents ?? 0;
+  if (settings?.autoTopUpEnabled !== true || amountCents <= 0) {
+    return null;
+  }
+  // Credits refunded after they were spent are not paid back with the saved card.
+  if ((await getTopUpLedgerMicroCents(userId, transaction)) < 0) {
+    return null;
+  }
+  // A team limit must not look like an empty account. Running requests only hold
+  // credits for a moment, so they do not count either.
+  const budget = await getBillingBudget(
+    { ...account, organizationId: "" },
+    transaction
+  );
+  if (
+    budget.settledIncludedRemainingMicroCents +
+      budget.settledTopUpRemainingMicroCents >=
+    (settings.autoTopUpThresholdCents ?? 0) * 1_000_000
+  ) {
+    return null;
+  }
+  const [today, month] = [
+    await getRecentTopUps(transaction, {
+      kind: "auto",
+      now,
+      userId,
+      windowMs: DAY_MS,
+    }),
+    await getRecentTopUps(transaction, {
+      kind: "auto",
+      now,
+      userId,
+      windowMs: 30 * DAY_MS,
+    }),
+  ];
+  if (
+    today.count >= AUTO_TOP_UPS_PER_DAY ||
+    month.cents + amountCents > (settings.autoTopUpMonthlyLimitCents ?? 0)
+  ) {
+    return null;
+  }
+  try {
+    await assertCanBuy(transaction, { amountCents, now, userId });
+  } catch (error) {
+    if (error instanceof ORPCError) {
+      return null;
+    }
+    throw error;
+  }
+  return amountCents;
+};
+
+const stopAutoTopUp = async (
+  topUp: { id: string; userId: string },
+  notifyFailure: (email: string) => Promise<unknown>
+) => {
   const now = new Date();
   await db.transaction(async (transaction) => {
     await lockPayer(transaction, topUp.userId);
@@ -579,6 +677,87 @@ const stopAutoTopUp = async (topUp: { id: string; userId: string }) => {
       .set({ autoTopUpEnabled: false, updatedAt: now })
       .where(eq(billingAccountSettings.userId, topUp.userId));
   });
+  const [payer] = await db
+    .select({ email: user.email })
+    .from(user)
+    .where(eq(user.id, topUp.userId));
+  if (payer !== undefined) {
+    await notifyFailure(payer.email);
+  }
+};
+
+/** Settings and usage can change after the claim, so nothing old is charged. */
+const isStillDue = async (
+  topUp: typeof billingTopUp.$inferSelect,
+  now: Date
+) => {
+  const account = await getAutoTopUpAccount(topUp.userId);
+  return await db.transaction(async (transaction) => {
+    await lockPayer(transaction, topUp.userId);
+    const amountCents =
+      account === null
+        ? null
+        : await getDueTopUpCents(transaction, account, {
+            now,
+            userId: topUp.userId,
+          });
+    if (amountCents === topUp.amountCents) {
+      return true;
+    }
+    await transaction
+      .update(billingTopUp)
+      .set({ status: "failed", updatedAt: now })
+      .where(
+        and(eq(billingTopUp.id, topUp.id), eq(billingTopUp.status, "pending"))
+      );
+    return false;
+  });
+};
+
+const createDraftOrder = async (topUp: typeof billingTopUp.$inferSelect) => {
+  const [subscription] = await db
+    .select({ customerId: billingSubscription.providerCustomerId })
+    .from(billingSubscription)
+    .where(
+      and(
+        eq(billingSubscription.userId, topUp.userId),
+        eq(billingSubscription.scope, "account"),
+        eq(billingSubscription.status, "active")
+      )
+    )
+    .limit(1);
+  const customerId = subscription?.customerId ?? "";
+  if (customerId === "") {
+    throw new Error("The billing account has no customer to charge.");
+  }
+  const polar = await getPolarClient();
+  const draft = await polar.orders.create(
+    {
+      amount: topUp.amountCents,
+      currency: "usd",
+      customer_id: customerId,
+      metadata: {
+        [ENVIRONMENT_METADATA]:
+          serverEnv.QUIETER_DEPLOYMENT_ENV ?? "production",
+        [TOP_UP_METADATA]: topUp.id,
+      },
+      product_id: getCreditsProductId(),
+    },
+    { timeout: 15 }
+  );
+  // Only the stored draft is ever charged.
+  const [stored] = await db
+    .update(billingTopUp)
+    .set({ orderId: draft.id })
+    .where(
+      and(
+        eq(billingTopUp.id, topUp.id),
+        eq(billingTopUp.status, "pending"),
+        isNull(billingTopUp.orderId)
+      )
+    )
+    .returning({ orderId: billingTopUp.orderId });
+  return stored?.orderId ?? null;
 };
 
 /**
@@ -587,162 +766,53 @@ const stopAutoTopUp = async (topUp: { id: string; userId: string }) => {
  */
 const chargeAutoTopUp = async (
   topUp: typeof billingTopUp.$inferSelect,
-  notifyFailure: (email: string) => Promise<unknown>
+  input: { notifyFailure: (email: string) => Promise<unknown>; now: Date }
 ) => {
-  const settings = await getSettings(db, topUp.userId);
-  if (
-    settings?.autoTopUpEnabled !== true ||
-    settings.topUpsBlockedAt !== null ||
-    settings.deletionRequestedAt !== null
-  ) {
-    await stopUnchargedTopUp(topUp);
-    return;
-  }
-  const polar = await getPolarClient();
-  let { orderId } = topUp;
-  if (orderId === null) {
-    const [subscription] = await db
-      .select({ customerId: billingSubscription.providerCustomerId })
-      .from(billingSubscription)
-      .where(
-        and(
-          eq(billingSubscription.userId, topUp.userId),
-          eq(billingSubscription.scope, "account"),
-          eq(billingSubscription.status, "active")
-        )
-      )
-      .limit(1);
-    if (
-      subscription === undefined ||
-      subscription.customerId === null ||
-      subscription.customerId === ""
-    ) {
-      await stopAutoTopUp(topUp);
-      return;
-    }
-    const draft = await polar.orders.create(
-      {
-        amount: topUp.amountCents,
-        customer_id: subscription.customerId,
-        metadata: {
-          [ENVIRONMENT_METADATA]:
-            serverEnv.QUIETER_DEPLOYMENT_ENV ?? "production",
-          [TOP_UP_METADATA]: topUp.id,
-        },
-        product_id: getCreditsProductId(),
-      },
-      { timeout: 15 }
-    );
-    // Only the stored draft is ever charged.
-    const [claimed] = await db
-      .update(billingTopUp)
-      .set({ orderId: draft.id, updatedAt: new Date() })
-      .where(
-        and(
-          eq(billingTopUp.id, topUp.id),
-          eq(billingTopUp.status, "pending"),
-          sql`${billingTopUp.orderId} is null`
-        )
-      )
-      .returning({ orderId: billingTopUp.orderId });
-    if (claimed === undefined) {
-      return;
-    }
-    orderId = draft.id;
-  }
   try {
-    const current = await polar.orders.get(orderId, { timeout: 10 });
-    const order =
-      current.status === "draft"
-        ? await polar.orders.finalize(orderId, {}, { timeout: 30 })
-        : current;
+    const polar = await getPolarClient();
+    if (topUp.orderId !== null) {
+      const current = await polar.orders.get(topUp.orderId, { timeout: 10 });
+      if (current.status === "void") {
+        await stopAutoTopUp(topUp, input.notifyFailure);
+        return;
+      }
+      if (current.status !== "draft") {
+        await syncTopUpOrder(topUpOrderSchema.parse(current));
+        return;
+      }
+    }
+    if (!(await isStillDue(topUp, input.now))) {
+      return;
+    }
+    const orderId = topUp.orderId ?? (await createDraftOrder(topUp));
+    if (orderId === null) {
+      return;
+    }
+    const order = await polar.orders.finalize(orderId, {}, { timeout: 30 });
     await syncTopUpOrder(topUpOrderSchema.parse(order));
   } catch (error) {
-    if (isPolarChargeRefused(error)) {
-      await stopAutoTopUp(topUp);
-      reportError(error, { operation: "billing:auto-top-up-refused" });
-      const [payer] = await db
-        .select({ email: user.email })
-        .from(user)
-        .where(eq(user.id, topUp.userId));
-      if (payer !== undefined) {
-        await notifyFailure(payer.email);
-      }
-      return;
+    if (!isPolarChargeRefused(error)) {
+      throw error;
     }
-    throw error;
+    reportError(error, { operation: "billing:auto-top-up-refused" });
+    await stopAutoTopUp(topUp, input.notifyFailure);
   }
 };
 
 /** Claims one automatic top-up when the balance is below the chosen amount. */
 const claimAutoTopUp = async (userId: string, now: Date) => {
-  const entitlement = await getAccountBillingEntitlement(userId);
-  const { account } = entitlement;
+  const account = await getAutoTopUpAccount(userId);
   if (account === null) {
-    return;
-  }
-  const [team] = await db
-    .select({ id: organization.id })
-    .from(organization)
-    .innerJoin(
-      member,
-      and(eq(member.organizationId, organization.id), eq(member.userId, userId))
-    )
-    .where(eq(organization.billingOwnerUserId, userId))
-    .limit(1);
-  if (team === undefined) {
     return;
   }
   await db.transaction(async (transaction) => {
     await lockPayer(transaction, userId);
-    const settings = await getSettings(transaction, userId);
-    const amountCents = settings?.autoTopUpAmountCents ?? 0;
-    if (
-      settings?.autoTopUpEnabled !== true ||
-      amountCents <= 0 ||
-      settings.topUpsBlockedAt !== null ||
-      settings.deletionRequestedAt !== null
-    ) {
+    const amountCents = await getDueTopUpCents(transaction, account, {
+      now,
+      userId,
+    });
+    if (amountCents === null) {
       return;
-    }
-    // A team limit must not look like an empty account.
-    const budget = await getBillingBudget(
-      { ...account, organizationId: "" },
-      transaction
-    );
-    if (
-      budget.includedRemainingMicroCents + budget.topUpRemainingMicroCents >=
-      (settings.autoTopUpThresholdCents ?? 0) * 1_000_000
-    ) {
-      return;
-    }
-    const [today, month] = [
-      await getRecentTopUps(transaction, {
-        kind: "auto",
-        now,
-        userId,
-        windowMs: DAY_MS,
-      }),
-      await getRecentTopUps(transaction, {
-        kind: "auto",
-        now,
-        userId,
-        windowMs: 30 * DAY_MS,
-      }),
-    ];
-    if (
-      today.count >= AUTO_TOP_UPS_PER_DAY ||
-      month.cents + amountCents > (settings.autoTopUpMonthlyLimitCents ?? 0)
-    ) {
-      return;
-    }
-    try {
-      await assertCanBuy(transaction, { amountCents, now, userId });
-    } catch (error) {
-      if (error instanceof ORPCError) {
-        return;
-      }
-      throw error;
     }
     await transaction
       .insert(billingTopUp)
@@ -752,7 +822,8 @@ const claimAutoTopUp = async (userId: string, now: Date) => {
         id: crypto.randomUUID(),
         kind: "auto",
         status: "pending",
-        updatedAt: now,
+        // Due for its first attempt at once.
+        updatedAt: new Date(now.getTime() - CHARGE_RETRY_MS),
         userId,
       })
       .onConflictDoNothing();
@@ -787,22 +858,32 @@ export const runAutoTopUps = async (input: {
       await claimAutoTopUp(userId, now);
     });
   }
+  const isDue = and(
+    eq(billingTopUp.kind, "auto"),
+    eq(billingTopUp.status, "pending"),
+    lte(billingTopUp.updatedAt, new Date(now.getTime() - CHARGE_RETRY_MS))
+  );
+  // The longest untouched go first, so failing ones cannot hold up the rest.
   const pending = await db
-    .select()
+    .select({ id: billingTopUp.id })
     .from(billingTopUp)
-    .where(
-      and(
-        eq(billingTopUp.kind, "auto"),
-        eq(billingTopUp.status, "pending"),
-        sql`(${billingTopUp.orderId} is null or ${lt(billingTopUp.updatedAt, new Date(now.getTime() - CHARGE_RETRY_MS))})`
-      )
-    )
-    .orderBy(asc(billingTopUp.createdAt))
+    .where(isDue)
+    .orderBy(asc(billingTopUp.updatedAt))
     .limit(20);
-  for (const topUp of pending) {
+  for (const { id } of pending) {
     // oxlint-disable-next-line no-await-in-loop -- Charges run one at a time.
     await attempt(async () => {
-      await chargeAutoTopUp(topUp, input.notifyFailure);
+      const [topUp] = await db
+        .update(billingTopUp)
+        .set({ updatedAt: now })
+        .where(and(eq(billingTopUp.id, id), isDue))
+        .returning();
+      if (topUp !== undefined) {
+        await chargeAutoTopUp(topUp, {
+          notifyFailure: input.notifyFailure,
+          now,
+        });
+      }
     });
   }
 };

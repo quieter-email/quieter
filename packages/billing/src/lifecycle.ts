@@ -9,6 +9,7 @@ import {
   billingAccountSettings,
   billingCreditUsageEvent,
   billingSubscription,
+  billingTopUp,
   mailbox,
   member,
   organization,
@@ -31,6 +32,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { getTopUpBalanceMicroCents } from "./budget.ts";
 import { recoverBillingCheckout } from "./checkout-recovery.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 import { getPolarClient } from "./polar.ts";
@@ -122,6 +124,36 @@ const getUnresolvedFinancialWork = async (
   return null;
 };
 
+const REFUNDABLE_CREDIT_MICRO_CENTS = 100_000_000;
+
+const getUnresolvedTopUp = async (
+  transaction: DatabaseTransaction,
+  userId: string
+) => {
+  const [topUp] = await transaction
+    .select({ status: billingTopUp.status })
+    .from(billingTopUp)
+    .where(
+      and(
+        eq(billingTopUp.userId, userId),
+        or(
+          eq(billingTopUp.status, "held"),
+          and(eq(billingTopUp.kind, "auto"), eq(billingTopUp.status, "pending"))
+        )
+      )
+    )
+    .limit(1);
+  if (topUp !== undefined) {
+    return topUp.status === "held"
+      ? "A credit purchase is still being reviewed. Contact support before deleting your account."
+      : "An automatic top-up is still running. Try again in a few minutes.";
+  }
+  return (await getTopUpBalanceMicroCents(userId, transaction)) >=
+    REFUNDABLE_CREDIT_MICRO_CENTS
+    ? "You still have credits you paid for. Contact support for a refund before deleting your account."
+    : null;
+};
+
 const checkAccountDeletion = async (userId: string, close: boolean) =>
   await db.transaction(async (transaction) => {
     const [payer] = await transaction
@@ -173,6 +205,10 @@ const checkAccountDeletion = async (userId: string, close: boolean) =>
     });
     if (accountFailure !== null) {
       return accountFailure;
+    }
+    const topUpFailure = await getUnresolvedTopUp(transaction, userId);
+    if (topUpFailure !== null) {
+      return topUpFailure;
     }
     for (const team of fundedTeams) {
       const failure = await getUnresolvedFinancialWork(transaction, {

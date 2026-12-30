@@ -8,7 +8,7 @@ import {
 } from "./runtime";
 import type { DeploymentContext } from "./runtime";
 import { getDeploymentGuardBindings, requireSecretBinding } from "./secrets";
-import { appOrigin, production, staging } from "./stage";
+import { appOrigin, getEnvironmentValue, production, staging } from "./stage";
 import type { SecretBindings } from "./types";
 
 export const createMailMaintenanceResources = (
@@ -52,11 +52,16 @@ export const createMailMaintenanceResources = (
         context.env.GMAIL_BODY_STORAGE_ENABLED ?? false
       ),
       MAIL_UPDATES_URL: updatesUrl,
+      QUIETER_AUTH_MAIL_SENDER: getEnvironmentValue(
+        "QUIETER_AUTH_MAIL_SENDER",
+        "auth@quieter.email"
+      ),
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
       QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE: String(
         context.env.QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE
       ),
       QUIETER_GMAIL_MAILBOX_LANES: String(context.gmailPubSubEnabled),
+      QUIETER_MAIL_API_URL: `${appOrigin}/api/send`,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: String(eventsEnabled),
       R2_ACCOUNT_ID: context.env.R2_ACCOUNT_ID ?? "",
       R2_BUCKET: context.env.R2_BUCKET ?? "",
@@ -90,6 +95,7 @@ export const createMailMaintenanceResources = (
           "MICROSOFT_CLIENT_ID",
           "MICROSOFT_CLIENT_SECRET",
           "POLAR_ACCESS_TOKEN",
+          "QUIETER_MAIL_API_KEY",
           "OPENROUTER_API_KEY",
           "OPENROUTER_STRICT_API_KEY",
           "QUIETER_BACKGROUND_MODEL",

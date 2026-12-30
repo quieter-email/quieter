@@ -226,10 +226,14 @@ export type MailSendSnapshot = {
     currentPeriodEnd: string;
     currentPeriodStart: string;
     externalCustomerId: string;
+    /** Top-up credits may not pay for this. */
+    includedOnly?: boolean;
     organizationId: string;
     product: Exclude<BillingPlan, "free">;
     providerSubscriptionId?: string;
     scope?: BillingScope;
+    /** The part held against top-up credits, which outlive the period. */
+    topUpReservedMicroCents?: number;
   } | null;
   attachments: {
     contentId?: string | null;

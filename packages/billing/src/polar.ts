@@ -31,10 +31,13 @@ const getPolarAccessToken = () => {
 
 export const getPolarSandboxMode = () => getPolarServer() === "sandbox";
 
-/** The card was declined, needs its owner, or may not be charged. */
+/**
+ * The card was declined, or this customer cannot be charged at all. Our own
+ * token or account problems (401, 403) are not the customer's fault.
+ */
 export const isPolarChargeRefused = (error: unknown) =>
   error instanceof PolarClientError &&
-  (error.statusCode === 402 || error.statusCode === 403);
+  [400, 402, 404, 422].includes(error.statusCode);
 
 /**
  * The Polar SDK is a thousand generated modules. Loading it on demand keeps it out of

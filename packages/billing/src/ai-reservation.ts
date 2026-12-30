@@ -220,6 +220,11 @@ const tryReserveAiCreditUsage = async (
             : reservedCostMicroCents,
         currentPeriodEnd: account.currentPeriodEnd.toISOString(),
         currentPeriodStart: account.currentPeriodStart.toISOString(),
+        includedOnly: context.includedOnly === true ? true : undefined,
+        topUpReservedMicroCents: Math.max(
+          0,
+          reservedCostMicroCents - budget.includedRemainingMicroCents
+        ),
       },
       billingUserId: account.billingOwnerUserId ?? null,
       createdAt: context.admittedAt,

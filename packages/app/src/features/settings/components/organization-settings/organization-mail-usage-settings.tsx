@@ -432,7 +432,7 @@ export const ManagedUsageSummary = ({
             <p className="text-caption text-muted-fg @md:text-right">
               {formatMoney(includedUsageCents)} monthly usage balance
               <br />
-              {formatMoney(usage.billableCostCents)} from added credits
+              {formatMoney(usage.billableCostCents)} beyond the balance
             </p>
           )}
         </div>

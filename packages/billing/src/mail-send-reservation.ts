@@ -121,6 +121,7 @@ export const reserveOrganizationMailSend = async (input: {
       });
     }
     const { account } = entitlement;
+    let topUpReservedMicroCents = 0;
     if (!entitlement.hasUnlimitedAccess) {
       if (account === null) {
         throw new ORPCError("INTERNAL_SERVER_ERROR", {
@@ -130,6 +131,10 @@ export const reserveOrganizationMailSend = async (input: {
       const budget = await getBillingBudget(account, tx, {
         mailSendId: existing?.id,
       });
+      topUpReservedMicroCents = Math.max(
+        0,
+        estimatedCostMicroCents - budget.includedRemainingMicroCents
+      );
       const liability = calculateBillingLiability({
         ...budget,
         costMicroCents: estimatedCostMicroCents,
@@ -176,6 +181,7 @@ export const reserveOrganizationMailSend = async (input: {
               authorizedCostMicroCents: estimatedCostMicroCents,
               currentPeriodEnd: account.currentPeriodEnd.toISOString(),
               currentPeriodStart: account.currentPeriodStart.toISOString(),
+              topUpReservedMicroCents,
             },
     };
     if (existing !== undefined) {

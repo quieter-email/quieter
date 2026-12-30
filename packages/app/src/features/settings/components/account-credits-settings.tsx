@@ -356,6 +356,17 @@ export const AccountCreditsSettings = ({
               {moneyFormatter.format(topUps.balanceCents / 100)}
             </span>
           </SettingsInsetRow>
+          {topUps.owedCents > 0 && (
+            <SettingsInsetRow className="justify-between">
+              <SettingsRowText title="Refunded after use">
+                The next credits you add cover this first. Automatic top-up
+                waits until then.
+              </SettingsRowText>
+              <span className="shrink-0 font-mono text-body font-medium text-fg">
+                {moneyFormatter.format(topUps.owedCents / 100)}
+              </span>
+            </SettingsInsetRow>
+          )}
           {topUps.isBlocked && (
             <SettingsInsetRow>
               <SettingsRowText title="Adding credits is paused">

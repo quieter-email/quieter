@@ -22,6 +22,13 @@ import {
 
 import type { BillingAccount } from "./entitlements.ts";
 
+const OPEN_SEND_STATUSES = [
+  "prepared",
+  "submitting",
+  "accepted",
+  "unknown",
+] as const;
+
 export const assertBillingMoney = (...amounts: number[]) => {
   if (amounts.some((amount) => !Number.isSafeInteger(amount) || amount < 0)) {
     throw new RangeError("Billing amounts must be safe nonnegative integers.");
@@ -80,8 +87,11 @@ export const getBillingLedgerPeriodFilter = (account: BillingAccount) =>
         lt(billingCreditUsageEvent.createdAt, account.currentPeriodEnd)
       );
 
-/** Top-up credits that are paid, not taken back and not used yet. */
-export const getTopUpBalanceMicroCents = async (
+/**
+ * Top-up credits that are paid, not taken back and not used yet. Below zero
+ * when credits were refunded after they were spent.
+ */
+export const getTopUpLedgerMicroCents = async (
   userId: string,
   client: Pick<typeof db, "select">
 ) => {
@@ -116,10 +126,57 @@ export const getTopUpBalanceMicroCents = async (
         )
       ),
   ]);
-  return Math.max(
-    0,
-    (bought?.cents ?? 0) * 1_000_000 - (used?.microCents ?? 0)
-  );
+  return (bought?.cents ?? 0) * 1_000_000 - (used?.microCents ?? 0);
+};
+
+export const getTopUpBalanceMicroCents = async (
+  userId: string,
+  client: Pick<typeof db, "select">
+) => Math.max(0, await getTopUpLedgerMicroCents(userId, client));
+
+/** What requests admitted before this period still hold of the top-up credits. */
+const getCarriedTopUpHolds = async (
+  userId: string,
+  periodStart: Date,
+  client: Pick<typeof db, "select">,
+  excludedMailSendId?: string
+) => {
+  const [[ai], [mail]] = await Promise.all([
+    client
+      .select({
+        held: sql`coalesce(sum((${aiCreditReservation.account}->>'topUpReservedMicroCents')::bigint), 0)`.mapWith(
+          Number
+        ),
+      })
+      .from(aiCreditReservation)
+      .where(
+        and(
+          eq(aiCreditReservation.billingUserId, userId),
+          eq(aiCreditReservation.status, "reserved"),
+          lt(aiCreditReservation.createdAt, periodStart)
+        )
+      ),
+    client
+      .select({
+        held: sql`coalesce(sum((${organizationMailSendIdempotency.snapshot}->'billingAccount'->>'topUpReservedMicroCents')::bigint), 0)`.mapWith(
+          Number
+        ),
+      })
+      .from(organizationMailSendIdempotency)
+      .where(
+        and(
+          eq(organizationMailSendIdempotency.billingUserId, userId),
+          inArray(organizationMailSendIdempotency.status, OPEN_SEND_STATUSES),
+          lt(organizationMailSendIdempotency.createdAt, periodStart),
+          excludedMailSendId === undefined
+            ? undefined
+            : ne(organizationMailSendIdempotency.id, excludedMailSendId),
+          sql`not exists (select 1 from ${billingCreditUsageEvent}
+            where ${billingCreditUsageEvent.dedupeKey} = 'mail:outbound:' || ${organizationMailSendIdempotency.organizationId} || ':' || (${organizationMailSendIdempotency.response}->>'messageId'))`
+        )
+      ),
+  ]);
+  return (ai?.held ?? 0) + (mail?.held ?? 0);
 };
 
 // Admission reserves capacity; settlement consumes only actual usage. Call under
@@ -190,6 +247,15 @@ export const getBillingBudget = async (
     account.scope === "account" && account.billingOwnerUserId !== undefined
       ? await getTopUpBalanceMicroCents(account.billingOwnerUserId, client)
       : 0;
+  const carriedTopUpHolds =
+    topUpBalanceMicroCents > 0 && account.billingOwnerUserId !== undefined
+      ? await getCarriedTopUpHolds(
+          account.billingOwnerUserId,
+          account.currentPeriodStart,
+          client,
+          exclude.mailSendId
+        )
+      : 0;
   const [[ai], [mail], [teamUsage]] = await Promise.all([
     client
       .select({
@@ -258,12 +324,7 @@ export const getBillingBudget = async (
                 ),
                 sql`coalesce(${organizationMailSendIdempotency.snapshot}->'billingAccount'->>'scope', 'team') = 'team'`
               ),
-          inArray(organizationMailSendIdempotency.status, [
-            "prepared",
-            "submitting",
-            "accepted",
-            "unknown",
-          ]),
+          inArray(organizationMailSendIdempotency.status, OPEN_SEND_STATUSES),
           gte(
             organizationMailSendIdempotency.createdAt,
             account.currentPeriodStart
@@ -339,7 +400,7 @@ export const getBillingBudget = async (
   const topUpRemainingMicroCents = Math.max(
     0,
     Math.min(
-      topUpBalanceMicroCents - pendingTopUp,
+      topUpBalanceMicroCents - carriedTopUpHolds - pendingTopUp,
       teamRemaining - Math.min(teamPending, pendingTopUp)
     )
   );
@@ -352,6 +413,8 @@ export const getBillingBudget = async (
     pendingAiMicroCents: ai?.cost ?? 0,
     pendingMicroCents: pending,
     settledIncludedRemainingMicroCents,
+    /** Without the team limit, for usage that was already admitted. */
+    settledTopUpBalanceMicroCents: topUpBalanceMicroCents,
     settledTopUpRemainingMicroCents,
     topUpRemainingMicroCents,
   };

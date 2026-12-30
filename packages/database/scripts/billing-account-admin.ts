@@ -32,6 +32,7 @@ const { values } = parseArgs({
     operator: { type: "string" },
     permanent: { type: "boolean" },
     reason: { type: "string" },
+    "reviewed-at": { type: "string" },
     "user-id": { type: "string" },
   },
   strict: true,
@@ -91,6 +92,17 @@ if (
 ) {
   throw new Error("Only grants accept duration or funding options.");
 }
+const reviewedAt = values["reviewed-at"]
+  ? new Date(values["reviewed-at"])
+  : null;
+if (releasingTopUps !== (reviewedAt !== null)) {
+  throw new Error(
+    "release-top-ups, and only it, requires the --reviewed-at time that inspect printed."
+  );
+}
+if (reviewedAt !== null && !Number.isFinite(reviewedAt.getTime())) {
+  throw new Error("--reviewed-at must be an ISO timestamp.");
+}
 const reason = values.reason?.trim() ?? "";
 const operator = values.operator?.trim() ?? "";
 if (
@@ -129,7 +141,20 @@ try {
       if (users.length !== 1) {
         throw new Error("Target user does not exist.");
       }
-      if (releasingTopUps) {
+      if (reviewedAt !== null) {
+        // A payment held or disputed after the review was never looked at.
+        const changed = await transaction`
+          SELECT 1 FROM "billingAccountSettings"
+          WHERE "userId" = ${userId} AND "topUpsBlockedAt" > ${reviewedAt.toISOString()}
+          UNION ALL
+          SELECT 1 FROM "billingTopUp"
+          WHERE "userId" = ${userId} AND "updatedAt" > ${reviewedAt.toISOString()}
+          AND (status = 'held' OR "disputedAt" IS NOT NULL)`;
+        if (changed.length > 0) {
+          throw new Error(
+            "Top-ups changed after the review. Inspect again before releasing."
+          );
+        }
         const unblocked = await transaction`
           UPDATE "billingAccountSettings"
           SET "topUpsBlockedAt" = NULL, "updatedAt" = now()
@@ -265,8 +290,18 @@ try {
         reason,
         runUrl,
       });
-      const [topUps] = await transaction<{ blocked: boolean; held: number }[]>`
+      const [topUps] = await transaction<
+        {
+          blocked: boolean;
+          disputed: number;
+          held: number;
+          reviewedAt: string;
+        }[]
+      >`
       SELECT
+        to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "reviewedAt",
+        (SELECT count(*)::int FROM "billingTopUp"
+          WHERE "userId" = ${userId} AND "disputedAt" IS NOT NULL) AS disputed,
         EXISTS (SELECT 1 FROM "billingAccountSettings"
           WHERE "userId" = ${userId} AND "topUpsBlockedAt" IS NOT NULL) AS blocked,
         (SELECT count(*)::int FROM "billingTopUp"
@@ -340,6 +375,7 @@ try {
       return {
         accountClosing: closing.length > 0,
         activeOverrides: granting ? 1 : active.length,
+        disputedTopUps: topUps?.disputed ?? 0,
         fundedOrganizations,
         grantChanged,
         heldTopUps: topUps?.held ?? 0,
@@ -352,6 +388,7 @@ try {
             active[0]?.plan === "pro" &&
             active[0].expiresAt === null,
         topUpsBlocked: topUps?.blocked ?? false,
+        topUpsReviewedAt: topUps?.reviewedAt ?? null,
         unlimited:
           closing.length === 0 && (granting || active[0]?.plan === "pro"),
         userExists: true,

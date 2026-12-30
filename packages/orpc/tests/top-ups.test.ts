@@ -1,4 +1,8 @@
-import { getTopUpBalanceMicroCents } from "@quieter/billing/budget";
+import { reserveAiCreditUsage } from "@quieter/billing/ai-reservation";
+import {
+  getBillingBudget,
+  getTopUpBalanceMicroCents,
+} from "@quieter/billing/budget";
 import { recordBillingCreditUsage } from "@quieter/billing/credits";
 import {
   confirmTopUp,
@@ -41,6 +45,7 @@ type Order = Parameters<typeof syncTopUpOrder>[0];
 const fixture = vi.hoisted(() => ({
   charge: vi.fn<(order: Order) => Order>(),
   database: vi.fn<() => PostgresJsDatabase>(),
+  disputes: new Map<string, string>(),
   notify: vi.fn<(email: string) => Promise<void>>(),
   orders: new Map<string, Order>(),
 }));
@@ -66,11 +71,11 @@ vi.mock(import("@quieter/env/server"), async (importActual) => {
 });
 const createOrder = (metadata: Order["metadata"], amount: number): Order => {
   const order = {
+    currency: "usd",
     customer: { external_id: "payer" },
     id: crypto.randomUUID(),
     metadata,
     net_amount: amount,
-    product_id: "credits",
     refunded_amount: 0,
     status: "draft",
     total_amount: amount,
@@ -94,6 +99,13 @@ vi.mock("../../billing/src/polar.ts", () => ({
             input.prices.credits?.[0]?.price_amount ?? 0
           );
           return { id: order.id, url: "https://checkout.example" };
+        },
+      },
+      disputes: {
+        list: async (input: { order_id: string[] }) => {
+          await Promise.resolve();
+          const status = fixture.disputes.get(input.order_id[0] ?? "");
+          return { items: status === undefined ? [] : [{ status }] };
         },
       },
       orders: {
@@ -183,6 +195,38 @@ const pay = async (order: Order) => {
   await syncTopUpOrder(paid);
   return paid;
 };
+const dispute = async (order: Order, status: string) => {
+  fixture.disputes.set(order.id, status);
+  await syncTopUpDispute({ order_id: order.id, status });
+};
+type Account = Awaited<ReturnType<typeof startPeriod>>;
+const use = async (
+  account: Account,
+  dollars: number,
+  aiReservationId?: string
+) =>
+  await recordBillingCreditUsage({
+    account,
+    aiReservationId,
+    category: aiReservationId === undefined ? "mail" : "ai",
+    costMicroCents: dollars * DOLLAR,
+    dedupeKey: crypto.randomUUID(),
+  });
+const reserve = async (account: Account, includedOnly = false) => {
+  const id = await reserveAiCreditUsage({
+    account,
+    admittedAt: new Date(account.currentPeriodStart.getTime() + 1000),
+    groupId: "group",
+    includedOnly,
+    kind: "team",
+    organizationId: "team",
+    usageKind: "aiChat",
+  });
+  if (id === null) {
+    throw new Error("Nothing was reserved.");
+  }
+  return id;
+};
 const balance = async () =>
   (await getTopUpBalanceMicroCents("payer", database.database)) / DOLLAR;
 const enableAuto = async (monthlyLimitCents = 10_000) => {
@@ -221,6 +265,7 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    fixture.disputes.clear();
     fixture.orders.clear();
     fixture.notify.mockReset().mockResolvedValue();
     fixture.charge
@@ -249,16 +294,6 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
 
   test("the plan balance pays first and unused credits roll over", async () => {
     await pay(await openCheckout(2500));
-    const use = async (
-      account: Awaited<ReturnType<typeof startPeriod>>,
-      dollars: number
-    ) =>
-      await recordBillingCreditUsage({
-        account,
-        category: "mail",
-        costMicroCents: dollars * DOLLAR,
-        dedupeKey: crypto.randomUUID(),
-      });
     const first = await startPeriod(new Date(Date.now() - 29 * DAY_MS));
     await use(first, 15);
     await expect(balance()).resolves.toBe(25);
@@ -315,14 +350,65 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     const order = await openCheckout(1000);
     await pay(order);
     await enableAuto();
-    await syncTopUpDispute({ order_id: order.id, status: "needs_response" });
+    await dispute(order, "needs_response");
     await expect(balance()).resolves.toBe(10);
     await expect(isAutoEnabled()).resolves.toBeFalsy();
     await expect(openCheckout(1000)).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
-    await syncTopUpDispute({ order_id: order.id, status: "won" });
+    await dispute(order, "won");
     await expect(balance()).resolves.toBe(20);
+    // A late copy of the first event must not take them back again.
+    await syncTopUpDispute({ order_id: order.id, status: "needs_response" });
+    await expect(balance()).resolves.toBe(20);
+  });
+
+  test("a dispute that arrives before its payment still counts", async () => {
+    const order = await openCheckout(1000);
+    const paid = { ...order, status: "paid" };
+    fixture.orders.set(order.id, paid);
+    await dispute(paid, "needs_response");
+    await syncTopUpOrder(paid);
+    await expect(balance()).resolves.toBe(0);
+  });
+
+  test("a running request pays its real cost after the team limit drops", async () => {
+    await pay(await openCheckout(2500));
+    const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
+    const reservation = await reserve(account);
+    await database.client`
+      INSERT INTO "organizationMailUsageSettings" ("organizationId", "overageEnabled") VALUES ('team', false)`;
+    await use(account, 30, reservation);
+    await expect(balance()).resolves.toBe(15);
+  });
+
+  test("search preparation never spends added credits", async () => {
+    await pay(await openCheckout(2500));
+    const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
+    await use(account, 30, await reserve(account, true));
+    await expect(balance()).resolves.toBe(25);
+  });
+
+  test("a request that runs across a renewal keeps its credits", async () => {
+    await pay(await openCheckout(2500));
+    const first = await startPeriod(new Date(Date.now() - 29 * DAY_MS));
+    await use(first, 20);
+    const reservation = await reserve(first);
+    const second = await startPeriod(new Date(Date.now() - DAY_MS));
+    const admitted = await getBillingBudget(second, database.database);
+    expect(admitted.authorizedCostMicroCents).toBe(20 * DOLLAR);
+    await use(first, 25, reservation);
+    await expect(balance()).resolves.toBe(0);
+  });
+
+  test("the monthly limit counts when a checkout was paid", async () => {
+    const early = await openCheckout(10_000);
+    await database.client`
+      UPDATE "billingTopUp" SET "createdAt" = now() - interval '40 days'`;
+    await pay(early);
+    await expect(openCheckout(1000)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
   });
 
   test("checkouts opened together cannot pass the monthly limit", async () => {
@@ -351,6 +437,47 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     await expect(balance()).resolves.toBe(20);
   });
 
+  test("a running request does not trigger an automatic top-up", async () => {
+    await pay(await openCheckout(5000));
+    await enableAuto();
+    await reserve(await startPeriod(new Date(Date.now() - 10 * DAY_MS)));
+    await runAuto();
+    expect(fixture.charge).not.toHaveBeenCalled();
+  });
+
+  test("credits refunded after use stop automatic top-ups", async () => {
+    const paid = await pay(await openCheckout(1000));
+    await enableAuto();
+    await use(await startPeriod(new Date(Date.now() - 10 * DAY_MS)), 30);
+    await syncTopUpOrder({ ...paid, refunded_amount: 1000 });
+    await expect(getTopUpOverview("payer")).resolves.toMatchObject({
+      balanceCents: 0,
+      owedCents: 1000,
+    });
+    await runAuto();
+    expect(fixture.charge).not.toHaveBeenCalled();
+  });
+
+  test("changed settings cancel a charge that is still waiting", async () => {
+    await pay(await openCheckout(1000));
+    await enableAuto();
+    fixture.charge.mockImplementation(() => {
+      throw new Error("The connection closed.");
+    });
+    await runAuto();
+    await updateAutoTopUp({
+      amountCents: 2500,
+      enabled: true,
+      monthlyLimitCents: 5000,
+      thresholdCents: 5000,
+      userId: "payer",
+    });
+    fixture.charge.mockClear();
+    await runAuto(new Date(Date.now() + 10 * 60_000));
+    expect(fixture.charge).not.toHaveBeenCalled();
+    await expect(balance()).resolves.toBe(10);
+  });
+
   test("automatic top-ups stop at the daily and monthly maximum", async () => {
     await pay(await openCheckout(1000));
     await enableAuto(4000);
@@ -358,9 +485,10 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
       INSERT INTO "organizationMailUsageSettings" ("organizationId", "overageEnabled") VALUES ('team', false)`;
     const now = Date.now();
     const exhaust = async () => {
+      const left = (await balance()) * DOLLAR;
       await database.client`
         INSERT INTO "billingCreditUsageEvent" ("id", "dedupeKey", "userId", "topUpCostMicroCents", "billableCostMicroCents", "costMicroCents", "chargeableCostMicroCents")
-        VALUES (${crypto.randomUUID()}, ${crypto.randomUUID()}, 'payer', ${10 * DOLLAR}, 0, ${10 * DOLLAR}, ${10 * DOLLAR})`;
+        VALUES (${crypto.randomUUID()}, ${crypto.randomUUID()}, 'payer', ${left}, 0, ${left}, ${left})`;
     };
     for (let pass = 0; pass < 6; pass += 1) {
       // oxlint-disable-next-line no-await-in-loop -- Each pass follows the last one.

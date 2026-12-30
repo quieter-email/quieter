@@ -142,7 +142,7 @@ export const BillingCreditSummary = ({
         <span className="font-mono font-medium text-fg">
           {moneyFormatter.format((usage?.billableCostCents ?? 0) / 100)}
         </span>{" "}
-        from added credits
+        beyond your monthly balance
       </span>
     )}
   </div>

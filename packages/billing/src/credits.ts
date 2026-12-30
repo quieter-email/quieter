@@ -612,6 +612,7 @@ export const recordBillingCreditUsage = async (
       };
     }
     const funding = await lockBillingAccount(account, transaction);
+    let isIncludedOnly = false;
     if (input.aiReservationId !== undefined) {
       const [reservation] = await transaction
         .select({
@@ -638,6 +639,7 @@ export const recordBillingCreditUsage = async (
         throw new Error("The AI billing reservation is unavailable.");
       }
       if (reservation.account !== null) {
+        isIncludedOnly = reservation.account.includedOnly === true;
         account = {
           ...reservation.account,
           authorizedCostMicroCents:
@@ -743,16 +745,21 @@ export const recordBillingCreditUsage = async (
         defaultAuthorization = 0;
       }
     }
+    // The team limit decides whether a request may start. Once it ran, it is paid
+    // in full, so lowering the limit or a last cent cannot make it free.
+    const isAdmitted = account.authorizedCostMicroCents !== undefined;
+    let topUpRemainingMicroCents = isAdmitted
+      ? budget.settledTopUpBalanceMicroCents
+      : budget.settledTopUpRemainingMicroCents;
+    if (isIncludedOnly) {
+      topUpRemainingMicroCents = 0;
+    }
     const { chargeableCostMicroCents, topUpCostMicroCents } =
       calculateBillingLiability({
-        ...budget,
-        authorizedCostMicroCents:
-          account.authorizedCostMicroCents === undefined
-            ? defaultAuthorization
-            : account.authorizedCostMicroCents,
+        authorizedCostMicroCents: isAdmitted ? null : defaultAuthorization,
         costMicroCents: input.costMicroCents,
         includedRemainingMicroCents: budget.settledIncludedRemainingMicroCents,
-        topUpRemainingMicroCents: budget.settledTopUpRemainingMicroCents,
+        topUpRemainingMicroCents,
       });
     const createdAt = input.createdAt ?? new Date();
     const [event] = await transaction

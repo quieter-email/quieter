@@ -35,6 +35,7 @@ vi.mock(import("../src/budget.ts"), async (original) => ({
       pendingAiMicroCents: state.held,
       pendingMicroCents: state.held,
       settledIncludedRemainingMicroCents: state.available,
+      settledTopUpBalanceMicroCents: 0,
       settledTopUpRemainingMicroCents: 0,
       topUpRemainingMicroCents: 0,
     };
