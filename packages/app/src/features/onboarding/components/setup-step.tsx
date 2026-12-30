@@ -440,6 +440,7 @@ export const SetupStep = ({
     selectedIntents.includes(purpose)
   );
   const { organizationId } = domainSetup;
+  const firstSectionIndex = teamName === undefined ? 2 : 3;
   const renderDomains = () => {
     if (organizationId === null) {
       return (
@@ -475,7 +476,7 @@ export const SetupStep = ({
       )}
       <div className={sectionStackClassName}>
         {selectedIntents.includes("gmail") ? (
-          <StepReveal index={2}>
+          <StepReveal index={firstSectionIndex}>
             <SetupRow
               action={
                 <Button
@@ -501,7 +502,10 @@ export const SetupStep = ({
           </StepReveal>
         ) : null}
         {purposes.length > 0 ? (
-          <StepReveal className={sectionStackClassName} index={3}>
+          <StepReveal
+            className={sectionStackClassName}
+            index={firstSectionIndex + 1}
+          >
             {renderDomains()}
           </StepReveal>
         ) : null}
