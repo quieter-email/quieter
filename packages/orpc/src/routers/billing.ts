@@ -128,7 +128,7 @@ export const billingRouter = {
         windowMs: 60_000,
       });
       if (input.organizationId === undefined) {
-        return { blocker: await preflightAccountDeletion(context.userId) };
+        return await preflightAccountDeletion(context.userId);
       }
       const membership = await assertUserOrganizationMember({
         organizationId: input.organizationId,
@@ -141,6 +141,8 @@ export const billingRouter = {
       }
       return {
         blocker: await preflightOrganizationDeletion(input.organizationId),
+        endsPlan: false,
+        unusedCreditCents: 0,
       };
     }),
 
