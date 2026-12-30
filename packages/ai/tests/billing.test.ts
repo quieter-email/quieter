@@ -14,7 +14,9 @@ import {
 
 import { createAiBillingMiddleware, runBilledAiRequest } from "../src/billing";
 import type { AiRequestDiagnostics } from "../src/billing";
+import { chatModels } from "../src/chat-models";
 import { classifyMailMessage } from "../src/classify-gmail-message";
+import { createChatModel } from "../src/openrouter";
 import { openRouterStreamMiddleware } from "../src/openrouter-stream";
 import { generateOpenRouterTranscription } from "../src/openrouter-transcription";
 
@@ -267,6 +269,40 @@ describe("paid provider admission and settlement", () => {
         new Request(input).url.endsWith("/endpoints")
       )
     ).toBeTruthy();
+  });
+
+  test("a chat request holds the highest price that can apply to it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(async () => {
+        await Promise.resolve();
+        const rate = { completion: "0.000002", prompt: "0.000001" };
+        return Response.json({
+          data: [
+            ...chatModels.map(({ value }) => ({ id: value, pricing: rate })),
+            {
+              id: "anthropic/claude-opus-5.6",
+              pricing: {
+                ...rate,
+                overrides: [{ completion: "0.00004", prompt: "0.00001" }],
+              },
+            },
+          ],
+        });
+      })
+    );
+    state.reserve.mockRejectedValue(new Error("Stop before the provider."));
+    const text = "ä".repeat(1000);
+    const model = createChatModel("anthropic/claude-opus-5.6", { billing });
+    await expect(
+      model.doGenerate({
+        maxOutputTokens: 1000,
+        prompt: [{ content: [{ text, type: "text" }], role: "user" }],
+      })
+    ).rejects.toThrow("Stop before the provider.");
+    const held = state.reserve.mock.calls[0]?.[1] ?? 0;
+    // 1,000 output tokens and at least the 2,000 bytes of the message.
+    expect(held).toBeGreaterThanOrEqual(1000 * 0.00004 + 2000 * 0.00001);
   });
 
   test("the shared SDK boundary blocks generation before invoking the model", async () => {

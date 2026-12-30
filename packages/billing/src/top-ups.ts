@@ -65,7 +65,7 @@ const lockPayer = async (transaction: DatabaseTransaction, userId: string) => {
     .select({ id: user.id })
     .from(user)
     .where(eq(user.id, userId))
-    .for("update");
+    .for("no key update");
   return payer !== undefined;
 };
 

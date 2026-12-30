@@ -31,6 +31,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { getBillingTotalsMigration } from "./billing-totals";
 import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
@@ -159,7 +160,8 @@ describe.skipIf(!canRunTestPostgres())("account deletion", () => {
     database = await createTestPostgres(
       "held_send_test",
       `${createTableStatements(tables)}
-      CREATE UNIQUE INDEX ON "billingSubscription" ("provider", "providerSubscriptionId");`
+      CREATE UNIQUE INDEX ON "billingSubscription" ("provider", "providerSubscriptionId");
+      ${getBillingTotalsMigration()}`
     );
   }, 60_000);
 
@@ -174,6 +176,8 @@ describe.skipIf(!canRunTestPostgres())("account deletion", () => {
         .map((name) => `TRUNCATE "${name}";`)
         .join("")
     );
+    // TRUNCATE skips the triggers that keep this in step.
+    await database.client`TRUNCATE "billingCreditBalance", "billingPeriodUsage"`;
     await database.client`
       INSERT INTO "user" ("id", "email") VALUES ('payer', 'payer@example.com')`;
     await database.client`

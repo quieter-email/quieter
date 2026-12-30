@@ -16,6 +16,9 @@ export const SEARCH_EMBEDDING_MODEL = "baai/bge-m3";
 export const SEARCH_EMBEDDING_DIMENSIONS = 1024;
 export const SEARCH_EMBEDDING_MODEL_KEY = `${SEARCH_EMBEDDING_MODEL}:${SEARCH_EMBEDDING_DIMENSIONS}:v1`;
 
+/** Dollars per million tokens, several times the current price. */
+const EMBEDDING_PRICE_CEILING = 0.1;
+
 const searchTextsSchema = z
   .array(
     z
@@ -68,6 +71,11 @@ export const embedSearchTexts = async (input: {
   const payload = await runBilledAiRequest({
     abortSignal: signal,
     billing: input.billing,
+    isMaximumEstimated: true,
+    maximumCostUsd:
+      (values.data.reduce((sum, value) => sum + value.length * 4, 0) *
+        EMBEDDING_PRICE_CEILING) /
+      1_000_000,
     onDiagnostics: input.onDiagnostics,
     run: async () => {
       const response = await fetch("https://openrouter.ai/api/v1/embeddings", {
