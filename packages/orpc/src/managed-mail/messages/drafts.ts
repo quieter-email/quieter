@@ -167,7 +167,7 @@ const assertPrivateDraftContext = async (
 };
 
 /** Text drafts can always be saved. Larger ones carry attachments. */
-const FREE_DRAFT_BYTES = 250_000;
+export const FREE_DRAFT_BYTES = 250_000;
 const DAILY_NEW_DRAFT_LIMIT = 1000;
 
 export const saveManagedDraft = async (input: {

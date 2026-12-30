@@ -8,11 +8,11 @@ import {
   assertPlanHasRoom,
   consumeInvitationEmail,
   readPlanError,
-  refundInvitationEmail,
   removeExcessApiKey,
 } from "@quieter/billing/plan-capacity";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
+import { refundRateLimit } from "@quieter/database/rate-limit";
 import {
   account,
   invitation,
@@ -355,7 +355,7 @@ export const auth = lazyAuth(
                 ? undefined
                 : countedInvitations.get(ctx.request);
             if (refunded !== undefined) {
-              await refundInvitationEmail(refunded);
+              await refundRateLimit(refunded);
             }
             return;
           }
@@ -501,11 +501,14 @@ export const auth = lazyAuth(
                 userId: currentSession.user.id,
               });
               await withPlanErrors(async () => {
-                await consumeInvitationEmail(invitedOrganizationId, db);
+                const counted = await consumeInvitationEmail(
+                  invitedOrganizationId,
+                  db
+                );
+                if (ctx.request !== undefined) {
+                  countedInvitations.set(ctx.request, counted);
+                }
               });
-              if (ctx.request !== undefined) {
-                countedInvitations.set(ctx.request, invitedOrganizationId);
-              }
             }
           }
 

@@ -6,6 +6,10 @@ CREATE TABLE "organization" (
   "billingOwnerUserId" text,
   "billingDeletionRequestedAt" timestamp
 );
+CREATE TABLE "teamEnvironment" (
+  "organizationId" text PRIMARY KEY,
+  "holder" text NOT NULL
+);
 CREATE TABLE "member" (
   "id" text PRIMARY KEY,
   "organizationId" text NOT NULL,

@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import {
@@ -28,6 +29,7 @@ import {
   resolveOptionalDraftSender,
 } from "../mailbox/sender";
 import { assertAccessibleMailbox } from "../mailbox/service";
+import { FREE_DRAFT_BYTES } from "../managed-mail/messages/drafts";
 import { readRawMailObject } from "../managed-mail/messages/raw-object";
 import { storeRawMailObject } from "../managed-mail/messages/raw-object-lifecycle";
 import { hashRequest } from "../request-hash";
@@ -513,10 +515,19 @@ const createScheduledSendWithinLock = async (
       });
     }
   }
+  const content = new TextEncoder().encode(JSON.stringify(payload));
+  // Canceling puts the message back as a draft, which must always work. So a
+  // large one needs room now.
+  if (
+    input.deliveryKind === "scheduled" &&
+    selectedMailbox.provider === "managed" &&
+    selectedMailbox.organizationId !== null &&
+    content.byteLength > FREE_DRAFT_BYTES
+  ) {
+    await assertHostedStorageRoom(selectedMailbox.organizationId);
+  }
   const id = crypto.randomUUID();
-  const rawObject = await storeRawMailObject(
-    new TextEncoder().encode(JSON.stringify(payload))
-  );
+  const rawObject = await storeRawMailObject(content);
   const sourceDraftId = await resolveComposeSourceDraftId({
     ...input.message,
     mailboxId: input.mailboxId,

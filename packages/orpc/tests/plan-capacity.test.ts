@@ -8,6 +8,7 @@ import {
 } from "@quieter/billing/plan-capacity";
 import { PLAN_LIMITS } from "@quieter/billing/plans";
 import type { DatabaseTransaction } from "@quieter/database/client";
+import { refundRateLimit } from "@quieter/database/rate-limit";
 import { sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
@@ -260,19 +261,26 @@ describe.skipIf(!canRunTestPostgres())("limits per paying account", () => {
   });
 
   test("invitation emails share one daily allowance and survive team deletion", async () => {
-    const send = async (team: string) => {
+    const send = async (team: string) =>
       await consumeInvitationEmail(team, database.database);
-    };
+    let key = "";
     for (
       let index = 0;
       index < PLAN_LIMITS.free.invitationEmailsPerDay;
       index += 1
     ) {
-      await send(index % 2 === 0 ? "team-a" : "team-b");
+      key = await send(index % 2 === 0 ? "team-a" : "team-b");
     }
     await database.client`DELETE FROM "organization" WHERE "id" = 'team-a'`;
-    await expect(send("team-b")).rejects.toMatchObject({
-      code: "TOO_MANY_REQUESTS",
-    });
+    const isRefused = async () => {
+      await expect(send("team-b")).rejects.toMatchObject({
+        code: "TOO_MANY_REQUESTS",
+      });
+    };
+    await isRefused();
+    // An email that never went out frees one place, also after a refusal.
+    await refundRateLimit(key);
+    await send("team-b");
+    await isRefused();
   });
 });
