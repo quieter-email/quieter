@@ -358,6 +358,11 @@ describe("scheduled send execution", () => {
       id: "sent-message",
       idempotent: false,
     });
+    // The database announces the retry at once. That wake must not run it.
+    fixture.readObject.mockClear();
+    await expect(dispatchScheduledSend(scope)).resolves.toStrictEqual(first);
+    expect(fixture.readObject).not.toHaveBeenCalled();
+    row.leaseUntil = new Date(Date.now() - 1);
     await dispatchScheduledSend(scope);
     expect(row.status).toBe("sent");
     expect(

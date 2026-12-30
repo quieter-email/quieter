@@ -192,27 +192,32 @@ describe(composeMailOperations.getClientComposeSendStatus, () => {
 });
 
 describe(composeMailOperations.sendMessage, () => {
-  test("a failure before submission says that the send can run again", async () => {
+  test("only a scheduled send that fails early may run again", async () => {
     vi.resetAllMocks();
     fixture.access.mockRejectedValue(new Error("connection lost"));
-    await expect(
-      composeMailOperations.sendMessage({
-        context: request.context,
-        input: {
-          mailboxId: request.input.mailboxId,
-          message: {
-            attachments: [],
-            bodyHtml: "",
-            bodyText: "Hello",
-            inlineImages: [],
-            localId: "draft",
-            recipients: { bcc: "", cc: "", to: "person@example.test" },
-            saveStatus: "saved",
-            subject: "Hello",
-            updatedAt: 0,
-          },
+    const send = {
+      context: request.context,
+      input: {
+        mailboxId: request.input.mailboxId,
+        message: {
+          attachments: [],
+          bodyHtml: "",
+          bodyText: "Hello",
+          inlineImages: [],
+          localId: "draft",
+          recipients: { bcc: "", cc: "", to: "person@example.test" },
+          saveStatus: "saved" as const,
+          subject: "Hello",
+          updatedAt: 0,
         },
-      })
+      },
+    };
+    await expect(
+      composeMailOperations.sendMessage({ ...send, scheduledSendId: "held" })
     ).rejects.toMatchObject({ data: { sendNotStarted: true }, status: 500 });
+    // A direct send may repeat one that already went out.
+    await expect(composeMailOperations.sendMessage(send)).rejects.toThrow(
+      "connection lost"
+    );
   });
 });

@@ -251,8 +251,6 @@ const submitComposeMessage = async ({
         });
       }
 
-      // Gmail requests report on their own whether sending started.
-      onSubmission();
       return await callGmail(
         context,
         input.mailboxId,
@@ -263,7 +261,8 @@ const submitComposeMessage = async ({
             input.message,
             context.signal,
             selectedMailbox.organizationId,
-            context.userId
+            context.userId,
+            onSubmission
           );
           if (sourceDraftId) {
             await removeDraftMetadata({
@@ -593,7 +592,9 @@ export const composeMailOperations = {
     } catch (error) {
       const isRefusal =
         error instanceof ORPCError && error.status >= 400 && error.status < 500;
-      if (mayBeSubmitted || isRefusal) {
+      // A direct send can be a repeat of one that already went out. Only the
+      // scheduler knows that nothing was submitted before.
+      if (scheduledSendId === undefined || mayBeSubmitted || isRefusal) {
         throw error;
       }
       throw createSendNotStartedError(error);

@@ -3,12 +3,13 @@ import {
   inboundMailPause,
   member,
   organization,
+  organizationMailSendIdempotency,
 } from "@quieter/database/schema";
 
 import { createTableStatements } from "./table-fixtures";
 
 export const heldSendSchema = `
-      ${createTableStatements([billingAccountSettings, inboundMailPause, member, organization])}
+      ${createTableStatements([billingAccountSettings, inboundMailPause, member, organization, organizationMailSendIdempotency])}
       CREATE TABLE "user" (id text PRIMARY KEY);
       CREATE TABLE mailbox (id text PRIMARY KEY);
       CREATE TABLE "scheduledMailSend" (
