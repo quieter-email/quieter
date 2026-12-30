@@ -48,18 +48,18 @@ const runPlacementAction = async (
   close?: () => void,
   boundary = "message-actions"
 ) => {
-  const finish = beginMailActionFeedback({ count: 1, kind });
   const undo: MailUndoTicket[] = [];
+  const finish = beginMailActionFeedback({ count: 1, kind, undo });
   try {
     const pending = action(undo);
     close?.();
     await pending;
-    finish?.({ applied: 1, undo });
+    finish?.({ applied: 1 });
   } catch (error) {
     if (finish === null) {
       toastError(error, { boundary });
     } else {
-      finish({ error: { boundary, cause: error }, undo });
+      finish({ error: { boundary, cause: error } });
     }
   }
 };

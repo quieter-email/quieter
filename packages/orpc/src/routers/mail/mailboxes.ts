@@ -41,6 +41,7 @@ import {
   disconnectGmailMailbox,
   listAccessibleGmailUnreadCounts,
   listAccessibleMailboxState,
+  listAccessibleUnreadInboxThreads,
   moveGmailMailbox,
   startGmailOAuth,
   updateGmailMailboxDisplayName,
@@ -269,6 +270,16 @@ export const mailboxProcedures = {
       async ({ context, input }) =>
         await listManagedMailboxAdministration({
           ...input,
+          userId: context.userId,
+        })
+    ),
+  listUnreadInboxThreads: protectedProcedure
+    .input(z.object({ mailboxIds: z.array(mailboxIdSchema).min(1).max(100) }))
+    .handler(
+      async ({ context, input }) =>
+        await listAccessibleUnreadInboxThreads({
+          ...input,
+          signal: context.signal,
           userId: context.userId,
         })
     ),

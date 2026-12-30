@@ -7,7 +7,6 @@ import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { mailCache } from "@quieter/app/lib/mail-cache";
 import { invalidateMailboxMessageQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import {
-  getGmailUnreadCountsQueryKey,
   getMailboxesQueryKey,
   optimisticallyUpdateMailbox,
 } from "@quieter/app/lib/mailboxes-query";
@@ -169,9 +168,6 @@ export const useMailboxDetailMutations = (
           ]
         : []),
       invalidateMailboxes(),
-      queryClient.invalidateQueries({
-        queryKey: getGmailUnreadCountsQueryKey(),
-      }),
       backToMailboxes(),
     ]);
   };

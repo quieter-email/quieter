@@ -33,7 +33,7 @@ import {
   user,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
-import { getGmailMessageCount, getGmailProfile } from "@quieter/gmail";
+import { getGmailProfile, listGmailThreadIds } from "@quieter/gmail";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
 import { reportError } from "@quieter/observability";
@@ -41,6 +41,7 @@ import {
   and,
   asc,
   count,
+  countDistinct,
   eq,
   gt,
   inArray,
@@ -48,6 +49,7 @@ import {
   isNull,
   or,
   lt,
+  lte,
   ne,
   sql,
 } from "drizzle-orm";
@@ -70,6 +72,7 @@ import {
   assertOwnedGmailMailbox,
   getAuthorizedManagedMailbox,
   getStrongestMailboxGrantRole,
+  listAuthorizedManagedMailboxIds,
   MAILBOX_PROVIDER_GMAIL,
   MAILBOX_PROVIDER_MANAGED,
 } from "./access";
@@ -246,6 +249,14 @@ const toMailboxListItem = (
   usefulDetailsEnabled: false,
 });
 
+const isManagedUnreadInboxMessage = (mailboxIds: string[]) =>
+  and(
+    inArray(managedMailMessage.mailboxId, mailboxIds),
+    eq(managedMailMessage.direction, "inbound"),
+    eq(managedMailMessage.isRead, false),
+    eq(managedMailMessage.mailboxState, "active")
+  );
+
 const listManagedUnreadInboxCounts = async (mailboxIds: string[]) => {
   if (mailboxIds.length === 0) {
     return new Map<string, number>();
@@ -253,18 +264,11 @@ const listManagedUnreadInboxCounts = async (mailboxIds: string[]) => {
 
   const rows = await db
     .select({
-      count: count(),
+      count: countDistinct(managedMailMessage.threadId),
       mailboxId: managedMailMessage.mailboxId,
     })
     .from(managedMailMessage)
-    .where(
-      and(
-        inArray(managedMailMessage.mailboxId, mailboxIds),
-        eq(managedMailMessage.direction, "inbound"),
-        eq(managedMailMessage.isRead, false),
-        eq(managedMailMessage.mailboxState, "active")
-      )
-    )
+    .where(isManagedUnreadInboxMessage(mailboxIds))
     .groupBy(managedMailMessage.mailboxId);
 
   return new Map(rows.map((record) => [record.mailboxId, record.count]));
@@ -757,11 +761,17 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
   return { groups, nextExpiry };
 };
 
-export const listAccessibleGmailUnreadCounts = async (input: {
+type UnreadInboxThreads = { ids: string[]; more: boolean };
+
+const UNREAD_INBOX_THREAD_LIMIT = 100;
+
+/** Null marks a mailbox whose provider could not answer in time. */
+const listGmailUnreadInboxThreads = async (input: {
+  mailboxIds?: readonly string[];
   mcpAccess?: McpAccess;
   signal?: AbortSignal;
   userId: string;
-}) => {
+}): Promise<{ mailboxId: string; unread: UnreadInboxThreads | null }[]> => {
   input.signal?.throwIfAborted();
   const gmailMailboxes = await db
     .select({
@@ -774,7 +784,10 @@ export const listAccessibleGmailUnreadCounts = async (input: {
     .where(
       and(
         eq(mailbox.ownerUserId, input.userId),
-        eq(mailbox.provider, MAILBOX_PROVIDER_GMAIL)
+        eq(mailbox.provider, MAILBOX_PROVIDER_GMAIL),
+        input.mailboxIds === undefined
+          ? undefined
+          : inArray(mailbox.id, [...input.mailboxIds])
       )
     );
 
@@ -786,32 +799,94 @@ export const listAccessibleGmailUnreadCounts = async (input: {
     input.mcpAccess === undefined
       ? gmailMailboxes
       : filterMcpMailboxes(input.mcpAccess, gmailMailboxes);
-  const counts = await Promise.all(
+  const results = await Promise.all(
     allowed.map(async (record) => {
-      let unreadNonSpamCount: number | null = 0;
+      let unread: UnreadInboxThreads | null = { ids: [], more: false };
       if (record.status === "connected" && record.gmailCredentialMailboxId) {
         try {
-          unreadNonSpamCount =
+          unread =
             (await runAuthorizedGmailMailbox(
               { mailboxId: record.id, signal, userId: input.userId },
               async (accessToken) =>
-                await getGmailMessageCount(accessToken, {
-                  accurateUpTo: 99,
-                  countBy: "threads",
+                await listGmailThreadIds(accessToken, {
+                  limit: UNREAD_INBOX_THREAD_LIMIT,
                   mailbox: "inbox",
                   query: "is:unread -in:spam -in:trash",
                   signal,
                 })
-            )) ?? 0;
+            )) ?? unread;
         } catch {
-          unreadNonSpamCount = null;
+          unread = null;
         }
       }
-      return { mailboxId: record.id, unreadNonSpamCount };
+      return { mailboxId: record.id, unread };
     })
   );
   input.signal?.throwIfAborted();
-  return counts;
+  return results;
+};
+
+export const listAccessibleGmailUnreadCounts = async (input: {
+  mcpAccess?: McpAccess;
+  signal?: AbortSignal;
+  userId: string;
+}) => {
+  const results = await listGmailUnreadInboxThreads(input);
+  return results.map(({ mailboxId, unread }) => ({
+    mailboxId,
+    unreadNonSpamCount: unread === null ? null : unread.ids.length,
+  }));
+};
+
+const listManagedUnreadInboxThreads = async (input: {
+  mailboxIds: readonly string[];
+  userId: string;
+}): Promise<{ mailboxId: string; unread: UnreadInboxThreads }[]> => {
+  const mailboxIds = await listAuthorizedManagedMailboxIds(input);
+  if (mailboxIds.length === 0) {
+    return [];
+  }
+  const ranked = db
+    .selectDistinct({
+      mailboxId: managedMailMessage.mailboxId,
+      rank: sql<number>`dense_rank() over (partition by ${managedMailMessage.mailboxId} order by ${managedMailMessage.threadId})`.as(
+        "rank"
+      ),
+      threadId: managedMailMessage.threadId,
+    })
+    .from(managedMailMessage)
+    .where(isManagedUnreadInboxMessage(mailboxIds))
+    .as("ranked");
+  const rows = await db
+    .select({ mailboxId: ranked.mailboxId, threadId: ranked.threadId })
+    .from(ranked)
+    .where(lte(ranked.rank, UNREAD_INBOX_THREAD_LIMIT + 1));
+  const idsByMailbox = new Map<string, string[]>(
+    mailboxIds.map((id) => [id, []])
+  );
+  for (const { mailboxId, threadId } of rows) {
+    idsByMailbox.get(mailboxId)?.push(threadId);
+  }
+  return Array.from(idsByMailbox, ([mailboxId, ids]) => ({
+    mailboxId,
+    unread: {
+      ids: ids.slice(0, UNREAD_INBOX_THREAD_LIMIT),
+      more: ids.length > UNREAD_INBOX_THREAD_LIMIT,
+    },
+  }));
+};
+
+/** Mailboxes the user cannot read are left out of the result. */
+export const listAccessibleUnreadInboxThreads = async (input: {
+  mailboxIds: readonly string[];
+  signal?: AbortSignal;
+  userId: string;
+}) => {
+  const [gmail, managed] = await Promise.all([
+    listGmailUnreadInboxThreads(input),
+    listManagedUnreadInboxThreads(input),
+  ]);
+  return [...gmail, ...managed];
 };
 
 export const assertAccessibleMailbox = async (input: {

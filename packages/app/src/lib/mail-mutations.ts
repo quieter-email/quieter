@@ -3,6 +3,7 @@ import {
   mailMutationCoordinators,
   pendingMailMutations,
 } from "@quieter/app/lib/mail-mutation-state";
+import { getCountedRowsEntry } from "@quieter/app/lib/mail/inbox-query/keys";
 import {
   flushMailPersistence,
   persistQueryByKey,
@@ -32,6 +33,9 @@ type CatchUpListener = (
 ) => void;
 
 const getQueryMailboxId = (key: QueryKey) => {
+  if (getCountedRowsEntry(key) !== null) {
+    return key[1];
+  }
   if (key.length >= 3 && key[0] === "mail-retained-conversation") {
     return key[1];
   }
@@ -218,8 +222,8 @@ const createCoordinator = (client: QueryClient) => {
           {
             predicate: ({ queryKey, queryHash }) =>
               catchUp.interrupted.has(queryHash) ||
-              queryKey[0] === "gmail-unread-counts" ||
-              queryKey[0] === "mailboxes",
+              (getCountedRowsEntry(queryKey) !== null &&
+                queryKey[1] === mailboxId),
           },
           { cancelRefetch: false }
         );

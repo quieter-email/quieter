@@ -644,6 +644,24 @@ export const applySyncDeltaToQueryData = (
   };
 };
 
+/** Puts a row back into a list that held it, even past the loaded window. */
+export const restoreMessageInQueryData = (
+  data: MessagesQueryData | undefined,
+  message: MessageListItem
+): MessagesQueryData | undefined => {
+  if (
+    data === undefined ||
+    data.pages.length === 0 ||
+    findMessageInQueryData(data, message.id)
+  ) {
+    return data;
+  }
+  const currentMessages = data.pages.flatMap((page) => page.messages);
+  const nextMessages = [...currentMessages, message];
+  sortMessages(nextMessages, currentMessages);
+  return { ...data, pages: paginateMessages(data, nextMessages) };
+};
+
 export const getMailCommandUpdater =
   (command: MailCommand) => (message: MessageListItem) => {
     if (command.kind === "set-importance") {

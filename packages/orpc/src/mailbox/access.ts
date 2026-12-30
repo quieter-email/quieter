@@ -10,7 +10,16 @@ import {
   organizationDivision,
   organizationDivisionMember,
 } from "@quieter/database/schema";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 
 export const MAILBOX_PROVIDER_GMAIL = "gmail" as const;
 export const MAILBOX_PROVIDER_MANAGED = "managed" as const;
@@ -203,4 +212,67 @@ export const getAuthorizedManagedMailbox = async (
     organizationId: direct.organizationId,
     role: effectiveRole,
   };
+};
+
+/** The set form of getAuthorizedManagedMailbox, for reads that need no role. */
+export const listAuthorizedManagedMailboxIds = async (input: {
+  mailboxIds: readonly string[];
+  userId: string;
+}): Promise<string[]> => {
+  if (input.mailboxIds.length === 0) {
+    return [];
+  }
+  const divisionGrant = db
+    .select({ role: mailboxDivisionGrant.role })
+    .from(mailboxDivisionGrant)
+    .innerJoin(
+      organizationDivision,
+      eq(organizationDivision.id, mailboxDivisionGrant.divisionId)
+    )
+    .innerJoin(
+      organizationDivisionMember,
+      and(
+        eq(organizationDivisionMember.divisionId, organizationDivision.id),
+        eq(organizationDivisionMember.memberId, member.id)
+      )
+    )
+    .where(
+      and(
+        eq(mailboxDivisionGrant.mailboxId, mailbox.id),
+        eq(organizationDivision.organizationId, mailbox.organizationId)
+      )
+    );
+  const rows = await db
+    .select({ id: mailbox.id })
+    .from(mailbox)
+    .innerJoin(
+      member,
+      and(
+        eq(member.userId, input.userId),
+        eq(member.organizationId, mailbox.organizationId)
+      )
+    )
+    .leftJoin(
+      mailboxGrant,
+      and(
+        eq(mailboxGrant.mailboxId, mailbox.id),
+        eq(mailboxGrant.memberId, member.id),
+        eq(mailboxGrant.userId, member.userId)
+      )
+    )
+    .where(
+      and(
+        inArray(mailbox.id, [...input.mailboxIds]),
+        eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
+        or(
+          eq(mailbox.managedOwnerUserId, input.userId),
+          isNotNull(mailboxGrant.role),
+          and(
+            isNull(mailbox.managedOwnerUserId),
+            or(isNotNull(mailbox.everyoneRole), exists(divisionGrant))
+          )
+        )
+      )
+    );
+  return rows.map(({ id }) => id);
 };
