@@ -21,6 +21,8 @@ export default defineConfig({
           SST_RESOURCE_GmailLiveSyncTokenSecret: JSON.stringify({
             value: "live-sync-secret",
           }),
+          // Never send worker test errors to the placeholder DSN in the type generation config.
+          SST_RESOURCE_SentryDsn: "",
         },
         r2Buckets: { LocalMailStorage: "quieter-local-mail" },
         serviceBindings: {

@@ -44,6 +44,7 @@ import { cleanupMailboxVerificationCodes } from "@quieter/orpc/verification-code
 import { DurableObject } from "cloudflare:workers";
 
 import { readBoundedJson } from "./bounded-json";
+import { withDurableObjectReporting } from "./durable-object";
 import {
   mailMaintenanceBootstrap,
   mailMaintenanceDispatchSchema,
@@ -53,7 +54,11 @@ import {
 } from "./mail-maintenance-tasks";
 import type { MailMaintenanceDispatch } from "./mail-maintenance-tasks";
 import { requestErrorResponse } from "./request-error";
-import { reportWorkerError, withSentryReporting } from "./worker-runtime";
+import {
+  reportWorkerError,
+  runScheduledJob,
+  withSentryReporting,
+} from "./worker-runtime";
 
 export { GmailProjectQuota } from "./gmail-project-quota";
 
@@ -155,7 +160,7 @@ const wakeDueBulkMailboxes = async (env: Env) => {
   return { mailboxesScheduled: mailboxIds.length };
 };
 
-export class MailMaintenanceScheduler extends DurableObject<Env> {
+class MailMaintenanceSchedulerBase extends DurableObject<Env> {
   async wake(dispatch: MailMaintenanceDispatch) {
     await this.ctx.storage.transaction(async (storage) => {
       const pending = await storage.get<Pending>("pending");
@@ -244,6 +249,13 @@ export class MailMaintenanceScheduler extends DurableObject<Env> {
   }
 }
 
+const ReportedMailMaintenanceScheduler = withDurableObjectReporting(
+  "MailMaintenanceScheduler",
+  MailMaintenanceSchedulerBase
+);
+export type MailMaintenanceScheduler = MailMaintenanceSchedulerBase;
+export { ReportedMailMaintenanceScheduler as MailMaintenanceScheduler };
+
 export default withSentryReporting({
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
@@ -300,74 +312,143 @@ export default withSentryReporting({
     if (serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true) {
       return;
     }
-    try {
-      await withRequestDatabaseClient(async () => {
-        const mailboxLanes =
-          serverEnv.QUIETER_DEPLOYMENT_ENV !== "local" ||
-          serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
-        const globalScope = mailboxLanes
-          ? ({ provider: "managed" } as const)
-          : {};
-        const results = await Promise.allSettled([
-          wakeSearchEnrollment(env),
-          runMailMaintenance(
-            { scopeKey: "global", task: "billing-recovery" },
-            null,
-            env
-          ),
-          wakeDueBulkMailboxes(env),
-          recoverMailSends(),
-          processPendingAiMemoryEvents(globalScope),
-          mailboxLanes
-            ? processPendingAiMemoryEvents({ unscopedOnly: true })
-            : undefined,
-          processPendingSemanticIndexes(globalScope),
-          processPendingMailMemoryBootstrap(globalScope),
-          mailboxLanes ? seedGmailMemory() : undefined,
-          purgeExpiredAiGeneratedMailBodies(),
-          cleanupGmailComposeOperations(),
-          cleanupMailCommandReceipts(),
-          backfillGmailCapturedBodies(),
-          cleanupMailObjects(),
-          cleanupRateLimitBuckets(),
-          cleanupExpiredImapSessions(),
-          processManagedRuleBackfills(),
-          retryPendingManagedAutoLabels(),
-          retryPendingManagedVerificationCodes(),
-          cleanupMailboxVerificationCodes(),
-          wakeMaintenance(env, { scopeKey: "global", task: "agent-webhooks" }),
-          wakeMaintenance(env, { scopeKey: "global", task: "mcp-events" }),
-          drainMailAgentRuns({ concurrency: 4, limit: 8, ...globalScope }),
-          mailboxLanes
-            ? reportPendingMailAgentUsage({ provider: "gmail" })
-            : undefined,
-          processPendingMailImportance({ limit: 20, ...globalScope }),
-          mailboxLanes ? backfillGmailImportance() : undefined,
-          mailboxLanes
-            ? reportPendingMailImportanceUsage(undefined, "gmail")
-            : undefined,
-          reconcileReminderSchedules({ limit: 20 }),
-          processReminderJobs({ limit: 4, ...globalScope }),
-          mailboxLanes
-            ? reportPendingReminderUsage({ provider: "gmail" })
-            : undefined,
-          mailboxLanes
-            ? reportPendingReminderSuggestionUsage({ provider: "gmail" })
-            : undefined,
-          reconcileScheduledSends({ limit: 20 }),
-          reconcileMailSnoozes({ limit: 20 }),
-        ]);
-        const failed = results.find((result) => result.status === "rejected");
-        if (failed !== undefined) {
-          throw failed.reason;
-        }
-      });
-    } catch (error) {
-      reportWorkerError(error, {
-        category: "mail_maintenance_error",
-        route: "scheduled",
-      });
-      throw error;
+    const failed = await runScheduledJob(
+      "database-scope",
+      async () =>
+        await withRequestDatabaseClient(async () => {
+          const mailboxLanes =
+            serverEnv.QUIETER_DEPLOYMENT_ENV !== "local" ||
+            serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
+          const globalScope = mailboxLanes
+            ? ({ provider: "managed" } as const)
+            : {};
+          const results = await Promise.allSettled([
+            runScheduledJob("semantic-index-enroll", wakeSearchEnrollment, env),
+            runScheduledJob(
+              "billing-recovery",
+              runMailMaintenance,
+              { scopeKey: "global", task: "billing-recovery" },
+              null,
+              env
+            ),
+            runScheduledJob("bulk-mail-jobs", wakeDueBulkMailboxes, env),
+            runScheduledJob("send-recovery", recoverMailSends),
+            runScheduledJob(
+              "memory-events",
+              processPendingAiMemoryEvents,
+              globalScope
+            ),
+            mailboxLanes
+              ? runScheduledJob(
+                  "memory-events-unscoped",
+                  processPendingAiMemoryEvents,
+                  {
+                    unscopedOnly: true,
+                  }
+                )
+              : undefined,
+            runScheduledJob(
+              "semantic-index",
+              processPendingSemanticIndexes,
+              globalScope
+            ),
+            runScheduledJob(
+              "memory-bootstrap",
+              processPendingMailMemoryBootstrap,
+              globalScope
+            ),
+            mailboxLanes
+              ? runScheduledJob("bootstrap-memory", seedGmailMemory)
+              : undefined,
+            runScheduledJob(
+              "generated-body-retention",
+              purgeExpiredAiGeneratedMailBodies
+            ),
+            runScheduledJob("compose-retention", cleanupGmailComposeOperations),
+            runScheduledJob("command-retention", cleanupMailCommandReceipts),
+            runScheduledJob("gmail-body-backfill", backfillGmailCapturedBodies),
+            runScheduledJob("raw-object-cleanup", cleanupMailObjects),
+            runScheduledJob("rate-limit-retention", cleanupRateLimitBuckets),
+            runScheduledJob(
+              "imap-session-retention",
+              cleanupExpiredImapSessions
+            ),
+            runScheduledJob("managed-rules", processManagedRuleBackfills),
+            runScheduledJob(
+              "managed-auto-labels",
+              retryPendingManagedAutoLabels
+            ),
+            runScheduledJob(
+              "managed-codes",
+              retryPendingManagedVerificationCodes
+            ),
+            runScheduledJob("code-retention", cleanupMailboxVerificationCodes),
+            runScheduledJob("agent-webhooks", wakeMaintenance, env, {
+              scopeKey: "global",
+              task: "agent-webhooks",
+            }),
+            runScheduledJob("mcp-events", wakeMaintenance, env, {
+              scopeKey: "global",
+              task: "mcp-events",
+            }),
+            runScheduledJob("agent-runs", drainMailAgentRuns, {
+              concurrency: 4,
+              limit: 8,
+              ...globalScope,
+            }),
+            mailboxLanes
+              ? runScheduledJob("agent-usage", reportPendingMailAgentUsage, {
+                  provider: "gmail",
+                })
+              : undefined,
+            runScheduledJob("importance", processPendingMailImportance, {
+              limit: 20,
+              ...globalScope,
+            }),
+            mailboxLanes
+              ? runScheduledJob("bootstrap-importance", backfillGmailImportance)
+              : undefined,
+            mailboxLanes
+              ? runScheduledJob(
+                  "importance-usage",
+                  reportPendingMailImportanceUsage,
+                  undefined,
+                  "gmail"
+                )
+              : undefined,
+            runScheduledJob("bootstrap-reminders", reconcileReminderSchedules, {
+              limit: 20,
+            }),
+            runScheduledJob("reminders", processReminderJobs, {
+              limit: 4,
+              ...globalScope,
+            }),
+            mailboxLanes
+              ? runScheduledJob("reminder-usage", reportPendingReminderUsage, {
+                  provider: "gmail",
+                })
+              : undefined,
+            mailboxLanes
+              ? runScheduledJob(
+                  "reminder-suggestion-usage",
+                  reportPendingReminderSuggestionUsage,
+                  {
+                    provider: "gmail",
+                  }
+                )
+              : undefined,
+            runScheduledJob(
+              "bootstrap-scheduled-sends",
+              reconcileScheduledSends,
+              { limit: 20 }
+            ),
+            runScheduledJob("snoozes", reconcileMailSnoozes, { limit: 20 }),
+          ]);
+          return results.find((result) => result.status === "rejected");
+        })
+    );
+    if (failed !== undefined) {
+      throw failed.reason;
     }
   },
 } satisfies ExportedHandler<Env>);

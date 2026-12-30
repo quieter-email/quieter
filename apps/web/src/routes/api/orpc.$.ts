@@ -18,11 +18,11 @@ export const Route = createFileRoute("/api/orpc/$")({
           import("#/lib/server-error-reporting"),
         ]);
         const orpcHandler = createOrpcHandler({
-          reportError: (error) => {
+          reportError: (error, operation) => {
             if (error instanceof ORPCError && error.status < 500) {
               return;
             }
-            reportServerError(error, "orpc");
+            reportServerError(error, "orpc", { operation });
           },
         });
         const { response } = await orpcHandler.handle(request, {

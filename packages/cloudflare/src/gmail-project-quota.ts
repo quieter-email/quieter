@@ -7,6 +7,7 @@ import {
 } from "@quieter/orpc/gmail-work";
 import { DurableObject } from "cloudflare:workers";
 
+import { withDurableObjectReporting } from "./durable-object";
 import { gmailDispatchUsesFreshQueue } from "./gmail-mailbox-scheduler";
 import type { GmailDispatch } from "./gmail-mailbox-scheduler";
 import { reportWorkerError } from "./worker-runtime";
@@ -135,7 +136,7 @@ const updateBulkQuotaCharge = (
   return units > 0 ? [...otherCharges, { expiresAt, units }] : otherCharges;
 };
 
-export class GmailProjectQuota extends DurableObject<Env> {
+class GmailProjectQuotaBase extends DurableObject<Env> {
   #acquire(input: {
     bucket: QuotaLane | "model";
     burst: number;
@@ -396,6 +397,13 @@ export class GmailProjectQuota extends DurableObject<Env> {
     });
   }
 }
+
+const ReportedGmailProjectQuota = withDurableObjectReporting(
+  "GmailProjectQuota",
+  GmailProjectQuotaBase
+);
+export type GmailProjectQuota = GmailProjectQuotaBase;
+export { ReportedGmailProjectQuota as GmailProjectQuota };
 
 const workerCredits = new Map<string, Credit>();
 const observedPause = new Map<"gmail" | "model", number>();

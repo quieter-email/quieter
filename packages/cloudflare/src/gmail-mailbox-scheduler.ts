@@ -3,6 +3,7 @@ import { gmailAutomationKindSchema } from "@quieter/mail/updates";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
+import { withDurableObjectReporting } from "./durable-object";
 import type { GMAIL_EXECUTOR_CLASSES } from "./gmail-processing-config";
 import { GMAIL_EXECUTOR_SHARDS } from "./gmail-processing-config";
 import { reportWorkerError } from "./worker-runtime";
@@ -73,7 +74,7 @@ export const gmailMailboxScheduler = (
   return namespace.getByName(mailboxId, { locationHint: "weur" });
 };
 
-export class GmailMailboxScheduler extends DurableObject<Env> {
+class GmailMailboxSchedulerBase extends DurableObject<Env> {
   async #update<T>(
     change: (
       lanes: Map<GmailMailboxTask, Lane>,
@@ -298,3 +299,10 @@ export class GmailMailboxScheduler extends DurableObject<Env> {
     );
   }
 }
+
+const ReportedGmailMailboxScheduler = withDurableObjectReporting(
+  "GmailMailboxScheduler",
+  GmailMailboxSchedulerBase
+);
+export type GmailMailboxScheduler = GmailMailboxSchedulerBase;
+export { ReportedGmailMailboxScheduler as GmailMailboxScheduler };
