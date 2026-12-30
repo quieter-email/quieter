@@ -52,6 +52,8 @@ jobs:
 
       - name: Build ${{ matrix.app }}
         if: steps.start.outputs.sha == github.sha
+        env:
+          VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
         run: |
           vp run @quieter/observability#build
           vp run quieter#build
