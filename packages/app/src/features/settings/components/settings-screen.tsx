@@ -166,6 +166,7 @@ export const SettingsScreen = ({
                   onRequestClose={close}
                   internalNavigation={renderInternalNavigation?.(close)}
                   searchInput={input}
+                  searching={searching}
                   searchResults={close ? results : null}
                 />
               </SidebarMode>
