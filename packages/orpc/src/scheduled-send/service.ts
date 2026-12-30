@@ -186,6 +186,11 @@ const notifyMailbox = async ({
   );
 };
 
+/**
+ * After a failure, `leaseUntil` without a token is the time of the next try. An
+ * earlier `nextWakeAt` alone would wake the send at once, again and again. A
+ * person can still cancel or restore it meanwhile.
+ */
 const claimSend = async (row: ScheduledSend) => {
   const token = crypto.randomUUID();
   const now = new Date();
@@ -206,6 +211,7 @@ const claimSend = async (row: ScheduledSend) => {
           ? sql`${scheduledMailSend.sendAt} <= clock_timestamp()`
           : undefined,
         or(
+          isNull(scheduledMailSend.leaseToken),
           isNull(scheduledMailSend.leaseUntil),
           sql`${scheduledMailSend.leaseUntil} <= clock_timestamp()`
         )
@@ -292,13 +298,14 @@ const finishPreparation = async (row: ScheduledSend) => {
       row.deliveryKind === "undo"
         ? "Sending could not finish. Your message is saved."
         : "Scheduling could not finish. Your message is saved.";
+    const retryAt = expected ? null : new Date(Date.now() + 60_000);
     await db
       .update(scheduledMailSend)
       .set({
         errorMessage: expected ? error.message : fallbackMessage,
         leaseToken: null,
-        leaseUntil: null,
-        nextWakeAt: expected ? null : new Date(Date.now() + 60_000),
+        leaseUntil: retryAt,
+        nextWakeAt: retryAt,
         status: expected ? "failed" : "preparing",
         updatedAt: new Date(),
       })
@@ -882,6 +889,7 @@ export const rescheduleSend = async (
     .update(scheduledMailSend)
     .set({
       errorMessage: null,
+      leaseUntil: null,
       nextWakeAt: new Date(Math.min(sendAt.getTime(), Date.now() + 60_000)),
       sendAt,
       status: row.draftRemovedAt === null ? "preparing" : "scheduled",
@@ -896,6 +904,7 @@ export const rescheduleSend = async (
           : eq(scheduledMailSend.updatedAt, new Date(input.expectedUpdatedAt)),
         inArray(scheduledMailSend.status, ["scheduled", "failed"]),
         or(
+          isNull(scheduledMailSend.leaseToken),
           isNull(scheduledMailSend.leaseUntil),
           sql`${scheduledMailSend.leaseUntil} <= clock_timestamp()`
         )
@@ -985,14 +994,15 @@ const restoreCancelledSend = async (row: ScheduledSend) => {
     await notifyMailbox(row);
     return completed ?? (await getScopedSend(row));
   } catch (error) {
+    const retryAt = new Date(Date.now() + 60_000);
     await db
       .update(scheduledMailSend)
       .set({
         errorMessage:
           "Sending is canceled. Your message is saved here until it can return to Drafts.",
         leaseToken: null,
-        leaseUntil: null,
-        nextWakeAt: new Date(Date.now() + 60_000),
+        leaseUntil: retryAt,
+        nextWakeAt: retryAt,
         updatedAt: new Date(),
       })
       .where(
@@ -1008,7 +1018,7 @@ const restoreCancelledSend = async (row: ScheduledSend) => {
 export const cancelScheduledSend = async (
   scope: z.infer<typeof scheduledSendChangeSchema> & { userId: string }
 ) => {
-  await assertCanSchedule(scope);
+  const { organizationId } = await assertCanSchedule(scope);
   const row = await getScopedSend(scope);
   if (row === null) {
     throw new ORPCError("NOT_FOUND", {
@@ -1077,12 +1087,35 @@ export const cancelScheduledSend = async (
             : undefined,
           or(
             eq(scheduledMailSend.status, "preparing"),
+            isNull(scheduledMailSend.leaseToken),
             isNull(scheduledMailSend.leaseUntil),
             sql`${scheduledMailSend.leaseUntil} <= clock_timestamp()`
           )
         )
       )
       .returning();
+    if (updated !== undefined && organizationId !== null) {
+      // An attempt that never reached the provider still holds credits.
+      await database
+        .update(organizationMailSendIdempotency)
+        .set({
+          rawObjectBucket: null,
+          rawObjectKey: null,
+          rawObjectProvider: null,
+          status: "rejected",
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(organizationMailSendIdempotency.organizationId, organizationId),
+            eq(
+              organizationMailSendIdempotency.idempotencyKey,
+              `compose:${row.mailboxId}:${row.sendOperationId}`
+            ),
+            eq(organizationMailSendIdempotency.status, "prepared")
+          )
+        );
+    }
     return updated;
   });
   if (cancellation === undefined) {
@@ -1388,7 +1421,10 @@ export const dispatchScheduledSend = async (
       .set({
         errorMessage,
         leaseToken: null,
-        leaseUntil: null,
+        leaseUntil:
+          status === "scheduled" && nextWakeAt !== null
+            ? new Date(nextWakeAt)
+            : null,
         nextWakeAt: nextWakeAt === null ? null : new Date(nextWakeAt),
         status,
         updatedAt: new Date(),

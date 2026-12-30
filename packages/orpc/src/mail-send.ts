@@ -541,7 +541,6 @@ const submitPreparedMail = async (
       operation.snapshot?.sender ?? ""
     );
     const prepared = operation;
-    input.onSubmission?.();
     const claimed = await db.transaction(async (transaction) => {
       await lockTeamBill(transaction, input.organizationId);
       let agentRecipientCount: number | null = null;
@@ -611,6 +610,7 @@ const submitPreparedMail = async (
           .returning({ id: organizationMailSendIdempotency.id });
         return rejected === undefined ? undefined : error;
       }
+      input.onSubmission?.();
       const [authorized] = await transaction
         .update(organizationMailSendIdempotency)
         .set({

@@ -182,7 +182,7 @@ describe.skipIf(!canRunTestPostgres())("retrying a mail send", () => {
         onSubmission,
       })
     ).rejects.toBe(stop);
-    expect(onSubmission).toHaveBeenCalledOnce();
+    expect(onSubmission).not.toHaveBeenCalled();
     await expect(readStoredKey()).resolves.toMatchObject({
       status: "prepared",
     });
