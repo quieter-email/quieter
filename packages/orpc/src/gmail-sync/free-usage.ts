@@ -11,7 +11,9 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import {
   and,
+  asc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -184,43 +186,54 @@ export const recordGmailOwnerActivity = async (
   );
 };
 
-/** Gmail keeps the originals. Free accounts keep our copies for about 90 days. */
-export const pruneFreeGmailCopies = async (now = new Date()) => {
-  let removed = 0;
+/**
+ * Gmail keeps the originals. Free accounts keep our copies for about 90 days.
+ * Each mailbox removes its own while it syncs, also when the sync is paused.
+ */
+export const pruneFreeGmailCopies = async (
+  mailboxId: string,
+  now = new Date()
+) => {
+  const isExpired = and(
+    eq(gmailCapturedMessage.mailboxId, mailboxId),
+    lt(
+      gmailCapturedMessage.capturedAt,
+      new Date(now.getTime() - STORED_MAIL_MS)
+    )
+  );
+  const [free] = await db
+    .select({ id: mailbox.id })
+    .from(mailbox)
+    .where(
+      and(
+        eq(mailbox.id, mailboxId),
+        exists(
+          db
+            .select({ id: gmailCapturedMessage.messageId })
+            .from(gmailCapturedMessage)
+            .where(isExpired)
+        ),
+        isOnFreePlan(now)
+      )
+    )
+    .limit(1);
+  if (free === undefined) {
+    return;
+  }
   for (let batch = 0; batch < PRUNE_BATCHES; batch += 1) {
-    const expired = db.$with("expired_copies").as(
-      db
-        .select({
-          mailboxId: gmailCapturedMessage.mailboxId,
-          messageId: gmailCapturedMessage.messageId,
-        })
-        .from(gmailCapturedMessage)
-        .innerJoin(mailbox, eq(mailbox.id, gmailCapturedMessage.mailboxId))
-        .where(
-          and(
-            lt(
-              gmailCapturedMessage.capturedAt,
-              new Date(now.getTime() - STORED_MAIL_MS)
-            ),
-            isOnFreePlan(now)
-          )
-        )
-        .limit(PRUNE_BATCH_SIZE)
-        .for("update", { of: gmailCapturedMessage, skipLocked: true })
-    );
+    const expired = db
+      .select({ messageId: gmailCapturedMessage.messageId })
+      .from(gmailCapturedMessage)
+      .where(isExpired)
+      .orderBy(asc(gmailCapturedMessage.capturedAt))
+      .limit(PRUNE_BATCH_SIZE);
     // oxlint-disable-next-line no-await-in-loop -- Small batches keep locks short.
     const rows = await db
-      .with(expired)
       .delete(gmailCapturedMessage)
-      .where(
-        sql`(${gmailCapturedMessage.mailboxId}, ${gmailCapturedMessage.messageId})
-          in (select ${expired.mailboxId}, ${expired.messageId} from ${expired})`
-      )
+      .where(and(isExpired, inArray(gmailCapturedMessage.messageId, expired)))
       .returning({ messageId: gmailCapturedMessage.messageId });
-    removed += rows.length;
     if (rows.length < PRUNE_BATCH_SIZE) {
-      break;
+      return;
     }
   }
-  return { removed };
 };

@@ -272,7 +272,10 @@ ${getMailStorageMigration()}`
           VALUES (${owner}, ${messageId}, ${at.toISOString()})`;
       }
     }
-    await pruneFreeGmailCopies(days(100));
+    for (const mailboxId of ["free", "lapsed", "unconfirmed"]) {
+      // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
+      await pruneFreeGmailCopies(mailboxId, days(100));
+    }
     const kept = await database.client<
       { mailboxId: string; messageId: string }[]
     >`SELECT "mailboxId", "messageId" FROM "gmailCapturedMessage" ORDER BY 1, 2`;
