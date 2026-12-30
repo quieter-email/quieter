@@ -159,7 +159,7 @@ export const Toaster = ({
     <Toast.Portal>
       <Toast.Viewport
         className={cn(
-          "fixed top-auto right-4 bottom-4 left-auto z-50 mx-auto w-[min(22.5rem,calc(100vw-2rem))]",
+          "fixed inset-x-0 top-auto bottom-4 z-50 mx-auto w-[min(22.5rem,calc(100vw-2rem))]",
           className
         )}
         {...props}
