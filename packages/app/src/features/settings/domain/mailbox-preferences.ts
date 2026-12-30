@@ -1,5 +1,7 @@
 import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 
+import type { OlderMailFeature } from "./older-mail";
+
 export type MailboxPreferenceKey =
   RouterInputs["organization"]["setMailboxPreference"]["key"];
 
@@ -43,6 +45,15 @@ export const MAILBOX_PREFERENCES = {
     title: "Find verification codes with AI",
   },
 } as const satisfies Record<MailboxPreferenceKey, MailboxPreference>;
+
+export const INTELLIGENCE_PREFERENCES = [
+  { feature: "importance", key: "importantMailEnabled" },
+  { feature: "autoLabel", key: "autoLabelEnabled" },
+  { feature: undefined, key: "verificationCodeExtraction" },
+] as const satisfies readonly {
+  feature: OlderMailFeature | undefined;
+  key: MailboxPreferenceKey;
+}[];
 
 export const TEAM_MAILBOX_PREFERENCE_ORDER = [
   "includeApiSentMessages",

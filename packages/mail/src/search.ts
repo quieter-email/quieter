@@ -2,8 +2,10 @@ import { z } from "zod";
 
 import type { MailCategory } from "./data-plane";
 
-export const SEMANTIC_MAIL_BACKFILL_DAYS = 90;
-export const SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES = 10_000;
+export const OLDER_MAIL_PREVIEW_TTL_MS = 15 * 60_000;
+export const OLDER_MAIL_MAX_EMAILS = 10_000;
+export const SEMANTIC_MAIL_BACKFILL_DAYS = 7;
+export const SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES = 200;
 export const SEMANTIC_MAIL_BACKFILL_MS =
   SEMANTIC_MAIL_BACKFILL_DAYS * 86_400_000;
 

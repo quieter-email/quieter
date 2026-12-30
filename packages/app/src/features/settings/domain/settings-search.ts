@@ -326,10 +326,10 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Mailbox defaults",
   },
   {
-    description: "Automatic labels and important mail",
+    description: "Related search, automatic labels and older mail",
     id: "intelligence",
     keywords:
-      "automatic labels auto labeling automation important mail priority mailboxes",
+      "automatic labels auto labeling automation important mail priority mailboxes related email search older mail history usage cost",
     scope: "mailbox",
     section: "intelligence",
     tab: "mailboxes",

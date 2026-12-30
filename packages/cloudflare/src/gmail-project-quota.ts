@@ -458,7 +458,10 @@ const consumeQuota = async (input: {
 
 export const withProjectGmailQuota = async <T>(
   env: Pick<Env, "GmailProjectQuota">,
-  dispatch: GmailDispatch | BulkQuotaContext,
+  dispatch:
+    | GmailDispatch
+    | BulkQuotaContext
+    | { task: "older-mail"; mailboxId: string },
   execute: () => Promise<T>
 ) => {
   const bulk = dispatch.task === "bulk-mail-jobs";
@@ -559,9 +562,11 @@ export const withProjectGmailQuota = async <T>(
           throw new GmailBackgroundQuotaDeferredError(pausedUntil);
         }
         const shard = hash % gmailShardCount();
-        const preferred = gmailDispatchUsesFreshQueue(dispatch)
-          ? "fresh"
-          : "background";
+        const preferred =
+          dispatch.task !== "older-mail" &&
+          gmailDispatchUsesFreshQueue(dispatch)
+            ? "fresh"
+            : "background";
         const lane = purpose === "watch" ? "watch" : preferred;
         const choices: readonly QuotaLane[] =
           lane === "background" ? [lane] : [lane, "background"];
@@ -591,6 +596,7 @@ export const withProjectGmailQuota = async <T>(
           },
           reserve: async () => {
             if (
+              dispatch.task !== "older-mail" &&
               dispatch.task !== "catchup" &&
               dispatch.task !== "memory" &&
               dispatch.task !== "importance"

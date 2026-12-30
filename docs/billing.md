@@ -111,6 +111,12 @@ The `Repair billing credit overage` workflow runs only from protected `prod` aft
 
 After that repair, reconcile the local ledger against Polar events by external ID. Polar events are immutable, and duplicate external IDs do not overwrite incorrect metadata. The retry path preserves original event timestamps, removes duplicate subscription joins, and excludes ended subscription periods. Polar bills late events in the cycle when they are received, regardless of the supplied timestamp. Automatic reporting stops in the final minute of the confirmed billing period. Treat the remaining events as an invoice-reconciliation queue. Do not automatically replay usage from closed cycles. See [event ingestion](https://polar.sh/docs/features/usage-based-billing/event-ingestion).
 
+## Older mail
+
+Search setup covers up to 200 messages from the previous seven days at Quieter’s expense. A mailbox manager can separately request related email search, importance detection, or automatic labeling for the past 7, 30, or 90 days. The preview considers the newest 10,000 messages in the selected scope and skips work already recorded. Its cost range uses planning rates per message and the number of enabled labels. Actual usage varies with message length and provider cost.
+
+On metered accounts, older mail can use only the included balance. The default maximum is $1 per run, subject to a shared $2 limit per team per billing period. Outstanding reservations count toward both limits. Each provider call can charge at most one cent, or less if the remaining authorization is smaller. A paused or stopped run can still settle work already admitted. Raising the maximum requires a new approval for the additional amount. A change of payer or billing period requires a fresh review.
+
 ## AI admission and interrupted requests
 
 Every metered AI provider call creates an `aiCreditReservation` before sending the request. The operation stores the authorizing account, organization, billing period, usage kind, and admission timestamp. Mailbox moves, deletion, membership changes, and later subscription changes do not change that charge. SDK retries and tool-loop turns each reserve separately, and a completed turn settles before the next turn or nested tool work starts.

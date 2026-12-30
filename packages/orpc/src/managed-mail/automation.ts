@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type { AiUsageReport } from "@quieter/ai/chat-usage";
 import { classifyMailMessage } from "@quieter/ai/classify-gmail-message";
 import type {
@@ -51,6 +49,8 @@ import {
   AUTO_LABEL_BUDGET_RETRY_MS,
   autoLabelBudgetDeferred,
   deferAutoLabelAutomation,
+  excludeRemovedLabels,
+  getOrCreateAutoLabelEvent,
 } from "../mail-automation/auto-label-events";
 import { loadManagedAutomationLabelHistory } from "../mail-automation/history";
 import { reportAutoLabelUsage } from "../mail-automation/usage";
@@ -149,7 +149,7 @@ export const loadManagedAutomationMessage = async (
   return toAutomationMessage(message, attachments);
 };
 
-const getManagedAutoLabelCandidates = async (input: {
+export const getManagedAutoLabelCandidates = async (input: {
   mailboxId: string;
   userId: string;
 }): Promise<ManagedAutoLabelContext> => {
@@ -224,40 +224,6 @@ const getErrorMessage = (error: unknown) =>
     ? error.message.slice(0, 2000)
     : "Unknown managed mail automation error.";
 
-const getOrCreateManagedAutoLabelEvent = async (
-  mailboxId: string,
-  messageId: string
-) => {
-  const now = new Date();
-  await db
-    .insert(gmailAutoLabelEvent)
-    .values({
-      createdAt: now,
-      gmailMessageId: messageId,
-      id: randomUUID(),
-      mailboxId,
-      updatedAt: now,
-    })
-    .onConflictDoNothing();
-
-  const [event] = await db
-    .select()
-    .from(gmailAutoLabelEvent)
-    .where(
-      and(
-        eq(gmailAutoLabelEvent.mailboxId, mailboxId),
-        eq(gmailAutoLabelEvent.gmailMessageId, messageId)
-      )
-    )
-    .limit(1);
-
-  if (event === undefined) {
-    throw new Error("Could not create managed auto-label event.");
-  }
-
-  return event;
-};
-
 const applyManagedAutoLabels = async (
   tx: DatabaseTransaction,
   input: {
@@ -315,7 +281,9 @@ const markManagedAutoLabelEventAppliedWithoutUsage = async (
   }
 };
 
-const processManagedAutoLabelMessage = async (input: {
+export const processManagedAutoLabelMessage = async (input: {
+  mailHistoryRunId?: string;
+  assertWorkActive?: () => Promise<void>;
   autoLabelContext: ManagedAutoLabelContext;
   mailboxId: string;
   messageId: string;
@@ -323,10 +291,14 @@ const processManagedAutoLabelMessage = async (input: {
   resumeAdmissionBusy?: boolean;
   userId: string;
 }): Promise<ReceiveStageOutcome<"auto_label">> => {
-  let event = await getOrCreateManagedAutoLabelEvent(
+  let event = await getOrCreateAutoLabelEvent(
     input.mailboxId,
-    input.messageId
+    input.messageId,
+    input.mailHistoryRunId
   );
+  if (event === null) {
+    return { status: "complete" };
+  }
   if (event.appliedAt) {
     await reportAutoLabelUsage({ ...event, userId: input.userId });
     return { status: "complete" };
@@ -334,7 +306,11 @@ const processManagedAutoLabelMessage = async (input: {
 
   const observedAt = new Date();
   const previousDeadline = event.nextAttemptAt;
-  if (previousDeadline && previousDeadline > observedAt) {
+  if (
+    input.mailHistoryRunId === undefined &&
+    previousDeadline &&
+    previousDeadline > observedAt
+  ) {
     if (event.lastError === null) {
       return { reason: "in_progress", status: "skipped" };
     }
@@ -366,6 +342,9 @@ const processManagedAutoLabelMessage = async (input: {
     .where(
       and(
         eq(gmailAutoLabelEvent.id, event.id),
+        input.mailHistoryRunId === undefined
+          ? isNull(gmailAutoLabelEvent.mailHistoryRunId)
+          : eq(gmailAutoLabelEvent.mailHistoryRunId, input.mailHistoryRunId),
         isNull(gmailAutoLabelEvent.appliedAt),
         previousDeadline && previousDeadline > observedAt
           ? eq(gmailAutoLabelEvent.nextAttemptAt, previousDeadline)
@@ -382,6 +361,10 @@ const processManagedAutoLabelMessage = async (input: {
   event = claimed;
   const owned = and(
     eq(gmailAutoLabelEvent.id, event.id),
+    eq(gmailAutoLabelEvent.mailboxId, input.mailboxId),
+    input.mailHistoryRunId === undefined
+      ? isNull(gmailAutoLabelEvent.mailHistoryRunId)
+      : eq(gmailAutoLabelEvent.mailHistoryRunId, input.mailHistoryRunId),
     eq(gmailAutoLabelEvent.nextAttemptAt, claimUntil)
   );
 
@@ -418,7 +401,7 @@ const processManagedAutoLabelMessage = async (input: {
         input.autoLabelContext.labels,
         message
       );
-      if (aiLabels.length > 0) {
+      if (aiLabels.length > 0 && input.mailHistoryRunId === undefined) {
         const budgetStatus = await getMailAutomationAiBudgetStatus({
           organizationId: input.organizationId,
           userId: input.userId,
@@ -427,7 +410,7 @@ const processManagedAutoLabelMessage = async (input: {
           const { committed, retryAt } = await db.transaction(
             async (transaction) => {
               const deadline = await deferAutoLabelAutomation(
-                event.id,
+                claimed.id,
                 budgetStatus.message,
                 { claimUntil, transaction }
               );
@@ -459,7 +442,10 @@ const processManagedAutoLabelMessage = async (input: {
               candidates: memoryCandidates,
               mailboxId: input.mailboxId,
               query: buildMailMemoryQuery(message),
-              semantic: { billingMailboxId: input.mailboxId },
+              semantic:
+                input.mailHistoryRunId === undefined
+                  ? { billingMailboxId: input.mailboxId }
+                  : undefined,
               userId: memoryUserId,
             }),
         aiLabels.length === 0
@@ -471,6 +457,7 @@ const processManagedAutoLabelMessage = async (input: {
               provider: "managed",
             }),
       ]);
+      await input.assertWorkActive?.();
       let suggestedLabelIds: string[] = [];
       const aiLabelIds =
         aiLabels.length === 0
@@ -478,6 +465,7 @@ const processManagedAutoLabelMessage = async (input: {
           : await classifyMailMessage({
               billing: await createMailboxAiBillingContext({
                 externalId: event.id,
+                mailHistoryRunId: input.mailHistoryRunId,
                 mailboxId: input.mailboxId,
                 usageKind: "autoLabel",
                 userId: input.userId,
@@ -523,8 +511,12 @@ const processManagedAutoLabelMessage = async (input: {
       event = classified;
     }
 
-    const labelIds = (event.labelIds ?? []).filter((labelId) =>
-      input.autoLabelContext.availableLabelIds.has(labelId)
+    await input.assertWorkActive?.();
+    const labelIds = await excludeRemovedLabels(
+      event,
+      (event.labelIds ?? []).filter((labelId) =>
+        input.autoLabelContext.availableLabelIds.has(labelId)
+      )
     );
 
     const currentMessage =
@@ -563,6 +555,13 @@ const processManagedAutoLabelMessage = async (input: {
     await reportAutoLabelUsage({ ...event, userId: input.userId });
     return { status: "complete" };
   } catch (error) {
+    if (input.mailHistoryRunId !== undefined) {
+      await db
+        .update(gmailAutoLabelEvent)
+        .set({ nextAttemptAt: null, updatedAt: new Date() })
+        .where(owned);
+      throw error;
+    }
     if (isAiCreditAdmissionBusy(error)) {
       const retryAt = await deferAutoLabelAutomation(
         event.id,
@@ -614,6 +613,7 @@ const listPendingManagedAutoLabelMessageIds = async (input: {
     .where(
       and(
         eq(gmailAutoLabelEvent.mailboxId, input.mailboxId),
+        isNull(gmailAutoLabelEvent.mailHistoryRunId),
         isNull(gmailAutoLabelEvent.appliedAt),
         or(
           isNull(gmailAutoLabelEvent.nextAttemptAt),
@@ -757,6 +757,7 @@ export const processManagedMailAutomation = async (
 export const retryPendingManagedAutoLabels = async () => {
   const now = new Date();
   const due = and(
+    isNull(gmailAutoLabelEvent.mailHistoryRunId),
     isNull(gmailAutoLabelEvent.appliedAt),
     or(
       lte(gmailAutoLabelEvent.nextAttemptAt, now),

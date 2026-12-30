@@ -137,7 +137,7 @@ describe("credit accounting with PostgreSQL numeric aggregates", () => {
           return { rows: [["0"]] };
         }
         return {
-          rows: /sum\((?:"\w+"\.)?"costMicroCents"\)/u.test(query)
+          rows: query.includes("mailHistoryRunId")
             ? [["0", "78000000", "78000000"]]
             : [["0", "78000000"]],
         };

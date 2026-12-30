@@ -1908,6 +1908,7 @@ export const gmailAutoLabelEvent = pgTable(
     id: text("id").primaryKey(),
     labelIds: jsonb("labelIds").$type<string[]>(),
     lastError: text("lastError"),
+    mailHistoryRunId: text("mailHistoryRunId"),
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),
@@ -4245,6 +4246,8 @@ export const aiCreditReservation = pgTable(
     groupId: text("groupId").notNull(),
     id: text("id").primaryKey(),
     lastReconciledAt: timestamp("lastReconciledAt"),
+    mailHistoryRunId: text("mailHistoryRunId"),
+    mailboxId: text("mailboxId"),
     organizationId: text("organizationId")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
@@ -4259,6 +4262,9 @@ export const aiCreditReservation = pgTable(
     usageKind: text("usageKind").notNull(),
   },
   (table) => [
+    index("ai_credit_history_usage_idx")
+      .on(table.organizationId, table.createdAt)
+      .where(sql`${table.mailHistoryRunId} is not null`),
     index("ai_credit_reservation_group_idx").on(table.groupId),
     index("ai_credit_reservation_billing_user_idx").on(
       table.billingUserId,
@@ -5244,6 +5250,53 @@ export const semanticSearchLease = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.mailboxId] })]
 );
 
+export type MailHistoryFeature = "search" | "importance" | "autoLabel";
+
+export const mailHistoryRun = pgTable(
+  "mailHistoryRun",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    billingUserId: text("billingUserId"),
+    count: integer("count").notNull(),
+    cutoff: timestamp("cutoff").notNull(),
+    days: integer("days").$type<7 | 30 | 90>().notNull(),
+    features: jsonb("features").$type<MailHistoryFeature[]>().notNull(),
+    id: text("id").primaryKey(),
+    items: jsonb("items")
+      .$type<{ id: string; features: MailHistoryFeature[] }[]>()
+      .notNull(),
+    leaseExpiresAt: timestamp("leaseExpiresAt"),
+    leaseToken: text("leaseToken"),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    maxMicroCents: bigint("maxMicroCents", { mode: "number" }).notNull(),
+    organizationId: text("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    periodStart: timestamp("periodStart"),
+    processed: integer("processed").notNull().default(0),
+    startedAt: timestamp("startedAt").notNull(),
+    state: text("state")
+      .$type<"running" | "paused" | "limit" | "done" | "stopped" | "failed">()
+      .notNull(),
+    truncated: boolean("truncated").notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    index("mail_history_mailbox_idx").on(table.mailboxId, table.startedAt),
+    uniqueIndex("mail_history_active_idx")
+      .on(table.mailboxId)
+      .where(sql`${table.state} not in ('done','stopped')`),
+    check(
+      "mail_history_limits_check",
+      sql`${table.days} in (7,30,90) and ${table.maxMicroCents} > 0 and ${table.count} between 1 and 10000 and ${table.processed} between 0 and ${table.count}`
+    ),
+  ]
+);
+
 export const semanticIndexRequest = pgTable(
   "semanticIndexRequest",
   {
@@ -5264,6 +5317,7 @@ export const semanticIndexRequest = pgTable(
       .default([]),
     mailImportRequestedAt: timestamp("mailImportRequestedAt"),
     mailImportedAt: timestamp("mailImportedAt"),
+    mailLiveSince: timestamp("mailLiveSince"),
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),

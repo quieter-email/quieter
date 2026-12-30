@@ -15,7 +15,7 @@ import { runAuthorizedGmailMailbox } from "./gmail-mailbox-access";
 import { writeGmailCapturedMessage } from "./mail-capture";
 import { assertAccessibleMailbox } from "./mailbox/service";
 
-const BACKFILL_CURSOR_PREFIX = "backfill:";
+const BACKFILL_CURSOR_PREFIX = "starter:";
 
 export type MailImportPhase =
   | "access"

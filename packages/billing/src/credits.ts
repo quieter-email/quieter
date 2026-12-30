@@ -67,7 +67,11 @@ const sanitizePolarEventMetadata = (
 ) =>
   Object.fromEntries(
     Object.entries(metadata).filter(
-      ([key, value]) => value !== "" && !key.startsWith("recovery")
+      ([key, value]) =>
+        value !== "" &&
+        !key.startsWith("recovery") &&
+        key !== "mailboxId" &&
+        key !== "mailHistoryRunId"
     )
   );
 
@@ -225,6 +229,12 @@ export const billingCreditUsageKind = sql<BillingUsageKind>`case
     else 'other'
   end`;
 
+export const customerUsageTotal = sql`coalesce(sum(case
+  when ${billingCreditUsageEvent.metadata}->>'mailHistoryRunId' is not null
+    then ${billingCreditUsageEvent.chargeableCostMicroCents}
+  else ${billingCreditUsageEvent.costMicroCents}
+end), 0)`.mapWith(Number);
+
 export const getBillingCreditUsage = async (
   account: BillingAccount,
   client: Pick<typeof db, "select"> = db
@@ -244,20 +254,14 @@ export const getBillingCreditUsage = async (
           sql`coalesce(sum(coalesce(${billingCreditUsageEvent.chargeableCostMicroCents}, ${billingCreditUsageEvent.costMicroCents})), 0)`.mapWith(
             Number
           ),
-        costMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.costMicroCents)}, 0)`.mapWith(
-            Number
-          ),
+        costMicroCents: customerUsageTotal,
       })
       .from(billingCreditUsageEvent)
       .where(periodFilter)
       .limit(1),
     client
       .select({
-        costMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.costMicroCents)}, 0)`.mapWith(
-            Number
-          ),
+        costMicroCents: customerUsageTotal,
         kind: billingCreditUsageKind.as("usage_kind"),
       })
       .from(billingCreditUsageEvent)
@@ -269,10 +273,7 @@ export const getBillingCreditUsage = async (
           sql`coalesce(${sum(billingCreditUsageEvent.billableCostMicroCents)}, 0)`.mapWith(
             Number
           ),
-        costMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.costMicroCents)}, 0)`.mapWith(
-            Number
-          ),
+        costMicroCents: customerUsageTotal,
         kind: billingCreditUsageKind.as("usage_kind"),
         organizationId: sql<
           string | null
@@ -555,7 +556,10 @@ export const reportBillingCreditUsageEvent = async (eventId: string) => {
             account: { externalCustomerId },
             billableCostMicroCents: row.billableCostMicroCents,
             category: row.category,
-            costMicroCents: row.costMicroCents,
+            costMicroCents:
+              row.metadata?.mailHistoryRunId === undefined
+                ? row.costMicroCents
+                : (row.chargeableCostMicroCents ?? 0),
             createdAt: row.createdAt,
             eventId: row.id,
             metadata: row.metadata ?? {},
@@ -592,6 +596,8 @@ export const recordBillingCreditUsage = async (
   assertBillingMoney(input.costMicroCents);
   const persist = async (transaction: DatabaseTransaction) => {
     let { account } = input;
+    const metadata = { ...input.metadata };
+    let historyOnly = false;
     if (
       input.aiReservationId !== undefined &&
       account.billingOwnerUserId === undefined
@@ -617,6 +623,8 @@ export const recordBillingCreditUsage = async (
         .select({
           account: aiCreditReservation.account,
           billingUserId: aiCreditReservation.billingUserId,
+          mailHistoryRunId: aiCreditReservation.mailHistoryRunId,
+          mailboxId: aiCreditReservation.mailboxId,
           reservedCostMicroCents: aiCreditReservation.reservedCostMicroCents,
           status: aiCreditReservation.status,
         })
@@ -636,6 +644,19 @@ export const recordBillingCreditUsage = async (
           undefined) !== account.billingOwnerUserId
       ) {
         throw new Error("The AI billing reservation is unavailable.");
+      }
+      if (reservation.mailboxId !== null) {
+        metadata.mailboxId = reservation.mailboxId;
+      }
+      if (reservation.mailHistoryRunId !== null) {
+        if (
+          reservation.account === null ||
+          input.dedupeKey !== `ai:reservation:${input.aiReservationId}`
+        ) {
+          throw new Error("The older mail reservation is unavailable.");
+        }
+        historyOnly = true;
+        metadata.mailHistoryRunId = reservation.mailHistoryRunId;
       }
       if (reservation.account !== null) {
         account = {
@@ -752,6 +773,9 @@ export const recordBillingCreditUsage = async (
             : account.authorizedCostMicroCents,
         costMicroCents: input.costMicroCents,
         includedRemainingMicroCents: budget.settledIncludedRemainingMicroCents,
+        overageRemainingMicroCents: historyOnly
+          ? 0
+          : budget.overageRemainingMicroCents,
       });
     const createdAt = input.createdAt ?? new Date();
     const [event] = await transaction
@@ -767,7 +791,7 @@ export const recordBillingCreditUsage = async (
         dedupeKey: input.dedupeKey,
         externalCustomerId: account.externalCustomerId,
         id: crypto.randomUUID(),
-        metadata: input.metadata ?? {},
+        metadata,
         organizationId: input.account.organizationId,
         providerSubscriptionId: account.providerSubscriptionId ?? null,
         scope: account.scope ?? "team",
@@ -787,7 +811,7 @@ export const recordBillingCreditUsage = async (
       createdAt,
       eventId: event?.id ?? null,
       externalCustomerId: account.externalCustomerId,
-      metadata: input.metadata ?? {},
+      metadata,
       polarEventDeferredReason: null,
       polarEventReportedAt: null,
     };

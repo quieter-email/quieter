@@ -23,6 +23,7 @@ import {
   mailboxDivisionGrant,
   mailboxGrant,
   mailDomain,
+  mailHistoryRun,
   managedMailMessage,
   member,
   organization,
@@ -1783,6 +1784,16 @@ export const moveGmailMailbox = async (input: {
     if (updatedMailbox === undefined) {
       throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
     }
+    await database
+      .update(mailHistoryRun)
+      .set({ items: [], state: "stopped" })
+      .where(
+        and(
+          eq(mailHistoryRun.mailboxId, input.mailboxId),
+          ne(mailHistoryRun.organizationId, input.organizationId),
+          notInArray(mailHistoryRun.state, ["stopped", "done"])
+        )
+      );
     return updatedMailbox;
   });
 };

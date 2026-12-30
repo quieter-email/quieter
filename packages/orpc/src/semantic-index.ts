@@ -36,6 +36,7 @@ import { assertAccessibleMailbox } from "./mailbox/service";
 import {
   assertSearchPayer,
   effectiveMailBackfillStart,
+  initialMailRegistration,
   reserveMailBackfillMessages,
 } from "./semantic-index-request";
 import { advanceSemanticMailImport } from "./semantic-mail-import";
@@ -188,6 +189,20 @@ export const processPendingSemanticIndexes = async (
         leaseToken,
         mailBackfillStartedAt:
           request.kind === "mail" ? effectiveMailBackfillStart : undefined,
+        ...(request.kind === "mail"
+          ? {
+              mailBackfillMessageIds: sql`case when ${initialMailRegistration} then ${semanticIndexRequest.mailBackfillMessageIds} end`,
+              mailImportPageToken: sql`case when ${initialMailRegistration} then ${semanticIndexRequest.mailImportPageToken} end`,
+              mailImportPendingIds: sql`case when ${initialMailRegistration} then ${semanticIndexRequest.mailImportPendingIds} else '[]'::jsonb end`,
+              mailImportRequestedAt: sql`case when ${initialMailRegistration} then ${semanticIndexRequest.mailImportRequestedAt} end`,
+              mailLiveSince: sql`coalesce(${semanticIndexRequest.mailLiveSince}, greatest(
+                ${effectiveMailBackfillStart} + interval '1 millisecond',
+                coalesce(${semanticIndexRequest.completedAt}, ${now.toISOString()}::timestamp),
+                ${now.toISOString()}::timestamp - interval '5 minutes',
+                ${semanticIndexRequest.requestedAt} - interval '90 seconds'
+              ))`,
+            }
+          : {}),
       })
       .where(and(identity, eligible))
       .returning({

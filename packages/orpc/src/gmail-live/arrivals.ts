@@ -52,6 +52,7 @@ const settleArrivals = async (
     .where(
       and(
         eq(gmailAutoLabelEvent.mailboxId, mailboxId),
+        isNull(gmailAutoLabelEvent.mailHistoryRunId),
         isNull(gmailAutoLabelEvent.appliedAt)
       )
     );

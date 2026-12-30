@@ -1,0 +1,588 @@
+import { ORPCError } from "@orpc/server";
+import { SEARCH_EMBEDDING_MODEL_KEY } from "@quieter/ai/search-embeddings";
+import {
+  createMailboxAiBillingContext,
+  getMailHistoryBudget,
+  MAIL_HISTORY_TEAM_LIMIT_MICRO_CENTS,
+} from "@quieter/billing/ai-reservation";
+import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
+import { agentMailbox } from "@quieter/database/mailbox-ownership";
+import {
+  billingCreditUsageEvent,
+  gmailCapturedMessage,
+  gmailLabel,
+  mailHistoryRun,
+  mailbox,
+  managedMailLabel,
+  managedMailMessage,
+  organization,
+  semanticEmbedding,
+} from "@quieter/database/schema";
+import type { MailHistoryFeature } from "@quieter/database/schema";
+import { OLDER_MAIL_PREVIEW_TTL_MS } from "@quieter/mail/search";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+
+import { enqueueMailDispatch } from "./mail-dispatch";
+import { readOlderMailVolume, selectOlderMail } from "./mail-history-selection";
+import { assertAccessibleMailbox } from "./mailbox/service";
+import { semanticGmailMessageTimeMs } from "./semantic-search-sources";
+
+type Scope = { mailboxId: string; userId: string };
+type Selection = Scope & { days: 7 | 30 | 90; features: MailHistoryFeature[] };
+type Run = typeof mailHistoryRun.$inferSelect;
+const perDollar = 100_000_000;
+const stale = () =>
+  new ORPCError("CONFLICT", {
+    message:
+      "Older mail or billing changed. Review the current estimate before starting.",
+  });
+const features = ["search", "importance", "autoLabel"] as const;
+
+export const historyAccess = async (input: Scope) => {
+  const box = await assertAccessibleMailbox(input);
+  const [team] = await db
+    .select({ agentMailbox, id: organization.id, name: organization.name })
+    .from(mailbox)
+    .innerJoin(organization, eq(organization.id, mailbox.organizationId))
+    .where(
+      and(eq(mailbox.id, input.mailboxId), eq(mailbox.status, "connected"))
+    );
+  if (
+    team === undefined ||
+    team.agentMailbox ||
+    team.id !== box.organizationId
+  ) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Older mail is unavailable for this mailbox.",
+    });
+  }
+  const billing = await createMailboxAiBillingContext({
+    externalId: "older-mail",
+    includedOnly: true,
+    mailboxId: input.mailboxId,
+    usageKind: "searchPreparation",
+    userId: input.userId,
+  });
+  if (billing.organizationId !== team.id) {
+    throw stale();
+  }
+  return {
+    billing,
+    canManage: box.capabilities.canManageLabels,
+    provider: box.provider,
+    teamName: team.name,
+  };
+};
+
+export const requireHistoryManager = (
+  access: Awaited<ReturnType<typeof historyAccess>>
+) => {
+  if (!access.canManage) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Only mailbox managers can process older mail.",
+    });
+  }
+};
+
+export const sameHistoryPayer = (
+  run: Pick<Run, "billingUserId" | "periodStart" | "organizationId">,
+  { billing }: Awaited<ReturnType<typeof historyAccess>>
+) =>
+  run.organizationId === billing.organizationId &&
+  run.billingUserId === (billing.account?.billingOwnerUserId ?? null) &&
+  run.periodStart?.getTime() === billing.account?.currentPeriodStart.getTime();
+
+const latestRun = async (
+  mailboxId: string,
+  client: Pick<typeof db, "select"> = db
+) => {
+  const [run] = await client
+    .select({
+      billingUserId: mailHistoryRun.billingUserId,
+      count: mailHistoryRun.count,
+      days: mailHistoryRun.days,
+      features: mailHistoryRun.features,
+      id: mailHistoryRun.id,
+      maxMicroCents: mailHistoryRun.maxMicroCents,
+      organizationId: mailHistoryRun.organizationId,
+      periodStart: mailHistoryRun.periodStart,
+      processed: mailHistoryRun.processed,
+      startedAt: mailHistoryRun.startedAt,
+      state: mailHistoryRun.state,
+      truncated: mailHistoryRun.truncated,
+      userId: mailHistoryRun.userId,
+    })
+    .from(mailHistoryRun)
+    .where(eq(mailHistoryRun.mailboxId, mailboxId))
+    .orderBy(desc(mailHistoryRun.startedAt))
+    .limit(1);
+  return run;
+};
+
+const readUsage = async (
+  input: Scope,
+  billing: Awaited<ReturnType<typeof historyAccess>>["billing"]
+) => {
+  const usage = {
+    autoLabel: { newMail: 0, olderMail: 0 },
+    importance: { newMail: 0, olderMail: 0 },
+    search: { newMail: 0, olderMail: 0 },
+  };
+  if (!billing.account) {
+    return usage;
+  }
+  const event = billingCreditUsageEvent;
+  const kind = sql<string>`${event.metadata}->>'usageKind'`;
+  const older = sql<boolean>`(${event.metadata}->>'mailHistoryRunId') is not null`;
+  const rows = await db
+    .select({
+      cost: sql`sum(${event.chargeableCostMicroCents})`.mapWith(Number),
+      kind,
+      older,
+    })
+    .from(event)
+    .where(
+      and(
+        eq(event.category, "ai"),
+        eq(event.organizationId, billing.organizationId),
+        gte(event.createdAt, billing.account.currentPeriodStart),
+        lt(event.createdAt, billing.account.currentPeriodEnd),
+        sql`${event.metadata}->>'mailboxId' = ${input.mailboxId}`
+      )
+    )
+    .groupBy(kind, older);
+  for (const row of rows) {
+    const feature = features.find(
+      (f) => (f === "search" ? "searchPreparation" : f) === row.kind
+    );
+    if (feature) {
+      usage[feature][row.older ? "olderMail" : "newMail"] =
+        row.cost / perDollar;
+    }
+  }
+  return usage;
+};
+
+const readCoverage = async (
+  { mailboxId }: Scope,
+  provider: "managed" | "gmail"
+) => {
+  const coverage: Record<MailHistoryFeature, Date | null> = {
+    autoLabel: null,
+    importance: null,
+    search: null,
+  };
+  const [search, completed] = await Promise.all([
+    provider === "gmail"
+      ? db
+          .select({
+            ms: sql`min(${semanticGmailMessageTimeMs})`.mapWith(Number),
+          })
+          .from(gmailCapturedMessage)
+          .innerJoin(
+            semanticEmbedding,
+            and(
+              eq(
+                semanticEmbedding.gmailMailboxId,
+                gmailCapturedMessage.mailboxId
+              ),
+              eq(
+                semanticEmbedding.gmailMessageId,
+                gmailCapturedMessage.messageId
+              )
+            )
+          )
+          .where(
+            and(
+              eq(gmailCapturedMessage.mailboxId, mailboxId),
+              eq(semanticEmbedding.model, SEARCH_EMBEDDING_MODEL_KEY)
+            )
+          )
+      : db
+          .select({
+            ms: sql`extract(epoch from min(${managedMailMessage.sentAt})) * 1000`.mapWith(
+              Number
+            ),
+          })
+          .from(managedMailMessage)
+          .innerJoin(
+            semanticEmbedding,
+            eq(semanticEmbedding.managedMessageId, managedMailMessage.id)
+          )
+          .where(
+            and(
+              eq(managedMailMessage.mailboxId, mailboxId),
+              eq(semanticEmbedding.model, SEARCH_EMBEDDING_MODEL_KEY)
+            )
+          ),
+    db
+      .select({
+        cutoff: mailHistoryRun.cutoff,
+        days: mailHistoryRun.days,
+        features: mailHistoryRun.features,
+        truncated: mailHistoryRun.truncated,
+      })
+      .from(mailHistoryRun)
+      .where(
+        and(
+          eq(mailHistoryRun.mailboxId, mailboxId),
+          eq(mailHistoryRun.state, "done")
+        )
+      ),
+  ]);
+  if (search[0]?.ms) {
+    coverage.search = new Date(search[0].ms);
+  }
+  for (const run of completed) {
+    if (run.truncated) {
+      continue;
+    }
+    const since = new Date(run.cutoff.getTime() - run.days * 86_400_000);
+    for (const f of run.features) {
+      if (f !== "search" && (coverage[f] === null || since < coverage[f])) {
+        coverage[f] = since;
+      }
+    }
+  }
+  return coverage;
+};
+
+export const olderMailStatus = async (input: Scope) => {
+  const access = await historyAccess(input);
+  const { billing, provider, teamName, canManage } = access;
+  const current = await latestRun(input.mailboxId);
+  const run =
+    current?.organizationId === billing.organizationId ? current : undefined;
+  const [budget, usage, coverage, volume] = await Promise.all([
+    getMailHistoryBudget(billing, run?.id),
+    readUsage(input, billing),
+    readCoverage(input, provider),
+    readOlderMailVolume({ ...input, before: new Date(), provider }),
+  ]);
+  return {
+    canManage,
+    coverage,
+    periodEnd: billing.account?.currentPeriodEnd ?? null,
+    periodStart: billing.account?.currentPeriodStart ?? null,
+    remaining:
+      budget.remainingMicroCents === null
+        ? null
+        : Math.min(
+            budget.remainingMicroCents,
+            billing.account?.billingOwnerUserId === input.userId
+              ? Infinity
+              : budget.teamRemainingMicroCents
+          ) / perDollar,
+    run: run
+      ? {
+          count: run.count,
+          days: run.days,
+          features: run.features,
+          id: run.id,
+          max: run.maxMicroCents / perDollar,
+          processed: run.processed,
+          spent: budget.spentMicroCents / perDollar,
+          startedAt: run.startedAt,
+          state: run.state,
+          truncated: run.truncated,
+        }
+      : null,
+    teamLimit: MAIL_HISTORY_TEAM_LIMIT_MICRO_CENTS / perDollar,
+    teamName,
+    teamRemaining: budget.teamRemainingMicroCents / perDollar,
+    usage,
+    volume,
+  };
+};
+
+const estimateCosts = (
+  items: Run["items"],
+  labels: number,
+  unlimited: boolean
+) => {
+  const range = (feature: MailHistoryFeature, low: number, high: number) => {
+    const count = items.filter((item) =>
+      item.features.includes(feature)
+    ).length;
+    const price = (dollarsPerMillionEmails: number) =>
+      unlimited ? 0 : (count * dollarsPerMillionEmails) / 1_000_000;
+    return { count, high: price(high), low: price(low) };
+  };
+  return {
+    autoLabel: range("autoLabel", 45 * labels, 100 * labels),
+    importance: range("importance", 140, 300),
+    search: range("search", 120, 220),
+  };
+};
+
+export const prepareOlderMail = async (
+  input: Omit<Selection, "features">,
+  before: Date
+) => {
+  const access = await historyAccess(input);
+  requireHistoryManager(access);
+  const { billing, provider } = access;
+  const previous = await latestRun(input.mailboxId);
+  if (
+    previous !== undefined &&
+    previous.state !== "done" &&
+    previous.state !== "stopped"
+  ) {
+    throw new ORPCError("CONFLICT", {
+      message: "Finish or stop the current older mail run first.",
+    });
+  }
+  const label = provider === "gmail" ? gmailLabel : managedMailLabel;
+  const labels = await db.$count(
+    label,
+    and(
+      eq(label.mailboxId, input.mailboxId),
+      sql`coalesce(${label.autoLabel}->>'enabled','true') = 'true'`
+    )
+  );
+  const { items, volume, truncated, volumeEstimated } = await selectOlderMail({
+    ...input,
+    before,
+    features: features.filter(
+      (feature) => feature !== "autoLabel" || labels > 0
+    ),
+    provider,
+  });
+  const choices = features.map((feature) => {
+    const candidates = items.filter((item) => item.within.includes(feature));
+    const estimates = estimateCosts(
+      candidates,
+      labels,
+      billing.account === null
+    );
+    const groups = Object.values(
+      Object.groupBy(candidates, (item) => item.features.join(","))
+    ).flatMap((group) =>
+      group === undefined
+        ? []
+        : [{ count: group.length, features: group[0].features }]
+    );
+    return {
+      estimates,
+      feature,
+      groups,
+      truncated: truncated.includes(feature),
+    };
+  });
+  const estimates = estimateCosts(items, labels, billing.account === null);
+  const scope = {
+    billingUserId: billing.account?.billingOwnerUserId ?? null,
+    days: input.days,
+    mailboxId: input.mailboxId,
+    organizationId: billing.organizationId,
+    periodStart: billing.account?.currentPeriodStart ?? null,
+    userId: input.userId,
+  };
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(
+      JSON.stringify([scope, before, previous?.id, items, choices])
+    )
+  );
+  const previewToken = `${before.getTime()}.${Array.from(
+    new Uint8Array(digest),
+    (n) => n.toString(16).padStart(2, "0")
+  ).join("")}`;
+  return {
+    billing,
+    items,
+    preview: {
+      choices,
+      estimatedVolume: volumeEstimated,
+      estimates,
+      previewToken,
+      volume,
+    },
+    previousId: previous?.id,
+    scope,
+  };
+};
+
+const wake = async (tx: DatabaseTransaction, mailboxId: string) =>
+  await enqueueMailDispatch(tx, {
+    kind: "maintenance",
+    scopeKey: mailboxId,
+    task: "older-mail",
+  });
+
+const checkBudget = async (
+  billing: Awaited<ReturnType<typeof historyAccess>>["billing"],
+  amount: number
+) => {
+  const budget = await getMailHistoryBudget(billing);
+  if (
+    amount >
+    Math.min(
+      budget.remainingMicroCents ?? Infinity,
+      budget.teamRemainingMicroCents
+    )
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose a maximum within the remaining balance and team limit.",
+    });
+  }
+};
+
+export const startOlderMail = async (
+  input: Selection & { max: number; previewToken: string }
+) => {
+  const before = Number(input.previewToken.split(".")[0]);
+  if (
+    !Number.isSafeInteger(before) ||
+    before > Date.now() ||
+    Date.now() - before > OLDER_MAIL_PREVIEW_TTL_MS
+  ) {
+    throw stale();
+  }
+  const {
+    preview,
+    scope,
+    items: candidates,
+    billing,
+    previousId,
+  } = await prepareOlderMail(input, new Date(before));
+  const choice = preview.choices.find(
+    (option) =>
+      input.features.includes(option.feature) &&
+      option.estimates[option.feature].count > 0
+  );
+  if (choice === undefined) {
+    throw stale();
+  }
+  const selected = input.features.filter(
+    (feature) => choice.estimates[feature].count > 0
+  );
+  const items = candidates
+    .filter((item) => item.within.includes(choice.feature))
+    .map((item) => ({
+      features: item.features.filter((feature) => selected.includes(feature)),
+      id: item.id,
+    }))
+    .filter((item) => item.features.length > 0);
+  if (items.length === 0 || preview.previewToken !== input.previewToken) {
+    throw stale();
+  }
+  const maxMicroCents = Math.round(input.max * perDollar);
+  await checkBudget(billing, maxMicroCents);
+  await db.transaction(async (tx) => {
+    const [box] = await tx
+      .select({ id: mailbox.id })
+      .from(mailbox)
+      .where(
+        and(
+          eq(mailbox.id, input.mailboxId),
+          eq(mailbox.organizationId, scope.organizationId),
+          eq(mailbox.status, "connected")
+        )
+      )
+      .for("update");
+    const latest = await latestRun(input.mailboxId, tx);
+    if (box === undefined || latest?.id !== previousId) {
+      throw stale();
+    }
+    await tx.insert(mailHistoryRun).values({
+      ...scope,
+      count: items.length,
+      cutoff: new Date(before),
+      features: selected,
+      id: crypto.randomUUID(),
+      items,
+      maxMicroCents,
+      startedAt: new Date(),
+      state: "running",
+      truncated: choice.truncated,
+    });
+    await wake(tx, input.mailboxId);
+  });
+};
+
+export const changeOlderMail = async (
+  input: Scope & {
+    action: "pause" | "resume" | "extend" | "stop";
+    runId: string;
+    additional?: number;
+    reviewedMax: number;
+  }
+) => {
+  const access = await historyAccess(input);
+  requireHistoryManager(access);
+  const run = await latestRun(input.mailboxId);
+  if (
+    run === undefined ||
+    run.id !== input.runId ||
+    run.maxMicroCents !== Math.round(input.reviewedMax * perDollar) ||
+    run.state === "done" ||
+    run.state === "stopped"
+  ) {
+    throw stale();
+  }
+  let state: Run["state"];
+  let { maxMicroCents } = run;
+  switch (input.action) {
+    case "stop": {
+      state = "stopped";
+      break;
+    }
+    case "pause": {
+      if (run.state !== "running") {
+        throw stale();
+      }
+      state = "paused";
+      break;
+    }
+    case "extend":
+    case "resume": {
+      if (run.userId !== input.userId || !sameHistoryPayer(run, access)) {
+        throw new ORPCError("CONFLICT", {
+          message: "Stop this run and review a new one with the current payer.",
+        });
+      }
+      if (input.action === "extend") {
+        if (run.state !== "limit" || input.additional === undefined) {
+          throw stale();
+        }
+        const extra = Math.round(input.additional * perDollar);
+        await checkBudget(access.billing, extra);
+        maxMicroCents += extra;
+      } else if (run.state !== "paused" && run.state !== "failed") {
+        throw stale();
+      }
+      state = "running";
+      break;
+    }
+    default: {
+      throw stale();
+    }
+  }
+  await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(mailHistoryRun)
+      .set({
+        attempts: 0,
+        items: state === "stopped" ? [] : undefined,
+        maxMicroCents,
+        state,
+      })
+      .where(
+        and(
+          eq(mailHistoryRun.id, run.id),
+          eq(mailHistoryRun.mailboxId, input.mailboxId),
+          eq(mailHistoryRun.state, run.state),
+          eq(mailHistoryRun.maxMicroCents, run.maxMicroCents)
+        )
+      )
+      .returning({ id: mailHistoryRun.id });
+    if (updated === undefined) {
+      throw stale();
+    }
+    if (state === "running") {
+      await wake(tx, input.mailboxId);
+    }
+  });
+};

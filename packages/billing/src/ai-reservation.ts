@@ -25,7 +25,18 @@ import { lockBillingAccount, recordBillingCreditUsage } from "./credits.ts";
 import type { BillingUsageKind } from "./credits.ts";
 import { hasUserBillingFeature } from "./entitlements.ts";
 import type { BillingAccount } from "./entitlements.ts";
+import {
+  lockMailHistoryRun,
+  MAIL_HISTORY_LIMIT_MESSAGE,
+  readMailHistoryUsage,
+} from "./mail-history-budget.ts";
 import { isPersonalGmailUsage } from "./personal-gmail.ts";
+
+export {
+  getMailHistoryBudget,
+  MAIL_HISTORY_LIMIT_MESSAGE,
+  MAIL_HISTORY_TEAM_LIMIT_MICRO_CENTS,
+} from "./mail-history-budget.ts";
 
 export type AiBillingContext =
   | { kind: "development" }
@@ -36,6 +47,9 @@ export type AiBillingContext =
       admittedAt: Date;
       groupId: string;
       includedOnly?: boolean;
+      mailboxId?: string;
+      mailHistoryRunId?: string;
+      mailStarter?: boolean;
       organizationId: string;
       strictAiPrivacy?: boolean;
       usageKind: BillingUsageKind;
@@ -54,9 +68,12 @@ export const getStrictAiPrivacy = async (userId: string): Promise<boolean> => {
 };
 
 export const createMailboxAiBillingContext = async (input: {
+  chatPreparation?: boolean;
   externalId: string;
-  mailboxId: string;
   includedOnly?: boolean;
+  mailboxId: string;
+  mailHistoryRunId?: string;
+  mailStarter?: boolean;
   subscriptionSource?: "stored";
   usageKind: BillingUsageKind;
   userId: string;
@@ -99,8 +116,11 @@ export const createMailboxAiBillingContext = async (input: {
     actorUserId: input.userId,
     admittedAt: new Date(),
     groupId: input.externalId,
-    includedOnly: input.includedOnly,
+    includedOnly: input.mailHistoryRunId !== undefined || input.includedOnly,
     kind: "team",
+    mailHistoryRunId: input.mailHistoryRunId,
+    mailStarter: input.mailStarter,
+    mailboxId: input.chatPreparation === true ? undefined : input.mailboxId,
     organizationId: row.organizationId,
     strictAiPrivacy: row.strictAiPrivacy ?? false,
     usageKind: input.usageKind,
@@ -108,6 +128,7 @@ export const createMailboxAiBillingContext = async (input: {
 };
 
 const generationLookupDelayMs = 60_000;
+const historyCallLimitMicroCents = 1_000_000;
 
 const tryReserveAiCreditUsage = async (
   context: AiBillingContext,
@@ -138,29 +159,67 @@ const tryReserveAiCreditUsage = async (
       message: "Your AI privacy settings changed. Please try again.",
     });
   }
-  const { account } = context;
-  if (account === null) {
-    const id = crypto.randomUUID();
-    await db.insert(aiCreditReservation).values({
-      account: null,
-      createdAt: context.admittedAt,
-      groupId: context.groupId,
-      id,
-      organizationId: context.organizationId,
-      reservedCostMicroCents: 0,
-      status: "settled",
-      strictAiPrivacy: context.strictAiPrivacy,
-      usageKind: context.usageKind,
-    });
-    return id;
+  const { account, mailHistoryRunId, mailStarter = false, usageKind } = context;
+  const mailboxId =
+    usageKind === "searchPreparation" ||
+    usageKind === "autoLabel" ||
+    usageKind === "importance"
+      ? context.mailboxId
+      : undefined;
+  if (
+    (mailStarter &&
+      (usageKind !== "searchPreparation" || mailHistoryRunId !== undefined)) ||
+    ((mailStarter || mailHistoryRunId !== undefined) && mailboxId === undefined)
+  ) {
+    throw new Error("Invalid older mail billing request.");
   }
   return await db.transaction(async (tx) => {
+    if (account === null || mailStarter) {
+      if (mailHistoryRunId !== undefined) {
+        await lockMailHistoryRun(tx, context, mailHistoryRunId);
+      }
+      const id = mailStarter
+        ? `mail-starter:${crypto.randomUUID()}`
+        : crypto.randomUUID();
+      await tx.insert(aiCreditReservation).values({
+        account: null,
+        createdAt: context.admittedAt,
+        groupId: context.groupId,
+        id,
+        mailHistoryRunId,
+        mailboxId,
+        organizationId: context.organizationId,
+        reservedCostMicroCents: 0,
+        status: "settled",
+        strictAiPrivacy: context.strictAiPrivacy,
+        usageKind,
+      });
+      return id;
+    }
     await lockBillingAccount(account, tx, { admission: true });
     const budget = await getBillingBudget(account, tx);
-    const authorizedCostMicroCents =
+    let authorizedCostMicroCents =
       context.includedOnly === true
         ? budget.includedRemainingMicroCents
         : budget.authorizedCostMicroCents;
+    if (mailHistoryRunId !== undefined) {
+      const maximum = await lockMailHistoryRun(tx, context, mailHistoryRunId);
+      const usage = await readMailHistoryUsage(tx, context, mailHistoryRunId);
+      if (usage.spentMicroCents >= maximum) {
+        throw new ORPCError("FORBIDDEN", {
+          message: MAIL_HISTORY_LIMIT_MESSAGE,
+        });
+      }
+      authorizedCostMicroCents = Math.max(
+        0,
+        Math.min(
+          budget.includedRemainingMicroCents,
+          usage.teamRemainingMicroCents,
+          historyCallLimitMicroCents,
+          maximum - usage.spentMicroCents - usage.heldMicroCents
+        )
+      );
+    }
     const [openReservation] = await tx
       .select({
         createdAt: aiCreditReservation.createdAt,
@@ -174,6 +233,9 @@ const tryReserveAiCreditUsage = async (
             ? eq(aiCreditReservation.billingUserId, account.billingOwnerUserId)
             : eq(aiCreditReservation.organizationId, account.organizationId),
           eq(aiCreditReservation.status, "reserved"),
+          mailHistoryRunId === undefined && authorizedCostMicroCents !== 0
+            ? isNull(aiCreditReservation.mailHistoryRunId)
+            : undefined,
           gte(aiCreditReservation.createdAt, account.currentPeriodStart),
           lt(aiCreditReservation.createdAt, account.currentPeriodEnd)
         )
@@ -187,6 +249,11 @@ const tryReserveAiCreditUsage = async (
       return openReservation;
     }
     if (authorizedCostMicroCents === 0) {
+      if (mailHistoryRunId !== undefined) {
+        throw new ORPCError("FORBIDDEN", {
+          message: MAIL_HISTORY_LIMIT_MESSAGE,
+        });
+      }
       throw new ORPCError("FORBIDDEN", {
         message:
           context.includedOnly === true
@@ -223,6 +290,8 @@ const tryReserveAiCreditUsage = async (
       createdAt: context.admittedAt,
       groupId: context.groupId,
       id,
+      mailHistoryRunId,
+      mailboxId,
       organizationId: account.organizationId,
       reservedCostMicroCents,
       status: "reserved",
@@ -571,7 +640,10 @@ export const settleAiCreditUsage = async (input: {
     input.costUsd === 0 ? 0 : getAiUsageCostMicroCents(input.costUsd);
   assertBillingMoney(actualCostMicroCents);
   const { reservationId } = input;
-  if (input.billing.kind === "team" && input.billing.account === null) {
+  if (
+    input.billing.kind === "team" &&
+    (input.billing.account === null || input.billing.mailStarter === true)
+  ) {
     const [row] = await db
       .update(aiCreditReservation)
       .set({
