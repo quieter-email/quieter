@@ -24,6 +24,7 @@ import type {
   MessageListItem,
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
+import { getUnreadInboxQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import {
@@ -493,6 +494,9 @@ const invalidateSandboxMail = async (
       queryKey: ["mail-retained-conversation", mailboxId],
       refetchType: "all",
     }),
+    queryClient.invalidateQueries({
+      queryKey: getUnreadInboxQueryKey(mailboxId),
+    }),
     ...(mailboxId === DEMO_MAILBOX_ID
       ? [queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() })]
       : []),
@@ -506,11 +510,16 @@ const getSortedMessages = (mailboxId: string) =>
       Number(new Date(left.internalDate ?? left.date ?? 0))
   );
 
-const getUnreadInboxCount = (mailboxId: string) =>
-  readSandboxState(mailboxId).messages.filter(
-    (message) =>
-      isMessageUnread(message) && isMessageInMailbox(message, "inbox")
-  ).length;
+export const getDemoUnreadInboxThreadIds = (mailboxId: string) => [
+  ...new Set(
+    readSandboxState(mailboxId)
+      .messages.filter(
+        (message) =>
+          isMessageUnread(message) && isMessageInMailbox(message, "inbox")
+      )
+      .map((message) => message.threadId)
+  ),
+];
 
 export const getDemoMailboxes = () => ({
   defaultMailboxId: DEMO_MAILBOX_ID,
@@ -533,7 +542,6 @@ export const getDemoMailboxes = () => ({
           organizationId: "demo-team",
           ownerUserId: "demo-user",
           provider: "gmail" as const,
-          unreadNonSpamCount: getUnreadInboxCount(DEMO_MAILBOX_ID),
         },
       ],
       name: "Demo",

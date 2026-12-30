@@ -5,12 +5,9 @@ import {
   claimAppShortcut,
 } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { getUnreadInboxQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { invalidateMailboxMessageQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
-import {
-  getGmailUnreadCountsQueryKey,
-  getMailboxesQueryKey,
-  mailboxesQueryOptions,
-} from "@quieter/app/lib/mailboxes-query";
+import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
 import { DEFAULT_TOAST_TIMEOUT, toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -104,18 +101,17 @@ const runUndo = async (
     )
   );
   if (mailboxIds.size > 0) {
-    await Promise.all([
-      ...[...mailboxIds].flatMap((mailboxId) => [
+    await Promise.all(
+      [...mailboxIds].flatMap((mailboxId) => [
         invalidateMailboxMessageQueries(scope.queryClient, mailboxId),
+        scope.queryClient.invalidateQueries({
+          queryKey: getUnreadInboxQueryKey(mailboxId),
+        }),
         scope.queryClient.invalidateQueries({
           queryKey: ["managed-label-counts", mailboxId],
         }),
-      ]),
-      scope.queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
-      scope.queryClient.invalidateQueries({
-        queryKey: getGmailUnreadCountsQueryKey(),
-      }),
-    ]).catch((error: unknown) => {
+      ])
+    ).catch((error: unknown) => {
       if (activeScope === scope) {
         toastError(error, { boundary: "mail-undo-refresh" });
       }

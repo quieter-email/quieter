@@ -6,6 +6,7 @@ import type {
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
 import { runMailMutation } from "@quieter/app/lib/mail-mutations";
+import { removeCountedInboxThread } from "@quieter/app/lib/mail/inbox-query/counted-rows";
 import {
   applyMessageLabelChangesLocally,
   applyMessageMetadata,
@@ -151,6 +152,9 @@ export const applySnoozeInMailbox = async (
     apply: () => {
       if (command.kind === "snooze") {
         leaveInbox((message) => requestedThreadIds.has(message.threadId));
+        for (const threadId of requestedThreadIds) {
+          removeCountedInboxThread(queryClient, mailboxId, threadId);
+        }
       }
       if (command.kind === "reschedule" || command.kind === "cancel") {
         for (const target of openTargets) {
@@ -206,6 +210,7 @@ export const applySnoozeInMailbox = async (
             );
           }
           if (command.kind === "snooze") {
+            removeCountedInboxThread(queryClient, mailboxId, target.threadId);
             leaveInbox(
               (message) =>
                 message.threadId === target.threadId &&

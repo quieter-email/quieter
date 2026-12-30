@@ -53,6 +53,7 @@ const mailboxIdIndex = new Map([
   ["recipient-suggestions", 3],
   ["reminder-suggestion", 1],
   ["reminders", 1],
+  ["unread-inbox", 1],
   ["verification-codes", 1],
 ]);
 const readAccessibleMailboxes = (data: unknown) => {

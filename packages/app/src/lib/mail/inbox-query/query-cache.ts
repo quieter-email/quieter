@@ -5,6 +5,10 @@ import type {
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
 import {
+  moveCountedRow,
+  removeCountedDraft,
+} from "@quieter/app/lib/mail/inbox-query/counted-rows";
+import {
   applyMessageMetadata,
   applySyncDeltaToQueryData,
   findMessageInQueryData,
@@ -215,6 +219,14 @@ export const applyMessageToCachedMailboxQueries = (
   nextMessage: MessageListItem
 ) => {
   const touchedQueryKeys: ReturnType<typeof getMessagesQueryKey>[] = [];
+  const cachedMessage = findMessageInCachedMailboxQueries(
+    queryClient,
+    mailboxId,
+    nextMessage.id
+  );
+  if (cachedMessage !== undefined) {
+    moveCountedRow(queryClient, mailboxId, cachedMessage, nextMessage);
+  }
   updateRetainedConversationQuery(
     queryClient,
     mailboxId,
@@ -289,6 +301,13 @@ export const removeMessagesFromCachedMailboxQueries = (
       continue;
     }
 
+    if (cachedQuery.mailbox === "drafts") {
+      for (const page of cachedQuery.data?.pages ?? []) {
+        for (const draft of page.messages.filter(predicate)) {
+          removeCountedDraft(queryClient, mailboxId, draft);
+        }
+      }
+    }
     queryClient.setQueryData(cachedQuery.queryKey, nextData);
     touchedQueryKeys.push(cachedQuery.queryKey);
   }
