@@ -94,6 +94,21 @@ export const wakeSearchEnrollment = async (env: Env) => {
   }
 };
 
+/**
+ * Enrollment registers the global tasks once. A task added later that keeps
+ * itself running needs this to start, and to start again after it was lost.
+ */
+export const wakeRecurringTasks = async (env: Env) => {
+  await wakeSearchEnrollment(env);
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "local") {
+    await wakeMaintenance(env, {
+      dueAt: Date.now() + 60_000,
+      scopeKey: "global",
+      task: "account-deadlines",
+    });
+  }
+};
+
 export const wakeDueBulkMailboxes = async (env: Env) => {
   const { listDueBulkMailboxes } = await import("@quieter/orpc/mail-bulk-jobs");
   const mailboxIds = await listDueBulkMailboxes();

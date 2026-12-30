@@ -45,7 +45,7 @@ The payer gets an email when 60% of the allowance and the limit together are use
 
 ### Due dates
 
-`accountDeadline` lists what has to be looked at again, and when. A row is written in the same transaction as its reason, for example by the message that uses up an allowance. The `account-deadlines` maintenance task claims due rows with `FOR UPDATE SKIP LOCKED` once a minute. With nothing due, that is one indexed read, however many accounts there are. Each handler reads the stored state again and brings the account in line with it, so a repeated or interrupted run is harmless. A failed run is repeated after one minute, then after twice as long each time, up to six hours. Never add a job that visits every account. Write a due date instead.
+`accountDeadline` lists what has to be looked at again, and when. A row is written in the same transaction as its reason, for example by the message that uses up an allowance. The `account-deadlines` maintenance task claims due rows with `FOR UPDATE SKIP LOCKED` once a minute. With nothing due, that is one indexed read, however many accounts there are. The `billing-recovery` task starts it again every five minutes if it is not running. Each handler reads the stored state again and brings the account in line with it, so a repeated or interrupted run is harmless. A failed run is repeated after one minute, then after twice as long each time, up to six hours. Never add a job that visits every account. Write a due date instead.
 
 | Kind | Written by | What it does |
 | --- | --- | --- |
