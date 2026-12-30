@@ -1,6 +1,7 @@
 "use client";
 
 import type { MailboxSwitcherOrder } from "@quieter/app/features/navigation/components/mailbox-switcher";
+import { lockedTeamEnvironment } from "@quieter/app/features/settings/components/organization-settings/team-environment";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getDemoMailboxes } from "@quieter/app/lib/gmail/demo-mail";
 import { getRowCount } from "@quieter/app/lib/mail/inbox-query/counted-rows";
@@ -72,6 +73,10 @@ const toMailboxGroup = (
 ) => ({
   id: group.id,
   kind: group.kind,
+  lockedEnvironment:
+    "environment" in group
+      ? lockedTeamEnvironment(group.environment)
+      : undefined,
   mailboxes: group.mailboxes.map((mailbox) => ({
     archived: "archived" in mailbox && mailbox.archived,
     capabilities: mailbox.capabilities,

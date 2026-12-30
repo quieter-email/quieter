@@ -147,13 +147,14 @@ const readFixtureRows = async (query: string, params: unknown[]) => {
           "owner@example.com",
           mocks.account.googleSubject,
           "native-mailbox",
+          null,
           mocks.account.googleScopes,
           mocks.account.googleStatus,
         ],
       ],
     };
   }
-  return { rows: [["native-mailbox", mocks.account.googleStatus]] };
+  return { rows: [["native-mailbox", null, mocks.account.googleStatus]] };
 };
 
 const respond = (request: Request) => {

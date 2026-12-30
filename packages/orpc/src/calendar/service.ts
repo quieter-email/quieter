@@ -38,6 +38,7 @@ import {
   CALENDAR_SCOPES,
   runAuthorizedGmailMailbox,
 } from "../gmail-mailbox-access";
+import { filterActiveTeamMailboxes } from "../mailbox/access";
 import {
   createGoogleEvent,
   deleteGoogleEvent,
@@ -160,6 +161,7 @@ export const listCalendarAccountsForUser = async (
         emailAddress: mailbox.emailAddress,
         googleSubject: gmailCredential.googleSubject,
         id: mailbox.id,
+        organizationId: mailbox.organizationId,
         scopes: gmailCredential.scopes,
         status: mailbox.status,
       })
@@ -204,14 +206,14 @@ export const listCalendarAccountsForUser = async (
   const legacyBySubject = new Map(
     legacyAccounts.map((account) => [account.providerAccountId, account])
   );
-  const matchedLegacyIds = new Set<string>();
-  const accounts: CalendarAccount[] = mailboxes.map((record) => {
+  const mailboxSubjects = new Set(
+    mailboxes.map((record) => record.googleSubject)
+  );
+  const activeMailboxes = await filterActiveTeamMailboxes(mailboxes, database);
+  const accounts: CalendarAccount[] = activeMailboxes.map((record) => {
     const legacy = record.googleSubject
       ? legacyBySubject.get(record.googleSubject)
       : undefined;
-    if (legacy) {
-      matchedLegacyIds.add(legacy.id);
-    }
     const grantedScopes = new Set((record.scopes ?? "").split(/\s+/u));
     let status: CalendarAccount["status"] = CALENDAR_SCOPES.every((scope) =>
       grantedScopes.has(scope)
@@ -231,7 +233,7 @@ export const listCalendarAccountsForUser = async (
     };
   });
   for (const legacy of legacyAccounts) {
-    if (!matchedLegacyIds.has(legacy.id)) {
+    if (!mailboxSubjects.has(legacy.providerAccountId)) {
       accounts.push({
         email: legacy.accountEmail,
         id: legacy.id,

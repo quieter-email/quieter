@@ -81,6 +81,7 @@ describe("Gmail token refresh grants", () => {
               originalAccessToken,
               originalRefreshToken,
               mailboxInput.mailboxId,
+              null,
               fixtures.scopes,
               fixtures.status,
             ],

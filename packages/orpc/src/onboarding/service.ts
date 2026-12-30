@@ -133,9 +133,12 @@ export const getOnboardingState = async (
     })
   );
 
+  const accessibleIds = new Set(
+    starterActionMailboxes.map((candidate) => candidate?.id)
+  );
   return {
     email: currentUser.email,
-    gmailMailboxes,
+    gmailMailboxes: gmailMailboxes.filter(({ id }) => accessibleIds.has(id)),
     googleEmail: googleLinked ? currentUser.email : null,
     hasAcceptedTerms:
       currentUser.termsAcceptedAt !== null &&

@@ -11,6 +11,7 @@ import { reportError } from "@quieter/observability";
 import { and, eq } from "drizzle-orm";
 
 import { hasRequiredConnectorScopes } from "../connectors/runtime";
+import { assertTeamActive } from "../gmail-live/team";
 import { CALENDAR_SCOPES } from "../gmail-mailbox-access";
 import type {
   CalendarBookingCreateInput,
@@ -36,7 +37,11 @@ const readNativeAccountBinding = async ({
 }): Promise<AccountBinding> => {
   if (account.provider === "google_calendar") {
     const mailboxQuery = executor
-      .select({ id: mailbox.id, status: mailbox.status })
+      .select({
+        id: mailbox.id,
+        organizationId: mailbox.organizationId,
+        status: mailbox.status,
+      })
       .from(mailbox)
       .where(
         and(
@@ -52,6 +57,7 @@ const readNativeAccountBinding = async ({
     if (ownedMailbox === undefined || ownedMailbox.status !== "connected") {
       throw new ORPCError("FORBIDDEN", { message: unavailableMessage });
     }
+    await assertTeamActive(ownedMailbox.organizationId, executor);
     const credentialQuery = executor
       .select({
         googleSubject: gmailCredential.googleSubject,

@@ -71,6 +71,9 @@ export const mailProcessingSecretNames = (environment: MailEnvironment) =>
     "QUIETER_BACKGROUND_MODEL",
     "R2_ACCESS_KEY_ID",
     "R2_SECRET_ACCESS_KEY",
+    ...(environment === "staging"
+      ? (["QUIETER_GMAIL_LIVE_SECRET"] as const)
+      : []),
     ...(environment === "local" ? [] : deploymentGuardSecretNames[environment]),
   ] as const;
 

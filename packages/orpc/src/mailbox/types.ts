@@ -4,6 +4,8 @@ import type {
 } from "@quieter/database/schema";
 import type { MailboxCapabilities } from "@quieter/mail/data-plane";
 
+import type { TeamEnvironmentStatus } from "../gmail-live/team";
+
 export type MailboxGroupMetadata = {
   groupId: string;
   groupKind: "division" | "organization" | "unassigned";
@@ -42,6 +44,7 @@ export type MailboxListItem = MailboxGroupMetadata & {
 };
 
 export type MailboxGroup = {
+  environment?: TeamEnvironmentStatus;
   id: string;
   kind: "division" | "organization" | "unassigned";
   mailboxes: MailboxListItem[];

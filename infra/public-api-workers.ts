@@ -39,11 +39,17 @@ export const createPublicApiWorkers = (input: {
   };
   const mailApi = new sst.cloudflare.Worker("MailApi", {
     build,
-    compatibility: { date: COMPATIBILITY_DATE, flags: ["nodejs_compat"] },
+    compatibility: {
+      date: COMPATIBILITY_DATE,
+      flags: [
+        "nodejs_compat",
+        ...(staging ? ["global_fetch_strictly_public"] : []),
+      ],
+    },
     dev: false,
     environment: Object.fromEntries(
       Object.entries(environment).filter(([key]) =>
-        /^(?:AWS_|BETTER_AUTH_|MAIL_DISPATCH_URL$|NODE_ENV$|POLAR_|R2_|QUIETER_DEPLOYMENT_ENV$|SENTRY_ENVIRONMENT$|SES_)/u.test(
+        /^(?:AWS_|BETTER_AUTH_|MAIL_DISPATCH_URL$|NODE_ENV$|POLAR_|R2_|QUIETER_DEPLOYMENT_ENV$|QUIETER_GMAIL_LIVE_URL$|SENTRY_ENVIRONMENT$|SES_)/u.test(
           key
         )
       )
@@ -63,6 +69,9 @@ export const createPublicApiWorkers = (input: {
         ] as const
       ).map((name) => requireSecretBinding(secrets, name)),
       ...getDeploymentGuardBindings(secrets),
+      ...(staging
+        ? [requireSecretBinding(secrets, "QUIETER_GMAIL_LIVE_SECRET")]
+        : []),
     ],
     transform: {
       worker(args) {
