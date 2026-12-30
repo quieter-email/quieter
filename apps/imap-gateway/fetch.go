@@ -29,7 +29,7 @@ const (
 	fetchLineBytes = 130
 	// The fixed fields of one MIME part in BODYSTRUCTURE.
 	structurePartBytes = 100
-	// Smaller amounts collect until they are worth a request.
+	// Message lists are counted in blocks of at least this much.
 	metadataChargeBytes = 64_000
 )
 
@@ -314,19 +314,17 @@ func fetchLineSize(options *imap.FetchOptions) int {
 }
 
 // Lists of messages are small one by one, but a folder can be listed again and
-// again. This counts them toward the same download limits before they are sent.
+// again. This counts them toward the same download limits before they are sent,
+// in blocks, so that a new connection starts with a new block and not for free.
 func (s *session) countMetadata(ctx context.Context, uid imap.UID, size int) error {
-	if size == 0 {
-		return nil
-	}
-	if s.uncounted+size >= metadataChargeBytes {
-		if err := s.countDownload(ctx, uid, s.uncounted+size); err != nil {
+	if size > s.prepaid {
+		block := max(size-s.prepaid, metadataChargeBytes)
+		if err := s.countDownload(ctx, uid, block); err != nil {
 			return err
 		}
-		s.uncounted = 0
-		return nil
+		s.prepaid += block
 	}
-	s.uncounted += size
+	s.prepaid -= size
 	return nil
 }
 
