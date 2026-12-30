@@ -535,6 +535,10 @@ export const mailDomainsRouter = {
       })
     )
     .handler(async ({ context, input }) => {
+      await assertUserCanManageMailDomains({
+        organizationId: input.organizationId,
+        userId: context.userId,
+      });
       await assertDomainBillingAccess(input.organizationId);
       await assertDomainChangeRate(input.organizationId);
       return await startDomainConnect({ ...input, userId: context.userId });

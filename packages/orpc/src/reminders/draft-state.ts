@@ -16,7 +16,7 @@ type DraftScope = {
   draftId: string;
 };
 
-const DAILY_DRAFT_FIELD_KILOBYTES = 200_000;
+const DAILY_DRAFT_FIELD_KILOBYTES = 100_000;
 
 const sealedSourceSchema = z.object({
   draftId: z.string(),
@@ -38,21 +38,6 @@ export const saveDraftMetadata = async (
   if (snippetSource && !messageId) {
     throw new Error("Cannot save editable draft fields without a revision.");
   }
-  if (snippetSource) {
-    // Free accounts can save drafts too, and we keep these fields for them.
-    await assertRateLimit({
-      cost: Math.max(
-        1,
-        Math.ceil(
-          (snippetSource.bodyHtml.length + snippetSource.bodyText.length) / 1000
-        )
-      ),
-      key: `draft-fields:${userId}`,
-      limit: DAILY_DRAFT_FIELD_KILOBYTES,
-      message: "You saved very large drafts many times. Try again tomorrow.",
-      windowMs: 86_400_000,
-    });
-  }
   const response =
     snippetSource && messageId
       ? {
@@ -69,6 +54,16 @@ export const saveDraftMetadata = async (
           ),
         }
       : null;
+  if (response) {
+    // Free accounts can save drafts too, and we keep these fields for them.
+    await assertRateLimit({
+      cost: Math.ceil(response.sealedSnippetSource.length / 1000),
+      key: `draft-fields:${userId}`,
+      limit: DAILY_DRAFT_FIELD_KILOBYTES,
+      message: "You saved very large drafts many times. Try again tomorrow.",
+      windowMs: 86_400_000,
+    });
+  }
   const metadata = input.intent
     ? { intent: input.intent, userId: input.userId }
     : null;

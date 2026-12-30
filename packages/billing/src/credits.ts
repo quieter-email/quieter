@@ -225,6 +225,16 @@ export const billingCreditUsageKind = sql<BillingUsageKind>`case
     else 'other'
   end`;
 
+/** Whether a new request can still be paid from the plan or from added credits. */
+export const hasUsageBalance = async (account: BillingAccount) => {
+  const budget = await getBillingBudget(account, db);
+  return (
+    budget.settledIncludedRemainingMicroCents +
+      budget.settledTopUpRemainingMicroCents >
+    0
+  );
+};
+
 export const getBillingCreditUsage = async (
   account: BillingAccount,
   client: Pick<typeof db, "select"> = db

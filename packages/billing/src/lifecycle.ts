@@ -499,18 +499,20 @@ export const withOrganizationDeletion = async <Result>(
     .where(eq(organization.id, organizationId));
   return await db.transaction(async (transaction) => {
     // The same order as everything that adds to a bill: payer, team, mailboxes.
+    // The weaker lock lets rows that refer to them be written meanwhile. Those
+    // writers already hold mailbox access, so a full lock could deadlock.
     if (initialTeam?.payerId) {
       await transaction
         .select({ id: user.id })
         .from(user)
         .where(eq(user.id, initialTeam.payerId))
-        .for("update");
+        .for("no key update");
     }
     const [team] = await transaction
       .select()
       .from(organization)
       .where(eq(organization.id, organizationId))
-      .for("update");
+      .for("no key update");
     await lockOrganizationMailboxAccess(transaction, organizationId);
     if (team === undefined) {
       return {

@@ -1,4 +1,6 @@
 import { ORPCError } from "@orpc/server";
+import { getStoredAccountPlan } from "@quieter/billing/entitlements";
+import { PLAN_LIMITS } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
 import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
@@ -196,8 +198,6 @@ const selectImapRawRecords = async (
 
 /** The same daily allowance as Gmail. A full mailbox downloads over several days. */
 const DAILY_IMAP_DOWNLOAD_KILOBYTES = 2_500_000;
-/** Shared by every mailbox on one bill. */
-const DAILY_BILL_DOWNLOAD_KILOBYTES = 10_000_000;
 /** Reading a message costs something even when little of it is delivered. */
 const MINIMUM_IMAP_DOWNLOAD_BYTES = 16_000;
 
@@ -209,29 +209,34 @@ const countImapDownload = async (mailboxId: string, bytes: number) => {
     .innerJoin(organization, eq(organization.id, mailbox.organizationId))
     .where(eq(mailbox.id, mailboxId))
     .limit(1);
+  const plan = team?.payer ? await getStoredAccountPlan(team.payer) : "free";
   // A refused download counts nowhere. Otherwise an app that keeps retrying in
   // one mailbox would use up the allowance of every other mailbox on the bill.
   await db.transaction(async (transaction) => {
-    for (const { key, limit } of [
+    for (const { days, key, limit, message } of [
       {
+        days: 1,
         key: `imap:download:${mailboxId}`,
         limit: DAILY_IMAP_DOWNLOAD_KILOBYTES,
+        message:
+          "This mailbox reached its daily download limit for mail apps. Try again tomorrow.",
       },
       {
+        // Shared by every mailbox on one bill.
+        days: 30,
         key: `imap:download:bill:${team?.payer ?? team?.id ?? mailboxId}`,
-        limit: DAILY_BILL_DOWNLOAD_KILOBYTES,
+        limit: PLAN_LIMITS[plan].imapDownloadBytes / 1000,
+        message:
+          "This account reached its 30-day download limit for mail apps. You can still read your mail in quieter.",
       },
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- One transaction runs one query at a time.
       const { allowed } = await consumeRateLimit(
-        { cost, key, limit, windowMs: 86_400_000 },
+        { cost, key, limit, windowMs: days * 86_400_000 },
         transaction
       );
       if (!allowed) {
-        throw new ORPCError("TOO_MANY_REQUESTS", {
-          message:
-            "This mailbox reached its daily download limit for mail apps. Try again tomorrow.",
-        });
+        throw new ORPCError("TOO_MANY_REQUESTS", { message });
       }
     }
   });

@@ -100,8 +100,11 @@ if (releasingTopUps !== (reviewedAt !== null)) {
     "release-top-ups, and only it, requires the --reviewed-at time that inspect printed."
   );
 }
-if (reviewedAt !== null && !Number.isFinite(reviewedAt.getTime())) {
-  throw new Error("--reviewed-at must be an ISO timestamp.");
+if (
+  reviewedAt !== null &&
+  !(Number.isFinite(reviewedAt.getTime()) && reviewedAt.getTime() <= Date.now())
+) {
+  throw new Error("--reviewed-at must be a past ISO timestamp.");
 }
 const reason = values.reason?.trim() ?? "";
 const operator = values.operator?.trim() ?? "";

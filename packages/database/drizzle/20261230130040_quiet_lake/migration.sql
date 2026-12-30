@@ -1,0 +1,1 @@
+ALTER TABLE "billingTopUp" ADD COLUMN "failureNoticeDueAt" timestamp;

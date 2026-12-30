@@ -30,16 +30,17 @@ Unlimited accounts retain the full usage overview for UTC calendar months. Their
 
 Limits belong to the paying account and cover every team it funds, so creating another team never adds allowance. `PLAN_LIMITS` in `packages/billing/src/plans.ts` is the source for the app, the landing page, and enforcement.
 
-| Limit                   | Free | Managed | Pro   |
-| ----------------------- | ---- | ------- | ----- |
-| Gmail accounts          | 3    | 15      | 50    |
-| Teams                   | 3    | 10      | 25    |
-| Custom domains          | 0    | 3       | 10    |
-| Hosted mailboxes        | 0    | 25      | 100   |
-| Hosted storage          | 0    | 10 GB   | 50 GB |
-| Agent inboxes           | 0    | 10      | 50    |
-| API keys                | 0    | 10      | 50    |
-| Invitation emails a day | 5    | 50      | 50    |
+| Limit                         | Free  | Managed | Pro    |
+| ----------------------------- | ----- | ------- | ------ |
+| Gmail accounts                | 3     | 15      | 50     |
+| Teams                         | 3     | 10      | 25     |
+| Custom domains                | 0     | 3       | 10     |
+| Hosted mailboxes              | 0     | 25      | 100    |
+| Hosted storage                | 0     | 10 GB   | 50 GB  |
+| Agent inboxes                 | 0     | 10      | 50     |
+| API keys                      | 0     | 10      | 50     |
+| Invitation emails a day       | 5     | 50      | 50     |
+| Mail app downloads in 30 days | 10 GB | 50 GB   | 100 GB |
 
 `packages/billing/src/plan-capacity.ts` counts and enforces them. Anything that adds a resource locks the payer, then the team, then mailbox access, and counts inside that transaction. Taking over billing for a team counts toward the new payer's limits. An account that is already over a limit keeps what it has and cannot add more.
 
@@ -52,7 +53,7 @@ The monthly plan balance pays first and does not roll over. Top-up credits pay n
 - **Buying:** a checkout for $10, $25, $50, or $100. The order's metadata names the purchase, and credits count once the order is paid. The return page and the `order.paid`, `order.updated`, and `order.refunded` webhooks all apply the same order, so repeats and reordering are safe.
 - **Limit per 30 days:** $100 for a new subscription, then $250, $500, and $1,000 as it renews. This limits the damage of a stolen card. Someone who needs more can ask support.
 - **Automatic top-ups:** off by default and only after one purchase at checkout. The customer picks the trigger, the amount, and a monthly maximum. The trigger counts settled usage only, so a running request does not cause a charge. The maintenance job runs at most one charge at a time and three a day, and checks the settings, limits, and balance again right before it charges. A refused charge turns automatic top-ups off and emails the customer.
-- **Refunds and disputes:** a refund takes the matching credits back. If they were already spent, the next credits cover the gap first and automatic top-ups wait. A dispute removes the credits at once and blocks more purchases. Each dispute event reads the current state from the provider, so late events cannot undo newer ones. Winning a dispute returns the credits, but the block stays.
+- **Refunds and disputes:** a refund takes the matching credits back. If they were already spent, the next credits cover the gap first and automatic top-ups wait. A dispute removes the credits at once and blocks more purchases. Each dispute event reads the current state from the provider, so late events cannot undo newer ones. An hourly check finds disputes whose event never arrived. Winning a dispute returns the credits, but the block stays.
 - **Held payments:** a payment that arrives past the limit or while purchases are blocked is held. Its credits do not count until it is released.
 - **Deleting an account:** held purchases, a running automatic top-up, or at least $1 of unused added credits stop the deletion. Refund the unused credits at the provider first.
 
@@ -125,7 +126,7 @@ Account usage is scoped to its frozen payer, provider subscription, and period s
 
 The ledger separates three amounts. `costMicroCents` preserves measured retail usage cost. `chargeableCostMicroCents` is the portion the customer pays, including included usage. `topUpCostMicroCents` is the part of it paid with top-up credits. `billableCostMicroCents` is the overage owed for usage from before credits existed and is zero for new usage. The merchant absorbs cost above the balance. A plan balance that rises later in the period stays available as plan balance. It does not return top-up credits that were already used. Historical null chargeable values decode to historical cost. New account records populate the amounts and frozen accounting fields explicitly.
 
-AI, outgoing mail, and unavoidable incoming settlement use the same budget policy under payer-first locks. Outstanding commitments use up the plan balance and then top-up credits. A team's limit decides whether a request may start. An admitted request then pays its actual cost from the plan balance and all added credits, so the last request can pass a team's limit slightly and lowering the limit cannot make a running request free. Search preparation uses the plan balance only. Unavoidable incoming mail stays within the team's limit. Actual expense remains in the local ledger. Immediate reporting and retries share the same period eligibility checks.
+AI, outgoing mail, and unavoidable incoming settlement use the same budget policy under payer-first locks. Outstanding commitments use up the plan balance and then top-up credits. A team's limit decides whether a request may start. An admitted request then pays its actual cost from the plan balance and all added credits, so the last request can pass a team's limit slightly and lowering the limit cannot make a running request free. A team that may not use added credits only ever spends the plan balance. A request without a known maximum holds up to $10, and after 15 minutes without an answer it no longer blocks new requests. Its hold ends with the recovery procedure, or one period later at the latest. Search preparation in the background uses the plan balance only. A search someone runs can also use added credits. Unavoidable incoming mail stays within the team's limit. Actual expense remains in the local ledger. Immediate reporting and retries share the same period eligibility checks.
 
 PostgreSQL returns `sum(bigint)` as a numeric string. Aggregate expressions must use a runtime number decoder before arithmetic. A TypeScript `sql<number>` annotation alone does not convert the value. Without decoding, adding a new charge concatenates the previous sum and the charge, creating invalid overage amounts and potentially rejecting mail below the included balance.
 
@@ -288,18 +289,20 @@ For local manual verification, use the approved `quieter_dev` configuration or a
 
 Sending, API requests, domain setup changes, and new keys require active billing. Domains and existing keys remain registered, and they work again after billing recovers. Authorized users can still view and remove them. Removing a domain can require removing or migrating its managed inboxes first.
 
-Existing mail is retained and stays readable. Domains are never deleted automatically. Incoming mail stops in two cases, and always after an email to the payer, or to the team owners when nobody pays:
+Existing mail is retained and stays readable. Domains are never deleted automatically. Incoming mail stops in two cases, after an email to the payer, or to the team owners when nobody pays:
 
 | Reason | First notice | Final notice | Stops |
 | --- | --- | --- | --- |
 | No paid plan | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
-| Received mail nobody pays for | At $5 in 30 days with no balance or credits left | None | At $10, at least an hour after the notice was sent |
+| Received mail nobody pays for | At $5 in 30 days with no balance or credits left | None | At $10, at least an hour after the notice was sent. From $25 on the next run, even if the notice could not be sent |
 
 `packages/orpc/src/mail-domain/inbound-pause.ts` records each reason in `inboundMailPause`. Stopping removes the domain's receipt rule, so senders get a rejection from the provider instead of losing the message silently. Mail that was already accepted is still delivered. Hosted agent addresses share one receipt rule, so mail accepted after the stop is dropped at ingestion. Checking a domain while it is paused does not restore the rule. Once the plan or balance is in order, the next run restores the rule.
 
-The clock starts at the first notice, so teams whose plan ended before this shipped also get 30 days. A plan the provider cannot confirm, a renewal that is not confirmed yet, and a payment that is being retried do not count as an ended plan. Unpaid mail stays with the payer it arrived under. A new payer gets their own notice, and a stop for the previous payer's unpaid mail ends. Mail received during unlimited access is never counted. Each bill is checked again under the payer's lock right before a stop. If one run would warn more than 25 bills or stop more than 10 for an ended plan, the job stops that step and reports an error, because a wrong setting is more likely than that many real endings.
+The clock starts at the first notice, so teams whose plan ended before this shipped also get 30 days. A plan the provider cannot confirm, a renewal that is not confirmed yet, and a payment that is being retried do not count as an ended plan. A renewal that is not confirmed yet also does not start the unpaid mail notice below $25. Unpaid mail stays with the payer it arrived under. A new payer gets their own notice, and a stop for the previous payer's unpaid mail ends. Mail received during unlimited access is never counted. Each bill is checked again under the payer's lock right before a stop. If one run would warn more than 25 bills or stop more than 10 for an ended plan, the job stops that step and reports an error, because a wrong setting is more likely than that many real endings.
 
-Over the storage limit, the payer gets one notice, and new mailboxes, agent inboxes, and drafts with large attachments are refused. Mail keeps arriving, because hosted mail cannot be deleted permanently yet.
+Over the storage limit, the payer gets one notice, and new mailboxes, agent inboxes, and drafts with large attachments are refused. Mail keeps arriving, because hosted mail cannot be deleted permanently yet. Copies made in a mail app count the text they store again.
+
+Mail to addresses that do not exist costs the provider fee and is billed to nobody. When a domain receives 50,000 of those in a day, `managed-mail:undelivered-flood` is reported so that a person can look.
 
 ## Resolve deferred customer liability
 

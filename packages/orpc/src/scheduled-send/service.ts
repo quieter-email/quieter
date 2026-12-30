@@ -536,6 +536,13 @@ const createScheduledSendWithinLock = async (
     message: "You sent or scheduled many messages. Try again in an hour.",
     windowMs: 3_600_000,
   });
+  await assertRateLimit({
+    cost: Math.ceil(content.byteLength / 1_000_000),
+    key: `scheduled-send-size:${input.userId}`,
+    limit: 5000,
+    message: "You sent many large attachments today. Try again tomorrow.",
+    windowMs: 86_400_000,
+  });
   const id = crypto.randomUUID();
   const rawObject = await storeRawMailObject(content);
   const sourceDraftId = await resolveComposeSourceDraftId({

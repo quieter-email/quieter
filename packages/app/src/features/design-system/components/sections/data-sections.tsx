@@ -41,9 +41,9 @@ export const UsageSummaryShowcase = () => (
       },
     ]}
     rates={{
-      attachmentDataPerGbUsd: 0.24,
       inboundProcessingPerThousandUsd: 0.18,
       messagesPerThousandUsd: 0.2,
+      outgoingDataPerGbUsd: 0.24,
     }}
     usage={{
       billableCostCents: 0,

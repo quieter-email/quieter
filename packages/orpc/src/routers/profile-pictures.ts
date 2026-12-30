@@ -223,6 +223,11 @@ export const profilePicturesRouter = {
   read: pictureProcedure
     .input(z.object({ id: z.uuid() }))
     .handler(async ({ context, input }) => {
+      await assertRateLimit({
+        key: `profile-picture-read:${context.userId}`,
+        limit: 10_000,
+        windowMs: 86_400_000,
+      });
       const [picture] = await context.db
         .select({
           bucket: mailObjectCleanup.bucket,

@@ -230,6 +230,10 @@ export const sendMessageInputSchema = z
       });
     }
     const details = JSON.stringify([
+      input.from,
+      input.to,
+      input.cc,
+      input.bcc,
       input.headers,
       input.metadata,
       input.replyTo,
@@ -240,7 +244,7 @@ export const sendMessageInputSchema = z
       ctx.addIssue({
         code: "custom",
         message:
-          "The subject, headers, tags and metadata together can be up to 64 KB.",
+          "The addresses, subject, headers, tags and metadata together can be up to 64 KB.",
         path: ["headers"],
       });
     }

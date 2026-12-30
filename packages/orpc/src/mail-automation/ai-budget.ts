@@ -1,4 +1,4 @@
-import { getBillingCreditUsage } from "@quieter/billing/credits";
+import { hasUsageBalance } from "@quieter/billing/credits";
 import { hasUserBillingFeature } from "@quieter/billing/entitlements";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import { serverEnv } from "@quieter/env/server";
@@ -13,10 +13,10 @@ export const mailAutomationAiRuntimeEnabled = () =>
 export const resolveMailAutomationAiBudgetStatus = (input: {
   hasAccess: boolean;
   hasAccount: boolean;
+  hasBalance?: boolean;
   hasUnlimitedAccess: boolean;
   missingOrganization?: boolean;
   runtimeEnabled: boolean;
-  usage?: { costMicroCents: number; creditAmountMicroCents: number };
 }) => {
   if (!input.runtimeEnabled) {
     return {
@@ -46,7 +46,7 @@ export const resolveMailAutomationAiBudgetStatus = (input: {
     return { allowed: true, reason: "allowed" } as const;
   }
 
-  if (!input.hasAccount || !input.usage) {
+  if (!input.hasAccount || input.hasBalance === undefined) {
     return {
       allowed: false,
       message:
@@ -55,7 +55,7 @@ export const resolveMailAutomationAiBudgetStatus = (input: {
     } as const;
   }
 
-  if (input.usage.costMicroCents >= input.usage.creditAmountMicroCents) {
+  if (!input.hasBalance) {
     return {
       allowed: false,
       message: MAIL_AUTOMATION_AI_PAUSED_MESSAGE,
@@ -98,13 +98,13 @@ export const getMailAutomationAiBudgetStatus = async (input: {
   return resolveMailAutomationAiBudgetStatus({
     hasAccess: entitlement.hasAccess,
     hasAccount: !!entitlement.account,
-    hasUnlimitedAccess: entitlement.hasUnlimitedAccess,
-    runtimeEnabled,
-    usage:
+    hasBalance:
       entitlement.hasAccess &&
       !entitlement.hasUnlimitedAccess &&
       entitlement.account
-        ? await getBillingCreditUsage(entitlement.account)
+        ? await hasUsageBalance(entitlement.account)
         : undefined,
+    hasUnlimitedAccess: entitlement.hasUnlimitedAccess,
+    runtimeEnabled,
   });
 };

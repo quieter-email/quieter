@@ -20,6 +20,7 @@ import {
 import { getReplyReferenceIds } from "@quieter/mail/message-id";
 import { parseRawMailMessage } from "@quieter/mail/raw-message";
 import type { ParsedRawMailMessage } from "@quieter/mail/raw-message";
+import { reportError } from "@quieter/observability";
 import {
   and,
   eq,
@@ -33,6 +34,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { consumeRateLimit } from "../../abuse-protection";
 import { activeInbox } from "../../agent-inboxes/access";
 import { enqueueAgentWebhook } from "../../agent-inboxes/enqueue";
 import { captureManagedMessageMemory } from "../../ai-memory-capture";
@@ -860,6 +862,32 @@ export const hasInboundManagedTarget = async (
     acceptedAt
   );
   return unresolved || targets.size > 0;
+};
+
+/** Nobody pays for mail to unknown addresses, so a flood of it needs a person. */
+const DAILY_UNDELIVERED_ALERT = 50_000;
+
+export const countUndeliveredInboundMail = async (addresses: string[]) => {
+  const domains = new Set(
+    addresses
+      .map(normalizeEmailAddress)
+      .filter(isValidInboundRecipient)
+      .map((address) => address.slice(address.lastIndexOf("@") + 1))
+  );
+  for (const domain of domains) {
+    // oxlint-disable-next-line no-await-in-loop -- Mail rarely names several domains.
+    const { allowed, remaining } = await consumeRateLimit({
+      key: `inbound:undelivered:${domain}`,
+      limit: DAILY_UNDELIVERED_ALERT,
+      windowMs: 86_400_000,
+    });
+    if (allowed && remaining === 0) {
+      reportError(
+        new Error("A domain receives a flood of mail for unknown addresses."),
+        { operation: "managed-mail:undelivered-flood" }
+      );
+    }
+  }
 };
 
 export const recordInboundManagedMessage = async (input: {

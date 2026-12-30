@@ -7,6 +7,7 @@ import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import {
   and,
+  desc,
   eq,
   gte,
   inArray,
@@ -112,6 +113,13 @@ export const createMailboxAiBillingContext = async (input: {
 };
 
 const generationLookupDelayMs = 60_000;
+/** After this long, a request without an answer no longer blocks new ones. */
+const STALE_RESERVATION_MS = 15 * 60_000;
+/**
+ * Held for one request without a known maximum. It pays its real cost either
+ * way, so a lost answer cannot lock everything the customer added.
+ */
+const MAX_OPEN_HOLD_MICRO_CENTS = 1_000_000_000;
 
 const tryReserveAiCreditUsage = async (
   context: AiBillingContext,
@@ -182,11 +190,14 @@ const tryReserveAiCreditUsage = async (
           lt(aiCreditReservation.createdAt, account.currentPeriodEnd)
         )
       )
-      .orderBy(aiCreditReservation.createdAt)
+      .orderBy(desc(aiCreditReservation.createdAt))
       .limit(1);
     if (
       openReservation !== undefined &&
-      (maximumCostMicroCents === undefined || authorizedCostMicroCents === 0)
+      ((maximumCostMicroCents === undefined &&
+        Date.now() - openReservation.createdAt.getTime() <=
+          STALE_RESERVATION_MS) ||
+        authorizedCostMicroCents === 0)
     ) {
       return openReservation;
     }
@@ -206,7 +217,7 @@ const tryReserveAiCreditUsage = async (
       return openReservation;
     }
     const reservedCostMicroCents = Math.min(
-      maximumCostMicroCents ?? Number.MAX_SAFE_INTEGER,
+      maximumCostMicroCents ?? MAX_OPEN_HOLD_MICRO_CENTS,
       authorizedCostMicroCents
     );
     const id = crypto.randomUUID();
@@ -220,7 +231,10 @@ const tryReserveAiCreditUsage = async (
             : reservedCostMicroCents,
         currentPeriodEnd: account.currentPeriodEnd.toISOString(),
         currentPeriodStart: account.currentPeriodStart.toISOString(),
-        includedOnly: context.includedOnly === true ? true : undefined,
+        // Fixed now: a team without added credits never spends them, and a limit
+        // lowered while the request runs does not make it free.
+        includedOnly:
+          context.includedOnly === true || budget.isPlanOnly ? true : undefined,
         topUpReservedMicroCents: Math.max(
           0,
           reservedCostMicroCents - budget.includedRemainingMicroCents

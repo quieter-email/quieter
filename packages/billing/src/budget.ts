@@ -134,6 +134,8 @@ export const getTopUpBalanceMicroCents = async (
   client: Pick<typeof db, "select">
 ) => Math.max(0, await getTopUpLedgerMicroCents(userId, client));
 
+const MAX_CARRIED_HOLD_MS = 30 * 86_400_000;
+
 /** What requests admitted before this period still hold of the top-up credits. */
 const getCarriedTopUpHolds = async (
   userId: string,
@@ -141,6 +143,8 @@ const getCarriedTopUpHolds = async (
   client: Pick<typeof db, "select">,
   excludedMailSendId?: string
 ) => {
+  // A request without an answer must not lock paid credits forever.
+  const oldest = new Date(periodStart.getTime() - MAX_CARRIED_HOLD_MS);
   const [[ai], [mail]] = await Promise.all([
     client
       .select({
@@ -153,6 +157,7 @@ const getCarriedTopUpHolds = async (
         and(
           eq(aiCreditReservation.billingUserId, userId),
           eq(aiCreditReservation.status, "reserved"),
+          gte(aiCreditReservation.createdAt, oldest),
           lt(aiCreditReservation.createdAt, periodStart)
         )
       ),
@@ -167,6 +172,7 @@ const getCarriedTopUpHolds = async (
         and(
           eq(organizationMailSendIdempotency.billingUserId, userId),
           inArray(organizationMailSendIdempotency.status, OPEN_SEND_STATUSES),
+          gte(organizationMailSendIdempotency.createdAt, oldest),
           lt(organizationMailSendIdempotency.createdAt, periodStart),
           excludedMailSendId === undefined
             ? undefined
@@ -410,6 +416,8 @@ export const getBillingBudget = async (
       includedRemainingMicroCents + topUpRemainingMicroCents
     ),
     includedRemainingMicroCents,
+    /** The team may not use added credits, or used all it is allowed to. */
+    isPlanOnly: teamRemaining === 0,
     pendingAiMicroCents: ai?.cost ?? 0,
     pendingMicroCents: pending,
     settledIncludedRemainingMicroCents,

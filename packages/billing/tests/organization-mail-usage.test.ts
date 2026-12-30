@@ -12,18 +12,18 @@ import {
 
 const outboundCost = (to: string[]) =>
   estimateOutboundOrganizationMailUsage({
-    attachmentSizeBytes: 10 * 1024 * 1024,
-    subject: "Subject",
+    attachmentSizeBytes: 0,
+    messageSizeBytes: 10 * 1024 * 1024,
     to,
   }).sesCostMicroCents;
 
 describe("organization mail usage", () => {
   test("deduplicates recipients when estimating outbound usage", () => {
     const estimate = estimateOutboundOrganizationMailUsage({
+      attachmentSizeBytes: 0,
       bcc: ["one@example.com"],
       cc: ["two@example.com"],
-      subject: "Subject",
-      text: "Body",
+      messageSizeBytes: 1000,
       to: ["one@example.com", "two@example.com"],
     });
 
@@ -31,7 +31,7 @@ describe("organization mail usage", () => {
     expect(estimate.messageCount).toBe(2);
   });
 
-  test("charges attachment data for every recipient", () => {
+  test("charges the whole message for every recipient", () => {
     const recipients = Array.from(
       { length: 50 },
       (_, index) => `person-${index}@example.com`

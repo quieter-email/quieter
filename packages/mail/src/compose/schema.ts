@@ -190,6 +190,7 @@ export const formatInvalidMailAddressMessage = (
 
 export const composeRecipientFieldSchema = z
   .string()
+  .max(100_000, "Remove some recipients.")
   .superRefine((value, ctx) => {
     const invalidEntries = findInvalidMailAddresses(value);
     if (invalidEntries.length === 0) {
@@ -243,9 +244,9 @@ export const composeDraftFormValuesSchema = z.object({
   bodyHtml: z.string(),
   bodyText: z.string(),
   cc: composeRecipientFieldSchema,
-  senderAddress: z.string(),
+  senderAddress: z.string().max(1000),
   senderName: composeSenderNameSchema,
-  subject: z.string(),
+  subject: z.string().max(10_000, "Shorten the subject."),
   to: composeRecipientFieldSchema,
 });
 

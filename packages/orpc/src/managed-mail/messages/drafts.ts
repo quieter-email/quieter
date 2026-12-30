@@ -5,7 +5,6 @@ import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
 import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
-import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
   mailbox,
   managedMailAttachment,
@@ -29,6 +28,7 @@ import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 
+import { assertRateLimit } from "../../abuse-protection";
 import { withMailComposeLock } from "../../mail/compose-lock";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
@@ -169,6 +169,8 @@ const assertPrivateDraftContext = async (
 /** Text drafts can always be saved. Larger ones carry attachments. */
 export const FREE_DRAFT_BYTES = 250_000;
 const DAILY_NEW_DRAFT_LIMIT = 1000;
+/** Every save stores the message again. */
+const DAILY_DRAFT_SAVE_LIMIT = 10_000;
 
 export const saveManagedDraft = async (input: {
   authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
@@ -271,18 +273,6 @@ export const saveManagedDraft = async (input: {
         data: { deliveryUncertain: true },
         message:
           "This draft already has a send attempt. Check Sent before changing it.",
-      });
-    }
-  }
-  if (existing === undefined && input.isRestoredSend !== true) {
-    const { allowed } = await consumeRateLimit({
-      key: `managed-draft:${input.userId}`,
-      limit: DAILY_NEW_DRAFT_LIMIT,
-      windowMs: 86_400_000,
-    });
-    if (!allowed) {
-      throw new ORPCError("TOO_MANY_REQUESTS", {
-        message: "You created many drafts today. Try again tomorrow.",
       });
     }
   }
@@ -391,6 +381,17 @@ export const saveManagedDraft = async (input: {
     throw new ORPCError("CONFLICT", {
       data: { draftConflict: true },
       message: "This draft changed elsewhere. Reopen it before saving again.",
+    });
+  }
+  if (input.isRestoredSend !== true) {
+    const isNew = existing === undefined;
+    await assertRateLimit({
+      key: `${isNew ? "managed-draft" : "managed-draft-save"}:${input.userId}`,
+      limit: isNew ? DAILY_NEW_DRAFT_LIMIT : DAILY_DRAFT_SAVE_LIMIT,
+      message: isNew
+        ? "You created many drafts today. Try again tomorrow."
+        : "You saved drafts many times today. Try again tomorrow.",
+      windowMs: 86_400_000,
     });
   }
   const parsed =

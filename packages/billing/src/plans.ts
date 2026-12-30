@@ -29,6 +29,7 @@ export const PLAN_LIMITS = {
     gmailAccounts: 3,
     hostedMailboxes: 0,
     hostedStorageBytes: 0,
+    imapDownloadBytes: 10 * GIGABYTE,
     invitationEmailsPerDay: 5,
     teams: 3,
   },
@@ -39,6 +40,7 @@ export const PLAN_LIMITS = {
     gmailAccounts: 15,
     hostedMailboxes: 25,
     hostedStorageBytes: 10 * GIGABYTE,
+    imapDownloadBytes: 50 * GIGABYTE,
     invitationEmailsPerDay: 50,
     teams: 10,
   },
@@ -49,6 +51,7 @@ export const PLAN_LIMITS = {
     gmailAccounts: 50,
     hostedMailboxes: 100,
     hostedStorageBytes: 50 * GIGABYTE,
+    imapDownloadBytes: 100 * GIGABYTE,
     invitationEmailsPerDay: 50,
     teams: 25,
   },
@@ -61,6 +64,8 @@ export const PLAN_LIMITS = {
     gmailAccounts: number;
     hostedMailboxes: number;
     hostedStorageBytes: number;
+    /** What mail apps can download in 30 days. Free is for leaving with your mail. */
+    imapDownloadBytes: number;
     invitationEmailsPerDay: number;
     teams: number;
   }

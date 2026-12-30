@@ -7,10 +7,7 @@ import {
   agentCredentialMembership,
   agentMailbox,
 } from "@quieter/database/mailbox-ownership";
-import {
-  consumeRateLimit,
-  refundRateLimit,
-} from "@quieter/database/rate-limit";
+import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
   agentCredential,
   agentInbox,
@@ -266,13 +263,13 @@ export const lockTeamBill = async (
       .select({ id: user.id })
       .from(user)
       .where(eq(user.id, payerUserId))
-      .for("update");
+      .for("no key update");
   }
   await transaction
     .select({ id: organization.id })
     .from(organization)
     .where(eq(organization.id, organizationId))
-    .for("update");
+    .for("no key update");
   if (
     (await getOrganizationBillingOwnerId(organizationId, transaction)) !==
     payerUserId
@@ -595,16 +592,17 @@ export const consumeInvitationEmail = async (
   const plan = await getStoredAccountPlan(payerUserId, database);
   const limit = PLAN_LIMITS[plan].invitationEmailsPerDay;
   const key = `invitation-email:${payerUserId}`;
-  const result = await consumeRateLimit({
-    key,
-    limit,
-    windowMs: DAY_MS,
+  // A refused invitation counts nowhere, because the error rolls it back.
+  await db.transaction(async (transaction) => {
+    const { allowed } = await consumeRateLimit(
+      { key, limit, windowMs: DAY_MS },
+      transaction
+    );
+    if (!allowed) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        message: `This plan can send ${limit} team invitations a day. Try again tomorrow.`,
+      });
+    }
   });
-  if (!result.allowed) {
-    await refundRateLimit(key);
-    throw new ORPCError("TOO_MANY_REQUESTS", {
-      message: `This plan can send ${limit} team invitations a day. Try again tomorrow.`,
-    });
-  }
   return key;
 };

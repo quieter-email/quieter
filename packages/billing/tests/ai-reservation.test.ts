@@ -32,6 +32,7 @@ vi.mock(import("../src/budget.ts"), async (original) => ({
     return {
       authorizedCostMicroCents: Math.max(0, state.available - state.held),
       includedRemainingMicroCents: Math.max(0, state.available - state.held),
+      isPlanOnly: false,
       pendingAiMicroCents: state.held,
       pendingMicroCents: state.held,
       settledIncludedRemainingMicroCents: state.available,

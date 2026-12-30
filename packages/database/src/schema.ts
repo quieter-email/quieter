@@ -4189,6 +4189,8 @@ export const billingTopUp = pgTable(
     checkoutId: text("checkoutId"),
     createdAt: timestamp("createdAt").notNull(),
     disputedAt: timestamp("disputedAt"),
+    /** Set while the customer still has to be told that the charge was refused. */
+    failureNoticeDueAt: timestamp("failureNoticeDueAt"),
     id: text("id").primaryKey(),
     kind: text("kind").$type<BillingTopUpKind>().notNull(),
     orderId: text("orderId"),

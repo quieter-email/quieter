@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import type { getBillingCreditUsage } from "@quieter/billing/credits";
+import type { hasUsageBalance } from "@quieter/billing/credits";
 import type { hasUserBillingFeature } from "@quieter/billing/entitlements";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import { getTableName } from "drizzle-orm";
@@ -12,8 +12,8 @@ import type { assertAccessibleMailbox } from "../src/mailbox/service";
 
 const fixtures = vi.hoisted(() => ({
   access: vi.fn<typeof assertAccessibleMailbox>(),
-  credits: vi.fn<typeof getBillingCreditUsage>(),
   entitlement: vi.fn<typeof hasUserBillingFeature>(),
+  hasBalance: vi.fn<typeof hasUsageBalance>(),
   manager: vi.fn<typeof getAuthorizedManagedMailbox>(),
   saved: [] as {
     enabled: boolean | undefined;
@@ -53,7 +53,7 @@ vi.mock("@quieter/database/client", () => {
   };
 });
 vi.mock(import("@quieter/billing/credits"), () => ({
-  getBillingCreditUsage: fixtures.credits,
+  hasUsageBalance: fixtures.hasBalance,
 }));
 vi.mock(import("@quieter/billing/entitlements"), () => ({
   hasUserBillingFeature: fixtures.entitlement,
@@ -106,14 +106,7 @@ describe("mail automation settings", () => {
       hasUnlimitedAccess: false,
       product: "pro",
     });
-    fixtures.credits.mockReset().mockResolvedValue({
-      beyondPlanMicroCents: 10,
-      breakdown: [],
-      chargeableCostMicroCents: 10,
-      costMicroCents: 10,
-      creditAmountMicroCents: 10,
-      organizations: [],
-    });
+    fixtures.hasBalance.mockReset().mockResolvedValue(false);
   });
 
   test("allows enabling automation while AI credits are exhausted", async () => {

@@ -1,7 +1,10 @@
 import { sendAutoTopUpFailedEmail } from "@quieter/auth/email";
 import { reconcileAiCreditReservations } from "@quieter/billing/ai-reservation";
 import { syncUnreportedBillingCreditUsage } from "@quieter/billing/credits";
-import { runAutoTopUps } from "@quieter/billing/top-ups";
+import {
+  reconcileTopUpDisputes,
+  runAutoTopUps,
+} from "@quieter/billing/top-ups";
 import { db } from "@quieter/database/client";
 import {
   agentWebhookDelivery,
@@ -311,9 +314,17 @@ export const runMailMaintenance = async (
       if (local) {
         return { nextWakeAt: null };
       }
-      await reconcileAiCreditReservations({ limit: 5 });
-      await syncUnreportedBillingCreditUsage({ limit: 5 });
-      await runAutoTopUps({ notifyFailure: sendAutoTopUpFailedEmail });
+      // One that keeps failing must not hold up the others.
+      const results = await Promise.allSettled([
+        reconcileAiCreditReservations({ limit: 5 }),
+        syncUnreportedBillingCreditUsage({ limit: 5 }),
+        runAutoTopUps({ notifyFailure: sendAutoTopUpFailedEmail }),
+        reconcileTopUpDisputes(),
+      ]);
+      const failed = results.find(({ status }) => status === "rejected");
+      if (failed?.status === "rejected") {
+        throw failed.reason;
+      }
       return { nextWakeAt: Date.now() + 5 * 60_000 };
     }
     case "send-recovery": {

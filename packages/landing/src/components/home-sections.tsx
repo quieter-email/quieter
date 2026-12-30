@@ -31,7 +31,7 @@ const rates = getManagedUsageRates();
 const managedPrice = BILLING_PRODUCTS.managed.monthlyPriceCents / 100;
 const sendingRate = `$${rates.messagesPerThousandUsd.toFixed(2)}`;
 const inboundProcessingRate = `$${rates.inboundProcessingPerThousandUsd.toFixed(2)}`;
-const attachmentRate = `$${rates.attachmentDataPerGbUsd.toFixed(2)}`;
+const outgoingDataRate = `$${rates.outgoingDataPerGbUsd.toFixed(2)}`;
 
 const paths = [
   {
@@ -701,8 +701,8 @@ const Pricing = () => (
       <p>
         Managed mail costs {sendingRate} per 1,000 recipients sent to or
         messages received. Incoming processing costs {inboundProcessingRate} per
-        1,000 chunks of {SES_INBOUND_CHUNK_BYTES / 1024} KiB. Outgoing
-        attachment data costs {attachmentRate} per GB.
+        1,000 chunks of {SES_INBOUND_CHUNK_BYTES / 1024} KiB. Outgoing message
+        data costs {outgoingDataRate} per GB.
       </p>
       <p>
         Managed mail and AI draw from the same monthly credits, which do not
