@@ -3,6 +3,36 @@ import { lte, sql } from "drizzle-orm";
 import { db } from "./client.ts";
 import { rateLimitBucket } from "./schema.ts";
 
+/**
+ * One IPv6 customer usually controls a whole /64 network, so limits that count
+ * single addresses would never apply to them.
+ */
+export const getClientNetwork = (address: string) => {
+  if (!address.includes(":")) {
+    return address;
+  }
+  if (address.includes(".")) {
+    return address.slice(address.lastIndexOf(":") + 1);
+  }
+  const [start, end] = address
+    .split("::")
+    .map((part) => (part === "" ? [] : part.split(":")));
+  const groups =
+    end === undefined
+      ? start
+      : [
+          ...start,
+          ...Array.from<string>({
+            length: Math.max(0, 8 - start.length - end.length),
+          }).fill("0"),
+          ...end,
+        ];
+  return `${groups
+    .slice(0, 4)
+    .map((group) => group.toLowerCase().replace(/^0+(?=.)/u, ""))
+    .join(":")}::/64`;
+};
+
 export const consumeRateLimit = async (input: {
   cost?: number;
   key: string;

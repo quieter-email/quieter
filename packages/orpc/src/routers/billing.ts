@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import {
   createBillingCheckout,
   createBillingPortal,
@@ -17,9 +16,9 @@ import {
   billingProductIdSchema,
   MAX_OVERAGE_LIMIT_CENTS,
 } from "@quieter/billing/plans";
-import { consumeRateLimit } from "@quieter/database/rate-limit";
 import { z } from "zod";
 
+import { assertRateLimit } from "../abuse-protection";
 import { getRequestHeaders } from "../context";
 import { assertUserOrganizationMember } from "../mail-domain/service";
 import {
@@ -27,6 +26,16 @@ import {
   protectedProcedure,
   setupProcedure,
 } from "./base";
+
+/** These calls reach the payment provider, which limits all of us together. */
+const paymentProcedure = setupProcedure.use(async ({ context, next }) => {
+  await assertRateLimit({
+    key: `billing:payment:${context.userId}`,
+    limit: 20,
+    windowMs: 60_000,
+  });
+  return await next();
+});
 
 export const billingRouter = {
   assistantAccess: protectedProcedure
@@ -41,7 +50,7 @@ export const billingRouter = {
       return { hasAccess: entitlement.hasAccess };
     }),
 
-  createCheckout: setupProcedure
+  createCheckout: paymentProcedure
     .input(
       z.object({
         organizationId: z.string().trim().min(1).optional(),
@@ -60,7 +69,7 @@ export const billingRouter = {
         })
     ),
 
-  createPortal: setupProcedure
+  createPortal: paymentProcedure
     .input(
       z.object({
         organizationId: z.string().trim().min(1).optional(),
@@ -106,7 +115,7 @@ export const billingRouter = {
     async ({ context }) => await resumeAccountBilling(context.userId)
   ),
 
-  syncCheckout: setupProcedure
+  syncCheckout: paymentProcedure
     .input(
       z.object({
         checkoutId: z.uuid(),
@@ -124,17 +133,13 @@ export const billingRouter = {
     .input(z.object({ organizationId: z.string().trim().min(1) }))
     .handler(async ({ context, input }) => {
       // Each payer gets their own notices, so payers cannot alternate.
-      const { allowed } = await consumeRateLimit({
+      await assertRateLimit({
         key: `billing:takeover:${input.organizationId}`,
         limit: 3,
+        message:
+          "This team's billing changed several times today. Try again tomorrow.",
         windowMs: 86_400_000,
       });
-      if (!allowed) {
-        throw new ORPCError("TOO_MANY_REQUESTS", {
-          message:
-            "This team's billing changed several times today. Try again tomorrow.",
-        });
-      }
       return await takeOverOrganizationBilling({
         organizationId: input.organizationId,
         userId: context.userId,

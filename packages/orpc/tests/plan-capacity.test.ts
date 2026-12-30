@@ -1,5 +1,6 @@
 import {
   assertCanAddTeam,
+  assertApiKeyCanBeActivated,
   assertCanFundTeam,
   assertPlanCapacity,
   consumeInvitationEmail,
@@ -256,6 +257,30 @@ describe.skipIf(!canRunTestPostgres())("limits per paying account", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
       removeExcessApiKey({ id: "key-2", referenceId: "team-a" })
+    ).resolves.toBeUndefined();
+  });
+
+  test("a full plan cannot turn a disabled or expired API key back on", async () => {
+    await makePro("payer");
+    await database.client`
+      INSERT INTO "apikey" ("id", "referenceId")
+      SELECT 'key-' || value, 'team-a'
+      FROM generate_series(1, ${PLAN_LIMITS.pro.apiKeys}) AS value`;
+    await database.client`
+      INSERT INTO "apikey" ("id", "referenceId", "enabled", "expiresAt")
+      VALUES ('disabled', 'team-b', false, null),
+             ('expired', 'team-b', true, now() - interval '1 day')`;
+    for (const id of ["disabled", "expired"]) {
+      await expect(
+        transact(async (tx) => {
+          await assertApiKeyCanBeActivated(id, tx);
+        })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+    await expect(
+      transact(async (tx) => {
+        await assertApiKeyCanBeActivated("key-1", tx);
+      })
     ).resolves.toBeUndefined();
   });
 

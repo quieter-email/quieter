@@ -23,7 +23,6 @@ import {
   and,
   count,
   eq,
-  gt,
   gte,
   inArray,
   isNotNull,
@@ -88,6 +87,8 @@ const fundedOrganizationIds = (
     .from(organization)
     .where(eq(organization.billingOwnerUserId, payerUserId));
 
+const activeApiKey = sql`(${apikey.enabled} and (${apikey.expiresAt} is null or ${apikey.expiresAt} > now()))`;
+
 const countPlanResource = async (
   database: CapacityDatabase,
   resource: PlanResource,
@@ -122,13 +123,7 @@ const countPlanResource = async (
       const [row] = await database
         .select(total)
         .from(apikey)
-        .where(
-          and(
-            inScope(apikey.referenceId),
-            eq(apikey.enabled, true),
-            or(isNull(apikey.expiresAt), gt(apikey.expiresAt, sql`now()`))
-          )
-        );
+        .where(and(inScope(apikey.referenceId), activeApiKey));
       return row.count;
     }
     case "customDomains": {
@@ -238,6 +233,19 @@ export const assertPlanHasRoom = async (
     PLAN_LIMITS[plan][resource]
   ) {
     throw planCapacityError(resource, plan);
+  }
+};
+
+export const assertApiKeyCanBeActivated = async (
+  keyId: string,
+  database: CapacityDatabase
+) => {
+  const [inactive] = await database
+    .select({ organizationId: apikey.referenceId })
+    .from(apikey)
+    .where(and(eq(apikey.id, keyId), not(activeApiKey)));
+  if (inactive !== undefined) {
+    await assertPlanHasRoom(inactive.organizationId, "apiKeys", database);
   }
 };
 

@@ -32,6 +32,7 @@ import { readRawMailObject } from "../managed-mail/messages/raw-object";
 import { storeRawMailObject } from "../managed-mail/messages/raw-object-lifecycle";
 import { hashRequest } from "../request-hash";
 import {
+  assertCanHoldAnotherSend,
   assertScheduledSendAttemptActive,
   withScheduledSendAttemptLock,
 } from "./attempts";
@@ -513,6 +514,7 @@ const createScheduledSendWithinLock = async (
       });
     }
   }
+  await assertCanHoldAnotherSend(input, db);
   const id = crypto.randomUUID();
   const rawObject = await storeRawMailObject(
     new TextEncoder().encode(JSON.stringify(payload))
@@ -530,6 +532,7 @@ const createScheduledSendWithinLock = async (
         database,
         input.deliveryKind
       );
+      await assertCanHoldAnotherSend(input, database);
       const [created] = await database
         .insert(scheduledMailSend)
         .values({

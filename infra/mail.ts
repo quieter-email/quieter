@@ -403,7 +403,14 @@ export const createMailResources = async (
       permissions: [sendPermission],
       timeout: "60 seconds",
     },
-    { batch: { partialResponses: true, size: 1 } }
+    {
+      batch: { partialResponses: true, size: 1 },
+      // A flood of mail waits in the queue instead of using every connection
+      // to the database.
+      transform: {
+        eventSourceMapping: { scalingConfig: { maximumConcurrency: 50 } },
+      },
+    }
   );
 
   const mailIngressToken = requireSecretResource(
