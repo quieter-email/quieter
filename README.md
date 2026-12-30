@@ -8,7 +8,7 @@ quieter is an experimental email client for Gmail accounts and organization-mana
 
 ## Self-hosting
 
-[Try Quieter locally](docs/self-hosting.md) with Docker, or [deploy a private web app](docs/self-hosting-deployment.md) on your own Cloudflare and PlanetScale accounts. [Add Gmail](docs/self-hosting-gmail.md) with your own Google clients and optional live updates. Managed mail and full business hosting are [planned](docs/self-hosting-plan.md).
+[Try Quieter locally](docs/self-hosting.md) with Docker, or [deploy a private web app](docs/self-hosting-deployment.md) on Cloudflare with PlanetScale or [PostgreSQL without TIN](docs/self-hosting-postgres.md). [Add Gmail](docs/self-hosting-gmail.md) with your own Google clients and optional live updates. Managed mail and full business hosting are [planned](docs/self-hosting-plan.md).
 
 ## Repository Policy
 
@@ -65,7 +65,7 @@ vp run dev
 
 Open [local sign-in](http://localhost:3000/auth) and use the magic link printed in your terminal. See [local setup and shutdown](docs/self-hosting.md) for details.
 
-To preview the requirements for your own domain, run `vp run self-host:plan --profile gmail --domain mail.example.org`. The planner also supports `managed` and `business`. The [experimental private web deployment](docs/self-hosting-deployment.md) supports one verified owner on your own Cloudflare and PlanetScale accounts. Mail delivery and billing are [planned separately](docs/self-hosting-plan.md).
+To preview the requirements for your own domain, run `vp run self-host:plan --profile gmail --domain mail.example.org`. The planner also supports `managed` and `business`. Add `--database postgres` for PostgreSQL without TIN. The default uses PlanetScale with TIN.
 
 ## Team development
 

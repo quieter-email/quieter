@@ -2,7 +2,7 @@
 
 Use a clean checkout, [Vite+](https://viteplus.dev/) and a local Docker Engine with Linux containers. This walkthrough runs the app on your machine with a disposable PostgreSQL database. You do not need a Quieter account, AWS access, PlanetScale credentials or Google credentials.
 
-The local app logs sign-in links to your terminal. Keep it on loopback and use synthetic data. The test image uses Lead for TIN compatibility. Never use it for production mail.
+The local app logs sign-in links to your terminal. Keep it on loopback and use synthetic data. The default test image uses Lead for TIN compatibility. To use [PostgreSQL without TIN](self-hosting-postgres.md), run `vp run self-host:local --database postgres` on first setup. Never use it for production mail.
 
 ## Start the app
 
@@ -64,4 +64,4 @@ vp run self-host:plan --profile business --domain mail.example.org
 
 Use the checklist to review accounts, callback URLs and secret names. Gmail adds push notifications with `--live`. Managed mail omits Gmail. Business includes both mail providers and paid subscriptions. Never put credentials in the command arguments.
 
-The planner defaults to PlanetScale. Add `--database postgres` to see the proposed alternative. The current schema and search still require TIN. The planner does not validate provider accounts, set secrets, change infrastructure or deploy the app. The [experimental private web release](self-hosting-deployment.md) supports private sign-in with [optional Gmail and live updates](self-hosting-gmail.md). See the [implementation plan](self-hosting-plan.md) for milestones and acceptance criteria.
+The planner defaults to PlanetScale. Add `--database postgres` for the [PostgreSQL option](self-hosting-postgres.md). The planner does not validate provider accounts, set secrets, change infrastructure or deploy the app. The [experimental private web release](self-hosting-deployment.md) supports private sign-in with [optional Gmail and live updates](self-hosting-gmail.md). See the [implementation plan](self-hosting-plan.md) for milestones and acceptance criteria.

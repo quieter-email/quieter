@@ -93,6 +93,7 @@ export const createSelfHostInfrastructure = (config: SelfHostDeployment) => {
     QUIETER_GMAIL_MAILBOX_LANES: "false",
     QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: "false",
     QUIETER_PREVIEW_PERSONAS_ENABLED: "false",
+    QUIETER_SEARCH_ENGINE: config.searchEngine,
     QUIETER_SELF_HOSTED: "true",
     QUIETER_SELF_HOST_DATABASE_NAME: config.databaseName,
     QUIETER_SELF_HOST_INSTALLATION: config.prefix,

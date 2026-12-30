@@ -15,10 +15,15 @@ import {
 } from "@quieter/env/local-doctor";
 
 const file = ".env.local";
-const image = "quieter-local-postgres:17";
+const leadImage = "quieter-local-postgres:17";
+const postgresImage =
+  "pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd";
 const secret = () => randomBytes(32).toString("hex");
 
-const createLocalEnvironment = async (port: string) => {
+const createLocalEnvironment = async (
+  port: string,
+  engine: "tin" | "postgres"
+) => {
   const probe = createServer();
   try {
     probe.listen(Number(port), "127.0.0.1");
@@ -47,6 +52,7 @@ const createLocalEnvironment = async (port: string) => {
       QUIETER_LOCAL_DATABASE_ID: randomBytes(16).toString("hex"),
       QUIETER_LOCAL_GMAIL_WATCH_OWNER: "production",
       QUIETER_LOCAL_PROVIDER_MODE: "observe",
+      QUIETER_SEARCH_ENGINE: engine,
       VITE_QUIETER_LOCAL_TELEMETRY: "false",
     })
   );
@@ -61,9 +67,10 @@ const docker = (...args: string[]) =>
 
 const main = async () => {
   const {
-    values: { stop, port, help },
+    values: { database: selected, stop, port, help },
   } = parseArgs({
     options: {
+      database: { type: "string" },
       help: { default: false, type: "boolean" },
       port: { type: "string" },
       stop: { default: false, type: "boolean" },
@@ -71,7 +78,7 @@ const main = async () => {
   });
   if (help) {
     process.stdout.write(
-      "vp run self-host:local [--port 55432]  Set up local PostgreSQL. Choose the port on first use.\nvp run self-host:local --stop          Stop PostgreSQL and keep the data.\n"
+      "vp run self-host:local [--port 55432] [--database planetscale|postgres]  Choose port and database on first use. The default uses Lead for TIN.\nvp run self-host:local --stop          Stop PostgreSQL and keep the data.\n"
     );
     return;
   }
@@ -80,6 +87,15 @@ const main = async () => {
       "Choose a local database port between 1024 and 65535 during setup. Port 6432 is reserved for pooled connections."
     );
   }
+  if (
+    selected !== undefined &&
+    (stop || (selected !== "planetscale" && selected !== "postgres"))
+  ) {
+    throw new Error(
+      "Choose --database planetscale or --database postgres during setup."
+    );
+  }
+  const requested = selected === "postgres" ? "postgres" : "tin";
   if (!stop) {
     assertLocalSetupShell();
   }
@@ -98,7 +114,7 @@ const main = async () => {
     if (stop) {
       throw new Error("No local setup found in .env.local.");
     }
-    await createLocalEnvironment(port ?? "55432");
+    await createLocalEnvironment(port ?? "55432", requested);
   }
   const values = parseEnvFile(file);
   const id = values.get("QUIETER_LOCAL_DATABASE_ID");
@@ -130,23 +146,35 @@ const main = async () => {
   }
 
   const { database, connection } = readLocalSetupDatabase(file, port);
+  const engine = values.get("QUIETER_SEARCH_ENGINE") ?? "tin";
+  if (
+    (selected !== undefined && requested !== engine) ||
+    (engine !== "tin" && engine !== "postgres")
+  ) {
+    throw new Error(
+      "Use the original search engine. Start a clean checkout to try a different database."
+    );
+  }
+  const image = engine === "postgres" ? postgresImage : leadImage;
   const binding = `127.0.0.1:${connection.port}`;
   if (container) {
     docker("start", container);
   } else {
-    process.stdout.write("Building the local PostgreSQL test image.\n");
-    execFileSync(
-      "docker",
-      [
-        "build",
-        "-f",
-        "infra/docker/semantic-search-postgres.Dockerfile",
-        "-t",
-        image,
-        "infra/docker",
-      ],
-      { stdio: "inherit" }
-    );
+    if (engine === "tin") {
+      process.stdout.write("Building the local PostgreSQL test image.\n");
+      execFileSync(
+        "docker",
+        [
+          "build",
+          "-f",
+          "infra/docker/semantic-search-postgres.Dockerfile",
+          "-t",
+          image,
+          "infra/docker",
+        ],
+        { stdio: "inherit" }
+      );
+    }
     execFileSync(
       "docker",
       [
@@ -190,6 +218,7 @@ const main = async () => {
         DATABASE_URL: database,
         QUIETER_ALLOW_REMOTE_MIGRATIONS: "",
         QUIETER_DEPLOYMENT_ENV: "local",
+        QUIETER_SEARCH_ENGINE: engine,
       },
       stdio: "inherit",
     });

@@ -26,7 +26,7 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
     "Configure Cloudflare DNS, Workers, Hyperdrive and separate R2 storage for SST state.",
     plan.database === "planetscale"
       ? "Use PlanetScale Postgres with tin, vector and pg_trgm. Connect Hyperdrive directly on 5432."
-      : "PostgreSQL with vector and pg_trgm is planned. The current migrations and search still require TIN.",
+      : "Set SELF_HOST_DATABASE=postgres on a new installation. Use PostgreSQL with vector, pg_trgm and a GIN full-text index.",
     "Use verified TLS and separate runtime and migration roles. Keep DATABASE_MIGRATION_URL in the release job.",
     "Create a Google sign-in client. Restrict initial access and assign an administrator by verified account.",
   ];

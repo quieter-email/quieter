@@ -219,6 +219,15 @@ const validateAuthAndDeployment = (env: Map<string, string>) => {
     }
   }
 
+  const engine = env.get("QUIETER_SEARCH_ENGINE") ?? "tin";
+  if (
+    (engine !== "tin" && engine !== "postgres") ||
+    (engine === "postgres" && env.get("QUIETER_LOCAL_PLANETSCALE_HOST"))
+  ) {
+    errors.push(
+      "Use tin for PlanetScale or postgres for a dedicated loopback PostgreSQL database."
+    );
+  }
   if (env.get("QUIETER_DEPLOYMENT_ENV") !== "local") {
     errors.push("QUIETER_DEPLOYMENT_ENV=local is required in .env.local.");
   }
@@ -270,10 +279,11 @@ export const assertLocalSetupShell = () => {
   if (
     process.env.DATABASE_URL ||
     process.env.DATABASE_MIGRATION_URL ||
+    process.env.QUIETER_SEARCH_ENGINE ||
     process.env.QUIETER_ALLOW_REMOTE_MIGRATIONS
   ) {
     throw new Error(
-      "Unset database URLs and remote migration overrides in your shell before local setup."
+      "Unset database URLs, QUIETER_SEARCH_ENGINE and remote migration overrides in your shell before local setup."
     );
   }
 };

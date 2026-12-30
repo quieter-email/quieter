@@ -33,12 +33,14 @@ import {
   semanticSearchLease,
   user as memoryUser,
 } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import {
   SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
   SEMANTIC_MAIL_BACKFILL_MS,
 } from "@quieter/mail/search";
 import { reportError } from "@quieter/observability";
 import { and, eq, gt, isNotNull, lt, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import { backgroundFailureTags } from "./background-failure";
@@ -928,9 +930,45 @@ export const indexOlderMailMessages = async (input: {
   }
 };
 
+type SemanticSearchEngine = typeof serverEnv.QUIETER_SEARCH_ENGINE;
+
+const nativeTextQuery = (engine: SemanticSearchEngine, query: string): SQL => {
+  switch (engine) {
+    case "postgres": {
+      if (query.trim().length > 0) {
+        return sql`select sources."sourceKey", e."chunkIndex",
+          ts_rank_cd(to_tsvector('simple', e."searchText"), websearch_to_tsquery('simple', ${query})) as score
+        from ${semanticEmbedding} e inner join sources on e."sourceKey" = sources."sourceKey"
+          and e."sourceRevision" = sources."sourceRevision" and e.model = ${SEARCH_EMBEDDING_MODEL_KEY}
+        where to_tsvector('simple', e."searchText") @@ websearch_to_tsquery('simple', ${query})
+        order by score desc, sources."sourceKey", e."chunkIndex" limit 80`;
+      }
+      break;
+    }
+    case "tin": {
+      const terms = [...query.matchAll(/[\p{L}\p{N}]+/gu)]
+        .slice(0, 32)
+        .map(([term]) => JSON.stringify(term));
+      if (terms.length > 0) {
+        return sql`select sources."sourceKey", e."chunkIndex", tin.score(e.ctid) as score
+        from ${semanticEmbedding} e inner join sources on e."sourceKey" = sources."sourceKey"
+          and e."sourceRevision" = sources."sourceRevision" and e.model = ${SEARCH_EMBEDDING_MODEL_KEY}
+        where e."searchText" ==> ${`[${terms.join(" ")}]`} order by score desc, sources."sourceKey", e."chunkIndex" limit 80`;
+      }
+      break;
+    }
+    default: {
+      const exhaustive: never = engine;
+      throw new Error("Unknown search engine.", { cause: exhaustive });
+    }
+  }
+  return sql`select null::text as "sourceKey", 0::integer as "chunkIndex", 0::double precision as score where false`;
+};
+
 export const searchSemanticHistory = async (
   input: SemanticSearchInput & { kind: "chat" | "mail" }
 ) => {
+  const searchEngine = serverEnv.QUIETER_SEARCH_ENGINE;
   const mailbox = await assertAccessibleMailbox(input);
   const backfill = await readMailBackfill(input);
   const prepared = await prepareSemanticSearch(input, backfill);
@@ -952,16 +990,7 @@ export const searchSemanticHistory = async (
     mailbox.provider,
     activeBackfill
   );
-  const terms = [...input.query.matchAll(/[\p{L}\p{N}]+/gu)]
-    .slice(0, 32)
-    .map(([term]) => JSON.stringify(term));
-  const nativeText =
-    terms.length > 0
-      ? sql`select sources."sourceKey", e."chunkIndex", tin.score(e.ctid) as score
-        from ${semanticEmbedding} e inner join sources on e."sourceKey" = sources."sourceKey"
-          and e."sourceRevision" = sources."sourceRevision" and e.model = ${SEARCH_EMBEDDING_MODEL_KEY}
-        where e."searchText" ==> ${`[${terms.join(" ")}]`} order by score desc, sources."sourceKey", e."chunkIndex" limit 80`
-      : sql`select null::text as "sourceKey", 0::integer as "chunkIndex", 0::double precision as score where false`;
+  const nativeText = nativeTextQuery(searchEngine, input.query);
   const resultLimit = 30;
   const matches = await db.execute(sql`with sources as (${sources}),
     native_text as (${nativeText}), native_best as (

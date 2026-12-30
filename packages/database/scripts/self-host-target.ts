@@ -6,6 +6,7 @@ import { requireServerEnv } from "@quieter/env/server";
 import postgres from "postgres";
 
 import { migrationTimeouts } from "./database-target-guard.ts";
+import { checkSearchDatabase } from "./search-database.ts";
 
 export const checkSelfHostDatabase = async () => {
   const config = createSelfHostDeployment();
@@ -22,6 +23,11 @@ export const checkSelfHostDatabase = async () => {
   const check = async (url: URL, migrator: boolean) => {
     const sql = postgres(url.href, { connect_timeout: 10, max: 1 });
     try {
+      await checkSearchDatabase(
+        sql,
+        config.searchEngine,
+        migrator ? "installed" : "runtime"
+      );
       const [row] = await sql<{ valid: boolean }[]>`
         select current_user = ${migrator ? config.migrationRole : config.runtimeRole}
           and current_database() = ${config.databaseName}
@@ -44,7 +50,6 @@ export const checkSelfHostDatabase = async () => {
             where nspname = ${config.prefix.replace("-", "_")}
             and pg_get_userbyid(nspowner) = ${config.migrationRole}
           )
-          and (select count(*) from pg_extension where extname in ('tin','vector','pg_trgm')) = 3
           as valid
       `;
       if (!row?.valid) {

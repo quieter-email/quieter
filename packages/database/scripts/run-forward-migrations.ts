@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createSelfHostDeployment } from "@quieter/env/self-host";
+import { serverEnv } from "@quieter/env/server";
 import { isNotNull } from "drizzle-orm";
 import { bigint, pgSchema, serial, text } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -20,12 +21,17 @@ import postgres from "postgres";
 
 import { assertMigrationExecutionAllowed } from "./database-url.ts";
 import { runKitMigrate } from "./drizzle-kit.ts";
+import { LOOPBACK_HOSTS, getHostname } from "./local-development.ts";
 import {
   assertPersonalActionCutover,
   getPersonalActionCutoverStatus,
   installPersonalActionGuards,
   PERSONAL_ACTION_MIGRATIONS,
 } from "./personal-action-cutover.ts";
+import {
+  checkSearchDatabase,
+  withPostgresBaseline,
+} from "./search-database.ts";
 import { checkSelfHostDatabase } from "./self-host-target.ts";
 
 const NON_TRANSACTIONAL_MARKER = /^-- quieter:no-transaction(?:\r?\n|$)/u;
@@ -155,10 +161,11 @@ type MigrationInput = {
   packageDirectory: string;
 };
 
-const migrate = async (
+const applyMigrations = async (
   input: MigrationInput,
   environment: Record<string, string | undefined>,
-  target: ReturnType<typeof assertMigrationExecutionAllowed> | "self-host"
+  target: ReturnType<typeof assertMigrationExecutionAllowed> | "self-host",
+  engine: "tin" | "postgres"
 ) => {
   const migrations = readdirSync(input.migrationsDirectory, {
     withFileTypes: true,
@@ -183,6 +190,13 @@ const migrate = async (
   await sql`select pg_advisory_lock(hashtext('quieter-forward-migrations'))`;
 
   try {
+    if (target === "self-host" || target === "local") {
+      await checkSearchDatabase(
+        sql,
+        engine,
+        target === "local" ? "local" : "installed"
+      );
+    }
     const migrationTableRows = await sql<{ exists: boolean }[]>`
       select to_regclass('drizzle.__drizzle_migrations') is not null as exists
     `;
@@ -309,6 +323,9 @@ const migrate = async (
     } finally {
       rmSync(finalDirectory, { force: true, maxRetries: 3, recursive: true });
     }
+    if (target === "self-host" || target === "local") {
+      await checkSearchDatabase(sql, engine, "migrated");
+    }
   } finally {
     try {
       await sql`select pg_advisory_unlock(hashtext('quieter-forward-migrations'))`;
@@ -316,6 +333,41 @@ const migrate = async (
       await sql.end();
     }
   }
+};
+
+const migrate = async (
+  input: MigrationInput,
+  environment: Record<string, string | undefined>,
+  target: ReturnType<typeof assertMigrationExecutionAllowed> | "self-host"
+) => {
+  const engine =
+    target === "self-host"
+      ? createSelfHostDeployment(environment).searchEngine
+      : serverEnv.QUIETER_SEARCH_ENGINE;
+  if (engine === "tin") {
+    await applyMigrations(input, environment, target, engine);
+    return;
+  }
+  if (
+    target !== "self-host" &&
+    (target !== "local" ||
+      !LOOPBACK_HOSTS.has(getHostname(new URL(input.databaseUrl))))
+  ) {
+    throw new Error(
+      "PostgreSQL search requires loopback or the protected self-host workflow."
+    );
+  }
+  await withPostgresBaseline(
+    input.migrationsDirectory,
+    async (migrationsDirectory) => {
+      await applyMigrations(
+        { ...input, migrationsDirectory },
+        environment,
+        target,
+        engine
+      );
+    }
+  );
 };
 
 export const runForwardMigrations = async (

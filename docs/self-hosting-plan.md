@@ -53,11 +53,11 @@ See the [Gmail deployment guide](self-hosting-gmail.md). Local checks cover synt
 
 ### 4. Add optional PostgreSQL compatibility
 
-This can proceed after step 1 independently of the hosted rollout. Keep TIN as the default. Do not silently downgrade an installation configured for TIN.
+See [PostgreSQL setup and local verification](self-hosting-postgres.md). Managed providers still need individual verification. Keep TIN as the default. Do not silently downgrade an installation configured for TIN.
 
-- [ ] Check the selected database for pgvector, pg_trgm and the selected search capability. Keep PostgreSQL full-text ranking and pgvector as an explicit alternative to TIN. Select it before constructing [search SQL](../packages/orpc/src/semantic-search.ts). Preserve authorization, source freshness and result deduplication.
-- [ ] Generate a reviewed baseline for empty databases without TIN. Include functions, triggers, constraints, indexes and a migration checkpoint. Preserve every committed migration and the existing Drizzle history. Apply subsequent compatible migrations through the shared runner. Fail clearly if a new migration requires an unsupported extension.
-- [ ] Compare schema dumps and run fresh install, upgrade, restore and mailbox-scoped search checks on both paths. Record ranking and latency differences. Verify each managed provider separately before listing it as supported.
+- [x] Check the selected database for pgvector, pg_trgm and the selected search capability. Keep PostgreSQL full-text ranking and pgvector as an explicit alternative to TIN. Select it before constructing [search SQL](../packages/orpc/src/semantic-search.ts). Preserve authorization, source freshness and result deduplication.
+- [x] Generate a reviewed baseline for empty databases without TIN. Include functions, triggers, constraints, indexes and a migration checkpoint. Preserve every committed migration and the existing Drizzle history. Apply subsequent compatible migrations through the shared runner. Fail clearly if a new migration requires an unsupported extension.
+- [x] Compare schema dumps and run fresh install, upgrade, restore and mailbox-scoped search checks on both paths. Record ranking and latency differences. Verify each managed provider separately before listing it as supported.
 
 **Acceptance.** Existing TIN deployments issue the same queries and retain their index. A PostgreSQL installation with pgvector and pg_trgm can start, upgrade and search without loading TIN. Search results never cross mailbox grants. A missing required extension stops installation before partial setup.
 

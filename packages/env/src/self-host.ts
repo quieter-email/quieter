@@ -145,9 +145,8 @@ const releaseEnvironment = z.object({
     .optional(),
   SELF_HOST_CA_CERTIFICATE_ID: z.union([cloudflareId, z.uuid()]),
   SELF_HOST_CONFIRM_DOMAIN: z.string(),
-  SELF_HOST_DATABASE_HOST: z
-    .hostname()
-    .regex(/\.(?:pg|horizon)\.psdb\.cloud$/u),
+  SELF_HOST_DATABASE: z.enum(SELF_HOST_DATABASES).default("planetscale"),
+  SELF_HOST_DATABASE_HOST: z.hostname(),
   SELF_HOST_DATABASE_NAME: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/u),
   SELF_HOST_DOMAIN: operatorDomain,
   SELF_HOST_MIGRATION_ROLE: roleName,
@@ -222,6 +221,20 @@ export const createSelfHostDeployment = (
       "Confirm the operator repository, protected workflow and exact hostname."
     );
   }
+  const host = env.SELF_HOST_DATABASE_HOST;
+  const portable = env.SELF_HOST_DATABASE === "postgres";
+  if (
+    portable
+      ? operatorDomain.safeParse(host).data !== host ||
+        host.endsWith(".psdb.cloud") ||
+        env.SELF_HOST_RUNTIME_ROLE.includes(".") ||
+        env.SELF_HOST_MIGRATION_ROLE.includes(".")
+      : !/\.(?:pg|horizon)\.psdb\.cloud$/u.test(host)
+  ) {
+    throw new Error(
+      "Use a direct database hostname and role names matching SELF_HOST_DATABASE."
+    );
+  }
   // PlanetScale routes connections by the branch suffix, which is absent from current_user.
   const [runtimeRole, runtimeBranch] = env.SELF_HOST_RUNTIME_ROLE.split(".");
   const [migrationRole, migrationBranch] =
@@ -280,6 +293,7 @@ export const createSelfHostDeployment = (
     authMailDomain,
     buildId: env.GITHUB_SHA,
     caCertificateId: env.SELF_HOST_CA_CERTIFICATE_ID,
+    database: env.SELF_HOST_DATABASE,
     databaseHost: env.SELF_HOST_DATABASE_HOST,
     databaseName: env.SELF_HOST_DATABASE_NAME,
     domain: env.SELF_HOST_DOMAIN,
@@ -291,6 +305,7 @@ export const createSelfHostDeployment = (
     prefix,
     runtimeRole,
     runtimeUsername: env.SELF_HOST_RUNTIME_ROLE,
+    searchEngine: portable ? ("postgres" as const) : ("tin" as const),
     secretNames,
     zoneId: env.SELF_HOST_ZONE_ID,
   };

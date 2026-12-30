@@ -1,6 +1,6 @@
 # Run a private Gmail client
 
-Start with the [private web setup](self-hosting-deployment.md). Use your fork, Cloudflare account, PlanetScale Postgres with TIN, Google project and HTTPS hostname. You can enable Gmail on the first deploy or upgrade an existing private installation. No AWS mail resources, Polar subscription, AI key or Quieter service account is required.
+Start with the [private web setup](self-hosting-deployment.md). Use your fork, Cloudflare account, PlanetScale Postgres with TIN or [PostgreSQL without TIN](self-hosting-postgres.md), Google project and HTTPS hostname. You can enable Gmail on the first deploy or upgrade an existing private installation. No AWS mail resources, Polar subscription, AI key or Quieter service account is required.
 
 This is experimental. Use a dedicated test mailbox until you have verified your own deployment, recovery and backups. Local verification used synthetic Gmail responses. A live operator deployment and watch renewal still need confirmation.
 

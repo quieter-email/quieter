@@ -117,6 +117,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
         runtimeEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED,
       QUIETER_PREVIEW_PERSONAS_ENABLED:
         runtimeEnv.QUIETER_PREVIEW_PERSONAS_ENABLED,
+      QUIETER_SEARCH_ENGINE: runtimeEnv.QUIETER_SEARCH_ENGINE,
       QUIETER_SELF_HOSTED: runtimeEnv.QUIETER_SELF_HOSTED,
       QUIETER_SELF_HOST_ALLOWED_EMAILS:
         runtimeEnv.QUIETER_SELF_HOST_ALLOWED_EMAILS,
@@ -255,6 +256,16 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_MAIL_API_URL: optionalHttpUrl,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: optionalBooleanString,
       QUIETER_PREVIEW_PERSONAS_ENABLED: optionalBooleanString,
+      QUIETER_SEARCH_ENGINE: z
+        .enum(["tin", "postgres"])
+        .default("tin")
+        .refine(
+          (engine) =>
+            engine === "tin" ||
+            runtimeEnv.QUIETER_SELF_HOSTED === "true" ||
+            (runtimeEnv.QUIETER_DEPLOYMENT_ENV ?? "local") === "local",
+          "Hosted deployments require TIN."
+        ),
       QUIETER_SELF_HOSTED: optionalBooleanString,
       QUIETER_SELF_HOST_ALLOWED_EMAILS: selfHostAllowedEmails.optional(),
       QUIETER_SELF_HOST_DATABASE_NAME: optionalString,

@@ -30,6 +30,7 @@ const target = createHash("sha256")
       config.databaseName,
       config.runtimeUsername,
       config.migrationUsername,
+      ...(config.database === "postgres" ? [config.database] : []),
     ])
   )
   .digest("hex");
@@ -244,7 +245,7 @@ const checkTargets = async () => {
       `Cloudflare account ${accountId}, zone ${zone.name} (${zoneId})`,
       `${script ? "Update" : "Create"} Worker ${worker} and Hyperdrive ${database}. Use private R2 bucket sst-state for ${prefix}.`,
       `${binding ? "Keep" : "Add"} Worker custom domain ${domain}. Review custom domain DNS changes before deploying.`,
-      `PlanetScale ${config.databaseHost}/${config.databaseName}. Roles ${config.runtimeRole} (runtime) and ${config.migrationRole} (migrations).`,
+      `${config.database} (${config.searchEngine} search) ${config.databaseHost}/${config.databaseName}. Roles ${config.runtimeRole} (runtime) and ${config.migrationRole} (migrations).`,
       `Google sign-in redirect ${config.origin}/api/auth/callback/google`,
       ...(config.gmail
         ? [`Gmail authorization redirect ${config.origin}/api/gmail/callback`]
@@ -258,7 +259,7 @@ const checkTargets = async () => {
             `Google Pub/Sub topic ${config.gmailLive.topic} and subscription ${config.gmailLive.subscription}. Set push endpoint and audience https://${config.gmailLive.domain}/gmail/pubsub.`,
           ]
         : []),
-      "Cloudflare, Google and PlanetScale usage can incur recurring charges.",
+      "Cloudflare, Google and database usage can incur recurring charges.",
     ].join("\n")}\n`
   );
   return { existing: state, hadGmail, hadLive };

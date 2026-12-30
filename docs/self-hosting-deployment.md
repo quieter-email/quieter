@@ -1,6 +1,6 @@
 # Deploy a private Quieter web app
 
-This experimental release runs the web app on your Cloudflare account with your own PlanetScale Postgres database and Google sign-in client. One verified account can sign in and administer the installation. The sign-in page and health endpoint are public. Keep the installation free of real mail until you have tested your deployment and recovery process.
+This experimental release runs the web app on your Cloudflare account with your own database and Google sign-in client. PlanetScale with TIN is the default. New installations can also choose [PostgreSQL without TIN](self-hosting-postgres.md). One verified account can sign in and administer the installation. The sign-in page and health endpoint are public. Keep the installation free of real mail until you have tested your deployment and recovery process.
 
 The private web release has been exercised locally. A first deployment and repeat deployment against live operator accounts still need verification. For optional Gmail, live updates, approved users and transactional email, see [Run a private Gmail client](self-hosting-gmail.md). Managed mail and paid subscriptions come in [later phases](self-hosting-plan.md). To try Quieter without provisioning paid services, use the [local setup](self-hosting.md).
 
@@ -12,11 +12,12 @@ The private web release has been exercised locally. A first deployment and repea
 
 ## Prepare the database
 
-Choose your own [PlanetScale Postgres](https://planetscale.com/docs/postgres/tutorials/planetscale-postgres-quickstart) branch and region. Create an empty logical database such as `operator_mail` and two distinct login roles. Reserve the default administrative credentials for setup. Use the direct endpoint on port 5432. The release rejects the default `postgres` database, Quieter deployment names, pooled connections and target overrides.
+For the default setup, choose your own [PlanetScale Postgres](https://planetscale.com/docs/postgres/tutorials/planetscale-postgres-quickstart) branch and region. Create an empty logical database such as `operator_mail` and two distinct login roles. Reserve the default administrative credentials for setup. Use the direct endpoint on port 5432. The release rejects the default `postgres` database, Quieter deployment names, pooled connections and target overrides.
 
 The following example assumes the roles already exist. Substitute your names and repository ID. Run the first block as an administrator connected to **your new database**. Keep the runtime role outside the migration role and any groups that confer DDL privileges.
 
 ```sql
+-- Omit this first statement for SELF_HOST_DATABASE=postgres.
 CREATE EXTENSION IF NOT EXISTS tin;
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -53,7 +54,8 @@ Confirm backups and restore access before the first release. Keep both URLs in t
 | `CLOUDFLARE_DEFAULT_ACCOUNT_ID` | Account that owns the zone, Worker, Hyperdrive and R2 |
 | `SELF_HOST_ZONE_ID` | Active Cloudflare zone ID |
 | `SELF_HOST_CA_CERTIFICATE_ID` | Cloudflare ID for your database CA |
-| `SELF_HOST_DATABASE_HOST` | Direct PlanetScale hostname |
+| `SELF_HOST_DATABASE` | `planetscale` (default) or `postgres` on a new installation |
+| `SELF_HOST_DATABASE_HOST` | Direct database hostname |
 | `SELF_HOST_DATABASE_NAME` | Dedicated logical database name |
 | `SELF_HOST_RUNTIME_ROLE` | Full runtime connection username |
 | `SELF_HOST_MIGRATION_ROLE` | Full migration connection username |
@@ -70,7 +72,7 @@ Confirm backups and restore access before the first release. Keep both URLs in t
 ## Preview, deploy and verify
 
 1. Open **Actions → Self-host private web → Run workflow** on `main`. Choose **preview** and type the hostname. Preview reads both database identities, extension and grant information, Cloudflare resources and state metadata. It makes no provider writes and runs no migrations.
-2. Check the target IDs, roles, hostname and recurring resources in the log. Review costs for Workers, Hyperdrive, R2 and PlanetScale. Review the commit and its migrations before approving **deploy** for the same hostname. Deploy repeats the checks, initializes SST Secrets, runs the SST diff, applies migrations and publishes the Worker. There is no second approval between these steps.
+2. Check the target IDs, roles, hostname and recurring resources in the log. Review costs for Workers, Hyperdrive, R2 and your database provider. Review the commit and its migrations before approving **deploy** for the same hostname. Deploy repeats the checks, initializes SST Secrets, runs the SST diff, applies migrations and publishes the Worker. There is no second approval between these steps.
 3. Check that `/api/health` reports the deployed commit. Visit `/auth`, sign in as the designated owner, reload and verify that another Google identity cannot sign in. Repeat the deployment and confirm that the Worker, database, session and keys persist.
 
 SST generates the session signing key once. The Worker receives the sign-in credentials, signing key, owner email and a Hyperdrive binding. To change the owner, update the owner secret and redeploy. The old owner loses administrator access when the new Worker takes over. They retain sign-in only if separately approved. Existing data stays with its original account.

@@ -87,6 +87,7 @@ export const createSelfHostGmail = (
       QUIETER_DEPLOYMENT_ENV: "production",
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED: "false",
       QUIETER_GMAIL_EVENTS_ENABLED: "false",
+      QUIETER_SEARCH_ENGINE: config.searchEngine,
       QUIETER_SELF_HOSTED: "true",
       QUIETER_SELF_HOST_DATABASE_NAME: config.databaseName,
       QUIETER_SELF_HOST_INSTALLATION: config.prefix,
