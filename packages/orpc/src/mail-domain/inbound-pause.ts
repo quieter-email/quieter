@@ -320,10 +320,9 @@ const isBalanceEmpty = async (
     database
   );
   return (
-    budget.settledOverageRemainingMicroCents !== null &&
     budget.settledIncludedRemainingMicroCents +
-      budget.settledOverageRemainingMicroCents <
-      EMPTY_BUDGET_MICRO_CENTS
+      budget.settledTopUpRemainingMicroCents <
+    EMPTY_BUDGET_MICRO_CENTS
   );
 };
 
