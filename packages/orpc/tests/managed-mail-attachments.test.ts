@@ -18,6 +18,9 @@ vi.mock("@quieter/database/client", async (importOriginal) => {
   const actual = await importOriginal<typeof DatabaseClientModule>();
   return { ...actual, db: { select: mocks.select } };
 });
+vi.mock(import("../src/abuse-protection"), () => ({
+  assertRateLimit: vi.fn<() => Promise<void>>(),
+}));
 vi.mock(import("../src/mailbox/access"), () => ({
   getAuthorizedManagedMailbox: mocks.authorize,
 }));

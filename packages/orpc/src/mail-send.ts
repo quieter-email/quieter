@@ -338,6 +338,8 @@ const RELEASED_RAW_OBJECT = {
   rawObjectBucket: null,
   rawObjectKey: null,
   rawObjectProvider: null,
+  // The row stays for a week to recognize retries, which bring their own text.
+  snapshot: sql<MailSendSnapshot>`(${organizationMailSendIdempotency.snapshot} - 'bodyHtml') || '{"bodyText":""}'::jsonb`,
 };
 /** Fences an update against another attempt that stored the message again. */
 const hasRawObject = (send: Pick<MailSend, "rawObjectKey">) =>
@@ -350,6 +352,9 @@ const discardRejectedObject = async (
     await discardRawObject({ bucket, key, provider: send.rawObjectProvider });
   }
 };
+
+/** What the mail provider accepts. */
+const MAX_RECIPIENTS = 50;
 
 /** A refused send still stores its message for a moment, which is not billed. */
 const MAX_REFUSED_SENDS = 100;
@@ -401,6 +406,11 @@ const submitPreparedMail = async (
       ...input.snapshot.cc,
       ...input.snapshot.bcc,
     ];
+    if (recipients.length > MAX_RECIPIENTS) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `A message can have up to ${MAX_RECIPIENTS} recipients.`,
+      });
+    }
     // Reject exhausted mailboxes before storing MIME. The billing lock below decides concurrent sends.
     if (input.snapshot.kind === "mailbox") {
       await checkAgentRecipientBudget({

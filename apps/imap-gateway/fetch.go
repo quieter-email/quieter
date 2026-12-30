@@ -24,11 +24,22 @@ const (
 // The service already counts this much for every message it reads.
 const minimumDownloadBytes = 16_000
 
+const (
+	// A FETCH response line with UID, FLAGS, INTERNALDATE and RFC822.SIZE.
+	fetchLineBytes = 130
+	// The fixed fields of one MIME part in BODYSTRUCTURE.
+	structurePartBytes = 100
+	// Smaller amounts collect until they are worth a request.
+	metadataChargeBytes = 64_000
+)
+
 type fetchData struct {
 	size     int64
 	envelope *imap.Envelope
 	body     imap.BodyStructure
 	sections [][]byte
+	// What BODYSTRUCTURE sends at most. It repeats headers of every part.
+	structureBytes int
 }
 
 type fetchBudget struct {
@@ -72,16 +83,23 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 	batchSize := maxHeaderBatch
 	if needsMIME {
 		batchSize = 1
-		count := 0
-		for _, err := range matches {
-			if err != nil {
-				return err
-			}
-			count++
-			if count > maxContentFetchMessages {
-				return workLimit
-			}
+	}
+	var count int
+	var firstUID imap.UID
+	for msg, err := range matches {
+		if err != nil {
+			return err
 		}
+		if count == 0 {
+			firstUID = msg.UID
+		}
+		count++
+		if needsMIME && count > maxContentFetchMessages {
+			return workLimit
+		}
+	}
+	if err := s.countMetadata(ctx, firstUID, count*fetchLineSize(options)); err != nil {
+		return err
 	}
 	hasSlot := false
 	markSeen := !s.selected.readOnly && !data.ReadOnly && hasFlag(data.writableFlags(), imap.FlagSeen) &&
@@ -152,7 +170,7 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 				if delivered > 0 {
 					counted = max(counted, len(raw))
 				}
-				if err := s.countDownload(ctx, msg.UID, sectionBytes(prepared[i])-counted); err != nil {
+				if err := s.countDownload(ctx, msg.UID, responseBytes(prepared[i])-counted); err != nil {
 					return err
 				}
 			} else if headerIndex < len(headers) && headers[headerIndex].UID == msg.UID {
@@ -168,7 +186,7 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 			}
 		}
 		if !needsMIME && len(headers) != 0 {
-			extra := sectionBytes(prepared[:]...)
+			extra := responseBytes(prepared[:]...)
 			for _, item := range headers {
 				extra -= len(item.Header)
 			}
@@ -253,14 +271,63 @@ func deliveredBytes(options *imap.FetchOptions) int64 {
 	return 0
 }
 
-func sectionBytes(messages ...fetchData) int {
+func responseBytes(messages ...fetchData) int {
 	total := 0
 	for _, message := range messages {
+		total += message.structureBytes + envelopeBytes(message.envelope)
 		for _, section := range message.sections {
 			total += len(section)
 		}
 	}
 	return total
+}
+
+func envelopeBytes(envelope *imap.Envelope) int {
+	if envelope == nil {
+		return 0
+	}
+	total := len(envelope.Subject) + len(envelope.MessageID)
+	for _, id := range envelope.InReplyTo {
+		total += len(id)
+	}
+	for _, addresses := range [][]imap.Address{envelope.From, envelope.Sender, envelope.ReplyTo, envelope.To, envelope.Cc, envelope.Bcc} {
+		for _, address := range addresses {
+			// Every address also has four fields with quotes and an empty route.
+			total += len(address.Name) + len(address.Mailbox) + len(address.Host) + 15
+		}
+	}
+	return total
+}
+
+// The response repeats the name of each section, with every header field asked for.
+func fetchLineSize(options *imap.FetchOptions) int {
+	size := fetchLineBytes
+	for _, section := range options.BodySection {
+		size += 32
+		for _, names := range [][]string{section.HeaderFields, section.HeaderFieldsNot} {
+			for _, name := range names {
+				size += len(name) + 1
+			}
+		}
+	}
+	return size
+}
+
+// Lists of messages are small one by one, but a folder can be listed again and
+// again. This counts them toward the same download limits before they are sent.
+func (s *session) countMetadata(ctx context.Context, uid imap.UID, size int) error {
+	if size == 0 {
+		return nil
+	}
+	if s.uncounted+size >= metadataChargeBytes {
+		if err := s.countDownload(ctx, uid, s.uncounted+size); err != nil {
+			return err
+		}
+		s.uncounted = 0
+		return nil
+	}
+	s.uncounted += size
+	return nil
 }
 
 func (s *session) countDownload(ctx context.Context, uid imap.UID, extra int) error {
@@ -317,6 +384,7 @@ func (budget *fetchBudget) prepare(raw []byte, options *imap.FetchOptions) (fetc
 				if err != nil {
 					return fetchData{}, err
 				}
+				data.structureBytes = structureLimits.headerBytes + structureLimits.parts*structurePartBytes
 			}
 			if strings.HasPrefix(root.media, "multipart/") && slices.ContainsFunc(options.BodySection, func(section *imap.FetchItemBodySection) bool {
 				return slices.Equal(section.Part, []int{1}) && section.Specifier == imap.PartSpecifierNone

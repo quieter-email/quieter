@@ -155,8 +155,8 @@ describe.skipIf(!canRunTestPostgres())("retrying a mail send", () => {
 
   const readStoredKey = async () => {
     const [row] = await database.client<
-      { rawObjectKey: string | null; status: string }[]
-    >`SELECT "rawObjectKey", "status" FROM "organizationMailSendIdempotency"`;
+      { bodyText: string; rawObjectKey: string | null; status: string }[]
+    >`SELECT "snapshot"->>'bodyText' AS "bodyText", "rawObjectKey", "status" FROM "organizationMailSendIdempotency"`;
     return row;
   };
 
@@ -199,6 +199,7 @@ describe.skipIf(!canRunTestPostgres())("retrying a mail send", () => {
     expect(fixture.submit).toHaveBeenCalledOnce();
     expect(fixture.objects.size).toBe(0);
     await expect(readStoredKey()).resolves.toStrictEqual({
+      bodyText: "",
       rawObjectKey: null,
       status: "rejected",
     });
@@ -209,7 +210,19 @@ describe.skipIf(!canRunTestPostgres())("retrying a mail send", () => {
       code: "CONFLICT",
     });
     const kept = await readStoredKey();
-    expect(kept?.status).toBe("unknown");
+    expect(kept).toMatchObject({ bodyText: "Hello", status: "unknown" });
     expect([...fixture.objects.keys()]).toStrictEqual([kept?.rawObjectKey]);
+
+    // The provider would refuse this one, so it is never stored.
+    const crowded = createAttempt();
+    crowded.idempotencyKey = "request-2";
+    crowded.snapshot.bcc = Array.from(
+      { length: 50 },
+      (_, index) => `recipient-${index}@example.test`
+    );
+    await expect(sendPreparedMail(crowded)).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    expect(fixture.objects.size).toBe(1);
   });
 });

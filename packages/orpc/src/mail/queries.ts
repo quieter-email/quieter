@@ -33,7 +33,6 @@ import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import type { MailSearchExpression } from "@quieter/mail/search-expression";
 import { reportError } from "@quieter/observability";
 
-import { assertRateLimit } from "../abuse-protection";
 import {
   captureMailboxDraftMemory,
   captureMailboxMessageMemory,
@@ -462,12 +461,6 @@ export const queriesMailOperations = {
       userId: context.userId,
     });
     if (selectedMailbox.provider === "managed") {
-      await assertRateLimit({
-        key: `managed-attachment:${context.userId}`,
-        limit: 20_000,
-        message: "You opened many attachments today. Try again tomorrow.",
-        windowMs: 86_400_000,
-      });
       return await getManagedMessageAttachment({
         ...input,
         userId: context.userId,

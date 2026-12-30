@@ -33,6 +33,8 @@ type session struct {
 	mu       sync.Mutex
 	selected *selection
 	pending  *messageIndex
+	// Bytes of message lists that were sent but not counted yet.
+	uncounted int
 }
 
 type selection struct {

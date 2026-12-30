@@ -166,11 +166,13 @@ const assertPrivateDraftContext = async (
   }
 };
 
-/** Text drafts can always be saved. Larger ones carry attachments. */
+/** Text drafts can be saved without storage room. Larger ones carry attachments. */
 export const FREE_DRAFT_BYTES = 250_000;
 const DAILY_NEW_DRAFT_LIMIT = 1000;
-/** Every save stores the message again. */
-const DAILY_DRAFT_SAVE_LIMIT = 10_000;
+const DAILY_NEW_DRAFT_LIMIT_WITHOUT_ROOM = 100;
+/** Every save stores the message again for a day, so large ones count more. */
+const DAILY_DRAFT_SAVE_MEGABYTES = 50_000;
+const MINIMUM_DRAFT_SAVE_MEGABYTES = 5;
 
 export const saveManagedDraft = async (input: {
   authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
@@ -305,10 +307,23 @@ export const saveManagedDraft = async (input: {
   if (
     selectedMailbox.organizationId !== null &&
     input.isRestoredSend !== true &&
-    raw.byteLength > FREE_DRAFT_BYTES &&
-    raw.byteLength > (existing?.rawSizeBytes ?? 0)
+    (existing === undefined ||
+      (raw.byteLength > FREE_DRAFT_BYTES &&
+        raw.byteLength > (existing.rawSizeBytes ?? 0)))
   ) {
-    await assertHostedStorageRoom(selectedMailbox.organizationId);
+    try {
+      await assertHostedStorageRoom(selectedMailbox.organizationId);
+    } catch (error) {
+      if (!(error instanceof ORPCError) || raw.byteLength > FREE_DRAFT_BYTES) {
+        throw error;
+      }
+      await assertRateLimit({
+        key: `managed-draft-without-room:${input.userId}`,
+        limit: DAILY_NEW_DRAFT_LIMIT_WITHOUT_ROOM,
+        message: error.message,
+        windowMs: 86_400_000,
+      });
+    }
   }
   if (
     existing !== undefined &&
@@ -386,8 +401,14 @@ export const saveManagedDraft = async (input: {
   if (input.isRestoredSend !== true) {
     const isNew = existing === undefined;
     await assertRateLimit({
+      cost: isNew
+        ? 1
+        : Math.max(
+            MINIMUM_DRAFT_SAVE_MEGABYTES,
+            Math.ceil(raw.byteLength / 1_000_000)
+          ),
       key: `${isNew ? "managed-draft" : "managed-draft-save"}:${input.userId}`,
-      limit: isNew ? DAILY_NEW_DRAFT_LIMIT : DAILY_DRAFT_SAVE_LIMIT,
+      limit: isNew ? DAILY_NEW_DRAFT_LIMIT : DAILY_DRAFT_SAVE_MEGABYTES,
       message: isNew
         ? "You created many drafts today. Try again tomorrow."
         : "You saved drafts many times today. Try again tomorrow.",

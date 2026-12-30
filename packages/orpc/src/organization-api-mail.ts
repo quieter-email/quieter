@@ -624,6 +624,7 @@ export const getOrganizationApiInlineAttachments = async (input: {
     return [];
   }
   const files = await readStoredAttachments(
+    input.userId,
     { ...record, s3Bucket: null, s3Key: null },
     images
   );

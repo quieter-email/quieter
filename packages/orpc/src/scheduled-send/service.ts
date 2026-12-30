@@ -178,6 +178,16 @@ const readPayload = async (row: ScheduledSend) => {
   return scheduledSendPayloadSchema.parse(value);
 };
 
+/** Every read loads the whole message with its files. */
+const assertCanReadPayload = async (userId: string) => {
+  await assertRateLimit({
+    key: `scheduled-send-read:${userId}`,
+    limit: 5000,
+    message: "You opened many scheduled messages today. Try again tomorrow.",
+    windowMs: 86_400_000,
+  });
+};
+
 const notifyMailbox = async ({
   mailboxId,
   userId,
@@ -597,7 +607,8 @@ const createScheduledSendWithinLock = async (
           status: "preparing",
           subject: payload.subject,
           timeZone: input.timeZone,
-          to: payload.recipients.to,
+          // Only shown in lists. The stored message has every recipient.
+          to: payload.recipients.to.slice(0, 2000),
           updatedAt: new Date(),
           userId: input.userId,
         })
@@ -782,6 +793,7 @@ export const getScheduledSendSummary = async (
       message: "This scheduled message is no longer available.",
     });
   }
+  await assertCanReadPayload(scope.userId);
   const { recipients, followUpReminder } = await readPayload(row);
   if (rescheduleAt !== undefined) {
     validateScheduledSendTime(rescheduleAt, followUpReminder?.dueAt);
@@ -805,6 +817,7 @@ export const getScheduledSendPreview = async (scope: ScheduledSendScope) => {
       message: "This scheduled message is no longer available.",
     });
   }
+  await assertCanReadPayload(scope.userId);
   const payload = await readPayload(row);
   return {
     attachments: [...payload.attachments, ...payload.inlineImages].map(

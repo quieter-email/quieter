@@ -188,9 +188,11 @@ export const formatInvalidMailAddressMessage = (
   return `These addresses are invalid: ${preview.join(", ")}${suffix}.`;
 };
 
+const MAX_RECIPIENT_FIELD_LENGTH = 100_000;
+
 export const composeRecipientFieldSchema = z
   .string()
-  .max(100_000, "Remove some recipients.")
+  .max(MAX_RECIPIENT_FIELD_LENGTH, "Remove some recipients.")
   .superRefine((value, ctx) => {
     const invalidEntries = findInvalidMailAddresses(value);
     if (invalidEntries.length === 0) {
@@ -215,11 +217,13 @@ export const composeDraftSeededBySchema = z.enum([
   "forward",
 ]);
 
+const MAX_ID_LENGTH = 1000;
+
 export const composeDraftAnchorSchema = z.object({
   seededBy: composeDraftSeededBySchema,
-  sourceMessageHeaderId: z.string().optional(),
-  sourceMessageId: z.string(),
-  sourceThreadId: z.string(),
+  sourceMessageHeaderId: z.string().max(MAX_ID_LENGTH).optional(),
+  sourceMessageId: z.string().max(MAX_ID_LENGTH),
+  sourceThreadId: z.string().max(MAX_ID_LENGTH),
 });
 
 export type ComposeDraftSeededBy = z.infer<typeof composeDraftSeededBySchema>;
@@ -239,14 +243,17 @@ export const composeSenderNameSchema = z
   .trim()
   .max(120, "Keep the sender name under 120 characters.");
 
+const composeSenderAddressSchema = z.string().max(1000);
+const composeSubjectSchema = z.string().max(10_000, "Shorten the subject.");
+
 export const composeDraftFormValuesSchema = z.object({
   bcc: composeRecipientFieldSchema,
   bodyHtml: z.string(),
   bodyText: z.string(),
   cc: composeRecipientFieldSchema,
-  senderAddress: z.string().max(1000),
+  senderAddress: composeSenderAddressSchema,
   senderName: composeSenderNameSchema,
-  subject: z.string().max(10_000, "Shorten the subject."),
+  subject: composeSubjectSchema,
   to: composeRecipientFieldSchema,
 });
 
@@ -314,6 +321,8 @@ const mimeHeaderValueSchema = z
   .max(998)
   .regex(/^[^\r\n]*$/u, "Header values cannot contain line breaks.");
 
+const MAX_COMPOSE_FILES = 500;
+
 const composeAttachmentSchema = z.object({
   contentId: mimeHeaderValueSchema.nullable().optional(),
   file: z.file().optional(),
@@ -347,42 +356,46 @@ export const composeSnippetSourceSchema = z.object({
 const MAX_COMPOSE_BODY_LENGTH = 2 * 1024 * 1024;
 
 export const composeDraftInputSchema = z.object({
-  attachments: z.array(composeAttachmentSchema),
-  baseRevision: z.string().optional(),
+  attachments: z.array(composeAttachmentSchema).max(MAX_COMPOSE_FILES),
+  baseRevision: z.string().max(MAX_ID_LENGTH).optional(),
   bodyHtml: z.string().max(MAX_COMPOSE_BODY_LENGTH),
   bodyText: z.string().max(MAX_COMPOSE_BODY_LENGTH),
   draftAnchor: composeDraftAnchorSchema.nullable().optional(),
-  draftId: z.string().nullable().optional(),
+  draftId: z.string().max(MAX_ID_LENGTH).nullable().optional(),
   errorMessage: z.string().nullable().optional(),
   followUpReminder: followUpReminderIntentSchema.optional(),
   headers: z.array(composeHeaderSchema).max(32).optional(),
-  inlineImages: z.array(composeInlineImageSchema),
+  inlineImages: z.array(composeInlineImageSchema).max(MAX_COMPOSE_FILES),
   lastSavedAt: z.number().nullable().optional(),
-  localId: z.string(),
-  messageId: z.string().nullable().optional(),
+  localId: z.string().max(MAX_ID_LENGTH),
+  messageId: z.string().max(MAX_ID_LENGTH).nullable().optional(),
   recipients: composeRecipientFieldsSchema,
   replyContext: z
     .object({
       messageHeaderId: mimeHeaderValueSchema.optional(),
-      references: z.array(mimeHeaderValueSchema).default([]),
-      threadId: z.string(),
+      references: z.array(mimeHeaderValueSchema).max(1000).default([]),
+      threadId: z.string().max(MAX_ID_LENGTH),
     })
     .nullable()
     .optional(),
   saveStatus: z.string(),
   sendOperationId: z.uuid().optional(),
   sendUncertain: z.boolean().optional(),
-  senderAddress: z.string().trim().optional(),
+  senderAddress: composeSenderAddressSchema.trim().optional(),
   senderName: composeSenderNameSchema.optional(),
   snippetSource: composeSnippetSourceSchema.optional(),
-  subject: z.string(),
+  subject: composeSubjectSchema,
   updatedAt: z.number(),
 });
 
+const draftRecipientFieldSchema = z
+  .string()
+  .max(MAX_RECIPIENT_FIELD_LENGTH, "Remove some recipients.");
+
 export const composeDraftRecipientFieldsSchema = z.object({
-  bcc: z.string(),
-  cc: z.string(),
-  to: z.string(),
+  bcc: draftRecipientFieldSchema,
+  cc: draftRecipientFieldSchema,
+  to: draftRecipientFieldSchema,
 });
 
 export type ComposeDraftRecipients = z.infer<
