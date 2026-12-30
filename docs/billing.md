@@ -53,7 +53,8 @@ The payer gets an email when 60% of the allowance and the limit together are use
 | `incomingMail` | The message that reaches a limit, and the changes above | Warns, stops, or starts [incoming mail](#incoming-mail) |
 | `autoTopUp` | Usage that takes the balance below the trigger, and new settings | Charges one [automatic top-up](#top-up-credits) |
 | `topUpCheck` | A checkout or a payment | Looks up one purchase at the provider |
-| `incomingMailNotice`, `planNotice`, `autoTopUpNotice` | The handlers above | Send one email that says what is true at that time |
+| `storage` | A mailbox that passes another 100 MB, a new period or plan, a new payer | Warns when [storage](#domains-and-mail-after-access-ends) is full, and stops incoming mail far above the limit |
+| `incomingMailNotice`, `planNotice`, `storageNotice`, `autoTopUpNotice` | The handlers above | Send one email that says what is true at that time |
 
 The subject is the payer. Teams that nobody pays for use `team:` and the team ID. A change made outside the app, for example a script that changes a plan, has to write the same rows.
 
@@ -359,18 +360,20 @@ Existing mail is retained and stays readable. Domains are never deleted automati
 | Reason | First notice | Final notice | Stops |
 | --- | --- | --- | --- |
 | No paid plan | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
-| Hosted mail over the storage limit | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
+| Hosted mail over three times the storage limit | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
 | [Allowance for incoming mail](#incoming-mail) | At 60% of the allowance and limit | None | When both are used up |
 
-`inboundMailPause` records each reason. `packages/orpc/src/mail-domain/ended-plan.ts` handles the plan, and `incoming-mail-limit.ts` the allowance. Both run from [due dates](#due-dates). The storage check does not run at the moment, and production must not be released before it does.
+`inboundMailPause` records each reason. In `packages/orpc/src/mail-domain`, `ended-plan.ts` handles the plan, `full-storage.ts` the storage, and `incoming-mail-limit.ts` the allowance. The first two share the warnings and the stop in `stop-steps.ts`. All run from [due dates](#due-dates).
 
 A stop or a restart queues the team's domains in `mailDomainCleanup`. The `MailDomainCleanup` job then brings each domain's receipt rule in line with the stored state. Without a rule, senders get a rejection from the provider instead of losing the message silently. Mail that was already accepted is still delivered. Hosted agent addresses share one receipt rule, so mail accepted after the stop is dropped at ingestion. Checking a domain while it is paused does not restore the rule.
 
-A subscription event or the first message without a plan starts the check, so an event that got lost is found when it matters. The clock starts once the first notice is out, so teams whose plan ended before this shipped also get 30 days, and a failed email never shortens them. A plan the provider cannot confirm, a renewal that is not confirmed yet, and a payment that is being retried do not count as an ended plan. A new payer gets their own notice. The plan is read again under the payer's lock right before each step. When more than 50 bills would be warned or more than 20 stopped within an hour, the rest waits and an error is reported, because a wrong setting is more likely than that many real endings.
+A subscription event or the first message without a plan starts the check, so an event that got lost is found when it matters. The clock starts once the first notice is out, so teams whose plan ended before this shipped also get 30 days, and a failed email never shortens them. A plan the provider cannot confirm, a renewal that is not confirmed yet, and a payment that is being retried do not count as an ended plan. A new payer gets their own notice. The plan is read again under the payer's lock right before each step. When more than 50 bills would be warned or more than 20 stopped for the same reason within an hour, the rest waits and an error is reported, because a wrong setting is more likely than that many real endings.
 
 Without a plan there is no allowance, so `unpaidIncomingMail` counts what arrives for each bill at customer prices. The payer gets a warning at $5, and mail stops at $10, also while a renewal is not confirmed. The next plan removes the count. It stays with the payer it arrived under, so a new payer starts at zero. Mail received during unlimited access is never counted.
 
-Over the storage limit, new mailboxes, agent inboxes, and drafts with large attachments are refused. Text drafts still work, up to 100 new ones per person a day. Mailbox managers free space by deleting mail permanently from Trash or Spam. Email sent through the API counts toward storage but cannot be deleted. When hosted mail alone is within the limit, the payer gets one notice and mail keeps arriving. If hosted mail later goes over the limit too, a new notice starts the 30 days. A message in several mailboxes, or copied in a mail app, stores its file once and its text each time, and both count.
+`mailboxStorage` holds the size of all mail in each mailbox. A trigger on `managedMailMessage` changes it when the transaction commits, so it is always right and nothing adds up messages. Like at other mail providers, a message in several mailboxes counts in each, and a copy counts again. A bill adds up its mailboxes, at most 100 on Pro. Email sent through the API does not count, because nobody can delete it.
+
+Over the storage limit, new mailboxes, agent inboxes, and drafts with large attachments are refused at once, and the payer gets one email. Text drafts still work, up to 100 new ones per person a day. Mail keeps arriving until three times the limit, because others decide how much that is. Then the payer gets the warnings above. Mailbox managers free space by deleting mail permanently from Trash or Spam.
 
 Mail to addresses that do not exist costs the provider fee and is billed to nobody. When those cost more than $5 for one domain in a day, `managed-mail:undelivered-flood` is reported so that a person can look.
 

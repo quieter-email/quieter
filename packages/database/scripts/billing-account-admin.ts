@@ -370,7 +370,7 @@ try {
           // Restarts incoming mail that stopped, and looks again when this ends.
           await transaction`
             INSERT INTO "accountDeadline" (kind, "subjectId", "dueAt")
-            VALUES ('plan', ${userId}, now()), ('incomingMail', ${userId}, now())
+            VALUES ('plan', ${userId}, now()), ('incomingMail', ${userId}, now()), ('storage', ${userId}, now())
             ON CONFLICT (kind, "subjectId") DO UPDATE
             SET attempts = 0, "dueAt" = least("accountDeadline"."dueAt", excluded."dueAt")`;
         }
