@@ -1,4 +1,5 @@
 import { requireSecretResource } from "./secrets";
+import { sentryEnvironment } from "./stage";
 import type { SecretResources } from "./types";
 import type { createWeb } from "./web";
 
@@ -103,9 +104,15 @@ export const createHostedImap = (input: {
         .all([backendOrigin, validatedSecrets])
         .apply(([origin]) => new URL("/api/internal/imap", origin).href),
       IMAP_LISTEN_ADDR: "0.0.0.0:1993",
+      SENTRY_ENVIRONMENT: sentryEnvironment,
     },
     image: { context: "apps/imap-gateway" },
-    link: [gatewayToken, tlsCertificate, tlsPrivateKey],
+    link: [
+      gatewayToken,
+      tlsCertificate,
+      tlsPrivateKey,
+      requireSecretResource(secretResources, "SENTRY_DSN"),
+    ],
     loadBalancer: {
       rules: [{ forward: "1993/tcp", listen: "993/tcp" }],
     },

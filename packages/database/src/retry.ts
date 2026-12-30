@@ -11,6 +11,25 @@ const connectionErrorCodes = new Set([
   "EPIPE",
 ]);
 
+export const isDatabaseConnectionError = (error: unknown) => {
+  let cause: unknown = error;
+  const seen = new Set<Error>();
+  while (cause instanceof Error && !seen.has(cause)) {
+    seen.add(cause);
+    const code: unknown = Reflect.get(cause, "code");
+    if (
+      (typeof code === "string" && connectionErrorCodes.has(code)) ||
+      cause.message === "Egress connection severed outside of Hyperdrive" ||
+      (code === undefined && cause.message === "Network connection lost.")
+    ) {
+      return true;
+    }
+    const { cause: nextCause } = cause;
+    cause = nextCause;
+  }
+  return false;
+};
+
 // Only use for standalone queries that remain safe if the first attempt committed.
 // Postgres.js reconnects on the next query; never replay provider calls or transactions.
 export const retryIdempotentDatabaseQuery = async <Result>(
@@ -20,24 +39,7 @@ export const retryIdempotentDatabaseQuery = async <Result>(
     try {
       return await run();
     } catch (error) {
-      let cause: unknown = error;
-      const seen = new Set<Error>();
-      let connectionLost = false;
-      while (cause instanceof Error && !seen.has(cause)) {
-        seen.add(cause);
-        const code: unknown = Reflect.get(cause, "code");
-        if (
-          (typeof code === "string" && connectionErrorCodes.has(code)) ||
-          cause.message === "Egress connection severed outside of Hyperdrive" ||
-          (code === undefined && cause.message === "Network connection lost.")
-        ) {
-          connectionLost = true;
-          break;
-        }
-        const { cause: nextCause } = cause;
-        cause = nextCause;
-      }
-      if (!connectionLost || attempt >= 2) {
+      if (attempt >= 2 || !isDatabaseConnectionError(error)) {
         throw error;
       }
       await sleep(100 * 2 ** attempt);

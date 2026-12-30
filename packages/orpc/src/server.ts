@@ -18,18 +18,6 @@ import { appRouter } from "./routers/index";
 
 export { appRouter } from "./routers/index";
 
-const logOrpcError = (
-  error: unknown,
-  reportError?: (error: unknown) => void
-) => {
-  if (reportError === undefined) {
-    reportRuntimeError(error, { boundary: "orpc" });
-    return;
-  }
-
-  reportError(error);
-};
-
 const batchHandler = new BatchHandlerPlugin<OrpcContext>({
   headers: { "cache-control": "private, no-store" },
   mapRequestItem(request, { prefix, request: envelope }) {
@@ -52,9 +40,23 @@ const batchHandler = new BatchHandlerPlugin<OrpcContext>({
 });
 
 export const createOrpcHandler = (options?: {
-  reportError?: (error: unknown) => void;
-}): RPCHandler<OrpcContext> =>
-  new RPCHandler(appRouter, {
+  reportError?: (error: unknown, operation?: string) => void;
+}): RPCHandler<OrpcContext> => {
+  // The matched procedure is static. A request URL or batched input may contain private values.
+  const procedures = new WeakMap<object, string>();
+  return new RPCHandler(appRouter, {
+    clientInterceptors: [
+      async (procedure) => {
+        try {
+          return await procedure.next();
+        } catch (error) {
+          if (typeof error === "object" && error !== null) {
+            procedures.set(error, procedure.path.join("."));
+          }
+          throw error;
+        }
+      },
+    ],
     interceptors: [
       async (interceptorOptions) => {
         try {
@@ -64,7 +66,15 @@ export const createOrpcHandler = (options?: {
           if (cutoverError !== null) {
             throw cutoverError;
           }
-          logOrpcError(error, options?.reportError);
+          const operation =
+            typeof error === "object" && error !== null
+              ? procedures.get(error)
+              : undefined;
+          if (options?.reportError) {
+            options.reportError(error, operation);
+          } else {
+            reportRuntimeError(error, { boundary: "orpc", operation });
+          }
           throw error;
         }
       },
@@ -117,3 +127,4 @@ export const createOrpcHandler = (options?: {
       },
     ],
   });
+};

@@ -61,7 +61,7 @@ export const requestTaskProvider = async (input: {
         : {}),
     },
     method: input.method ?? "GET",
-    redirect: "error",
+    redirect: "manual",
     signal,
   });
 

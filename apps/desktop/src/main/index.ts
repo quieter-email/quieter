@@ -51,15 +51,57 @@ import { SignOutCleanup } from "./sign-out-cleanup";
 const env = createDesktopEnv(process.env);
 const clientEnv = createWebClientEnv(import.meta.env);
 app.setName("quieter");
+const reportingEnabled =
+  Boolean(clientEnv.VITE_SENTRY_DSN) &&
+  (app.isPackaged || clientEnv.VITE_QUIETER_LOCAL_TELEMETRY === "true");
 Sentry.init({
-  beforeSend: (event, hint) =>
-    prepareReportedEvent(event, hint.originalException),
+  beforeSend(event, { originalException }) {
+    if (prepareReportedEvent(event, originalException) === null) {
+      return null;
+    }
+    const boundary = event.tags?.boundary ?? "desktop-main";
+    const frames = event.exception?.values
+      ?.at(-1)
+      ?.stacktrace?.frames?.flatMap(({ filename, lineno, colno }) => {
+        const file = filename?.split(/[\\/]/u).at(-1);
+        return file && /^[\w.-]+\.[cm]?js$/u.test(file)
+          ? [{ colno, filename: file, lineno }]
+          : [];
+      });
+    return {
+      environment: event.environment,
+      event_id: event.event_id,
+      exception: {
+        values: [
+          {
+            stacktrace: { frames },
+            type:
+              typeof event.tags?.errorType === "string"
+                ? event.tags.errorType
+                : "Error",
+            value:
+              typeof boundary === "string" ? boundary : "Desktop process error",
+          },
+        ],
+      },
+      level: event.level,
+      platform: event.platform,
+      release: event.release,
+      tags: { ...event.tags, runtime: "desktop-main" },
+      timestamp: event.timestamp,
+      type: undefined,
+    };
+  },
   defaultIntegrations: false,
   dsn: clientEnv.VITE_SENTRY_DSN,
-  enabled:
-    clientEnv.VITE_SENTRY_DSN !== undefined &&
-    (app.isPackaged || clientEnv.VITE_QUIETER_LOCAL_TELEMETRY === "true"),
+  enabled: reportingEnabled,
   environment: app.isPackaged ? "production" : "development",
+  integrations: reportingEnabled
+    ? [
+        Sentry.onUncaughtExceptionIntegration(),
+        Sentry.onUnhandledRejectionIntegration({ mode: "none" }),
+      ]
+    : [],
   release: `quieter-desktop@${app.getVersion()}`,
 });
 const developmentURL = app.isPackaged ? undefined : env.ELECTRON_RENDERER_URL;
@@ -80,6 +122,14 @@ const credentials = createAuthStorage(() => {
 });
 let initialized = false;
 let quitting = false;
+app.on("child-process-gone", (_event, { reason, type, exitCode }) => {
+  if (reason !== "clean-exit" && !quitting) {
+    Sentry.captureException(new Error("Desktop child process exited"), {
+      tags: { boundary: "desktop-child", exitCode, processType: type, reason },
+    });
+  }
+});
+
 const pendingTokens: string[] = [];
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -730,10 +780,18 @@ const createWindow = async (): Promise<void> => {
       }
     }
   );
-  window.webContents.on("render-process-gone", () => {
-    signOutCleanup.cancel();
-    reminderNotifications.clearSession();
-  });
+  window.webContents.on(
+    "render-process-gone",
+    (_event, { reason, exitCode }) => {
+      if (reason !== "clean-exit" && !quitting) {
+        Sentry.captureException(new Error("Desktop renderer exited"), {
+          tags: { boundary: "desktop-renderer", exitCode, reason },
+        });
+      }
+      signOutCleanup.cancel();
+      reminderNotifications.clearSession();
+    }
+  );
   window.on("closed", () => {
     signOutCleanup.cancel();
     reminderNotifications.clearSession();
@@ -915,7 +973,8 @@ const flushCredentialsAndQuit = async (): Promise<void> => {
     reminderNotifications.clearSession();
     await credentials.flush();
     await reminderNotifications.flush();
-  } catch {
+  } catch (error) {
+    Sentry.captureException(error, { tags: { boundary: "desktop-shutdown" } });
     dialog.showErrorBox(
       "Sign-in could not be saved",
       "quieter could not save your sign-in securely. You may need to sign in again next time."

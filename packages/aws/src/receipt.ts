@@ -1,6 +1,7 @@
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { withRequestDatabaseClient } from "@quieter/database/client";
 import { serverEnv } from "@quieter/env/server";
+import { reportError } from "@quieter/observability";
 import { Resource } from "sst";
 import { z } from "zod";
 
@@ -130,7 +131,12 @@ const processReceiptRecord = async (message: string | undefined) => {
     };
     mailboxIds = await recordInboundManagedMessage(acceptedReceipt);
   } catch (error) {
-    await deleteMailObjectUnlessTracked(canonical);
+    try {
+      await deleteMailObjectUnlessTracked(canonical);
+    } catch (cleanupError) {
+      reportError(error, { handler: "MailReceiptProcessor" });
+      throw cleanupError;
+    }
     throw error;
   }
 
