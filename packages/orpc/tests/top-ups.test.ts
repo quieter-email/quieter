@@ -603,6 +603,15 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     await expect(balance()).resolves.toBe(20);
   });
 
+  test("automatic top-ups also work during a trial", async () => {
+    await pay(await openCheckout(1000));
+    await enableAuto();
+    await database.client`UPDATE "billingSubscription" SET "status" = 'trialing'`;
+    await runAuto();
+    expect(fixture.charge).toHaveBeenCalledOnce();
+    await expect(balance()).resolves.toBe(20);
+  });
+
   test("a running request does not trigger an automatic top-up", async () => {
     await pay(await openCheckout(5000));
     await enableAuto();

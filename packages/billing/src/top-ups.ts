@@ -905,9 +905,10 @@ const createDraftOrder = async (topUp: typeof billingTopUp.$inferSelect) => {
       and(
         eq(billingSubscription.userId, topUp.userId),
         eq(billingSubscription.scope, "account"),
-        eq(billingSubscription.status, "active")
+        inArray(billingSubscription.status, ["active", "trialing"])
       )
     )
+    .orderBy(desc(billingSubscription.currentPeriodEnd))
     .limit(1);
   const customerId = subscription?.customerId ?? "";
   if (customerId === "") {
