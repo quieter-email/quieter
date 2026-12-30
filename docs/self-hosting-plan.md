@@ -1,0 +1,88 @@
+# Make Quieter independently deployable
+
+A fork should be able to run a private Gmail client, a mail service for a team, or the whole business. An operator owns the accounts, data, domain, keys and customer relationship. Upgrading between profiles must preserve users, grants, mail and encryption keys.
+
+Keep one product and one release line. Quieter keeps PlanetScale with TIN, pgvector and pg_trgm, Cloudflare Workers, Durable Objects, Queues, Hyperdrive and R2, SST, AWS and Google. Preserve current production defaults, search ranking and protected deployment workflows. Add support for other PostgreSQL hosts separately, behind an explicit choice.
+
+## Define the installation
+
+Use one typed configuration in `@quieter/env` for the installer, infrastructure and server. Keep the operator's identity separate from the deployment stage. A private instance can run in production. It must never inherit development permissions. Ship presets as starting points that resolve to capabilities.
+
+| Preset | Starting point | Operator owns |
+| --- | --- | --- |
+| Gmail | Interactive inbox, drafts, labels, search and direct sending | HTTPS domain, Cloudflare, database, Google project and separate identity and mailbox clients |
+| Managed | Custom domains, team mailboxes, background delivery and mail API | Cloudflare, database, AWS mail resources, DNS and authentication mail. Allow Gmail to be disabled |
+| Business | Managed features, Gmail, customer onboarding and paid plans | The enabled services above, Polar catalog, webhooks, branding and support contacts |
+
+Allow private teams to run managed mail without selling subscriptions. Keep AI, optional connectors, IMAP, monitoring and analytics independent. Live Gmail needs Pub/Sub and background processing. Undo Send and scheduling need durable delivery and message storage. A Gmail client still needs a server for OAuth, credential storage, access checks and API calls.
+
+## Build in order
+
+Each step can ship behind its own entry point. Keep unfinished capabilities out of the supported installation instructions.
+
+### 1. Let an operator evaluate a clean fork
+
+See the [local setup and planning commands](self-hosting.md).
+
+- [x] Add a local setup command that generates local secrets, starts an isolated loopback database and runs the existing migration and environment checks. Use the repository's [test database image](../infra/docker/semantic-search-postgres.Dockerfile) only for disposable evaluation. It uses Lead for TIN compatibility.
+- [x] Add an offline plan that lists the chosen services, OAuth redirects, provider setup and missing prerequisites. Require no team accounts. Show which steps remain manual.
+- [x] Document startup, shutdown, data retention and recovery from interrupted setup. Keep existing local environments intact.
+
+**Acceptance.** Start from a clean clone without team credentials. Check app health, sign in with a local test identity and reload. Rerun setup with the same keys and database. Confirm that unrelated containers and files stay untouched. Verify that planning makes no provider calls.
+
+### 2. Establish independent deployment ownership
+
+- [ ] Give operators a separate SST entry point and protected release workflow. Reuse resources under [infra](../infra) and leave the [official entry point](../sst.config.ts) and [migration guard](../packages/database/scripts/database-target-guard.ts) in force.
+- [ ] Resolve the app origin, trusted origins, callback URLs, DNS zone, resource prefix, regions, Hyperdrive binding, state storage and release checks from the installation. Use Cloudflare state for installations without AWS. Remove dependencies on Quieter account IDs, build manifests, staging authorities and service URLs from this path.
+- [ ] Bind only the secrets each enabled service consumes. Generate missing keys once. Require an authenticated operator to designate the first administrator by verified account. Default to private registration.
+- [ ] Before applying changes, show the target accounts, recurring resources and DNS changes. Check for collisions. Refuse to adopt unrelated infrastructure. Keep the runtime and migration roles separate, pin the database target and require verified TLS for remote connections.
+
+**Acceptance.** A fork can preview and deploy to empty operator accounts without upstream secrets. Repeating the deployment makes no unintended changes. Wrong accounts, database targets and missing required keys fail before writes. Verify official staging and production restrictions still reject a fork.
+
+### 3. Ship a Gmail installation
+
+- [ ] Provision the web Worker, database connection and separate Google sign-in and Gmail OAuth flows. Retain PKCE, server-side token refresh, per-user encryption and mailbox ownership checks. Support first sign-in without requiring an existing mail API key. Offer independent transactional auth mail for invitations and recovery.
+- [ ] Gate features in the server, UI, public API and background consumers. When storage and delivery workers are absent, send immediately through Gmail. Disable Undo Send, scheduled sends and unsupported wakes before accepting work. See [mail dispatch](../packages/orpc/src/mail/dispatch.ts).
+- [ ] Offer live updates separately. Configure the operator's Pub/Sub topic, subscription, push identity, audience, queues and watch renewal. Keep watch ownership local to that installation. Explain Google verification requirements before public signup.
+
+**Acceptance.** With a dedicated test mailbox, connect, read, search, draft, send, reconnect and revoke access without AWS, Polar, AI keys or Quieter endpoints. Confirm a second user cannot read the mailbox. Enable live updates and verify delivery, missed notification recovery and watch renewal.
+
+### 4. Add optional PostgreSQL compatibility
+
+This can proceed after step 1 independently of the hosted rollout. Keep TIN as the default. Do not silently downgrade an installation configured for TIN.
+
+- [ ] Check the selected database for pgvector, pg_trgm and the selected search capability. Keep PostgreSQL full-text ranking and pgvector as an explicit alternative to TIN. Select it before constructing [search SQL](../packages/orpc/src/semantic-search.ts). Preserve authorization, source freshness and result deduplication.
+- [ ] Generate a reviewed baseline for empty databases without TIN. Include functions, triggers, constraints, indexes and a migration checkpoint. Preserve every committed migration and the existing Drizzle history. Apply subsequent compatible migrations through the shared runner. Fail clearly if a new migration requires an unsupported extension.
+- [ ] Compare schema dumps and run fresh install, upgrade, restore and mailbox-scoped search checks on both paths. Record ranking and latency differences. Verify each managed provider separately before listing it as supported.
+
+**Acceptance.** Existing TIN deployments issue the same queries and retain their index. A PostgreSQL installation with pgvector and pg_trgm can start, upgrade and search without loading TIN. Search results never cross mailbox grants. A missing required extension stops installation before partial setup.
+
+### 5. Add managed mail and optional IMAP
+
+- [ ] Provision SES, receipt storage, SNS, SQS, Lambda, outbound feedback, dead-letter alarms, R2 raw mail storage, maintenance and dispatch under the operator's accounts. Validate the selected region, SES sending access, sender identities and storage permissions.
+- [ ] Generate domain ownership, MX, DKIM, SPF and DMARC instructions. Inspect existing SES rules before activation. Never switch an active rule set or mail routing silently. Support manual DNS setup without a Quieter Domain Connect registration.
+- [ ] Enable the transactional API and optional IMAP gateway with separate credentials, certificate renewal and rollback instructions. Preserve managed mailbox grants and send idempotency.
+
+**Acceptance.** Deliver to and from a test domain, replay a duplicate receipt, verify attachment retrieval and bounce handling, revoke a grant and check access again. Confirm other domains keep receiving mail. Exercise IMAP only when configured.
+
+### 6. Let operators run the business
+
+- [ ] Separate installed capabilities, user grants and paid entitlements. Add a private policy with explicit quotas and spending limits. Never enable the development billing bypass in a hosted instance.
+- [ ] Configure the operator's Polar organization, products, prices, usage budgets and signed webhooks. Keep private installations free of checkout prompts. Gate AI costs even when billing is off.
+- [ ] Configure the site, brand, sender, support contacts, public policies, desktop endpoints, SDK examples, MCP, connectors and provider attribution. Keep analytics off unless configured and consented to. Audit outbound requests for accidental Quieter dependencies.
+
+**Acceptance.** Exercise private access without Polar, then sandbox signup, checkout, webhook replay, cancellation and quota enforcement. Verify disabled integrations are absent from menus and rejected by the server. Confirm credentials, mail and analytics stay within the configured services.
+
+### 7. Make upgrades and recovery repeatable
+
+- [ ] Publish versioned installation guides, provider permissions, cost drivers and diagnostics. Distinguish resources the installer creates from operator-owned resources. Explain provider approvals and service limits.
+- [ ] Add preflight checks for upgrades, compatible schema expansion, release smoke checks and application rollback. Document forward recovery for data changes. Back up the database, raw mail, keys and deployment state together. Rehearse restoration in isolation with delivery disabled.
+- [ ] Verify on a fresh fork and on the previous release before advertising each profile. Include explicit opt-in for destructive cleanup and retain mail by default.
+
+**Acceptance.** An operator can install, upgrade, restore, rotate credentials and stop an instance using the public repository alone. No step needs access to a Quieter account. The official service continues to run the same application packages.
+
+## Evidence and limits
+
+A local SQL replay at `322e31f15` compared 204 migrations on the repository's test database with PostgreSQL 17 plus pgvector. Omitting the TIN extension and its index in a disposable SQL stream left only TIN objects different in the schema dumps. This experiment did not verify Drizzle upgrades, runtime search or any hosted provider. The [migration](../packages/database/drizzle/20261106231912_lonely_marauders/migration.sql) remains unchanged.
+
+Use the [development guide](development.md), [database isolation rules](database-safety.md), [infrastructure map](infrastructure-map.md) and [release guide](deployment.md) when implementing each step. A second production runtime, replacement queue system and all-in-one VPS distribution are outside this plan.

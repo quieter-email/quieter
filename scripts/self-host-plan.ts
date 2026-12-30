@@ -1,0 +1,119 @@
+import { parseArgs } from "node:util";
+
+import {
+  createSelfHostPlan,
+  SELF_HOST_DATABASES,
+  SELF_HOST_PROFILES,
+} from "@quieter/env/self-host";
+import type { SelfHostPlan } from "@quieter/env/self-host";
+import { activeSstSecretNames } from "@quieter/env/sst-secrets";
+import { ZodError } from "zod";
+
+const usage = `Preview a self-hosted installation offline
+
+  vp run self-host:plan --profile <${SELF_HOST_PROFILES.join("|")}> --domain mail.example.org
+      [--database <${SELF_HOST_DATABASES.join("|")}>] [--live]
+
+PlanetScale is the default. Use --live to add push updates to Gmail.
+Business includes live Gmail. Managed uses custom domains without Gmail.
+This command reads no credentials and provisions no resources.
+`;
+
+const formatSelfHostPlan = (plan: SelfHostPlan) => {
+  const { billing, gmailInteractive, gmailLive, managedMail } =
+    plan.capabilities;
+  const steps = [
+    "Configure Cloudflare DNS, Workers, Hyperdrive and separate R2 storage for SST state.",
+    plan.database === "planetscale"
+      ? "Use PlanetScale Postgres with tin, vector and pg_trgm. Connect Hyperdrive directly on 5432."
+      : "PostgreSQL with vector and pg_trgm is planned. The current migrations and search still require TIN.",
+    "Use verified TLS and separate runtime and migration roles. Keep DATABASE_MIGRATION_URL in the release job.",
+    "Create a Google sign-in client. Restrict initial access and assign an administrator by verified account.",
+  ];
+  const omitted = ["AI", "connectors", "telemetry", "IMAP"];
+  if (gmailInteractive) {
+    steps.push(
+      "Create a separate Gmail OAuth client and enable the Gmail API. Check Google verification requirements before public signup."
+    );
+    if (gmailLive) {
+      steps.push(
+        "Configure Pub/Sub push identity, topic and subscription. Use the deployed ingress URL, queues, Durable Objects and watch renewal."
+      );
+    } else {
+      omitted.push("Gmail push updates");
+    }
+  } else {
+    omitted.push("Gmail");
+  }
+  if (managedMail) {
+    steps.push(
+      "Check AWS SES regional access, sending approval and active receipt rules before changing mail routing.",
+      "Verify domain ownership, MX, DKIM, SPF and DMARC. Plan S3, SNS, SQS, Lambda and a separate R2 bucket for raw mail.",
+      "Enable delivery workers, Undo Send, scheduled sends and the mail API after verifying the sender."
+    );
+  } else {
+    steps.push(
+      "Use direct Gmail sending. Provide independent auth email for invitations and recovery."
+    );
+    omitted.push(
+      "AWS mail",
+      "raw mail storage",
+      "Undo Send",
+      "scheduled sends"
+    );
+  }
+  if (billing) {
+    steps.push(
+      "Configure Polar products, prices, usage limits and signed webhooks before opening customer registration."
+    );
+  } else {
+    omitted.push("Polar billing", "public signup");
+  }
+
+  return [
+    `Quieter / ${plan.profile} / ${plan.origin}`,
+    "Planning only. Independent cloud deployment is still in development.",
+    "",
+    "Operator checklist",
+    ...steps.map((step) => `- ${step}`),
+    "",
+    "Callback URLs and audiences",
+    ...Object.entries(plan.callbacks).map(
+      ([label, url]) => `- ${label}  ${url}`
+    ),
+    "",
+    "SST secrets and their app bindings",
+    ...plan.secretNames.map(
+      (name) => `- ${activeSstSecretNames[name]}  (${name})`
+    ),
+    "",
+    `Excluded by default\n${omitted.join(", ")}.`,
+    "",
+  ].join("\n");
+};
+
+try {
+  const { values } = parseArgs({
+    options: {
+      database: { type: "string" },
+      domain: { type: "string" },
+      help: { short: "h", type: "boolean" },
+      live: { type: "boolean" },
+      profile: { type: "string" },
+    },
+  });
+  process.stdout.write(
+    values.help === true || process.argv.length === 2
+      ? usage
+      : formatSelfHostPlan(createSelfHostPlan(values))
+  );
+} catch (error) {
+  const message =
+    error instanceof ZodError
+      ? error.issues
+          .map((issue) => `--${issue.path.join(".")} ${issue.message}`)
+          .join("\n")
+      : "Unrecognized arguments.";
+  process.stderr.write(`${message}\n\n${usage}`);
+  process.exitCode = 1;
+}

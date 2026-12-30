@@ -265,3 +265,35 @@ export const assertLocalEnvFile = (path: string) => {
   );
 };
 /* oxlint-disable node/no-sync -- this bootstrap check intentionally reads local files synchronously. */
+
+export const assertLocalSetupShell = () => {
+  if (
+    process.env.DATABASE_URL ||
+    process.env.DATABASE_MIGRATION_URL ||
+    process.env.QUIETER_ALLOW_REMOTE_MIGRATIONS
+  ) {
+    throw new Error(
+      "Unset database URLs and remote migration overrides in your shell before local setup."
+    );
+  }
+};
+
+export const readLocalSetupDatabase = (file: string, port?: string) => {
+  assertLocalEnvFile(file);
+  const values = parseEnvFile(file);
+  const database = values.get("DATABASE_URL") ?? "";
+  const connection =
+    /^postgresql:\/\/postgres:(?<password>[a-f0-9]{64})@127\.0\.0\.1:(?<port>[1-9]\d{3,4})\/quieter_dev$/u.exec(
+      database
+    )?.groups;
+  if (
+    !connection ||
+    values.has("DATABASE_MIGRATION_URL") ||
+    (port && port !== connection.port)
+  ) {
+    throw new Error(
+      "Restore the generated local database URL and port before restarting."
+    );
+  }
+  return { connection, database };
+};

@@ -49,7 +49,21 @@ Security reports are the exception. Report vulnerabilities privately through [Gi
 | [Contribution policy](CONTRIBUTING.md) | What external changes may be accepted |
 | [Agent instructions](AGENTS.md) | Detailed repository constraints for coding agents |
 
-## Quick Start
+## Try it without team access
+
+With [Vite+](https://viteplus.dev/) and Docker, start from a clean checkout without an existing `.env.local`.
+
+```bash
+vp install --frozen-lockfile
+vp run self-host:local
+vp run dev
+```
+
+Open [local sign-in](http://localhost:3000/auth) and use the magic link printed in your terminal. See [local setup and shutdown](docs/self-hosting.md) for details.
+
+To preview the requirements for your own domain, run `vp run self-host:plan --profile gmail --domain mail.example.org`. The planner also supports `managed` and `business`. Independent cloud deployment is [in development](docs/self-hosting-plan.md).
+
+## Team development
 
 Install [Vite+](https://viteplus.dev/) for the pinned Node runtime and dependencies. Get access to the shared PlanetScale `quieter_dev` database and an approved development SST Secret stage. Sign in to the development AWS profile to pull that stage's secrets. See [Development](docs/development.md) for the approved database host and platform setup.
 
