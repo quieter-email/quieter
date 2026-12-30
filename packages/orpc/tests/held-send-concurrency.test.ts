@@ -273,6 +273,37 @@ describe.skipIf(!canRunTestPostgres())("held-send concurrency", () => {
       expect(fixture.send).not.toHaveBeenCalled();
     });
 
+    test("undo works while a retry prepares, until it starts sending", async () => {
+      const held = await createHeldSend({ ...scope, message });
+      await database.client`
+        UPDATE "scheduledMailSend"
+        SET "sendAt" = date_trunc('milliseconds', clock_timestamp()) - interval '1 second',
+          "errorMessage" = 'Sending could not start.'
+        WHERE id = ${held.id}`;
+      const reading = Promise.withResolvers<"paused">();
+      const resume = Promise.withResolvers<boolean>();
+      const read = fixture.readObject.getMockImplementation();
+      if (read === undefined) {
+        throw new Error("The test storage must be initialized.");
+      }
+      fixture.readObject.mockImplementationOnce(async (...input) => {
+        reading.resolve("paused");
+        await resume.promise;
+        return await read(...input);
+      });
+      const dispatch = dispatchScheduledSend({ ...scope, id: held.id });
+      try {
+        await reading.promise;
+        await expect(
+          undoHeldSend({ ...scope, sendOperationId: held.sendOperationId })
+        ).resolves.toMatchObject({ status: "canceled" });
+      } finally {
+        resume.resolve(true);
+        await dispatch;
+      }
+      expect(fixture.send).not.toHaveBeenCalled();
+    });
+
     test("undo while a send waits to try again frees its held credits", async () => {
       const held = await createHeldSend({ ...scope, message });
       await database.client`
