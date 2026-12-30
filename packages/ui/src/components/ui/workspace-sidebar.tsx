@@ -18,9 +18,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
 export type DesktopSidebarMode = "expanded" | "rail";
 
-// Labels fade in as the resizable rail expands. Elsewhere they are there from the first frame.
+// Labels fade in when someone expands the rail. Otherwise they are there from the first frame.
 export const sidebarLabelMotionClassName =
-  "transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) motion-reduce:transition-none in-data-workspace-rail:motion-safe:starting:opacity-0";
+  "transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) motion-reduce:transition-none in-data-rail-toggled:motion-safe:starting:opacity-0";
 
 export const resizeHandleLineClassName =
   "pointer-events-none relative my-6 w-px bg-linear-to-b from-transparent via-fg/45 to-transparent opacity-0 transition-opacity duration-(--app-motion-duration-feedback) group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100 group-data-popup-open/resize:opacity-100 before:absolute before:inset-y-1/4 before:right-0 before:w-1 before:bg-linear-to-b before:from-transparent before:via-fg/20 before:to-transparent before:blur-xs motion-reduce:transition-none";
@@ -195,6 +195,12 @@ const ResizableSidebar = ({
   const expandedWidth = Math.max(minWidth, Math.min(maxWidth, width));
   const displayWidth = collapsed ? railWidth : expandedWidth;
   const mode = dragMode ?? (collapsed ? "rail" : "expanded");
+  const [previousMode, setPreviousMode] = useState(mode);
+  const [isToggled, setIsToggled] = useState(false);
+  if (mode !== previousMode) {
+    setPreviousMode(mode);
+    setIsToggled(true);
+  }
   const sidebarStyle: CSSProperties & Record<"--sidebar-width", string> = {
     "--sidebar-width": `${displayWidth}px`,
   };
@@ -222,6 +228,7 @@ const ResizableSidebar = ({
         "@container relative hidden h-full w-(--sidebar-width) shrink-0 overflow-hidden text-fg transition-[width] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none lg:flex",
         { "transition-none": dragMode !== null }
       )}
+      data-rail-toggled={isToggled || undefined}
       data-workspace-rail={mode}
       ref={sidebarRef}
       style={sidebarStyle}
