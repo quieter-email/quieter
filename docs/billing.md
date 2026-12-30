@@ -35,6 +35,22 @@ A request holds the most it can cost before it starts, and settlement replaces t
 
 Plan limits are pooled in the same way. See [Plan limits](#plan-limits).
 
+### Incoming mail
+
+Other people decide how much mail arrives, so it does not use credits by default. Each plan includes an allowance per billing period, `incomingMailCostCents` in `packages/billing/src/plans.ts`. It is what receiving mail may cost us: $5 with Managed and $10 with Pro, about 5,000 ordinary emails per dollar. The billing page shows it at customer prices, which are twice as high.
+
+The payer can let incoming mail use credits after the allowance, up to an amount per billing period in `billingAccountSettings.incomingMailLimitCents`. It starts at $0. That mail then uses the plan balance first and added credits next, within the limit of the team. Every message is in the ledger with its full cost, and `chargeableCostMicroCents` is the part paid with credits.
+
+The payer gets an email when 60% of the allowance and the limit together are used. When both are used up, or no credits are left for the limit, incoming mail stops for the affected teams until the next billing period. It starts again within minutes when the payer raises the limit, adds credits, or changes the plan. We bear the cost of mail that arrives until the stop takes effect.
+
+### Due dates
+
+`accountDeadline` lists what has to be looked at again, and when. A row is written in the same transaction as its reason, for example by the message that uses up an allowance. The `account-deadlines` maintenance task claims due rows with `FOR UPDATE SKIP LOCKED` once a minute. With nothing due, that is one indexed read, however many accounts there are. Each handler reads the stored state again and brings the account in line with it, so a repeated or interrupted run is harmless. A failed run is repeated after one minute, then after twice as long each time, up to six hours. Never add a job that visits every account. Write a due date instead.
+
+### Who can spend added credits
+
+Only the payer can raise what a team may use of the added credits. Other team admins can lower it or turn it off.
+
 Unlimited accounts retain the full usage overview for UTC calendar months. Their recorded costs have no usage cap or new usage charges. Settled, nonfinancial AI request records retain each actual cost once without creating a billing ledger event or reporting it to the payment provider. The overview combines recorded costs with historical source records and removes overlapping measurements. Historical chat and memory costs that were never persisted remain unavailable.
 
 ## Plan limits
@@ -153,7 +169,7 @@ Account usage is scoped to its frozen payer, provider subscription, and period s
 
 The ledger separates three amounts. `costMicroCents` preserves measured retail usage cost. `chargeableCostMicroCents` is the portion the customer pays, including included usage. `topUpCostMicroCents` is the part of it paid with top-up credits. `billableCostMicroCents` is the overage owed for usage from before credits existed and is zero for new usage. The merchant absorbs cost above the balance. A plan balance that rises later in the period stays available as plan balance. It does not return top-up credits that were already used. Historical null chargeable values decode to historical cost. New account records populate the amounts and frozen accounting fields explicitly.
 
-AI, outgoing mail, and unavoidable incoming settlement use the same budget policy under payer-first locks. Outstanding commitments use up the plan balance and then top-up credits. A team's limit decides whether a request may start. An admitted request then pays its actual cost from the plan balance and all added credits, so the last request can pass a team's limit slightly and lowering the limit cannot make a running request free. A team that may not use added credits only ever spends the plan balance. A request without a known maximum holds up to $10, and after 15 minutes without an answer it no longer blocks new requests. Its hold ends with the recovery procedure, or one period later at the latest. Search preparation in the background uses the plan balance only, and a request like that never holds added credits. A search someone runs can also use added credits. Unavoidable incoming mail stays within the team's limit. Actual expense remains in the local ledger. Immediate reporting and retries share the same period eligibility checks.
+AI, outgoing mail, and unavoidable incoming settlement use the same budget policy under payer-first locks. Outstanding commitments use up the plan balance and then top-up credits. A team's limit decides whether a request may start. An admitted request then pays its actual cost from the plan balance and all added credits, so the last request can pass a team's limit slightly and lowering the limit cannot make a running request free. A team that may not use added credits only ever spends the plan balance. A request without a known maximum holds up to $10, and after 15 minutes without an answer it no longer blocks new requests. Its hold ends with the recovery procedure, or one period later at the latest. Search preparation in the background uses the plan balance only, and a request like that never holds added credits. A search someone runs can also use added credits. Incoming mail has [an allowance of its own](#incoming-mail). Actual expense remains in the local ledger. Immediate reporting and retries share the same period eligibility checks.
 
 PostgreSQL returns `sum(bigint)` as a numeric string. Aggregate expressions must use a runtime number decoder before arithmetic. A TypeScript `sql<number>` annotation alone does not convert the value. Without decoding, adding a new charge concatenates the previous sum and the charge, creating invalid overage amounts and potentially rejecting mail below the included balance.
 
@@ -320,9 +336,11 @@ Existing mail is retained and stays readable. Domains are never deleted automati
 | --- | --- | --- | --- |
 | No paid plan | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
 | Hosted mail over the storage limit | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
-| Received mail nobody pays for | At $5 in 30 days with no balance or credits left | None | At $10, at least an hour after the notice was sent. From $25 on the next run, even if the notice could not be sent |
+| [Allowance for incoming mail](#incoming-mail) | At 60% of the allowance and limit | None | When both are used up |
 
-`packages/orpc/src/mail-domain/inbound-pause.ts` records each reason in `inboundMailPause`. Stopping removes the domain's receipt rule, so senders get a rejection from the provider instead of losing the message silently. Mail that was already accepted is still delivered. Hosted agent addresses share one receipt rule, so mail accepted after the stop is dropped at ingestion. Checking a domain while it is paused does not restore the rule. Once the plan, balance or storage is in order, the next run restores the rule. Storage is measured once an hour.
+`inboundMailPause` records each reason. `packages/orpc/src/mail-domain/incoming-mail-limit.ts` handles the allowance, and `inbound-pause.ts` the plan and the storage. The plan and storage checks do not run at the moment. They are moving to [due dates](#due-dates), and production must not be released before that.
+
+A stop or a restart queues the team's domains in `mailDomainCleanup`. The `MailDomainCleanup` job then brings each domain's receipt rule in line with the stored state. Without a rule, senders get a rejection from the provider instead of losing the message silently. Mail that was already accepted is still delivered. Hosted agent addresses share one receipt rule, so mail accepted after the stop is dropped at ingestion. Checking a domain while it is paused does not restore the rule.
 
 The clock starts at the first notice, so teams whose plan ended before this shipped also get 30 days. A plan the provider cannot confirm, a renewal that is not confirmed yet, and a payment that is being retried do not count as an ended plan. A renewal that is not confirmed yet also does not start the unpaid mail notice below $25. Unpaid mail stays with the payer it arrived under. A new payer gets their own notice, and a stop for the previous payer's unpaid mail ends. Mail received during unlimited access is never counted. Each bill is checked again under the payer's lock right before a stop. If one run would warn more than 25 bills or stop more than 10 for an ended plan, the job stops that step and reports an error, because a wrong setting is more likely than that many real endings.
 

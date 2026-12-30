@@ -1,17 +1,28 @@
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
-import { establishedMailDomainOwnership } from "@quieter/database/mail-domain-state";
+import {
+  activeMailDomainReceiptRoute,
+  establishedMailDomainOwnership,
+} from "@quieter/database/mail-domain-state";
 import { mailDomain, mailDomainCleanup } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import { isMailDomainAllowed } from "@quieter/mail/staging-recipients";
+import { reportError } from "@quieter/observability";
 import { and, eq, lte, ne } from "drizzle-orm";
 
+import { isInboundMailPaused } from "./inbound-pause-state";
 import { withMailDomainLock } from "./ownership";
 import {
   deleteMailDomainAwsResources,
   deleteMailDomainReceiptRule,
+  ensureReceiptRule,
 } from "./service";
+
+const isManagedElsewhere = (domain: string) =>
+  !isMailDomainAllowed(domain) ||
+  domain === AGENT_INBOX_DOMAIN ||
+  domain.endsWith(`.${AGENT_INBOX_DOMAIN}`);
 
 export const cleanupRemovedMailDomain = async (input: {
   database: DatabaseTransaction;
@@ -19,11 +30,7 @@ export const cleanupRemovedMailDomain = async (input: {
   removedOwner: boolean;
   removingClaimId?: string;
 }) => {
-  if (
-    !isMailDomainAllowed(input.domain) ||
-    input.domain === AGENT_INBOX_DOMAIN ||
-    input.domain.endsWith(`.${AGENT_INBOX_DOMAIN}`)
-  ) {
+  if (isManagedElsewhere(input.domain)) {
     return true;
   }
   const activeClaims = and(
@@ -53,6 +60,37 @@ export const cleanupRemovedMailDomain = async (input: {
   );
 };
 
+/** Incoming mail for a domain follows its owner, or ends with the last claim. */
+const syncMailDomain = async (input: {
+  database: DatabaseTransaction;
+  domain: string;
+  removedOwner: boolean;
+}) => {
+  if (isManagedElsewhere(input.domain)) {
+    return true;
+  }
+  const [receiver] = await input.database
+    .select({ organizationId: mailDomain.organizationId })
+    .from(mailDomain)
+    .where(
+      and(eq(mailDomain.domain, input.domain), activeMailDomainReceiptRoute)
+    )
+    .limit(1);
+  if (receiver === undefined) {
+    return await cleanupRemovedMailDomain(input);
+  }
+  if (await isInboundMailPaused(receiver.organizationId, input.database)) {
+    return await deleteMailDomainReceiptRule(input.domain);
+  }
+  try {
+    await ensureReceiptRule(input.domain);
+    return true;
+  } catch (error) {
+    reportError(error, { operation: "mail-domain:receipt-rule" });
+    return false;
+  }
+};
+
 export const drainMailDomainCleanup = async () => {
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
     return;
@@ -64,7 +102,8 @@ export const drainMailDomainCleanup = async () => {
     .from(mailDomainCleanup)
     .where(due)
     .orderBy(mailDomainCleanup.notBefore)
-    .limit(10);
+    // The provider allows one change per second, and the job has two minutes.
+    .limit(40);
   let failed = 0;
   for (const { domain } of pending) {
     const cleaned = await withMailDomainLock(domain, async (database) => {
@@ -78,7 +117,7 @@ export const drainMailDomainCleanup = async () => {
         return true;
       }
       if (
-        await cleanupRemovedMailDomain({
+        await syncMailDomain({
           database,
           domain,
           removedOwner: job.removedOwner,

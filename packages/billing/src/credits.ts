@@ -33,7 +33,12 @@ import {
   getBillingBudget,
   getBillingPeriodFilter,
 } from "./budget.ts";
+import { scheduleAccountDeadline } from "./deadlines.ts";
 import type { BillingAccount } from "./entitlements.ts";
+import {
+  getIncomingMailBudget,
+  needsIncomingMailCheck,
+} from "./incoming-mail.ts";
 import {
   getBillingExternalIdentity,
   getPolarApiOrganizationId,
@@ -288,14 +293,16 @@ export const getBillingCreditUsage = async (
     };
     teams.set(row.organizationId, team);
     const kind = getUsageKind(row.category, row.kind);
+    // The plan covers incoming mail up to its own allowance, outside the balance.
+    const costMicroCents =
+      kind === "inboundMail"
+        ? row.chargeableCostMicroCents
+        : row.costMicroCents;
     for (const target of [total, team]) {
       target.beyondPlanMicroCents += row.beyondPlanMicroCents;
       target.chargeableCostMicroCents += row.chargeableCostMicroCents;
-      target.costMicroCents += row.costMicroCents;
-      target.kinds.set(
-        kind,
-        (target.kinds.get(kind) ?? 0) + row.costMicroCents
-      );
+      target.costMicroCents += costMicroCents;
+      target.kinds.set(kind, (target.kinds.get(kind) ?? 0) + costMicroCents);
     }
   }
   const getBreakdown = (kinds: typeof total.kinds) =>
@@ -692,8 +699,22 @@ export const recordBillingCreditUsage = async (
     const budget = await getBillingBudget(account, transaction, {
       usageDedupeKey: input.dedupeKey,
     });
-    let defaultAuthorization =
-      input.category === "ai" ? 0 : input.costMicroCents;
+    let defaultAuthorization = 0;
+    const incoming =
+      input.category === "mail" && input.metadata?.direction === "inbound"
+        ? await getIncomingMailBudget(account, transaction)
+        : null;
+    if (incoming !== null) {
+      defaultAuthorization = Math.min(
+        Math.max(
+          0,
+          input.costMicroCents - incoming.allowanceRemainingMicroCents
+        ),
+        incoming.limitRemainingMicroCents
+      );
+    } else if (input.category !== "ai") {
+      defaultAuthorization = input.costMicroCents;
+    }
     if (
       account.scope === "account" &&
       account.authorizedCostMicroCents === undefined &&
@@ -777,6 +798,19 @@ export const recordBillingCreditUsage = async (
       .returning({
         id: billingCreditUsageEvent.id,
       });
+    if (
+      incoming !== null &&
+      account.billingOwnerUserId !== undefined &&
+      needsIncomingMailCheck(incoming, {
+        chargedMicroCents: chargeableCostMicroCents,
+        costMicroCents: input.costMicroCents,
+      })
+    ) {
+      await scheduleAccountDeadline(transaction, {
+        kind: "incomingMail",
+        subjectId: account.billingOwnerUserId,
+      });
+    }
 
     return {
       billableCostMicroCents: 0,

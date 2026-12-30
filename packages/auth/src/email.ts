@@ -175,13 +175,13 @@ const noticeDate = new Intl.DateTimeFormat("en-GB", {
 const inboundMailCauses = {
   plan: "The paid plan has ended.",
   storage: "Stored mail is over the limit of the plan.",
-  usage: "Received mail has used up this month’s balance.",
+  usage: "Received mail has used up what the plan allows this period.",
 } as const;
 
 const inboundMailFixes = {
   plan: "Choose a plan",
   storage: "Delete mail permanently from Trash and Spam, or upgrade the plan,",
-  usage: "Add credits or upgrade the plan",
+  usage: "Let incoming mail use credits, or upgrade the plan,",
 } as const;
 
 const describeInboundMailStop = (
@@ -197,7 +197,13 @@ const describeInboundMailStop = (
       title: "Incoming mail has stopped",
     };
   }
-  const when = stopsAt === "soon" ? "soon" : `on ${noticeDate.format(stopsAt)}`;
+  if (stopsAt === "soon") {
+    return {
+      body: `Received mail has used most of what the plan allows this period. When it runs out, new mail for ${teams} stops until the next period, and senders get an error. ${fix} to keep receiving mail.`,
+      title: "Incoming mail may stop soon",
+    };
+  }
+  const when = `on ${noticeDate.format(stopsAt)}`;
   return {
     body: `${cause} New mail for ${teams} will stop arriving ${when}, and senders will get an error. ${fix} to keep receiving mail.`,
     title: `Incoming mail will stop ${when}`,

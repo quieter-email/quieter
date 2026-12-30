@@ -1,0 +1,151 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "13987134-7206-4ff4-b467-206d434c84fd",
+  "prevIds": ["b139b0c5-9924-4322-ad73-218a1426889d"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "accountDeadline"],
+      "writes": [
+        "s|tbl|public.accountDeadline",
+        "n|tbl|public.accountDeadline",
+        "e|tbl|public.accountDeadline",
+        "n|rel|public.accountDeadline",
+        "n|type|public.accountDeadline",
+        "n|rel|public.accountDeadline_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "accountDeadline",
+        "account_deadline_due_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.account_deadline_due_at_idx",
+        "n|idx|public.account_deadline_due_at_idx",
+        "e|idx|public.account_deadline_due_at_idx",
+        "n|rel|public.account_deadline_due_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.accountDeadline",
+        "n|sch|public",
+        "n|col|public.accountDeadline.dueAt"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "accountDeadline",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "accountDeadline",
+        "name": "attempts",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "accountDeadline",
+        "name": "dueAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "accountDeadline",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "accountDeadline",
+        "name": "subjectId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "accountDeadline",
+        "name": "account_deadline_due_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "dueAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "accountDeadline",
+        "name": "accountDeadline_pkey",
+        "columns": ["kind", "subjectId"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { AccountCreditsSettings } from "@quieter/app/features/settings/components/account-credits-settings";
+import { AccountIncomingMailSettings } from "@quieter/app/features/settings/components/account-incoming-mail-settings";
 import { BillingPlans } from "@quieter/app/features/settings/components/billing-product-card";
 import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
 import {
@@ -205,6 +206,12 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
             }}
           />
         </SettingsSection>
+      )}
+      {account.incomingMail !== null && !account.isClosing && (
+        <AccountIncomingMailSettings
+          incomingMail={account.incomingMail}
+          key={account.incomingMail.creditLimitCents}
+        />
       )}
       {!account.hasUnlimitedAccess && !account.isClosing && (
         <AccountCreditsSettings

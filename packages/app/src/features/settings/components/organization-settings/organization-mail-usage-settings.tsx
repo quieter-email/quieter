@@ -558,10 +558,12 @@ export const ManagedUsageSummary = ({
 
 const TeamSpendingSettings = ({
   canManageOrganizationMailUsage,
+  canRaiseLimits,
   organizationId,
   settings,
 }: {
   canManageOrganizationMailUsage: boolean;
+  canRaiseLimits: boolean;
   organizationId: string;
   settings: Awaited<
     ReturnType<typeof rpc.organizationMailUsage.overview>
@@ -622,7 +624,10 @@ const TeamSpendingSettings = ({
             <Switch
               checked={overageEnabled}
               className="shrink-0"
-              disabled={!canManageOrganizationMailUsage}
+              disabled={
+                !canManageOrganizationMailUsage ||
+                (!canRaiseLimits && !settings.overageEnabled)
+              }
               id="managed-overage-toggle"
               onCheckedChange={setOverageEnabled}
             >
@@ -649,7 +654,12 @@ const TeamSpendingSettings = ({
                   minimumFractionDigits: 2,
                   style: "currency",
                 }}
-                max={MAX_TOP_UP_LIMIT_CENTS / centsPerDollar}
+                max={
+                  (canRaiseLimits
+                    ? MAX_TOP_UP_LIMIT_CENTS
+                    : (settings.monthlyOverageLimitCents ??
+                      MAX_TOP_UP_LIMIT_CENTS)) / centsPerDollar
+                }
                 min={0}
                 onValueChange={setLimitDollars}
                 step={5}
@@ -670,7 +680,9 @@ const TeamSpendingSettings = ({
                 disabled={
                   !canManageOrganizationMailUsage ||
                   !overageEnabled ||
-                  limitDollars === null
+                  limitDollars === null ||
+                  (!canRaiseLimits &&
+                    settings.monthlyOverageLimitCents !== null)
                 }
                 onClick={() => {
                   setLimitDollars(null);
@@ -755,6 +767,7 @@ const ManagedUsageSettingsForm = ({
       {!overview.hasUnlimitedAccess && (
         <TeamSpendingSettings
           canManageOrganizationMailUsage={canManageOrganizationMailUsage}
+          canRaiseLimits={overview.canRaiseLimits}
           key={overview.settings.revision ?? "initial"}
           organizationId={organizationId}
           settings={overview.settings}
@@ -766,6 +779,13 @@ const ManagedUsageSettingsForm = ({
           Only admins and owners can change team credit settings.
         </p>
       )}
+      {!overview.hasUnlimitedAccess &&
+        canManageOrganizationMailUsage &&
+        !overview.canRaiseLimits && (
+          <p className="px-4 pt-1 pb-3 text-caption text-muted-fg @md:px-6">
+            You can lower these limits. Only the billing owner can raise them.
+          </p>
+        )}
     </SettingsSection>
   );
 };

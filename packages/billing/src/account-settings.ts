@@ -9,6 +9,7 @@ import {
 } from "@quieter/database/schema";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
+import { scheduleAccountDeadline } from "./deadlines.ts";
 import { assertCanFundTeam } from "./plan-capacity.ts";
 
 export const takeOverOrganizationBilling = async (input: {
@@ -104,5 +105,10 @@ export const takeOverOrganizationBilling = async (input: {
         updatedAt: now,
       })
       .where(eq(organization.id, input.organizationId));
+    // The team now follows the allowance of its new payer.
+    await scheduleAccountDeadline(transaction, {
+      kind: "incomingMail",
+      subjectId: input.userId,
+    });
     return { transferred: true };
   });

@@ -27,6 +27,7 @@ import {
 import { z } from "zod";
 
 import { getBillingBudget, getTopUpLedgerMicroCents } from "./budget.ts";
+import { scheduleAccountDeadline } from "./deadlines.ts";
 import { getAccountBillingEntitlement } from "./entitlements.ts";
 import type { BillingAccount } from "./entitlements.ts";
 import {
@@ -453,6 +454,13 @@ export const syncTopUpOrder = async (
         updatedAt: new Date(),
       })
       .where(eq(billingTopUp.id, id));
+    if (isNew && status === "paid") {
+      // Incoming mail that ran out of credits can start again.
+      await scheduleAccountDeadline(transaction, {
+        kind: "incomingMail",
+        subjectId: topUp.userId,
+      });
+    }
     if (isDisputed && topUp.disputedAt === null && hasPayer) {
       // Also here, so a failure further on cannot leave automatic charges on.
       await blockTopUps(transaction, topUp.userId, now);
@@ -730,6 +738,12 @@ export const updateAutoTopUp = async (input: {
     if (input.monthlyLimitCents < input.amountCents) {
       throw new ORPCError("BAD_REQUEST", {
         message: "The monthly maximum must cover at least one top-up.",
+      });
+    }
+    // One top-up must be enough, or a single drop would charge the card twice.
+    if (input.amountCents < input.thresholdCents) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Add at least as much as the amount that starts a top-up.",
       });
     }
     const values = {

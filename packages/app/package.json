@@ -200,6 +200,7 @@
     "./features/semantic-search/use-semantic-search": "./src/features/semantic-search/use-semantic-search.ts",
     "./features/settings/components/account-billing-panel": "./src/features/settings/components/account-billing-panel.tsx",
     "./features/settings/components/account-credits-settings": "./src/features/settings/components/account-credits-settings.tsx",
+    "./features/settings/components/account-incoming-mail-settings": "./src/features/settings/components/account-incoming-mail-settings.tsx",
     "./features/settings/components/account-settings-panel": "./src/features/settings/components/account-settings-panel.tsx",
     "./features/settings/components/add-mailbox-settings-store": "./src/features/settings/components/add-mailbox-settings-store.ts",
     "./features/settings/components/add-mailbox-settings-view": "./src/features/settings/components/add-mailbox-settings-view.tsx",
