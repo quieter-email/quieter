@@ -482,6 +482,17 @@ const createFolderEntries = (
       type: "item",
     });
   }
+  if ((isInTrash || isInSpam) && props.actions.onDeletePermanently) {
+    entries.push({
+      destructive: true,
+      disabled: pending.thread,
+      icon: Delete01Icon,
+      id: "delete-permanently",
+      label: "Delete permanently",
+      onAction: props.actions.onDeletePermanently,
+      type: "item",
+    });
+  }
 
   return entries;
 };

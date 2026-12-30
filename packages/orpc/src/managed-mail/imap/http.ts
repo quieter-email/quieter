@@ -80,7 +80,12 @@ const requestSchema = z.discriminatedUnion("operation", [
       .optional(),
     operation: z.literal("snapshotPage"),
   }),
-  selected.extend({ operation: z.literal("mime"), uid }),
+  selected.extend({
+    deliveredBytes: z.number().int().nonnegative().optional(),
+    measuredBytes: z.number().int().positive().optional(),
+    operation: z.literal("mime"),
+    uid,
+  }),
   selected.extend({
     operation: z.literal("headers"),
     uids: z

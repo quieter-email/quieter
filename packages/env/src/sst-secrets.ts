@@ -59,6 +59,13 @@ export const mailDatabaseSecretNames = (environment: MailEnvironment) =>
     ? ([...mailDatabaseSecrets, "QUIETER_STAGING_DATABASE_HOST"] as const)
     : mailDatabaseSecrets;
 
+export const usageLimitSecretNames = (environment: MailEnvironment) =>
+  [
+    ...mailDatabaseSecretNames(environment),
+    "POLAR_ACCESS_TOKEN",
+    "QUIETER_MAIL_API_KEY",
+  ] as const;
+
 export const mailProcessingSecretNames = (environment: MailEnvironment) =>
   [
     ...mailDatabaseSecrets,

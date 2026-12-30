@@ -5,15 +5,19 @@ import type { DatabaseTransaction } from "@quieter/database/client";
 import {
   mcpEventDelivery as delivery,
   mcpEventSubscription as subscription,
+  oauthConsent,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { and, count, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 
+import { consumeRateLimit } from "../abuse-protection";
 import { enqueueMailDispatch } from "../mail-dispatch";
 import { discardExpiredDeliveries } from "./retention";
 
 const pendingLimit = 100;
+// Every subscription gets its own delivery, so a busy mailbox multiplies them.
+const dailyLimitPerUser = 5000;
 
 export const enqueueMcpNewMail = async (
   tx: DatabaseTransaction,
@@ -33,8 +37,9 @@ export const enqueueMcpNewMail = async (
   }
   const now = new Date();
   const targets = await tx
-    .select({ id: subscription.id })
+    .select({ id: subscription.id, userId: oauthConsent.userId })
     .from(subscription)
+    .innerJoin(oauthConsent, eq(oauthConsent.id, subscription.consentId))
     .where(
       and(
         eq(subscription.mailboxId, input.mailboxId),
@@ -43,7 +48,7 @@ export const enqueueMcpNewMail = async (
       )
     )
     .orderBy(subscription.id)
-    .for("update");
+    .for("update", { of: subscription });
   if (targets.length === 0) {
     return;
   }
@@ -59,17 +64,38 @@ export const enqueueMcpNewMail = async (
   const available = targets.filter(
     ({ id }) => (backlog.get(id) ?? 0) < pendingLimit
   );
-  const rows = available.map(({ id }) => ({
-    dueAt: now,
-    id: `evt_${createHash("sha256")
-      .update(JSON.stringify([id, input.messageId]))
-      .digest("base64url")}`,
-    messageId: input.messageId,
-    queuedAt: now,
-    receivedAt: input.receivedAt,
-    subscriptionId: id,
-    threadId: input.threadId,
-  }));
+  const overLimit = new Set<string | null>();
+  // In a fixed order, so two mailboxes with the same people never deadlock.
+  for (const userId of [
+    ...new Set(available.map((target) => target.userId)),
+  ].toSorted((a, b) => (a ?? "").localeCompare(b ?? ""))) {
+    // oxlint-disable-next-line no-await-in-loop -- Few people share a mailbox.
+    const { allowed } = await consumeRateLimit(
+      {
+        cost: available.filter((target) => target.userId === userId).length,
+        key: `mcp-events:${userId}`,
+        limit: dailyLimitPerUser,
+        windowMs: 24 * 60 * 60_000,
+      },
+      tx
+    );
+    if (!allowed) {
+      overLimit.add(userId);
+    }
+  }
+  const rows = available
+    .filter(({ userId }) => !overLimit.has(userId))
+    .map(({ id }) => ({
+      dueAt: now,
+      id: `evt_${createHash("sha256")
+        .update(JSON.stringify([id, input.messageId]))
+        .digest("base64url")}`,
+      messageId: input.messageId,
+      queuedAt: now,
+      receivedAt: input.receivedAt,
+      subscriptionId: id,
+      threadId: input.threadId,
+    }));
   if (rows.length === 0) {
     return;
   }

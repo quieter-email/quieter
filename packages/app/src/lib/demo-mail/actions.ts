@@ -11,6 +11,7 @@ import {
 } from "@quieter/app/lib/mail/inbox-query/data";
 import { formatMailSender } from "@quieter/mail/compose/sender";
 import type { MailCommand } from "@quieter/mail/data-plane";
+import { getMailConversationFolder } from "@quieter/mail/messages";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import type { MailSnoozeCommand, MailSnoozeState } from "@quieter/mail/snooze";
 import { getUnsubscribeKey } from "@quieter/mail/unsubscribe";
@@ -384,7 +385,8 @@ export const createDemoActions = (
         if (command.kind === "delete-permanently") {
           if (
             message.draftId === undefined &&
-            message.labelIds?.includes(MAILBOX_LABELS.drafts) !== true
+            message.labelIds?.includes(MAILBOX_LABELS.drafts) !== true &&
+            getMailConversationFolder(message) === "active"
           ) {
             return [message];
           }
@@ -439,6 +441,7 @@ export const createDemoActions = (
         attempt
       );
     },
+    canDeletePermanently: placementScope === "shared",
     canMarkRead: true,
     canMoveToInbox: true,
     canMoveToSpam: true,
@@ -452,6 +455,13 @@ export const createDemoActions = (
       await apply(
         threads.map(({ anchorMessage }) => anchorMessage.id),
         "message",
+        { kind: "delete-permanently" }
+      );
+    },
+    deleteThreadsPermanently: async (threads) => {
+      await apply(
+        threads.map(({ threadId }) => threadId),
+        "thread",
         { kind: "delete-permanently" }
       );
     },

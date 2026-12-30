@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
   billingAccountSettings,
   organization,
@@ -8,67 +9,7 @@ import {
 } from "@quieter/database/schema";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
-export const getAccountUsageSettings = async (
-  userId: string,
-  client: Pick<typeof db, "select"> = db
-) => {
-  const [settings] = await client
-    .select({
-      monthlyOverageLimitMicroCents:
-        billingAccountSettings.monthlyOverageLimitMicroCents,
-      overageEnabled: billingAccountSettings.overageEnabled,
-    })
-    .from(billingAccountSettings)
-    .where(eq(billingAccountSettings.userId, userId))
-    .limit(1);
-  return (
-    settings ?? { monthlyOverageLimitMicroCents: null, overageEnabled: false }
-  );
-};
-
-export const updateAccountUsageSettings = async (input: {
-  confirmUncapped?: true;
-  monthlyOverageLimitMicroCents: number | null;
-  overageEnabled: boolean;
-  userId: string;
-}) => {
-  await db.transaction(async (transaction) => {
-    await transaction
-      .select({ id: user.id })
-      .from(user)
-      .where(eq(user.id, input.userId))
-      .for("update");
-    const current = await getAccountUsageSettings(input.userId, transaction);
-    if (
-      input.overageEnabled &&
-      input.monthlyOverageLimitMicroCents === null &&
-      (!current.overageEnabled ||
-        current.monthlyOverageLimitMicroCents !== null) &&
-      input.confirmUncapped !== true
-    ) {
-      throw new ORPCError("BAD_REQUEST", {
-        message:
-          "Confirm that your account can incur overage without a monthly limit.",
-      });
-    }
-    await transaction
-      .insert(billingAccountSettings)
-      .values({
-        monthlyOverageLimitMicroCents: input.monthlyOverageLimitMicroCents,
-        overageEnabled: input.overageEnabled,
-        updatedAt: new Date(),
-        userId: input.userId,
-      })
-      .onConflictDoUpdate({
-        set: {
-          monthlyOverageLimitMicroCents: input.monthlyOverageLimitMicroCents,
-          overageEnabled: input.overageEnabled,
-          updatedAt: new Date(),
-        },
-        target: billingAccountSettings.userId,
-      });
-  });
-};
+import { assertCanFundTeam } from "./plan-capacity.ts";
 
 export const takeOverOrganizationBilling = async (input: {
   organizationId: string;
@@ -136,6 +77,23 @@ export const takeOverOrganizationBilling = async (input: {
     }
     if (team.billingOwnerUserId === input.userId) {
       return { transferred: true };
+    }
+    await assertCanFundTeam(transaction, input);
+    // Each payer gets their own notices, so payers cannot alternate. A refused
+    // takeover rolls back and does not count.
+    const { allowed } = await consumeRateLimit(
+      {
+        key: `billing:takeover:${input.organizationId}`,
+        limit: 3,
+        windowMs: 86_400_000,
+      },
+      transaction
+    );
+    if (!allowed) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        message:
+          "This team's billing changed several times today. Try again tomorrow.",
+      });
     }
     const now = new Date();
     await transaction

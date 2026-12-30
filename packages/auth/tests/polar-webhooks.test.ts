@@ -213,7 +213,7 @@ describe("Polar webhook receiver", () => {
   test("preserves signed UTF-8 and whitespace at the byte limit", async () => {
     const payload = JSON.stringify({
       data: { name: "é🐈" },
-      type: "order.paid",
+      type: "customer.updated",
     });
     const body = `${payload}${" ".repeat(1_048_576 - Buffer.byteLength(payload))}`;
     const signer = new Webhook(sandboxEnv.POLAR_WEBHOOK_SECRET);

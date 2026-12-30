@@ -538,7 +538,11 @@ const runSemanticPreparation = async (
       const billing = await createMailboxAiBillingContext({
         chatPreparation: input.kind === "chat",
         externalId,
-        includedOnly: input.kind !== "memory",
+        // Preparation runs in the background, so it never uses added credits.
+        includedOnly:
+          input.kind !== "memory" &&
+          (input.operation.kind === "index" ||
+            input.operation.kind === "olderMail"),
         mailHistoryRunId: mailStarter ? undefined : olderMail?.mailHistoryRunId,
         mailStarter,
         mailboxId: input.mailboxId,

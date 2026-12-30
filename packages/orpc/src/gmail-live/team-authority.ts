@@ -134,12 +134,13 @@ export const productionTeamEnvironment = async (
         initial.eligible &&
         !initial.stored?.stagingOrganizationId);
     if (needsWrite) {
-      await lockOrganizationMailboxAccess(tx, organizationId);
+      // The team before its mailbox access, like everything that counts limits.
       await tx
         .select({ id: organization.id })
         .from(organization)
         .where(eq(organization.id, organizationId))
-        .for("update");
+        .for("no key update");
+      await lockOrganizationMailboxAccess(tx, organizationId);
       if (
         caller === "staging" &&
         (await resolveProductionTeam(tx, input)) !== organizationId

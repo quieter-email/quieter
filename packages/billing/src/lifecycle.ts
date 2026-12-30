@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import type { Polar } from "@polar-sh/sdk/2026-04";
+import type { models, Polar } from "@polar-sh/sdk/2026-04";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
@@ -9,6 +9,7 @@ import {
   billingAccountSettings,
   billingCreditUsageEvent,
   billingSubscription,
+  billingTopUp,
   mailbox,
   member,
   organization,
@@ -31,6 +32,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { getTopUpBalanceMicroCents } from "./budget.ts";
 import { recoverBillingCheckout } from "./checkout-recovery.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 import { getPolarClient } from "./polar.ts";
@@ -122,6 +124,37 @@ const getUnresolvedFinancialWork = async (
   return null;
 };
 
+/** Added credits above $10 are worth a refund. Smaller amounts are given up. */
+const MAX_FORFEITED_CREDIT_MICRO_CENTS = 1_000_000_000;
+
+const getUnresolvedTopUp = async (
+  transaction: DatabaseTransaction,
+  userId: string
+) => {
+  const [topUp] = await transaction
+    .select({ status: billingTopUp.status })
+    .from(billingTopUp)
+    .where(
+      and(
+        eq(billingTopUp.userId, userId),
+        or(
+          eq(billingTopUp.status, "held"),
+          and(eq(billingTopUp.kind, "auto"), eq(billingTopUp.status, "pending"))
+        )
+      )
+    )
+    .limit(1);
+  if (topUp !== undefined) {
+    return topUp.status === "held"
+      ? "A credit purchase is still being reviewed. Contact support before deleting your account."
+      : "An automatic top-up is still running. Try again in a few minutes.";
+  }
+  return (await getTopUpBalanceMicroCents(userId, transaction)) >
+    MAX_FORFEITED_CREDIT_MICRO_CENTS
+    ? "You still have more than $10 of added credits. Contact support for a refund before deleting your account."
+    : null;
+};
+
 const checkAccountDeletion = async (userId: string, close: boolean) =>
   await db.transaction(async (transaction) => {
     const [payer] = await transaction
@@ -173,6 +206,10 @@ const checkAccountDeletion = async (userId: string, close: boolean) =>
     });
     if (accountFailure !== null) {
       return accountFailure;
+    }
+    const topUpFailure = await getUnresolvedTopUp(transaction, userId);
+    if (topUpFailure !== null) {
+      return topUpFailure;
     }
     for (const team of fundedTeams) {
       const failure = await getUnresolvedFinancialWork(transaction, {
@@ -239,7 +276,17 @@ const checkAccountDeletion = async (userId: string, close: boolean) =>
     return null;
   });
 
-const confirmProviderAccountClosed = async (userId: string) => {
+const isSubscriptionOpen = ({ status }: Pick<models.Subscription, "status">) =>
+  status !== "canceled" && status !== "incomplete_expired";
+
+/**
+ * Finds subscriptions that can still charge the account. With `cancel` they end
+ * right away. Without it they are only reported, so that people can be told.
+ */
+const closeProviderSubscriptions = async (
+  userId: string,
+  { cancel }: { cancel: boolean }
+): Promise<{ blocker: string | null; endsPlan: boolean }> => {
   const subscriptions = await db
     .select({
       customerId: billingSubscription.providerCustomerId,
@@ -271,10 +318,9 @@ const confirmProviderAccountClosed = async (userId: string) => {
     (settings?.checkoutId === null || settings?.checkoutId === undefined) &&
     usage.length === 0
   ) {
-    return null;
+    return { blocker: null, endsPlan: false };
   }
-  const cancellationMessage =
-    "Cancel all subscriptions before deleting your account. If cancellation is scheduled, wait until it takes effect or cancel immediately.";
+  let endsPlan = false;
   try {
     const deadline = Date.now() + 15_000;
     const polar = await getPolarClient();
@@ -287,23 +333,26 @@ const confirmProviderAccountClosed = async (userId: string) => {
       if (remaining <= 0) {
         throw new Error("Account deletion billing confirmation timed out.");
       }
-      const current = await polar.subscriptions.get(
-        subscription.subscriptionId,
-        { timeout: remaining }
-      );
+      let current = await polar.subscriptions.get(subscription.subscriptionId, {
+        timeout: remaining,
+      });
       customers.add(current.customer_id);
-      if (
-        current.status !== "canceled" &&
-        current.status !== "incomplete_expired"
-      ) {
-        return cancellationMessage;
-      }
       if (
         current.customer_id !== subscription.customerId ||
         current.metadata.quieterUserId !== userId
       ) {
         throw new Error(
           "The subscription billing owner could not be verified."
+        );
+      }
+      if (isSubscriptionOpen(current)) {
+        endsPlan = true;
+        if (!cancel) {
+          continue;
+        }
+        current = await polar.subscriptions.revoke(
+          subscription.subscriptionId,
+          { timeout: remaining }
         );
       }
       const synchronized = await syncBillingSubscription(current);
@@ -334,14 +383,20 @@ const confirmProviderAccountClosed = async (userId: string) => {
           { ...query, limit: 100, page },
           { timeout: remaining }
         );
-        if (
-          result.items.some(
-            (subscription) =>
-              subscription.status !== "canceled" &&
-              subscription.status !== "incomplete_expired"
-          )
-        ) {
-          return cancellationMessage;
+        for (const subscription of result.items.filter(isSubscriptionOpen)) {
+          if (subscription.metadata.quieterUserId !== userId) {
+            return {
+              blocker:
+                "Another subscription uses your billing account. Contact support before deleting your account.",
+              endsPlan,
+            };
+          }
+          endsPlan = true;
+          if (cancel) {
+            await polar.subscriptions.revoke(subscription.id, {
+              timeout: remaining,
+            });
+          }
         }
         if (page >= result.pagination.max_page) {
           break;
@@ -349,14 +404,18 @@ const confirmProviderAccountClosed = async (userId: string) => {
         page += 1;
       }
     }
-    return null;
+    return { blocker: null, endsPlan };
   } catch (error) {
     reportError(error, { operation: "billing:confirm-account-deletion" });
-    return "We could not confirm that all subscriptions are canceled. Please try again later or contact support before deleting your account.";
+    return {
+      blocker:
+        "We could not confirm your plan with the payment provider. Try again later or contact support before deleting your account.",
+      endsPlan,
+    };
   }
 };
 
-export const preflightAccountDeletion = async (userId: string) => {
+const getLocalDeletionBlocker = async (userId: string) => {
   const failure = await checkAccountDeletion(userId, false);
   if (failure !== null) {
     return failure;
@@ -372,11 +431,32 @@ export const preflightAccountDeletion = async (userId: string) => {
     });
     return "We could not confirm your pending checkout. Please try again before deleting your account.";
   }
-  return await confirmProviderAccountClosed(userId);
+  return null;
 };
 
+/** Changes nothing. Says what stops the deletion, or what it will take away. */
+export const preflightAccountDeletion = async (userId: string) => {
+  const unusedCreditCents = Math.floor(
+    (await getTopUpBalanceMicroCents(userId, db)) / 1_000_000
+  );
+  const blocker = await getLocalDeletionBlocker(userId);
+  return blocker === null
+    ? {
+        ...(await closeProviderSubscriptions(userId, { cancel: false })),
+        unusedCreditCents,
+      }
+    : { blocker, endsPlan: false, unusedCreditCents };
+};
+
+/** Ends the plan only after everything else allows the deletion. */
 export const requestAccountDeletion = async (userId: string) => {
-  const blocker = await preflightAccountDeletion(userId);
+  const failure = await getLocalDeletionBlocker(userId);
+  if (failure !== null) {
+    return failure;
+  }
+  const { blocker } = await closeProviderSubscriptions(userId, {
+    cancel: true,
+  });
   return blocker ?? (await checkAccountDeletion(userId, true));
 };
 
@@ -462,19 +542,22 @@ export const withOrganizationDeletion = async <Result>(
     .from(organization)
     .where(eq(organization.id, organizationId));
   return await db.transaction(async (transaction) => {
-    await lockOrganizationMailboxAccess(transaction, organizationId);
+    // The same order as everything that adds to a bill: payer, team, mailboxes.
+    // The weaker lock lets rows that refer to them be written meanwhile. Those
+    // writers already hold mailbox access, so a full lock could deadlock.
     if (initialTeam?.payerId) {
       await transaction
         .select({ id: user.id })
         .from(user)
         .where(eq(user.id, initialTeam.payerId))
-        .for("update");
+        .for("no key update");
     }
     const [team] = await transaction
       .select()
       .from(organization)
       .where(eq(organization.id, organizationId))
-      .for("update");
+      .for("no key update");
+    await lockOrganizationMailboxAccess(transaction, organizationId);
     if (team === undefined) {
       return {
         resources: await deleteResources(transaction),

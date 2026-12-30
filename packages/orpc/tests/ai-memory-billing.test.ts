@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type { planAiMemoryUpdate } from "@quieter/ai/ai-memory";
-import type { getBillingCreditUsage } from "@quieter/billing/credits";
+import type { hasUsageBalance } from "@quieter/billing/credits";
 import type { hasUserBillingFeature } from "@quieter/billing/entitlements";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
@@ -11,8 +11,8 @@ import type { assertAccessibleMailbox } from "../src/mailbox/service";
 const mocks = vi.hoisted(() => ({
   access: vi.fn<typeof assertAccessibleMailbox>(),
   entitlement: vi.fn<typeof hasUserBillingFeature>(),
+  hasBalance: vi.fn<typeof hasUsageBalance>(),
   plan: vi.fn<typeof planAiMemoryUpdate>(),
-  usage: vi.fn<typeof getBillingCreditUsage>(),
 }));
 
 vi.mock(import("../src/mailbox/service"), async (original) => ({
@@ -25,7 +25,7 @@ vi.mock(import("@quieter/billing/entitlements"), async (original) => ({
 }));
 vi.mock(import("@quieter/billing/credits"), async (original) => ({
   ...(await original()),
-  getBillingCreditUsage: mocks.usage,
+  hasUsageBalance: mocks.hasBalance,
 }));
 vi.mock(import("@quieter/ai/ai-memory"), async (original) => ({
   ...(await original()),
@@ -86,14 +86,7 @@ describe("interactive memory billing", () => {
       hasUnlimitedAccess: false,
       product: "pro",
     });
-    mocks.usage.mockResolvedValue({
-      billableCostMicroCents: 0,
-      breakdown: [],
-      chargeableCostMicroCents: 100,
-      costMicroCents: 100,
-      creditAmountMicroCents: 100,
-      organizations: [],
-    });
+    mocks.hasBalance.mockResolvedValue(false);
     await expect(requestAiMemoryUpdate(request)).rejects.toMatchObject({
       code: "FORBIDDEN",
     });

@@ -1,4 +1,9 @@
 import { ORPCError } from "@orpc/server";
+import { getOrganizationBillingOwnerId } from "@quieter/billing/entitlements";
+import {
+  assertPlanCapacity,
+  lockPlanCapacity,
+} from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type {
   DatabaseExecutor,
@@ -9,6 +14,7 @@ import { mailbox, mailDomain } from "@quieter/database/schema";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { assertRateLimit } from "../abuse-protection";
 import { assertDomainBillingAccess } from "../mail-domain/billing";
 import { setMailDomainCatchAll } from "../mail-domain/catch-all";
 import { cleanupRemovedMailDomain } from "../mail-domain/cleanup";
@@ -41,6 +47,7 @@ import {
 import { verifyMailDomainSetup } from "../mail-domain/verification";
 import { protectedProcedure, setupProcedure } from "./base";
 
+const DAILY_DOMAIN_SETUP_LIMIT = 30;
 const mailDomainModeSchema = z.enum(["send_only", "send_and_receive"]);
 
 const countManagedMailboxesForDomain = async (input: {
@@ -113,6 +120,30 @@ const reserveMailDomainSetup = async (input: {
   return reservation;
 };
 
+/** Frees the slot of a setup that never received its DNS records. */
+const releaseMailDomainReservation = async (domainId: string) => {
+  await db
+    .delete(mailDomain)
+    .where(
+      and(
+        eq(mailDomain.id, domainId),
+        eq(mailDomain.status, "pending_dns"),
+        sql`jsonb_array_length(${mailDomain.requiredDnsRecords}) = 0`
+      )
+    );
+};
+
+/** These calls reach the mail provider, which limits all teams together. */
+const assertDomainChangeRate = async (organizationId: string) => {
+  await assertRateLimit({
+    key: `mail-domain-check:${organizationId}`,
+    limit: 20,
+    message:
+      "This team changed or checked its domains many times. Try in a minute.",
+    windowMs: 60_000,
+  });
+};
+
 export const mailDomainsRouter = {
   checkSetup: protectedProcedure
     .input(
@@ -127,6 +158,7 @@ export const mailDomainsRouter = {
         userId: context.userId,
       });
       await assertDomainBillingAccess(input.organizationId);
+      await assertDomainChangeRate(input.organizationId);
       return await verifyMailDomainSetup(input);
     }),
 
@@ -146,13 +178,56 @@ export const mailDomainsRouter = {
       await assertDomainBillingAccess(input.organizationId);
 
       const domain = normalizeMailDomain(input.domain);
+      const mailFromDomain = `bounce.${domain}`;
+      const payerUserId = await getOrganizationBillingOwnerId(
+        input.organizationId,
+        db
+      );
+      await assertRateLimit({
+        key: `mail-domain-setup:${payerUserId ?? input.organizationId}`,
+        limit: DAILY_DOMAIN_SETUP_LIMIT,
+        message:
+          "Too many domains were set up on this bill today. Try tomorrow.",
+        windowMs: 86_400_000,
+      });
+      // Claim the slot first, so the billing lock never waits for the provider.
+      const reserved = await withMailDomainLock(domain, async (database) => {
+        await assertMailDomainOwnerAvailable({
+          database,
+          domain,
+          organizationId: input.organizationId,
+        });
+        const capacity = await lockPlanCapacity(database, input.organizationId);
+        const [claimed] = await database
+          .select({ id: mailDomain.id })
+          .from(mailDomain)
+          .where(
+            and(
+              eq(mailDomain.domain, domain),
+              eq(mailDomain.organizationId, input.organizationId)
+            )
+          )
+          .limit(1);
+        if (claimed !== undefined) {
+          return null;
+        }
+        await assertPlanCapacity(database, capacity, "customDomains");
+        return await reserveMailDomainSetup({
+          contextUserId: context.userId,
+          database,
+          domain,
+          mailFromDomain,
+          mode: input.mode,
+          organizationId: input.organizationId,
+        });
+      });
       return await withMailDomainLock(domain, async (database) => {
         await assertMailDomainOwnerAvailable({
           database,
           domain,
           organizationId: input.organizationId,
         });
-        const [existingDomain] = await database
+        const [claim] = await database
           .select()
           .from(mailDomain)
           .where(
@@ -163,19 +238,13 @@ export const mailDomainsRouter = {
           )
           .limit(1);
 
-        const mode = existingDomain?.mode ?? input.mode;
+        if (claim === undefined) {
+          throw new ORPCError("CONFLICT", {
+            message: "Domain setup changed. Refresh and try again.",
+          });
+        }
+        const { mode } = claim;
         const region = getAwsRegion();
-        const mailFromDomain = `bounce.${domain}`;
-        const claim =
-          existingDomain ??
-          (await reserveMailDomainSetup({
-            contextUserId: context.userId,
-            database,
-            domain,
-            mailFromDomain,
-            mode,
-            organizationId: input.organizationId,
-          }));
         const createdIdentity = await createOrLoadEmailIdentity(domain);
         await ensureMailFromDomain({ domain, mailFromDomain });
 
@@ -207,6 +276,11 @@ export const mailDomainsRouter = {
           records,
           status: claim.status,
         };
+      }).catch(async (error: unknown) => {
+        if (reserved !== null) {
+          await releaseMailDomainReservation(reserved.id);
+        }
+        throw error;
       });
     }),
 
@@ -364,6 +438,7 @@ export const mailDomainsRouter = {
         userId: context.userId,
       });
 
+      await assertDomainChangeRate(input.organizationId);
       const [storedDomain] = await db
         .select({
           domain: mailDomain.domain,
@@ -460,7 +535,12 @@ export const mailDomainsRouter = {
       })
     )
     .handler(async ({ context, input }) => {
+      await assertUserCanManageMailDomains({
+        organizationId: input.organizationId,
+        userId: context.userId,
+      });
       await assertDomainBillingAccess(input.organizationId);
+      await assertDomainChangeRate(input.organizationId);
       return await startDomainConnect({ ...input, userId: context.userId });
     }),
 
@@ -479,6 +559,7 @@ export const mailDomainsRouter = {
       });
       await assertDomainBillingAccess(input.organizationId);
 
+      await assertDomainChangeRate(input.organizationId);
       const [storedDomain] = await db
         .select({
           domain: mailDomain.domain,

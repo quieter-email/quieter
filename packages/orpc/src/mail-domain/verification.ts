@@ -6,6 +6,7 @@ import { mailDomain } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
 import { and, eq } from "drizzle-orm";
 
+import { isInboundMailPaused } from "./inbound-pause-state";
 import {
   assertMailDomainOwnerAvailable,
   withMailDomainLock,
@@ -120,7 +121,18 @@ export const verifyMailDomainSetup = async (input: {
     let inboundStatus: typeof previous.inboundStatus = null;
     if (storedDomain.mode === "send_and_receive") {
       inboundStatus = "failed";
-      if (inboundReady) {
+      if (
+        inboundReady &&
+        (await isInboundMailPaused(input.organizationId, database))
+      ) {
+        ({ inboundStatus } = previous);
+        checks.push({
+          message:
+            "Incoming mail is paused for this team. Check the plan in Settings, Billing.",
+          ok: false,
+          purpose: "receipt_rule",
+        });
+      } else if (inboundReady) {
         const receiptCheck = await checkReceiptRule(storedDomain.domain);
         checks.push(receiptCheck);
         if (receiptCheck.ok) {

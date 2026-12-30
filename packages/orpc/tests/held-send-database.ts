@@ -1,4 +1,15 @@
+import {
+  billingAccountSettings,
+  inboundMailPause,
+  member,
+  organization,
+  organizationMailSendIdempotency,
+} from "@quieter/database/schema";
+
+import { createTableStatements } from "./table-fixtures";
+
 export const heldSendSchema = `
+      ${createTableStatements([billingAccountSettings, inboundMailPause, member, organization, organizationMailSendIdempotency])}
       CREATE TABLE "user" (id text PRIMARY KEY);
       CREATE TABLE mailbox (id text PRIMARY KEY);
       CREATE TABLE "scheduledMailSend" (
@@ -49,6 +60,12 @@ export const heldSendSchema = `
         "sendOperationId" text NOT NULL,
         "userId" text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
         PRIMARY KEY ("mailboxId", "userId", "sendOperationId")
+      );
+      CREATE TABLE "rateLimitBucket" (
+        key text PRIMARY KEY,
+        count integer NOT NULL,
+        "windowStart" timestamp NOT NULL,
+        "expiresAt" timestamp NOT NULL
       );
       CREATE TABLE "gmailComposeOperation" (
         "acceptedAt" timestamp,

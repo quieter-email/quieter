@@ -90,7 +90,7 @@ const getBudgetNotice = (data: OlderMail) => {
   }
   return data.teamRemaining < MIN_SPEND
     ? "Your team has reached its monthly limit for older mail."
-    : "Your team has no included balance left. Older mail never uses overage.";
+    : "Your team has no included balance left. Older mail can’t use added credits.";
 };
 
 const MoneyField = ({
@@ -259,7 +259,8 @@ const ReviewForm = ({
   const empty = review.features.length === 0;
   const budget = getOlderMailBudget(data);
   const budgetNotice = getBudgetNotice(data);
-  let maxDescription = "Pauses here, even if unfinished. Never uses overage.";
+  let maxDescription =
+    "Pauses here, even if unfinished. Uses only your included balance.";
   if (budgetNotice !== null) {
     maxDescription = budgetNotice;
   } else if (max === null) {
@@ -269,7 +270,7 @@ const ReviewForm = ({
     maxDescription =
       max < estimate.low
         ? `Estimated to reach about ${day}, then pauses for you to decide.`
-        : `May pause around ${day} for you to decide. Never uses overage.`;
+        : `May pause around ${day} for you to decide. Uses only your included balance.`;
   }
   let startLabel = "Include older mail";
   if (!empty && estimate !== undefined && estimate.count > 0) {

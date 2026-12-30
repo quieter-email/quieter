@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { SEARCH_EMBEDDING_MODEL_KEY } from "@quieter/ai/search-embeddings";
+import { getAiUsageCostMicroCents } from "@quieter/billing/ai-pricing";
 import {
   createMailboxAiBillingContext,
   getMailHistoryBudget,
@@ -306,13 +307,17 @@ const estimateCosts = (
       item.features.includes(feature)
     ).length;
     const price = (dollarsPerMillionEmails: number) =>
-      unlimited ? 0 : (count * dollarsPerMillionEmails) / 1_000_000;
+      unlimited || count === 0 || dollarsPerMillionEmails === 0
+        ? 0
+        : getAiUsageCostMicroCents(
+            (count * dollarsPerMillionEmails) / 1_000_000
+          ) / perDollar;
     return { count, high: price(high), low: price(low) };
   };
   return {
-    autoLabel: range("autoLabel", 45 * labels, 100 * labels),
-    importance: range("importance", 140, 300),
-    search: range("search", 120, 220),
+    autoLabel: range("autoLabel", 40 * labels, 87 * labels),
+    importance: range("importance", 120, 260),
+    search: range("search", 105, 190),
   };
 };
 

@@ -1,6 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
+import {
+  assertHostedStorageRoom,
+  lockPlanCapacity,
+} from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import {
@@ -235,15 +239,16 @@ export const resolveAgentInboxCreation = async (
     }
     return { existing: inboxSummary(existing) };
   }
+  await assertHostedStorageRoom(organizationId, tx);
   const usage = await agentInboxUsage(organizationId, tx);
   if (usage.active >= limit) {
     throw new ORPCError("FORBIDDEN", {
-      message: "Your team has reached its active agent inbox limit.",
+      message: "This plan has reached its active agent inbox limit.",
     });
   }
   if (usage.created >= limit * 2) {
     throw new ORPCError("TOO_MANY_REQUESTS", {
-      message: "Your team has reached its daily inbox creation limit.",
+      message: "This plan has reached its daily inbox creation limit.",
     });
   }
   const address = await resolveAgentInboxAddress(
@@ -262,6 +267,7 @@ export const createAgentInbox = async (
 ) => {
   const { organizationId, userId, credentialId } = actor;
   const result = await db.transaction(async (tx) => {
+    await lockPlanCapacity(tx, organizationId);
     await lockOrganizationMailboxAccess(tx, organizationId);
     const [credential] = await tx
       .select({
@@ -372,9 +378,12 @@ export const changeAgentInbox = async (
   input: { mailboxId: string; expiresIn: string | null } | { mailboxId: string }
 ) => {
   const { inbox, userId } = await db.transaction(async (tx) => {
-    // An extension can cross the old deadline while a creation counts available slots.
-    await lockOrganizationMailboxAccess(tx, owner.organizationId);
     const retire = !("expiresIn" in input);
+    if (!retire) {
+      // An extension can cross the old deadline while a creation counts available slots.
+      await lockPlanCapacity(tx, owner.organizationId);
+    }
+    await lockOrganizationMailboxAccess(tx, owner.organizationId);
     if (
       owner.credentialId &&
       !(await lockActiveAgentCredential(tx, owner.credentialId))

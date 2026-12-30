@@ -28,7 +28,7 @@ import {
   SES_INBOUND_CHUNK_BYTES,
   SES_INBOUND_CHUNK_MICROCENTS,
   SES_INBOUND_MESSAGE_MICROCENTS,
-  SES_OUTBOUND_ATTACHMENT_DATA_MICROCENTS_PER_GB,
+  SES_OUTBOUND_DATA_MICROCENTS_PER_GB,
   SES_OUTBOUND_MESSAGE_MICROCENTS,
 } from "./ses-pricing.ts";
 import {
@@ -48,6 +48,8 @@ type OrganizationMailUsageEstimate = {
 
 type OrganizationMailUsageInput = OrganizationMailUsageEstimate & {
   billingAccount?: BillingAccount | null;
+  /** Known together with `billingAccount`. */
+  hasUnlimitedAccess?: boolean;
   metadata?: Record<string, string | number | boolean>;
   organizationId: string;
   occurredAt?: Date;
@@ -189,12 +191,11 @@ export const updateOrganizationMailUsageSettings = async (input: {
 };
 
 export const estimateOutboundOrganizationMailUsage = (input: {
-  attachmentSizeBytes?: number;
+  attachmentSizeBytes: number;
   bcc?: string[];
   cc?: string[];
-  html?: string;
-  subject: string;
-  text?: string;
+  /** The whole message as it is sent, with headers and attachments. */
+  messageSizeBytes: number;
   to: string[];
 }): OrganizationMailUsageEstimate => {
   const recipientCount = new Set([
@@ -202,25 +203,20 @@ export const estimateOutboundOrganizationMailUsage = (input: {
     ...(input.cc ?? []),
     ...(input.bcc ?? []),
   ]).size;
-  const messageSizeBytes = Buffer.byteLength(
-    `${input.subject}\n${input.text ?? ""}\n${input.html ?? ""}`,
-    "utf-8"
-  );
-  const attachmentSizeBytes = input.attachmentSizeBytes ?? 0;
-  const attachmentDataCostMicroCents =
-    (attachmentSizeBytes / 1_073_741_824) *
-    SES_OUTBOUND_ATTACHMENT_DATA_MICROCENTS_PER_GB;
+  // SES bills one message per recipient, and the size of each of them.
+  const dataCostMicroCents =
+    ((input.messageSizeBytes * recipientCount) / 1_073_741_824) *
+    SES_OUTBOUND_DATA_MICROCENTS_PER_GB;
 
   return {
-    attachmentSizeBytes,
+    attachmentSizeBytes: input.attachmentSizeBytes,
     direction: "outbound",
     incomingChunkCount: 0,
     messageCount: recipientCount,
-    messageSizeBytes,
+    messageSizeBytes: input.messageSizeBytes,
     recipientCount,
     sesCostMicroCents: Math.ceil(
-      recipientCount * SES_OUTBOUND_MESSAGE_MICROCENTS +
-        attachmentDataCostMicroCents
+      recipientCount * SES_OUTBOUND_MESSAGE_MICROCENTS + dataCostMicroCents
     ),
   };
 };
@@ -282,6 +278,9 @@ const getPeriodUsageMicroCents = async (input: {
   };
 };
 
+/** Marks mail received while the payer had unlimited access. Nobody owes it. */
+export const UNLIMITED_ACCESS_METADATA = "unlimitedAccess";
+
 export const recordOrganizationMailUsage = async (
   input: OrganizationMailUsageInput,
   transaction?: DatabaseTransaction
@@ -295,6 +294,7 @@ export const recordOrganizationMailUsage = async (
         })
       : {
           account: input.billingAccount,
+          hasUnlimitedAccess: input.hasUnlimitedAccess === true,
         };
   const now = input.occurredAt ?? new Date();
   const dedupeKey = `${input.direction}:${input.organizationId}:${input.providerMessageId}`;
@@ -314,7 +314,9 @@ export const recordOrganizationMailUsage = async (
       incomingChunkCount: input.incomingChunkCount,
       messageCount: input.messageCount,
       messageSizeBytes: input.messageSizeBytes,
-      metadata: input.metadata ?? {},
+      metadata: entitlement.hasUnlimitedAccess
+        ? { ...input.metadata, [UNLIMITED_ACCESS_METADATA]: true }
+        : (input.metadata ?? {}),
       organizationId: input.organizationId,
       provider: "ses",
       providerMessageId: input.providerMessageId,
@@ -434,7 +436,7 @@ export const getOrganizationMailUsageOverview = async (
       budget?.includedRemainingMicroCents ?? null,
     settings,
     usage: {
-      billableCostMicroCents: organizationUsage?.billableCostMicroCents ?? 0,
+      beyondPlanMicroCents: organizationUsage?.beyondPlanMicroCents ?? 0,
       breakdown: organizationUsage?.breakdown ?? [],
       sesCostMicroCents:
         organizationUsage?.costMicroCents ??
@@ -496,15 +498,14 @@ export const recordInboundOrganizationMailUsage = async (input: {
   }
   const organizations = await Promise.all(
     [...recipients].map(async ([organizationId, addresses]) => {
-      const entitlement = input.hasVerifiedReceiptTime
-        ? await getOrganizationBillingEntitlement({
-            feature: "organizationMail",
-            organizationId,
-          })
-        : null;
+      const entitlement = await getOrganizationBillingEntitlement({
+        feature: "organizationMail",
+        organizationId,
+      });
       return {
-        account: entitlement?.account ?? null,
+        account: input.hasVerifiedReceiptTime ? entitlement.account : null,
         addresses,
+        hasUnlimitedAccess: entitlement.hasUnlimitedAccess,
         organizationId,
       };
     })
@@ -568,7 +569,7 @@ export const recordInboundOrganizationMailUsage = async (input: {
         if (target === undefined) {
           continue;
         }
-        const { account, addresses } = target;
+        const { account, addresses, hasUnlimitedAccess } = target;
         const recordedOwnerSince = team.billingOwnerChangedAt ?? team.updatedAt;
         const originalAccount =
           account !== null &&
@@ -586,6 +587,7 @@ export const recordInboundOrganizationMailUsage = async (input: {
               recipientCount: addresses.size,
             }),
             billingAccount: originalAccount,
+            hasUnlimitedAccess,
             metadata: { recipients: [...addresses].join(",") },
             occurredAt: input.receivedAt,
             organizationId: team.id,

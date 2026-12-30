@@ -45,9 +45,10 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Account",
   },
   {
-    description: "Plan, shared usage balance and payments",
+    description: "Plan, credits, shared usage and payments",
     id: "billing",
-    keywords: "billing plan invoice receipt seats credits subscription payment",
+    keywords:
+      "billing plan invoice receipt seats credits top up automatic subscription payment",
     scope: "personal",
     tab: "billing",
     title: "Billing",
@@ -282,7 +283,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     description: "Team safety limits",
     id: "usage",
-    keywords: "sending usage limits overage",
+    keywords: "sending usage limits added credits",
     organizationView: "billing",
     scope: "team",
     section: "usage",

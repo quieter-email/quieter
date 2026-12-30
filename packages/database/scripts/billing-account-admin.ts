@@ -32,6 +32,7 @@ const { values } = parseArgs({
     operator: { type: "string" },
     permanent: { type: "boolean" },
     reason: { type: "string" },
+    "reviewed-at": { type: "string" },
     "user-id": { type: "string" },
   },
   strict: true,
@@ -45,15 +46,19 @@ if (
     "inspect",
     "inspect-ai-memory-usage",
     "grant-unlimited",
+    "release-top-ups",
     "write-off-deferred",
   ].includes(values.action)
 ) {
   throw new Error(
-    "Action must be inspect, inspect-ai-memory-usage, grant-unlimited, or write-off-deferred."
+    "Action must be inspect, inspect-ai-memory-usage, grant-unlimited, release-top-ups, or write-off-deferred."
   );
 }
 const inspectingAiMemory = values.action === "inspect-ai-memory-usage";
+const granting = values.action === "grant-unlimited";
 const writingOff = values.action === "write-off-deferred";
+const releasingTopUps = values.action === "release-top-ups";
+const mutating = granting || writingOff || releasingTopUps;
 const eventId = values["event-id"]?.trim();
 if (
   (writingOff && !eventId) ||
@@ -62,13 +67,12 @@ if (
 ) {
   throw new Error("An exact --event-id is required for write-off-deferred.");
 }
-if (values.action === "grant-unlimited" && eventId !== undefined) {
-  throw new Error("Grant does not accept --event-id.");
+if ((granting || releasingTopUps) && eventId !== undefined) {
+  throw new Error("This action does not accept --event-id.");
 }
 if (inspectingAiMemory && eventId !== undefined) {
   throw new Error("AI memory usage inspection does not accept --event-id.");
 }
-const granting = values.action === "grant-unlimited";
 const expiresAt = values["expires-at"] ? new Date(values["expires-at"]) : null;
 if (
   granting &&
@@ -88,10 +92,24 @@ if (
 ) {
   throw new Error("Only grants accept duration or funding options.");
 }
+const reviewedAt = values["reviewed-at"]
+  ? new Date(values["reviewed-at"])
+  : null;
+if (releasingTopUps !== (reviewedAt !== null)) {
+  throw new Error(
+    "release-top-ups, and only it, requires the --reviewed-at time that inspect printed."
+  );
+}
+if (
+  reviewedAt !== null &&
+  !(Number.isFinite(reviewedAt.getTime()) && reviewedAt.getTime() <= Date.now())
+) {
+  throw new Error("--reviewed-at must be a past ISO timestamp.");
+}
 const reason = values.reason?.trim() ?? "";
 const operator = values.operator?.trim() ?? "";
 if (
-  (granting || writingOff) &&
+  mutating &&
   (!reason ||
     reason.length > 500 ||
     !operator ||
@@ -115,17 +133,44 @@ const sql = postgres(databaseUrl, {
 });
 try {
   const result = await sql.begin(
-    granting || writingOff ? "" : "read only",
+    mutating ? "" : "read only",
     async (transaction) => {
       if (inspectingAiMemory) {
         return await inspectAiMemoryUsage(transaction, userId);
       }
-      const users =
-        granting || writingOff
-          ? await transaction`SELECT id FROM "user" WHERE id = ${userId} FOR UPDATE`
-          : await transaction`SELECT id FROM "user" WHERE id = ${userId}`;
+      const users = mutating
+        ? await transaction`SELECT id FROM "user" WHERE id = ${userId} FOR UPDATE`
+        : await transaction`SELECT id FROM "user" WHERE id = ${userId}`;
       if (users.length !== 1) {
         throw new Error("Target user does not exist.");
+      }
+      if (reviewedAt !== null) {
+        // A payment held or disputed after the review was never looked at.
+        const changed = await transaction`
+          SELECT 1 FROM "billingAccountSettings"
+          WHERE "userId" = ${userId} AND "topUpsBlockedAt" > ${reviewedAt.toISOString()}
+          UNION ALL
+          SELECT 1 FROM "billingTopUp"
+          WHERE "userId" = ${userId} AND "updatedAt" > ${reviewedAt.toISOString()}
+          AND (status = 'held' OR "disputedAt" IS NOT NULL)`;
+        if (changed.length > 0) {
+          throw new Error(
+            "Top-ups changed after the review. Inspect again before releasing."
+          );
+        }
+        const unblocked = await transaction`
+          UPDATE "billingAccountSettings"
+          SET "topUpsBlockedAt" = NULL, "updatedAt" = now()
+          WHERE "userId" = ${userId} AND "topUpsBlockedAt" IS NOT NULL
+          RETURNING "userId"`;
+        const released = await transaction`
+          UPDATE "billingTopUp" SET status = 'paid', "updatedAt" = now()
+          WHERE "userId" = ${userId} AND status = 'held'
+          RETURNING id`;
+        return {
+          releasedTopUps: released.length,
+          unblocked: unblocked.length > 0,
+        };
       }
       if (eventId !== undefined) {
         const events = writingOff
@@ -248,6 +293,23 @@ try {
         reason,
         runUrl,
       });
+      const [topUps] = await transaction<
+        {
+          blocked: boolean;
+          disputed: number;
+          held: number;
+          reviewedAt: string;
+        }[]
+      >`
+      SELECT
+        to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "reviewedAt",
+        (SELECT count(*)::int FROM "billingTopUp"
+          WHERE "userId" = ${userId} AND "disputedAt" IS NOT NULL) AS disputed,
+        EXISTS (SELECT 1 FROM "billingAccountSettings"
+          WHERE "userId" = ${userId} AND "topUpsBlockedAt" IS NOT NULL) AS blocked,
+        (SELECT count(*)::int FROM "billingTopUp"
+          WHERE "userId" = ${userId} AND status = 'held') AS held
+    `;
       const active = await transaction<
         Pick<
           typeof billingEntitlementOverride.$inferSelect,
@@ -316,8 +378,10 @@ try {
       return {
         accountClosing: closing.length > 0,
         activeOverrides: granting ? 1 : active.length,
+        disputedTopUps: topUps?.disputed ?? 0,
         fundedOrganizations,
         grantChanged,
+        heldTopUps: topUps?.held ?? 0,
         ownedUnfundedOrganizations:
           organizations.filter((team) => team.billingOwnerUserId === null)
             .length - fundedOrganizations,
@@ -326,6 +390,8 @@ try {
           : closing.length === 0 &&
             active[0]?.plan === "pro" &&
             active[0].expiresAt === null,
+        topUpsBlocked: topUps?.blocked ?? false,
+        topUpsReviewedAt: topUps?.reviewedAt ?? null,
         unlimited:
           closing.length === 0 && (granting || active[0]?.plan === "pro"),
         userExists: true,

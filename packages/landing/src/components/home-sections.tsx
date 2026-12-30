@@ -1,7 +1,7 @@
 "use client";
 
 import type { WaitlistOutcome } from "@quieter/app/lib/waitlist-outcome";
-import { BILLING_PRODUCTS, GMAIL_MAILBOX_LIMITS } from "@quieter/billing/plans";
+import { BILLING_PRODUCTS, PLAN_LIMITS } from "@quieter/billing/plans";
 import {
   getManagedUsageRates,
   SES_INBOUND_CHUNK_BYTES,
@@ -31,7 +31,7 @@ const rates = getManagedUsageRates();
 const managedPrice = BILLING_PRODUCTS.managed.monthlyPriceCents / 100;
 const sendingRate = `$${rates.messagesPerThousandUsd.toFixed(2)}`;
 const inboundProcessingRate = `$${rates.inboundProcessingPerThousandUsd.toFixed(2)}`;
-const attachmentRate = `$${rates.attachmentDataPerGbUsd.toFixed(2)}`;
+const outgoingDataRate = `$${rates.outgoingDataPerGbUsd.toFixed(2)}`;
 
 const paths = [
   {
@@ -51,8 +51,8 @@ const paths = [
           wide: "Unified inbox with live updates",
         },
         value: {
-          narrow: `Up to ${GMAIL_MAILBOX_LIMITS.pro}`,
-          wide: `Up to ${GMAIL_MAILBOX_LIMITS.pro} accounts`,
+          narrow: `Up to ${PLAN_LIMITS.pro.gmailAccounts}`,
+          wide: `Up to ${PLAN_LIMITS.pro.gmailAccounts} accounts`,
         },
       },
       {
@@ -280,7 +280,7 @@ const smallThingsNarrow = [
 const tiers = [
   {
     features: [
-      `Up to ${GMAIL_MAILBOX_LIMITS.free} Gmail accounts per team`,
+      `Up to ${PLAN_LIMITS.free.gmailAccounts} Gmail accounts`,
       "Live inbox updates",
       "Calendar, snooze, reminders",
     ],
@@ -290,8 +290,8 @@ const tiers = [
   },
   {
     features: [
-      `Up to ${GMAIL_MAILBOX_LIMITS.managed} Gmail accounts per team`,
-      "Managed mail and custom domains",
+      `Up to ${PLAN_LIMITS.managed.gmailAccounts} Gmail accounts`,
+      `${PLAN_LIMITS.managed.customDomains} domains and ${PLAN_LIMITS.managed.hostedMailboxes} mailboxes`,
       "Team API keys",
       `$${BILLING_PRODUCTS.managed.creditAmountCents / 100} in credits included`,
     ],
@@ -301,7 +301,7 @@ const tiers = [
   },
   {
     features: [
-      `Up to ${GMAIL_MAILBOX_LIMITS.pro} Gmail accounts per team`,
+      `Up to ${PLAN_LIMITS.pro.gmailAccounts} Gmail accounts`,
       "Everything in Managed",
       "Chat, auto labels, memory, actions",
       `$${BILLING_PRODUCTS.pro.creditAmountCents / 100} in credits included`,
@@ -701,13 +701,14 @@ const Pricing = () => (
       <p>
         Managed mail costs {sendingRate} per 1,000 recipients sent to or
         messages received. Incoming processing costs {inboundProcessingRate} per
-        1,000 chunks of {SES_INBOUND_CHUNK_BYTES / 1024} KiB. Outgoing
-        attachment data costs {attachmentRate} per GB.
+        1,000 chunks of {SES_INBOUND_CHUNK_BYTES / 1024} KiB. Outgoing message
+        data costs {outgoingDataRate} per GB.
       </p>
       <p>
-        Managed mail and AI draw from the same monthly credits. Overage is off
-        by default. Sending and paid AI pause when credits run out unless the
-        billing owner enables overage and the account and team limits allow it.
+        Managed mail and AI draw from the same monthly credits, which do not
+        roll over. You can add credits at any time, and those stay until you use
+        them. Sending and paid AI pause when both run out, so there is never a
+        surprise bill.
       </p>
     </Reveal>
   </section>

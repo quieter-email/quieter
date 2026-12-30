@@ -12,6 +12,15 @@ vi.mock(import("@quieter/orpc/abuse-protection"), () => ({
   consumeRateLimit: vi.fn<typeof consumeRateLimit>(),
 }));
 
+const network = (address: string) =>
+  getRequestClientAddress(new Headers({ "cf-connecting-ip": address }));
+const read = async (address: string) =>
+  await getRequestRateLimit(
+    new Request("https://quieter.email/api/orpc/mail/list", {
+      headers: { "cf-connecting-ip": address },
+    })
+  );
+
 describe("request rate limiting", () => {
   afterEach(() => {
     vi.resetAllMocks();
@@ -125,6 +134,22 @@ describe("request rate limiting", () => {
       )
     ).toBe("unknown");
     expect(getRequestClientAddress(new Headers())).toBe("unknown");
+  });
+
+  test("counts a whole IPv6 network as one client", () => {
+    expect(network("2001:db8:0:1::1")).toBe(network("2001:DB8::1:a:b:c:d"));
+    expect(network("2001:db8:0:1::1")).not.toBe(network("2001:db8:0:2::1"));
+    expect(network("::ffff:192.0.2.1")).toBe("192.0.2.1");
+  });
+
+  test("limits app reads without writing to the database", async () => {
+    for (let index = 0; index < 1200; index += 1) {
+      await expect(read("192.0.2.77")).resolves.toBeNull();
+    }
+    const limited = await read("192.0.2.77");
+    expect(limited?.result.allowed).toBeFalsy();
+    await expect(read("192.0.2.78")).resolves.toBeNull();
+    expect(consumeRateLimit).not.toHaveBeenCalled();
   });
 
   test("caps fallback identities during an outage and admits traffic after expiry", async () => {

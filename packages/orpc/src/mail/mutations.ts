@@ -33,6 +33,7 @@ import {
 } from "../mail-capture";
 import { setMailImportance } from "../mail-importance";
 import { publishMailUpdate } from "../mail-updates";
+import { getAuthorizedManagedMailbox } from "../mailbox/access";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import {
   updateManagedThreadLabels,
@@ -44,6 +45,7 @@ import {
   setManagedThreadMailboxState,
   setManagedThreadReadState,
   applyManagedMessageChanges,
+  deleteManagedMail,
 } from "../managed-mail/messages/service";
 import {
   executeMailCommandWithReceipt,
@@ -694,6 +696,22 @@ const applyMailChanges = async ({
   }
   if (selectedMailbox.provider === "managed") {
     const { command } = input;
+    if (command.kind === "delete-permanently") {
+      // Refuse before the write starts, so a receipt never calls it uncertain.
+      await getAuthorizedManagedMailbox({
+        mailboxId: input.mailboxId,
+        requiredRoles: ["manager"],
+        userId: context.userId,
+      });
+      const { revision, targets } = await dispatch(
+        async () =>
+          await deleteManagedMail({ ...input, userId: context.userId })
+      );
+      return {
+        syncToken: revision === null ? undefined : String(revision),
+        targets,
+      };
+    }
     const placement =
       execution === undefined ? "retire-snoozes" : "defer-snoozes";
     const result = await dispatch(
@@ -887,7 +905,7 @@ const applyMailChanges = async ({
       const { command } = input;
       if (command.kind === "delete-permanently") {
         throw new ORPCError("BAD_REQUEST", {
-          message: "Permanent bulk deletion is unavailable.",
+          message: "Gmail messages cannot be deleted permanently here.",
         });
       }
       signal?.throwIfAborted();
@@ -1217,11 +1235,6 @@ export const mutationsMailOperations = {
       context,
       input.mailboxId
     );
-    if (input.command.kind === "delete-permanently") {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Permanent bulk deletion is unavailable.",
-      });
-    }
     return await executeMailCommandWithReceipt({
       actorUserId: context.userId,
       execute: async (execution) =>

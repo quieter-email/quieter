@@ -1,3 +1,4 @@
+import { organizationsOnSameBill } from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type {
   DatabaseExecutor,
@@ -57,6 +58,7 @@ type SenderAuthorization = {
 
 export const DAILY_AGENT_RECIPIENT_LIMIT = 100;
 
+/** Sends from every team on the same bill share one daily allowance. */
 export const agentRecipientWindow = async (
   organizationId: string,
   database: DatabaseExecutor = db
@@ -76,7 +78,10 @@ export const agentRecipientWindow = async (
     .from(sends)
     .where(
       and(
-        eq(sends.organizationId, organizationId),
+        inArray(
+          sends.organizationId,
+          organizationsOnSameBill(database, organizationId)
+        ),
         sql`${sends.attemptedAt} > now() - interval '24 hours'`,
         sql`${sends.snapshot}->>'agentRecipientCount' is not null`,
         inArray(sends.status, [
@@ -118,7 +123,7 @@ export const checkAgentRecipientBudget = async (
     count += send.recipients;
     if (count > DAILY_AGENT_RECIPIENT_LIMIT) {
       throw new OrganizationMailSendError(
-        `Your team has reached its agent sending limit. Try again after ${send.retryAt.toISOString()}.`,
+        `This plan has reached its agent sending limit. Try again after ${send.retryAt.toISOString()}.`,
         429,
         {
           code: "agent_send_limit",
