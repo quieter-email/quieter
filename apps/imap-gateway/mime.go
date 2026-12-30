@@ -23,8 +23,7 @@ var invalidMIME = no("CANNOT", "Stored message MIME could not be read")
 var mimeHeaderLimit = no("LIMIT", "Message exceeds the header size limit")
 
 type mimeLimits struct {
-	parts       int
-	headerBytes int
+	parts int
 }
 
 func (l *mimeLimits) check(header textproto.Header, depth int) error {
@@ -43,7 +42,6 @@ func (l *mimeLimits) check(header textproto.Header, depth int) error {
 			return mimeHeaderLimit
 		}
 	}
-	l.headerBytes += size
 	return nil
 }
 
