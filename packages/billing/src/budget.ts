@@ -268,8 +268,12 @@ export const getBillingBudget = async (
         cost: sql`coalesce(${sum(aiCreditReservation.reservedCostMicroCents)}, 0)`.mapWith(
           Number
         ),
+        planOnlyCost:
+          sql`coalesce(sum(case when ${aiCreditReservation.account}->>'includedOnly' = 'true' then ${aiCreditReservation.reservedCostMicroCents} else 0 end), 0)`.mapWith(
+            Number
+          ),
         teamCost:
-          sql`coalesce(sum(case when ${aiCreditReservation.organizationId} = ${account.organizationId} then ${aiCreditReservation.reservedCostMicroCents} else 0 end), 0)`.mapWith(
+          sql`coalesce(sum(case when ${aiCreditReservation.organizationId} = ${account.organizationId} and ${aiCreditReservation.account}->>'includedOnly' is distinct from 'true' then ${aiCreditReservation.reservedCostMicroCents} else 0 end), 0)`.mapWith(
             Number
           ),
       })
@@ -299,8 +303,12 @@ export const getBillingBudget = async (
         cost: sql`coalesce(${sum(organizationMailSendIdempotency.estimatedCostMicroCents)}, 0)`.mapWith(
           Number
         ),
+        planOnlyCost:
+          sql`coalesce(sum(case when ${organizationMailSendIdempotency.snapshot}->'billingAccount'->>'includedOnly' = 'true' then ${organizationMailSendIdempotency.estimatedCostMicroCents} else 0 end), 0)`.mapWith(
+            Number
+          ),
         teamCost:
-          sql`coalesce(sum(case when ${organizationMailSendIdempotency.organizationId} = ${account.organizationId} then ${organizationMailSendIdempotency.estimatedCostMicroCents} else 0 end), 0)`.mapWith(
+          sql`coalesce(sum(case when ${organizationMailSendIdempotency.organizationId} = ${account.organizationId} and ${organizationMailSendIdempotency.snapshot}->'billingAccount'->>'includedOnly' is distinct from 'true' then ${organizationMailSendIdempotency.estimatedCostMicroCents} else 0 end), 0)`.mapWith(
             Number
           ),
       })
@@ -370,6 +378,8 @@ export const getBillingBudget = async (
       ),
   ]);
   const pending = (ai?.cost ?? 0) + (mail?.cost ?? 0);
+  // These never spend top-up credits, so they only hold the plan balance.
+  const planOnlyPending = (ai?.planOnlyCost ?? 0) + (mail?.planOnlyCost ?? 0);
   const teamPending = (ai?.teamCost ?? 0) + (mail?.teamCost ?? 0);
   const teamTopUpMicroCents = teamUsage?.topUp ?? 0;
   assertBillingMoney(
@@ -377,6 +387,7 @@ export const getBillingBudget = async (
     usage.beyondPlanMicroCents,
     usage.creditAmountMicroCents,
     pending,
+    planOnlyPending,
     teamPending,
     teamTopUpMicroCents,
     topUpBalanceMicroCents
@@ -388,7 +399,9 @@ export const getBillingBudget = async (
   );
   const pendingTopUp = Math.max(
     0,
-    pending - settledIncludedRemainingMicroCents
+    pending -
+      planOnlyPending -
+      Math.max(0, settledIncludedRemainingMicroCents - planOnlyPending)
   );
   const includedRemainingMicroCents = Math.max(
     0,

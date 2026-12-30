@@ -135,7 +135,7 @@ describe("credit accounting with PostgreSQL numeric aggregates", () => {
           query.includes('from "aiCreditReservation"') ||
           query.includes('from "organizationMailSendIdempotency"')
         ) {
-          return { rows: [["0", "0"]] };
+          return { rows: [["0", "0", "0"]] };
         }
         if (query.includes('"sourceOrganizationId" =')) {
           return { rows: [["0"]] };

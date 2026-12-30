@@ -42,6 +42,8 @@ const TOP_UP_METADATA = "quieterTopUpId";
 const ENVIRONMENT_METADATA = "quieterEnvironment";
 /** A charge that got no answer is looked up again after this long. */
 const CHARGE_RETRY_MS = 5 * 60_000;
+/** Refunds and disputes can follow a payment for about this long. */
+const ORDER_LOOKBACK_DAYS = 120;
 
 export const areTopUpsConfigured = () =>
   (serverEnv.POLAR_PRODUCT_CREDITS_ID ?? "") !== "";
@@ -338,6 +340,15 @@ const getOrderTopUpId = (metadata: TopUpOrder["metadata"]) => {
     : null;
 };
 
+/** The part of the credits a refund takes back. */
+const getReversedCents = (amountCents: number, order: TopUpOrder) =>
+  Math.min(
+    amountCents,
+    order.net_amount === 0
+      ? amountCents
+      : Math.ceil((amountCents * order.refunded_amount) / order.net_amount)
+  );
+
 /** Repeating the event cannot fix these, so they are reported and not retried. */
 const reportMismatch = (message: string) => {
   reportError(new Error(message), { operation: "billing:top-up-mismatch" });
@@ -405,14 +416,7 @@ export const syncTopUpOrder = async (
       reportMismatch("A paid top-up does not match its purchase.");
       return { status: "pending" as const };
     }
-    const reversedCents = Math.min(
-      topUp.amountCents,
-      order.net_amount === 0
-        ? topUp.amountCents
-        : Math.ceil(
-            (topUp.amountCents * order.refunded_amount) / order.net_amount
-          )
-    );
+    const reversedCents = getReversedCents(topUp.amountCents, order);
     const isNew = topUp.status === "pending" || topUp.status === "failed";
     let { status } = topUp;
     if (isNew) {
@@ -515,20 +519,30 @@ export const syncTopUpDispute = async (
       eq(billingTopUp.id, id),
       eq(billingTopUp.orderId, dispute.order_id)
     );
-    const [found] = await transaction
-      .select({ status: billingTopUp.status, userId: billingTopUp.userId })
+    const [purchase] = await transaction
+      .select({ userId: billingTopUp.userId })
       .from(billingTopUp)
       .where(matches);
+    const hasPayer =
+      purchase !== undefined && (await lockPayer(transaction, purchase.userId));
+    const [found] = await transaction
+      .select()
+      .from(billingTopUp)
+      .where(matches)
+      .for("update");
     if (found === undefined) {
       reportMismatch("A disputed top-up has no matching purchase.");
       return;
     }
-    const hasPayer = await lockPayer(transaction, found.userId);
     // Events can arrive out of order. Read under the lock, the newest state wins.
     const current = await listDisputes(dispute.order_id);
     const isDisputed = isAnyOpenOrLost(
       current.length === 0 ? [dispute] : current
     );
+    if (isDisputed && found.disputedAt !== null) {
+      // Already applied. Support may have released the account since then.
+      return;
+    }
     const changedAt = new Date();
     const settings = await getSettings(transaction, found.userId);
     // Nobody can use credits that come back to a deleted or closing account.
@@ -556,22 +570,47 @@ export const syncTopUpDispute = async (
   });
 };
 
+/** Applies payments and refunds whose event never arrived. */
+const reconcileTopUpOrders = async (now: Date) => {
+  const polar = await getPolarClient();
+  for await (const item of polar.orders.iterList(
+    {
+      created_after: new Date(
+        now.getTime() - ORDER_LOOKBACK_DAYS * DAY_MS
+      ).toISOString(),
+      limit: 100,
+      product_id: getCreditsProductId(),
+      status: ["paid", "partially_refunded", "refunded"],
+    },
+    { timeout: 10 }
+  )) {
+    await attempt(async () => {
+      const order = topUpOrderSchema.parse(item);
+      const id = getOrderTopUpId(order.metadata);
+      if (id === null) {
+        return;
+      }
+      const [topUp] = await db
+        .select()
+        .from(billingTopUp)
+        .where(eq(billingTopUp.id, id));
+      if (
+        topUp === undefined ||
+        topUp.status === "pending" ||
+        topUp.status === "failed" ||
+        getReversedCents(topUp.amountCents, order) > topUp.reversedCents
+      ) {
+        await syncTopUpOrder(order);
+      }
+    });
+  }
+};
+
 /**
  * Finds disputes whose event never arrived. Only a change is applied, so a
  * payment that support released is not blocked again.
  */
-export const reconcileTopUpDisputes = async () => {
-  if (!areTopUpsConfigured()) {
-    return;
-  }
-  const { allowed } = await consumeRateLimit({
-    key: "billing:top-up-disputes",
-    limit: 1,
-    windowMs: 3_600_000,
-  });
-  if (!allowed) {
-    return;
-  }
+const reconcileTopUpDisputes = async () => {
   const polar = await getPolarClient();
   const disputes = new Map<string, { order_id: string; status: string }[]>();
   for await (const { order_id, status } of polar.disputes.iterList(
@@ -606,6 +645,25 @@ export const reconcileTopUpDisputes = async () => {
       });
     }
   }
+};
+
+/** Once an hour, picks up everything the provider never told us about. */
+export const reconcileTopUps = async (now = new Date()) => {
+  if (!areTopUpsConfigured()) {
+    return;
+  }
+  const { allowed } = await consumeRateLimit({
+    key: "billing:top-ups-reconcile",
+    limit: 1,
+    windowMs: 3_600_000,
+  });
+  if (!allowed) {
+    return;
+  }
+  await attempt(async () => {
+    await reconcileTopUpOrders(now);
+  });
+  await reconcileTopUpDisputes();
 };
 
 /** Runs when the buyer returns, so credits do not wait for the webhook. */
@@ -906,8 +964,12 @@ const chargeAutoTopUp = async (
         return;
       }
     }
+    if (topUp.orderId === null && !(await isStillDue(topUp, now))) {
+      // A plan that ended since the claim leaves nobody to draft an order for.
+      return;
+    }
     const orderId = topUp.orderId ?? (await createDraftOrder(topUp));
-    // Checked last, because creating the draft takes a while and costs nothing.
+    // Checked again, because creating the draft takes a while and costs nothing.
     if (orderId === null || !(await isStillDue(topUp, now))) {
       return;
     }

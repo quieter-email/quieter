@@ -11,7 +11,7 @@ import {
   confirmTopUp,
   createTopUpCheckout,
   getTopUpOverview,
-  reconcileTopUpDisputes,
+  reconcileTopUps,
   runAutoTopUps,
   syncTopUpDispute,
   syncTopUpOrder,
@@ -143,6 +143,14 @@ vi.mock("../../billing/src/polar.ts", () => ({
           await Promise.resolve();
           return fixture.orders.get(id);
         },
+        async *iterList() {
+          await Promise.resolve();
+          for (const order of fixture.orders.values()) {
+            if (order.status !== "draft") {
+              yield order;
+            }
+          }
+        },
         list: async (input: { checkout_id: string }) => {
           await Promise.resolve();
           const order = fixture.orders.get(input.checkout_id);
@@ -251,6 +259,10 @@ const enableAuto = async (monthlyLimitCents = 10_000) => {
     thresholdCents: 5000,
     userId: "payer",
   });
+};
+const nextHour = async () => {
+  await database.client`TRUNCATE "rateLimitBucket"`;
+  await reconcileTopUps();
 };
 const runAuto = async (now = new Date()) => {
   await runAutoTopUps({ notifyFailure: fixture.notify, now });
@@ -391,13 +403,9 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
   test("a dispute without an event is found once and can be released", async () => {
     const order = await openCheckout(1000);
     await pay(order);
-    await reconcileTopUpDisputes();
+    await reconcileTopUps();
     fixture.disputes.set(order.id, "lost");
-    const nextHour = async () => {
-      await database.client`TRUNCATE "rateLimitBucket"`;
-      await reconcileTopUpDisputes();
-    };
-    await reconcileTopUpDisputes();
+    await reconcileTopUps();
     await expect(balance()).resolves.toBe(10);
     await nextHour();
     await expect(balance()).resolves.toBe(0);
@@ -407,9 +415,51 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     await database.client`
       UPDATE "billingAccountSettings" SET "topUpsBlockedAt" = NULL`;
     await nextHour();
+    // The provider can also send the same event again.
+    await syncTopUpDispute({ order_id: order.id, status: "lost" });
     await expect(getTopUpOverview("payer")).resolves.toMatchObject({
       isBlocked: false,
     });
+  });
+
+  test("a payment and a refund without an event are found", async () => {
+    const order = await openCheckout(1000);
+    await nextHour();
+    await expect(balance()).resolves.toBe(0);
+    fixture.orders.set(order.id, { ...order, status: "paid" });
+    await nextHour();
+    await nextHour();
+    await expect(balance()).resolves.toBe(10);
+    fixture.orders.set(order.id, {
+      ...order,
+      refunded_amount: 400,
+      status: "partially_refunded",
+    });
+    await nextHour();
+    await expect(balance()).resolves.toBe(6);
+  });
+
+  test("a request that may only use the plan balance never holds added credits", async () => {
+    await pay(await openCheckout(1000));
+    const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
+    await reserve(account, true);
+    await use(account, 20);
+    await expect(
+      getBillingBudget(account, database.database)
+    ).resolves.toMatchObject({ topUpRemainingMicroCents: 10 * DOLLAR });
+  });
+
+  test("a claimed charge ends when the plan ended before its draft", async () => {
+    await pay(await openCheckout(1000));
+    await enableAuto();
+    fixture.beforeDraft.mockRejectedValueOnce(new Error("timed out"));
+    await runAuto();
+    await database.client`TRUNCATE "billingSubscription"`;
+    await runAuto(new Date(Date.now() + 10 * 60_000));
+    const rows = await database.client`
+      SELECT "status" FROM "billingTopUp" WHERE "kind" = 'auto'`;
+    expect(rows).toMatchObject([{ status: "failed" }]);
+    expect(fixture.charge).not.toHaveBeenCalled();
   });
 
   test("a dispute stops automatic charges even when the second check fails", async () => {
