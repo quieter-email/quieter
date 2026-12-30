@@ -2,11 +2,14 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import {
+  activeAgentCredential,
   activeAgentInbox,
+  agentCredentialMembership,
   agentMailbox,
 } from "@quieter/database/mailbox-ownership";
 import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
+  agentCredential,
   agentInbox,
   apikey,
   inboundMailPause,
@@ -21,6 +24,7 @@ import {
   count,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -175,6 +179,19 @@ const countPlanResource = async (
   }
 };
 
+/** Agent keys have their own limit, equal to the number of agent inboxes. */
+export const countActiveAgentKeys = async (
+  database: CapacityDatabase,
+  isCounted: SQL
+) => {
+  const [row] = await database
+    .select({ count: count() })
+    .from(agentCredential)
+    .innerJoin(member, agentCredentialMembership)
+    .where(and(isCounted, activeAgentCredential));
+  return row.count;
+};
+
 export type PlanCapacity = {
   payerUserId: string;
   plan: BillingPlan;
@@ -285,9 +302,18 @@ export const assertHostedStorageRoom = async (
   const [full] = await database
     .select({ organizationId: inboundMailPause.organizationId })
     .from(inboundMailPause)
+    .innerJoin(
+      organization,
+      eq(organization.id, inboundMailPause.organizationId)
+    )
     .where(
       and(
         eq(inboundMailPause.reason, "storage"),
+        // A notice to the previous payer says nothing about this bill.
+        or(
+          isNull(organization.billingOwnerChangedAt),
+          gte(inboundMailPause.noticeSentAt, organization.billingOwnerChangedAt)
+        ),
         inArray(
           inboundMailPause.organizationId,
           organizationsOnSameBill(database, organizationId)
@@ -415,6 +441,14 @@ export const assertCanAddTeam = async (
   }
 };
 
+const takeOverError = (
+  label: string,
+  { added, limit, used }: { added: number; limit: number; used: number }
+) =>
+  new ORPCError("FORBIDDEN", {
+    message: `This team uses ${added} ${label}. Your plan includes ${limit} and you already use ${used}. Upgrade your plan before taking over billing.`,
+  });
+
 /** Requires the new payer's user row to be locked. */
 export const assertCanFundTeam = async (
   transaction: CapacityDatabase,
@@ -448,10 +482,32 @@ export const assertCanFundTeam = async (
       payerUserId: input.userId,
     });
     if (used + added > limits[resource]) {
-      throw new ORPCError("FORBIDDEN", {
-        message: `This team uses ${added} ${PLAN_RESOURCES[resource]}. Your plan includes ${limits[resource]} and you already use ${used}. Upgrade your plan before taking over billing.`,
+      throw takeOverError(PLAN_RESOURCES[resource], {
+        added,
+        limit: limits[resource],
+        used,
       });
     }
+  }
+  const [added, used] = await Promise.all([
+    countActiveAgentKeys(
+      transaction,
+      eq(agentCredential.organizationId, input.organizationId)
+    ),
+    countActiveAgentKeys(
+      transaction,
+      inArray(
+        agentCredential.organizationId,
+        fundedOrganizationIds(transaction, input.userId)
+      )
+    ),
+  ]);
+  if (added > 0 && used + added > limits.agentInboxes) {
+    throw takeOverError("agent keys", {
+      added,
+      limit: limits.agentInboxes,
+      used,
+    });
   }
 };
 

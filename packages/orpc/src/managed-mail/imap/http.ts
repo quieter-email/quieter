@@ -82,6 +82,7 @@ const requestSchema = z.discriminatedUnion("operation", [
   }),
   selected.extend({
     deliveredBytes: z.number().int().nonnegative().optional(),
+    measuredBytes: z.number().int().positive().optional(),
     operation: z.literal("mime"),
     uid,
   }),

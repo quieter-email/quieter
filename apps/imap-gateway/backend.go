@@ -55,6 +55,8 @@ type request struct {
 	Cursor       *snapshotCursor `json:"cursor,omitempty"`
 	// Unset when the client receives the whole message.
 	DeliveredBytes *int64 `json:"deliveredBytes,omitempty"`
+	// Counts parts of a message that was already read. No content comes back.
+	MeasuredBytes int `json:"measuredBytes,omitempty"`
 }
 
 type snapshotCursor struct {

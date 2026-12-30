@@ -4,8 +4,13 @@ import {
   getAccountBillingEntitlement,
   getAccountSubscriptionRecord,
   getOrganizationBillingOwnerId,
+  getStoredAccountPlan,
 } from "@quieter/billing/entitlements";
+import type { BillingAccount } from "@quieter/billing/entitlements";
+import { UNLIMITED_ACCESS_METADATA } from "@quieter/billing/organization-mail-usage";
+import { lockTeamBill } from "@quieter/billing/plan-capacity";
 import { PLAN_LIMITS } from "@quieter/billing/plans";
+import type { BillingPlan } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { activeMailDomainReceiptRoute } from "@quieter/database/mail-domain-state";
@@ -51,7 +56,6 @@ const FINAL_NOTICE_LEAD_MS = 5 * DAY_MS;
 const DOLLAR_MICRO_CENTS = 100_000_000;
 const UNPAID_WARNING_MICRO_CENTS = 5 * DOLLAR_MICRO_CENTS;
 const UNPAID_PAUSE_MICRO_CENTS = 10 * DOLLAR_MICRO_CENTS;
-const UNPAID_HARD_STOP_MICRO_CENTS = 50 * DOLLAR_MICRO_CENTS;
 /** Less than a cent left counts as an empty balance. */
 const EMPTY_BUDGET_MICRO_CENTS = DOLLAR_MICRO_CENTS / 100;
 
@@ -66,6 +70,7 @@ type Pause = typeof inboundMailPause.$inferSelect;
 type Step = "finalNotice" | "notice" | "pause";
 type Team = { billingOwnerChangedAt: Date | null; id: string; name: string };
 type Bill = { payerUserId: string | null; teams: Team[] };
+type Clock = () => Date;
 type Finding = { noticeOnly?: boolean; unpaidMicroCents?: number };
 
 const getStopDate = (pause: Pick<Pause, "noticeSentAt">, finalNoticeAt: Date) =>
@@ -92,9 +97,8 @@ export const nextInboundPauseStep = (
   }
   const noticeAge = now.getTime() - pause.noticeSentAt.getTime();
   if (finding.unpaidMicroCents !== undefined) {
-    return finding.unpaidMicroCents >= UNPAID_HARD_STOP_MICRO_CENTS ||
-      (finding.unpaidMicroCents >= UNPAID_PAUSE_MICRO_CENTS &&
-        noticeAge >= HOUR_MS)
+    return finding.unpaidMicroCents >= UNPAID_PAUSE_MICRO_CENTS &&
+      noticeAge >= HOUR_MS
       ? "pause"
       : null;
   }
@@ -188,7 +192,9 @@ const getUnpaidInboundMicroCents = async (bill: Bill, now: Date) => {
           then ${organizationMailUsageEvent.includedSesCostMicroCents}
         else ${billingCreditUsageEvent.costMicroCents} -
           coalesce(${billingCreditUsageEvent.chargeableCostMicroCents}, ${billingCreditUsageEvent.costMicroCents})
-      end), 0)`.mapWith(Number),
+      end) filter (where ${organizationMailUsageEvent.metadata} ->> ${UNLIMITED_ACCESS_METADATA} is null), 0)`.mapWith(
+        Number
+      ),
     })
     .from(organizationMailUsageEvent)
     .leftJoin(
@@ -235,7 +241,30 @@ const getStoredMailBytes = async (payerUserId: string) => {
 };
 
 type Findings = Record<InboundMailPauseReason, Map<string, Finding>>;
-type Inspection = { findings: Findings; unknown: InboundMailPauseReason[] };
+type Inspection = {
+  account: BillingAccount | null;
+  findings: Findings;
+  plan: BillingPlan;
+  unknown: InboundMailPauseReason[];
+};
+
+const isBalanceEmpty = async (
+  account: BillingAccount | null,
+  organizationId: string,
+  database: Pick<typeof db, "select">
+) => {
+  if (account === null) {
+    return true;
+  }
+  const { authorizedCostMicroCents } = await getBillingBudget(
+    { ...account, organizationId },
+    database
+  );
+  return (
+    authorizedCostMicroCents !== null &&
+    authorizedCostMicroCents < EMPTY_BUDGET_MICRO_CENTS
+  );
+};
 
 const inspectBill = async (
   bill: Bill,
@@ -247,6 +276,7 @@ const inspectBill = async (
     bill.payerUserId === null
       ? null
       : await getAccountBillingEntitlement(bill.payerUserId);
+  const account = entitlement?.account ?? null;
   const plan = entitlement?.product ?? "free";
   const findings: Findings = {
     plan: new Map(),
@@ -266,7 +296,7 @@ const inspectBill = async (
     const status = subscription?.status;
     if (status === "active" || status === "trialing") {
       // The period ended and the renewal has not been confirmed yet.
-      return { findings, unknown: [...REASONS] };
+      return { account, findings, plan, unknown: [...REASONS] };
     }
     if (status === "past_due") {
       // The payment is still being retried, so the plan has not ended.
@@ -289,27 +319,19 @@ const inspectBill = async (
     );
   }
   if (entitlement?.hasUnlimitedAccess === true) {
-    return { findings, unknown };
+    return { account, findings, plan, unknown };
   }
   const unpaidMicroCents = await getUnpaidInboundMicroCents(bill, input.now);
   if (unpaidMicroCents < UNPAID_WARNING_MICRO_CENTS) {
-    return { findings, unknown };
+    return { account, findings, plan, unknown };
   }
-  const account = entitlement?.account ?? null;
   for (const { id } of bill.teams) {
-    const budget =
-      account === null
-        ? { authorizedCostMicroCents: 0 }
-        : // oxlint-disable-next-line no-await-in-loop -- Bills this far over are rare.
-          await getBillingBudget({ ...account, organizationId: id }, db);
-    if (
-      budget.authorizedCostMicroCents !== null &&
-      budget.authorizedCostMicroCents < EMPTY_BUDGET_MICRO_CENTS
-    ) {
+    // oxlint-disable-next-line no-await-in-loop -- Bills this far over are rare.
+    if (await isBalanceEmpty(account, id, db)) {
       findings.usage.set(id, { unpaidMicroCents });
     }
   }
-  return { findings, unknown };
+  return { account, findings, plan, unknown };
 };
 
 const listNoticeRecipients = async (bill: Bill) =>
@@ -359,25 +381,53 @@ const isPause = (organizationId: string, reason: InboundMailPauseReason) =>
     eq(inboundMailPause.reason, reason)
   );
 
+/**
+ * Looks at the bill again right before the stop. The first look can be minutes
+ * old, and a renewal, a new payer or added balance since then must win.
+ */
 const stopReceiving = async (
-  organizationId: string,
+  bill: Bill,
+  team: Team,
   reason: InboundMailPauseReason,
-  now: Date
+  clock: Clock
 ) => {
-  await db.transaction(async (transaction) => {
-    for (const domain of await lockReceivingDomains(
-      transaction,
-      organizationId
-    )) {
+  const { account, findings, plan, unknown } = await inspectBill(bill, {
+    checkStorage: false,
+    now: clock(),
+  });
+  const finding = findings[reason].get(team.id);
+  if (finding === undefined || unknown.includes(reason)) {
+    return false;
+  }
+  return await db.transaction(async (transaction) => {
+    const domains = await lockReceivingDomains(transaction, team.id);
+    const payerUserId = await lockTeamBill(transaction, team.id);
+    const [pause] = await transaction
+      .select()
+      .from(inboundMailPause)
+      .where(isPause(team.id, reason));
+    if (
+      payerUserId !== bill.payerUserId ||
+      nextInboundPauseStep(pause, finding, clock()) !== "pause" ||
+      (payerUserId !== null &&
+        (await getStoredAccountPlan(payerUserId, transaction)) !== plan) ||
+      (reason === "usage" &&
+        !(await isBalanceEmpty(account, team.id, transaction)))
+    ) {
+      return false;
+    }
+    for (const domain of domains) {
       // oxlint-disable-next-line no-await-in-loop -- The provider allows one routing change per second.
       if (!(await deleteMailDomainReceiptRule(domain))) {
         throw new Error("Could not stop incoming mail for a paused team.");
       }
     }
+    // Mail accepted until this moment is still delivered.
     await transaction
       .update(inboundMailPause)
-      .set({ pausedAt: now })
-      .where(isPause(organizationId, reason));
+      .set({ pausedAt: clock() })
+      .where(isPause(team.id, reason));
+    return true;
   });
 };
 
@@ -427,6 +477,23 @@ const getNoticeDate = (
     : new Date(now.getTime() + GRACE_MS);
 };
 
+/** A new payer has not seen the notice that the previous one got. */
+const isForPreviousPayer = (team: Team, pause: Pause) =>
+  team.billingOwnerChangedAt !== null &&
+  pause.noticeSentAt < team.billingOwnerChangedAt;
+
+/** Whether a stop still stands. Taking over a team does not take over its debt. */
+const isStillPaused = (
+  team: Team,
+  pause: Pause,
+  finding: Finding | undefined
+) =>
+  finding !== undefined &&
+  (finding.unpaidMicroCents === undefined ||
+    finding.unpaidMicroCents >= UNPAID_PAUSE_MICRO_CENTS ||
+    pause.pausedAt === null ||
+    !isForPreviousPayer(team, pause));
+
 const planChanges = (
   bill: Bill,
   findings: Findings,
@@ -441,12 +508,13 @@ const planChanges = (
         continue;
       }
       const stored = pauses.get(`${team.id}:${reason}`);
-      // A new payer has not seen the notice that the previous one got.
-      const isForPreviousPayer =
-        stored?.pausedAt === null &&
-        team.billingOwnerChangedAt !== null &&
-        stored.noticeSentAt < team.billingOwnerChangedAt;
-      const pause = isForPreviousPayer ? undefined : stored;
+      if (stored !== undefined && !isStillPaused(team, stored, finding)) {
+        continue;
+      }
+      const pause =
+        stored?.pausedAt === null && isForPreviousPayer(team, stored)
+          ? undefined
+          : stored;
       const step = nextInboundPauseStep(pause, finding, now);
       if (step === null) {
         continue;
@@ -486,22 +554,37 @@ const notify = async ({ bill, reason, stopsAt, teams }: Change) => {
   }
 };
 
-const applyChange = async (change: Change, now: Date) => {
-  const { reason, step, teams } = change;
-  const teamIds = teams.map(({ id }) => id);
-  if (step === "pause") {
-    for (const { id } of teams) {
+const applyPause = async (change: Change, clock: Clock) => {
+  const stopped: Team[] = [];
+  try {
+    for (const team of change.teams) {
       // oxlint-disable-next-line no-await-in-loop -- The provider allows one routing change per second.
-      await stopReceiving(id, reason, now);
+      if (await stopReceiving(change.bill, team, change.reason, clock)) {
+        stopped.push(team);
+      }
     }
-    await notify(change);
+  } finally {
+    // Also after a failure: the teams that did stop are not visited again.
+    if (stopped.length > 0) {
+      await notify({ ...change, teams: stopped });
+    }
+  }
+};
+
+const applyChange = async (change: Change, clock: Clock) => {
+  const { reason, step, teams } = change;
+  if (step === "pause") {
+    await applyPause(change, clock);
     return;
   }
+  const teamIds = teams.map(({ id }) => id);
   await notify(change);
+  // The waiting time starts when the email is out.
+  const sentAt = clock();
   if (step === "finalNotice") {
     await db
       .update(inboundMailPause)
-      .set({ finalNoticeSentAt: now })
+      .set({ finalNoticeSentAt: sentAt })
       .where(
         and(
           inArray(inboundMailPause.organizationId, teamIds),
@@ -514,13 +597,13 @@ const applyChange = async (change: Change, now: Date) => {
     .insert(inboundMailPause)
     .values(
       teamIds.map((organizationId) => ({
-        noticeSentAt: now,
+        noticeSentAt: sentAt,
         organizationId,
         reason,
       }))
     )
     .onConflictDoUpdate({
-      set: { finalNoticeSentAt: null, noticeSentAt: now },
+      set: { finalNoticeSentAt: null, noticeSentAt: sentAt },
       setWhere: isNull(inboundMailPause.pausedAt),
       target: [inboundMailPause.organizationId, inboundMailPause.reason],
     });
@@ -534,12 +617,13 @@ const applyChange = async (change: Change, now: Date) => {
  */
 export const enforceInboundMailLimits = async (input: {
   checkStorage: boolean;
-  now?: Date;
+  clock?: Clock;
 }) => {
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
     return;
   }
-  const now = input.now ?? new Date();
+  const clock = input.clock ?? (() => new Date());
+  const now = clock();
   const [bills, storedPauses] = await Promise.all([
     listReceivingBills(),
     db.select().from(inboundMailPause),
@@ -570,13 +654,13 @@ export const enforceInboundMailLimits = async (input: {
         now,
       });
       changes.push(...planChanges(bill, findings, pauses, now));
-      for (const { id } of bill.teams) {
+      for (const team of bill.teams) {
         for (const reason of REASONS) {
-          const pause = pauses.get(`${id}:${reason}`);
+          const pause = pauses.get(`${team.id}:${reason}`);
           if (
             pause !== undefined &&
             !unknown.includes(reason) &&
-            !findings[reason].has(id)
+            !isStillPaused(team, pause, findings[reason].get(team.id))
           ) {
             resolved.push(pause);
           }
@@ -601,7 +685,7 @@ export const enforceInboundMailLimits = async (input: {
     if (change.step === "pause" ? allowPauses : allowNotices) {
       // oxlint-disable-next-line no-await-in-loop -- The provider allows one routing change per second.
       await attempt(async () => {
-        await applyChange(change, now);
+        await applyChange(change, clock);
       });
     }
   }

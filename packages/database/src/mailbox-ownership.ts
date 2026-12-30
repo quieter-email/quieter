@@ -1,4 +1,4 @@
-import { and, gt, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 
 import {
   agentCredential,
@@ -92,6 +92,24 @@ export const activeAgentInbox = and(
   or(
     isNull(agentInbox.expiresAt),
     gt(agentInbox.expiresAt, sql`clock_timestamp()`)
+  )
+);
+
+export const isTeamManager = sql`string_to_array(${member.role}, ',') && array['owner', 'admin']`;
+
+/** A key works only while the person it was issued to still manages the team. */
+export const agentCredentialMembership = and(
+  eq(member.id, agentCredential.memberId),
+  eq(member.organizationId, agentCredential.organizationId),
+  eq(member.userId, agentCredential.userId),
+  isTeamManager
+);
+
+export const activeAgentCredential = and(
+  isNull(agentCredential.revokedAt),
+  or(
+    isNull(agentCredential.expiresAt),
+    gt(agentCredential.expiresAt, sql`clock_timestamp()`)
   )
 );
 

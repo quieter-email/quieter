@@ -38,6 +38,7 @@ import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
 const fixture = vi.hoisted(() => ({
+  beforeSend: vi.fn<() => Promise<void>>(),
   database: vi.fn<() => PostgresJsDatabase>(),
   dispatch: vi.fn<(input: { mailboxId: string }) => void>(),
   routes: new Set<string>(),
@@ -71,7 +72,7 @@ vi.mock("@quieter/auth/email", () => ({
     stopsAt: unknown;
     teamNames: string[];
   }) => {
-    await Promise.resolve();
+    await fixture.beforeSend();
     fixture.send(notice);
   },
 }));
@@ -125,7 +126,7 @@ let database: Awaited<ReturnType<typeof createTestPostgres>>;
 const start = new Date("2026-06-01T12:00:00Z");
 const days = (count: number) => new Date(start.getTime() + count * 86_400_000);
 const run = async (now: Date, checkStorage = true) => {
-  await enforceInboundMailLimits({ checkStorage, now });
+  await enforceInboundMailLimits({ checkStorage, clock: () => now });
 };
 
 const addTeam = async (id: string, payer: string) => {
@@ -194,6 +195,7 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     fixture.send.mockReset();
+    fixture.beforeSend.mockReset().mockResolvedValue();
     fixture.database.mockReturnValue(database.database);
     fixture.routes.clear();
     fixture.stuckRoutes.clear();
@@ -341,6 +343,53 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     );
   });
 
+  test("a new payer does not inherit a stop for old debt", async () => {
+    await addTeam("team", "before");
+    await addDomain("team", "a.example");
+    await receive("team", 12, start, "before");
+    await run(start);
+    await run(days(0.1));
+    expect(fixture.routes.size).toBe(0);
+
+    await addTeam("own", "after");
+    await database.client`
+      INSERT INTO "member" ("id", "organizationId", "userId", "role") VALUES ('after', 'team', 'after', 'owner')`;
+    await database.client`
+      UPDATE "organization" SET "billingOwnerUserId" = 'after', "billingOwnerChangedAt" = ${days(1).toISOString()} WHERE "id" = 'team'`;
+    await receive("team", 6, days(1), "after");
+    await run(days(2));
+    expect(fixture.routes).toStrictEqual(new Set(["a.example"]));
+    await run(days(2.1));
+    expect(fixture.routes.size).toBe(1);
+  });
+
+  test("a plan that starts during the run is not stopped", async () => {
+    await addTeam("one", "first");
+    await addDomain("one", "one.example");
+    await addTeam("two", "second");
+    await addDomain("two", "two.example");
+    await run(start);
+    await run(days(23));
+    // The first stop's email goes out before the second team is stopped.
+    fixture.beforeSend.mockImplementationOnce(async () => {
+      await makePro("second");
+    });
+    await run(days(30));
+    expect(fixture.routes).toStrictEqual(new Set(["two.example"]));
+  });
+
+  test("mail received during unlimited access is never owed", async () => {
+    await addTeam("team", "payer");
+    await addDomain("team", "a.example");
+    await receive("team", 12, start);
+    await database.client`
+      UPDATE "organizationMailUsageEvent" SET "metadata" = '{"unlimitedAccess": true}'::jsonb`;
+    await run(start);
+    expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reason: "plan" })
+    );
+  });
+
   test("final warnings name the day each team stops", async () => {
     await addTeam("one", "payer");
     await addDomain("one", "one.example");
@@ -452,7 +501,14 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     await database.client`
       INSERT INTO "billingSubscription" ("id", "userId", "currentPeriodEnd")
       VALUES ('sub', 'lapsed', ${days(80).toISOString()})`;
-    for (const owner of ["free", "lapsed"]) {
+    await addTeam("unconfirmed", "unconfirmed");
+    await addGmail("unconfirmed", "unconfirmed");
+    await subscribe("unconfirmed", {
+      createdAt: start,
+      periodStart: start,
+      status: "active",
+    });
+    for (const owner of ["free", "lapsed", "unconfirmed"]) {
       for (const [messageId, at] of [
         ["old", start],
         ["new", days(50)],
@@ -469,6 +525,12 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     >`SELECT "mailboxId", "messageId" FROM "gmailCapturedMessage" ORDER BY 1, 2`;
     expect(
       kept.map(({ mailboxId, messageId }) => `${mailboxId}:${messageId}`)
-    ).toStrictEqual(["free:new", "lapsed:new", "lapsed:old"]);
+    ).toStrictEqual([
+      "free:new",
+      "lapsed:new",
+      "lapsed:old",
+      "unconfirmed:new",
+      "unconfirmed:old",
+    ]);
   });
 });

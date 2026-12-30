@@ -26,6 +26,14 @@ CREATE TABLE "agentInbox" (
   "retiredAt" timestamp,
   "expiresAt" timestamp
 );
+CREATE TABLE "agentCredential" (
+  "id" text PRIMARY KEY,
+  "memberId" text NOT NULL,
+  "organizationId" text NOT NULL,
+  "userId" text NOT NULL,
+  "revokedAt" timestamp,
+  "expiresAt" timestamp
+);
 CREATE TABLE "apikey" (
   "id" text PRIMARY KEY,
   "referenceId" text NOT NULL,
