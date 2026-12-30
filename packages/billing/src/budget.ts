@@ -299,6 +299,7 @@ export const getBillingBudget = async (
     isPlanOnly: teamRemaining === 0,
     pendingMicroCents: holds.plan + holds.topUp,
     settledIncludedRemainingMicroCents,
+    settledTopUpBalanceMicroCents: topUpBalanceMicroCents,
     settledTopUpRemainingMicroCents: Math.min(
       topUpBalanceMicroCents,
       teamRemaining

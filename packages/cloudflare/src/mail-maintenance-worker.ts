@@ -17,9 +17,8 @@ import {
 } from "@quieter/orpc/mail-agent";
 import { listDueBulkMailboxes } from "@quieter/orpc/mail-bulk-jobs";
 import { cleanupMailCommandReceipts } from "@quieter/orpc/mail-command-retention";
+import { listDueOlderMail } from "@quieter/orpc/mail-history-worker";
 import {
-  backfillMissingMailImportanceWork,
-  listMissingMailImportanceMailboxes,
   processPendingMailImportance,
   reportPendingMailImportanceUsage,
 } from "@quieter/orpc/mail-importance";
@@ -111,42 +110,6 @@ const seedGmailMemory = async () => {
       break;
     }
     after = { createdAt: last.createdAt, id: last.id };
-  }
-};
-
-const backfillGmailImportance = async () => {
-  const pageSize = 20;
-  let afterMailboxId: string | undefined;
-  let backfilled = 0;
-  for (let page = 0; page < 10 && backfilled < 4; page += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- Paginate past inactive mailboxes sequentially.
-    const boxes = await listMissingMailImportanceMailboxes({
-      afterMailboxId,
-      limit: pageSize,
-      provider: "gmail",
-    });
-    for (const { id } of boxes) {
-      if (backfilled >= 4) {
-        break;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- Respect the per-run backfill cap.
-      const outcome = await withGmailLive(
-        id,
-        async () =>
-          await backfillMissingMailImportanceWork({
-            mailboxId: id,
-            provider: "gmail",
-          })
-      );
-      if (outcome.kind === "ran") {
-        backfilled += 1;
-      }
-    }
-    const last = boxes.at(-1);
-    if (!last || boxes.length < pageSize) {
-      break;
-    }
-    afterMailboxId = last.id;
   }
 };
 
@@ -274,6 +237,18 @@ export default withSentryReporting({
           async () => await reconcileMailSnoozes({ limit: 20 })
         );
       }
+      return new Response(null, { status: 204 });
+    }
+    if (pathname === "/internal/maintenance/older-mail") {
+      const due = await withRequestDatabaseClient(listDueOlderMail);
+      await Promise.all(
+        due.map(async ({ mailboxId }) => {
+          await wakeMaintenance(env, {
+            scopeKey: mailboxId,
+            task: "older-mail",
+          });
+        })
+      );
       return new Response(null, { status: 204 });
     }
     if (pathname === "/internal/maintenance/bulk-mail-jobs") {
@@ -412,9 +387,6 @@ export default withSentryReporting({
               limit: 20,
               ...globalScope,
             }),
-            mailboxLanes
-              ? runScheduledJob("bootstrap-importance", backfillGmailImportance)
-              : undefined,
             mailboxLanes
               ? runScheduledJob(
                   "importance-usage",

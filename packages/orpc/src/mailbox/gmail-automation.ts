@@ -42,7 +42,7 @@ export const processGmailMailboxAutomation = async (input: {
       break;
     }
     case "importance": {
-      await processPendingMailImportance({ ...scope, backfill: false });
+      await processPendingMailImportance(scope);
       break;
     }
     case "memory": {

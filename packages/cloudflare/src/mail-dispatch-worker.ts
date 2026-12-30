@@ -316,7 +316,7 @@ export default withSentryReporting({
   async scheduled(_event, env) {
     const results = await Promise.allSettled([
       runScheduledJob("dispatch-repair", repairMailDispatch, env),
-      ...["bulk-mail-jobs", "snoozes", "managed-auto-labels"].map(
+      ...["bulk-mail-jobs", "snoozes", "managed-auto-labels", "older-mail"].map(
         async (task) => {
           await runScheduledJob(`dispatch-${task}`, async () => {
             const response = await env.MAIL_MAINTENANCE.fetch(

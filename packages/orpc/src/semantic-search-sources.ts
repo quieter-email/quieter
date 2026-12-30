@@ -6,9 +6,10 @@ import {
   gmailCapturedMessage,
   managedMailMessage,
   semanticEmbedding,
+  semanticIndexRequest,
 } from "@quieter/database/schema";
 import { MAIL_MESSAGE_ANALYSIS_VERSION } from "@quieter/mail/capture";
-import { gte, sql } from "drizzle-orm";
+import { gte, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { gmailCapturedBodyText } from "./gmail-captured-body";
@@ -24,11 +25,31 @@ export const semanticGmailMessageTimeMs = sql`case
   when ${gmailInternalDate} ~ '^[0-9]{1,15}$' then ${gmailInternalDate}::bigint
 end`;
 
+export const semanticSourceIndexed = sql`sources."sourceRevision" is not null and
+  (select count(*) from ${semanticEmbedding} e
+    where e."sourceKey" = sources."sourceKey" and e.model = ${SEARCH_EMBEDDING_MODEL_KEY}
+      and e."sourceRevision" = sources."sourceRevision") = ceil(char_length(sources.content)::numeric / 2000)`;
+
+export const starterMessageIds = (mailboxId: string) => sql`
+  select unnest(${semanticIndexRequest.mailBackfillMessageIds}) as id
+  from ${semanticIndexRequest}
+  where ${semanticIndexRequest.mailboxId} = ${mailboxId}
+    and ${semanticIndexRequest.kind} = 'mail'
+    and ${semanticIndexRequest.mailLiveSince} = ${semanticIndexRequest.mailBackfillStartedAt}`;
+
 export const semanticSourceQuery = (
   input: SemanticSearchScope,
   provider: "gmail" | "managed",
   mailCutoff: Date,
-  { includeIndexedMail = false }: { includeIndexedMail?: boolean } = {}
+  {
+    includeIndexedMail = false,
+    messageIds,
+    liveSince,
+  }: {
+    includeIndexedMail?: boolean;
+    liveSince?: Date;
+    messageIds?: string[];
+  } = {}
 ) => {
   let projected: SQL;
   if (input.kind === "memory") {
@@ -55,7 +76,13 @@ export const semanticSourceQuery = (
           where ${chat.userId} = ${input.userId} and ${chat.mailboxId} = ${input.mailboxId}
             and ${chatMessage.role} in ('user', 'assistant')`;
   } else if (provider === "gmail") {
-    const withinBackfill = sql`${semanticGmailMessageTimeMs} >= ${mailCutoff.getTime()}`;
+    const withinBackfill = sql`(${semanticGmailMessageTimeMs} >= ${mailCutoff.getTime()}
+      ${
+        liveSince === undefined
+          ? sql``
+          : sql`and (${gmailCapturedMessage.source} <> 'search'
+        or ${semanticGmailMessageTimeMs} <= ${liveSince.getTime()})`
+      })`;
     const eligible = includeIndexedMail
       ? sql`(${withinBackfill} or exists (select 1 from ${semanticEmbedding}
           where ${semanticEmbedding.gmailMailboxId} = ${gmailCapturedMessage.mailboxId}
@@ -77,6 +104,7 @@ export const semanticSourceQuery = (
               null::text as "managedMessageId"
             from ${gmailCapturedMessage}
             where ${gmailCapturedMessage.mailboxId} = ${input.mailboxId}
+              ${messageIds === undefined ? sql`` : sql`and ${inArray(gmailCapturedMessage.messageId, messageIds)}`}
               and ${gmailCapturedMessage.deletedAt} is null and ${gmailCapturedMessage.snapshot} is not null
               and ${eligible}
               and not (coalesce(${gmailCapturedMessage.snapshot}->'labelIds', '[]'::jsonb) ?| array['DRAFT', 'SPAM', 'TRASH'])`;
@@ -98,6 +126,7 @@ export const semanticSourceQuery = (
               ${managedMailMessage.id} as "managedMessageId"
             from ${managedMailMessage}
             where ${managedMailMessage.mailboxId} = ${input.mailboxId}
+              ${messageIds === undefined ? sql`` : sql`and ${inArray(managedMailMessage.id, messageIds)}`}
               and ${eligible}
               and ${managedMailMessage.mailboxState} in ('active', 'done')`;
   }
