@@ -137,7 +137,10 @@ export const mailInputSchemas = {
           (target) =>
             target.conversationFolder !== undefined &&
             (target.messageIds.length > 0 ||
-              (input.command.kind !== "set-read" &&
+              (input.command.kind === "delete-permanently" &&
+                target.conversationFolder === "active") ||
+              (input.command.kind !== "delete-permanently" &&
+                input.command.kind !== "set-read" &&
                 input.command.kind !== "move"))
         )
       ) {

@@ -28,6 +28,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { mailInputSchemas } from "../src/mail/inputs";
 import {
   expungeImapMessages,
   storeImapFlags,
@@ -179,11 +180,16 @@ describe.skipIf(!canRunTestPostgres())("permanent mail deletion", () => {
   test("a conversation in Trash keeps its messages elsewhere", async () => {
     await addMessage("active", "active");
     await addMessage("trash", "trash");
-    const result = await deleteManagedMail({
+    const { targets } = mailInputSchemas.applyChanges.parse({
+      command: { kind: "delete-permanently" },
       mailboxId: "box",
       targets: [
         { conversationFolder: "trash", messageIds: [], threadId: "thread" },
       ],
+    });
+    const result = await deleteManagedMail({
+      mailboxId: "box",
+      targets,
       userId: "manager",
     });
     expect(result.targets).toMatchObject([

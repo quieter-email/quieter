@@ -736,6 +736,12 @@ const buildMessageListBulkActions = ({
   return actions;
 };
 
+const getRecoveryFolderReason = (
+  folder: BulkMailFolder,
+  canDeletePermanently: boolean
+) =>
+  `Only ${canDeletePermanently ? "restoring and deleting work" : "restoring works"} for all matching messages in ${bulkMailFolderNames[folder]}.`;
+
 const buildMatchingBulkActions = ({
   canQuarantine,
   folder,
@@ -756,7 +762,7 @@ const buildMatchingBulkActions = ({
     mailboxActions.placementScope === "shared" ? " for everyone" : "";
   const recoveryFolder = folder === "spam" || folder === "trash";
   const recoveryReason = recoveryFolder
-    ? `This does not work for all matching messages in ${bulkMailFolderNames[folder]}. Select loaded conversations instead.`
+    ? `${getRecoveryFolderReason(folder, mailboxActions.canDeletePermanently)} Select loaded conversations instead.`
     : undefined;
 
   if (
@@ -1022,7 +1028,10 @@ const useMessageListInteractions = ({
   let matchingLabelsDisabledReason: string | null = null;
   if (allMatching) {
     if (matchingScope.folder === "spam" || matchingScope.folder === "trash") {
-      matchingLabelsDisabledReason = `Labels cannot be changed for all matching messages in ${bulkMailFolderNames[matchingScope.folder]}.`;
+      matchingLabelsDisabledReason = getRecoveryFolderReason(
+        matchingScope.folder,
+        props.mailboxActions.canDeletePermanently
+      );
     } else if (!matchingScope.canManageLabels) {
       matchingLabelsDisabledReason = "Only mailbox managers can change labels.";
     }
