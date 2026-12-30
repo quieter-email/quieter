@@ -668,6 +668,12 @@ export const OnboardingScreen = () => {
     );
   }
 
+  const setupTeamName = organizations.length > 1 ? team?.name : undefined;
+  // The team name takes a beat of its own and moves the rows after it back one.
+  const footerRevealIndex =
+    footerRevealIndexes[step] +
+    (step === "setup" && setupTeamName !== undefined ? 1 : 0);
+
   const renderStep = () => {
     if (step === "about") {
       return (
@@ -739,7 +745,7 @@ export const OnboardingScreen = () => {
           void connectGmail();
         }}
         selectedIntents={selectedIntents}
-        teamName={organizations.length > 1 ? team?.name : undefined}
+        teamName={setupTeamName}
       />
     );
   };
@@ -835,12 +841,12 @@ export const OnboardingScreen = () => {
           </StepReveal>
           <div className="mt-6" key={step}>
             {renderStep()}
-            <StepReveal className="mt-6" index={footerRevealIndexes[step]}>
+            <StepReveal className="mt-6" index={footerRevealIndex}>
               {renderPrimaryAction()}
             </StepReveal>
             <StepReveal
               className="mt-4 flex flex-col items-center gap-2"
-              index={footerRevealIndexes[step] + 1}
+              index={footerRevealIndex + 1}
             >
               {previousStep === undefined ? null : (
                 <Button
