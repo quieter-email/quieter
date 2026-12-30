@@ -1,5 +1,4 @@
 import { ORPCError } from "@orpc/server";
-import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import {
@@ -30,7 +29,6 @@ import {
   resolveOptionalDraftSender,
 } from "../mailbox/sender";
 import { assertAccessibleMailbox } from "../mailbox/service";
-import { FREE_DRAFT_BYTES } from "../managed-mail/messages/drafts";
 import { readRawMailObject } from "../managed-mail/messages/raw-object";
 import { storeRawMailObject } from "../managed-mail/messages/raw-object-lifecycle";
 import { hashRequest } from "../request-hash";
@@ -45,6 +43,7 @@ import {
   scheduledSendPayloadSchema,
 } from "./payload";
 import { resolveComposeSourceDraftId } from "./reservation";
+import { assertRoomForHeldSend } from "./storage";
 import { requestScheduledSendWake } from "./wake";
 
 type ScheduledSend = typeof scheduledMailSend.$inferSelect;
@@ -518,15 +517,16 @@ const createScheduledSendWithinLock = async (
     }
   }
   const content = new TextEncoder().encode(JSON.stringify(payload));
-  // Canceling puts the message back as a draft, which must always work. So a
-  // large one needs room now.
   if (
-    input.deliveryKind === "scheduled" &&
     selectedMailbox.provider === "managed" &&
-    selectedMailbox.organizationId !== null &&
-    content.byteLength > FREE_DRAFT_BYTES
+    selectedMailbox.organizationId !== null
   ) {
-    await assertHostedStorageRoom(selectedMailbox.organizationId);
+    await assertRoomForHeldSend({
+      bytes: content.byteLength,
+      deliveryKind: input.deliveryKind,
+      organizationId: selectedMailbox.organizationId,
+      userId: input.userId,
+    });
   }
   await assertCanHoldAnotherSend(input, db);
   // A cancelled message frees its place at once, but its files stay for a day.

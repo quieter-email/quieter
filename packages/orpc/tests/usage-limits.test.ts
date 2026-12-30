@@ -19,6 +19,7 @@ import {
   organizationMailSendIdempotency,
   organizationMailUsageEvent,
   organizationMailUsageSettings,
+  rateLimitBucket,
   session,
   user,
 } from "@quieter/database/schema";
@@ -39,6 +40,7 @@ import {
   recordGmailOwnerActivity,
 } from "../src/gmail-sync/free-usage";
 import { enforceInboundMailLimits } from "../src/mail-domain/inbound-pause";
+import { assertRoomForHeldSend } from "../src/scheduled-send/storage";
 import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
@@ -132,6 +134,7 @@ const tables = [
   organizationMailSendIdempotency,
   organizationMailUsageEvent,
   organizationMailUsageSettings,
+  rateLimitBucket,
   session,
   user,
 ];
@@ -158,6 +161,17 @@ const addDomain = async (team: string, domain: string) => {
     INSERT INTO "mailDomain" ("id", "organizationId", "domain", "mode", "status", "ownershipVerifiedAt")
     VALUES (${domain}, ${team}, ${domain}, 'send_and_receive', 'verified', now())`;
   fixture.routes.add(domain);
+};
+const hold = async (
+  bytes: number,
+  deliveryKind: "scheduled" | "undo" = "undo"
+) => {
+  await assertRoomForHeldSend({
+    bytes,
+    deliveryKind,
+    organizationId: "one",
+    userId: "payer",
+  });
 };
 const makePro = async (userId: string) => {
   await database.client`
@@ -620,6 +634,17 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ reason: "storage" })
     );
+  });
+
+  test("a team without storage can hold sends only up to a daily amount", async () => {
+    await addTeam("one", "payer");
+    await hold(60_000_000);
+    await expect(hold(60_000_000)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(hold(1_000_000, "scheduled")).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await makePro("payer");
+    await expect(hold(60_000_000)).resolves.toBeUndefined();
   });
 
   test("a bill over its storage counts mail from every team but keeps receiving", async () => {
