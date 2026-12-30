@@ -38,7 +38,7 @@ export const consumeAuthEmail = async (
     headers?.get("cf-connecting-ip")?.trim() || "unknown"
   );
   const limits = [
-    { key: `auth-email:from:${sender}`, limit: 60, windowMs: HOUR_MS },
+    { key: `auth-email:from:${sender}`, limit: 120, windowMs: HOUR_MS },
     {
       key: `auth-email:pair:${sender}:${address}`,
       limit: 6,

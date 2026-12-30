@@ -4,7 +4,6 @@ import {
   getAccountBillingEntitlement,
   getAccountSubscriptionRecord,
   getOrganizationBillingOwnerId,
-  getStoredAccountPlan,
 } from "@quieter/billing/entitlements";
 import type { BillingAccount } from "@quieter/billing/entitlements";
 import { UNLIMITED_ACCESS_METADATA } from "@quieter/billing/organization-mail-usage";
@@ -18,6 +17,8 @@ import { activeAgentInbox } from "@quieter/database/mailbox-ownership";
 import {
   agentInbox,
   billingCreditUsageEvent,
+  billingEntitlementOverride,
+  billingSubscription,
   inboundMailPause,
   mailbox,
   mailDomain,
@@ -400,6 +401,42 @@ const isPause = (organizationId: string, reason: InboundMailPauseReason) =>
   );
 
 /**
+ * Everything stored about the payer's plan and billing period. It changes with a
+ * renewal, an upgrade or granted access, but not with a repeated check.
+ */
+const readPlanState = async (
+  payerUserId: string | null,
+  database: Pick<typeof db, "select">
+) => {
+  if (payerUserId === null) {
+    return "";
+  }
+  const subscriptions = await database
+    .select({
+      creditAmountCents: billingSubscription.periodCreditAmountCents,
+      id: billingSubscription.id,
+      periodEnd: billingSubscription.currentPeriodEnd,
+      periodStart: billingSubscription.currentPeriodStart,
+      plan: billingSubscription.plan,
+      status: billingSubscription.status,
+    })
+    .from(billingSubscription)
+    .where(eq(billingSubscription.userId, payerUserId))
+    .orderBy(asc(billingSubscription.id));
+  const overrides = await database
+    .select({
+      expiresAt: billingEntitlementOverride.expiresAt,
+      id: billingEntitlementOverride.id,
+      plan: billingEntitlementOverride.plan,
+      revokedAt: billingEntitlementOverride.revokedAt,
+    })
+    .from(billingEntitlementOverride)
+    .where(eq(billingEntitlementOverride.userId, payerUserId))
+    .orderBy(asc(billingEntitlementOverride.id));
+  return JSON.stringify({ overrides, subscriptions });
+};
+
+/**
  * Looks at the bill again right before the stop. The first look can be minutes
  * old, and a renewal, a new payer or added balance since then must win.
  */
@@ -409,7 +446,8 @@ const stopReceiving = async (
   reason: InboundMailPauseReason,
   clock: Clock
 ) => {
-  const { account, findings, plan, unknown } = await inspectBill(bill, {
+  const planState = await readPlanState(bill.payerUserId, db);
+  const { account, findings, unknown } = await inspectBill(bill, {
     checkStorage: false,
     now: clock(),
   });
@@ -427,8 +465,8 @@ const stopReceiving = async (
     if (
       payerUserId !== bill.payerUserId ||
       nextInboundPauseStep(pause, finding, clock()) !== "pause" ||
-      (payerUserId !== null &&
-        (await getStoredAccountPlan(payerUserId, transaction)) !== plan) ||
+      // Any change since the inspection waits for the next run.
+      (await readPlanState(payerUserId, transaction)) !== planState ||
       (reason === "usage" &&
         !(await isBalanceEmpty(account, team.id, transaction)))
     ) {
@@ -508,7 +546,6 @@ const isStillPaused = (
 ) =>
   finding !== undefined &&
   (finding.unpaidMicroCents === undefined ||
-    finding.unpaidMicroCents >= UNPAID_PAUSE_MICRO_CENTS ||
     pause.pausedAt === null ||
     !isForPreviousPayer(team, pause));
 
@@ -590,41 +627,63 @@ const applyPause = async (change: Change, clock: Clock) => {
 };
 
 const applyChange = async (change: Change, clock: Clock) => {
-  const { reason, step, teams } = change;
+  const { bill, reason, step, teams } = change;
   if (step === "pause") {
     await applyPause(change, clock);
     return;
   }
-  const teamIds = teams.map(({ id }) => id);
   await notify(change);
-  // The waiting time starts when the email is out.
-  const sentAt = clock();
-  if (step === "finalNotice") {
-    await db
-      .update(inboundMailPause)
-      .set({ finalNoticeSentAt: sentAt })
+  await db.transaction(async (transaction) => {
+    // A team that changed its payer while the email went out was not told.
+    const told = await transaction
+      .select({ id: organization.id })
+      .from(organization)
       .where(
         and(
-          inArray(inboundMailPause.organizationId, teamIds),
-          eq(inboundMailPause.reason, reason)
+          inArray(
+            organization.id,
+            teams.map(({ id }) => id)
+          ),
+          bill.payerUserId === null
+            ? isNull(organization.billingOwnerUserId)
+            : eq(organization.billingOwnerUserId, bill.payerUserId)
         )
-      );
-    return;
-  }
-  await db
-    .insert(inboundMailPause)
-    .values(
-      teamIds.map((organizationId) => ({
-        noticeSentAt: sentAt,
-        organizationId,
-        reason,
-      }))
-    )
-    .onConflictDoUpdate({
-      set: { finalNoticeSentAt: null, noticeSentAt: sentAt },
-      setWhere: isNull(inboundMailPause.pausedAt),
-      target: [inboundMailPause.organizationId, inboundMailPause.reason],
-    });
+      )
+      .orderBy(asc(organization.id))
+      .for("update");
+    if (told.length === 0) {
+      return;
+    }
+    const teamIds = told.map(({ id }) => id);
+    // The waiting time starts when the email is out.
+    const sentAt = clock();
+    if (step === "finalNotice") {
+      await transaction
+        .update(inboundMailPause)
+        .set({ finalNoticeSentAt: sentAt })
+        .where(
+          and(
+            inArray(inboundMailPause.organizationId, teamIds),
+            eq(inboundMailPause.reason, reason)
+          )
+        );
+      return;
+    }
+    await transaction
+      .insert(inboundMailPause)
+      .values(
+        teamIds.map((organizationId) => ({
+          noticeSentAt: sentAt,
+          organizationId,
+          reason,
+        }))
+      )
+      .onConflictDoUpdate({
+        set: { finalNoticeSentAt: null, noticeSentAt: sentAt },
+        setWhere: isNull(inboundMailPause.pausedAt),
+        target: [inboundMailPause.organizationId, inboundMailPause.reason],
+      });
+  });
 };
 
 /**

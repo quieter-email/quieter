@@ -48,6 +48,8 @@ type OrganizationMailUsageEstimate = {
 
 type OrganizationMailUsageInput = OrganizationMailUsageEstimate & {
   billingAccount?: BillingAccount | null;
+  /** Known together with `billingAccount`. */
+  hasUnlimitedAccess?: boolean;
   metadata?: Record<string, string | number | boolean>;
   organizationId: string;
   occurredAt?: Date;
@@ -299,7 +301,7 @@ export const recordOrganizationMailUsage = async (
         })
       : {
           account: input.billingAccount,
-          hasUnlimitedAccess: false,
+          hasUnlimitedAccess: input.hasUnlimitedAccess === true,
         };
   const now = input.occurredAt ?? new Date();
   const dedupeKey = `${input.direction}:${input.organizationId}:${input.providerMessageId}`;
@@ -503,15 +505,14 @@ export const recordInboundOrganizationMailUsage = async (input: {
   }
   const organizations = await Promise.all(
     [...recipients].map(async ([organizationId, addresses]) => {
-      const entitlement = input.hasVerifiedReceiptTime
-        ? await getOrganizationBillingEntitlement({
-            feature: "organizationMail",
-            organizationId,
-          })
-        : null;
+      const entitlement = await getOrganizationBillingEntitlement({
+        feature: "organizationMail",
+        organizationId,
+      });
       return {
-        account: entitlement?.account ?? null,
+        account: input.hasVerifiedReceiptTime ? entitlement.account : null,
         addresses,
+        hasUnlimitedAccess: entitlement.hasUnlimitedAccess,
         organizationId,
       };
     })
@@ -575,7 +576,7 @@ export const recordInboundOrganizationMailUsage = async (input: {
         if (target === undefined) {
           continue;
         }
-        const { account, addresses } = target;
+        const { account, addresses, hasUnlimitedAccess } = target;
         const recordedOwnerSince = team.billingOwnerChangedAt ?? team.updatedAt;
         const originalAccount =
           account !== null &&
@@ -593,6 +594,7 @@ export const recordInboundOrganizationMailUsage = async (input: {
               recipientCount: addresses.size,
             }),
             billingAccount: originalAccount,
+            hasUnlimitedAccess,
             metadata: { recipients: [...addresses].join(",") },
             occurredAt: input.receivedAt,
             organizationId: team.id,

@@ -1,5 +1,7 @@
+import { recordInboundOrganizationMailUsage } from "@quieter/billing/organization-mail-usage";
 import {
   agentInbox,
+  aiCreditReservation,
   billingAccountSettings,
   billingCreditUsageEvent,
   billingEntitlementOverride,
@@ -14,7 +16,9 @@ import {
   member,
   organization,
   organizationApiMailMessage,
+  organizationMailSendIdempotency,
   organizationMailUsageEvent,
+  organizationMailUsageSettings,
   session,
   user,
 } from "@quieter/database/schema";
@@ -106,6 +110,7 @@ vi.mock("../src/mail-dispatch", () => ({
 
 const tables = [
   agentInbox,
+  aiCreditReservation,
   billingAccountSettings,
   billingCreditUsageEvent,
   billingEntitlementOverride,
@@ -120,7 +125,9 @@ const tables = [
   member,
   organization,
   organizationApiMailMessage,
+  organizationMailSendIdempotency,
   organizationMailUsageEvent,
+  organizationMailUsageSettings,
   session,
   user,
 ];
@@ -372,11 +379,82 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
       INSERT INTO "member" ("id", "organizationId", "userId", "role") VALUES ('after', 'team', 'after', 'owner')`;
     await database.client`
       UPDATE "organization" SET "billingOwnerUserId" = 'after', "billingOwnerChangedAt" = ${days(1).toISOString()} WHERE "id" = 'team'`;
-    await receive("team", 6, days(1), "after");
+    await receive("team", 12, days(1), "after");
     await run(days(2));
+    // Their own debt gets its own notice before anything stops.
     expect(fixture.routes).toStrictEqual(new Set(["a.example"]));
+    fixture.send.mockClear();
     await run(days(2.1));
     expect(fixture.routes.size).toBe(1);
+    expect(fixture.send).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "usage", stopsAt: "soon" })
+    );
+    await run(days(2.2));
+    expect(fixture.routes.size).toBe(0);
+  });
+
+  test("a notice does not count for a payer who took over while it was sent", async () => {
+    await addTeam("team", "before");
+    await addDomain("team", "a.example");
+    await receive("team", 12, start);
+    fixture.beforeSend.mockImplementation(async () => {
+      await database.client`
+        UPDATE "organization" SET "billingOwnerUserId" = 'after', "billingOwnerChangedAt" = ${start.toISOString()}`;
+    });
+    await run(start);
+    const pauses = await database.client`SELECT 1 FROM "inboundMailPause"`;
+    expect(pauses).toHaveLength(0);
+  });
+
+  test("a renewal during the last check keeps mail arriving", async () => {
+    await addTeam("team", "payer");
+    await addDomain("team", "a.example");
+    const now = new Date();
+    const hour = 3_600_000;
+    await subscribe("payer", {
+      createdAt: now,
+      periodStart: new Date(now.getTime() - 10 * 24 * hour),
+      status: "active",
+    });
+    await database.client`UPDATE "billingSubscription" SET "periodCreditAmountCents" = 0`;
+    await receive("team", 12, now, "payer");
+    await run(now);
+
+    // The renewal commits while the stop waits for the payer's lock.
+    const renewal = database.client.begin(async (sql) => {
+      await sql`SELECT 1 FROM "user" WHERE "id" = 'payer' FOR UPDATE`;
+      await vi.waitFor(async () => {
+        const waiting = await sql`SELECT 1 FROM pg_locks WHERE NOT granted`;
+        expect(waiting.length).toBeGreaterThan(0);
+      }, 10_000);
+      await sql`
+        UPDATE "billingSubscription" SET "periodCreditAmountCents" = 2000, "currentPeriodStart" = ${now.toISOString()}`;
+    });
+    await Promise.all([run(new Date(now.getTime() + 2 * hour)), renewal]);
+    expect(fixture.routes).toStrictEqual(new Set(["a.example"]));
+  });
+
+  test("recorded mail remembers that access was unlimited", async () => {
+    await addTeam("team", "payer");
+    await makePro("payer");
+    await database.client`
+      CREATE UNIQUE INDEX ON "organizationMailUsageEvent" ("dedupeKey")`;
+    await database.client`
+      INSERT INTO "mailbox" ("id", "organizationId", "provider") VALUES ('hosted', 'team', 'managed')`;
+    await database.client`
+      INSERT INTO "managedMailMessage" ("id", "mailboxId", "direction", "providerMessageId", "headers")
+      VALUES ('message', 'hosted', 'inbound', 'provider', '[{"name":"to","source":"envelope","value":"a@a.example"}]'::jsonb)`;
+    await recordInboundOrganizationMailUsage({
+      hasVerifiedReceiptTime: true,
+      mailboxIds: ["hosted"],
+      messageSizeBytes: 1000,
+      providerMessageId: "provider",
+      receivedAt: new Date(),
+    });
+    const [event] = await database.client<
+      { metadata: Record<string, unknown> }[]
+    >`SELECT "metadata" FROM "organizationMailUsageEvent"`;
+    expect(event?.metadata).toMatchObject({ unlimitedAccess: true });
   });
 
   test("a plan that starts during the run is not stopped", async () => {
