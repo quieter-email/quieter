@@ -470,21 +470,26 @@ export const recordInboundOrganizationMailUsage = async (input: {
   receivedAt: Date;
   hasVerifiedReceiptTime: boolean;
 }) => {
-  const [existing] = await db
-    .select({ id: organizationMailUsageEvent.id })
-    .from(organizationMailUsageEvent)
-    .where(
-      and(
-        eq(organizationMailUsageEvent.direction, "inbound"),
-        eq(
-          organizationMailUsageEvent.providerMessageId,
-          input.providerMessageId
+  const recordedTeams = async (database: Pick<typeof db, "select">) => {
+    const events = await database
+      .select({ organizationId: organizationMailUsageEvent.organizationId })
+      .from(organizationMailUsageEvent)
+      .where(
+        and(
+          eq(organizationMailUsageEvent.direction, "inbound"),
+          eq(
+            organizationMailUsageEvent.providerMessageId,
+            input.providerMessageId
+          )
         )
-      )
-    )
-    .limit(1);
+      );
+    return new Set(events.map(({ organizationId }) => organizationId));
+  };
+  // One email can arrive once for each group of domains, so another team may
+  // have been charged for it already.
+  const alreadyRecorded = await recordedTeams(db);
   const deliveries =
-    existing !== undefined || input.mailboxIds.length === 0
+    input.mailboxIds.length === 0
       ? []
       : await db
           .select({
@@ -502,7 +507,10 @@ export const recordInboundOrganizationMailUsage = async (input: {
           );
   const recipients = new Map<string, Set<string>>();
   for (const delivery of deliveries) {
-    if (delivery.organizationId === null) {
+    if (
+      delivery.organizationId === null ||
+      alreadyRecorded.has(delivery.organizationId)
+    ) {
       continue;
     }
     const addresses =
@@ -543,20 +551,11 @@ export const recordInboundOrganizationMailUsage = async (input: {
     await transaction.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["inbound-mail-usage", input.providerMessageId])}, 0))`
     );
-    const recorded = await transaction
-      .select({ id: organizationMailUsageEvent.id })
-      .from(organizationMailUsageEvent)
-      .where(
-        and(
-          eq(organizationMailUsageEvent.direction, "inbound"),
-          eq(
-            organizationMailUsageEvent.providerMessageId,
-            input.providerMessageId
-          )
-        )
-      )
-      .limit(1);
-    if (recorded.length === 0 && organizations.length > 0) {
+    const recorded = await recordedTeams(transaction);
+    const unrecorded = organizations.filter(
+      ({ organizationId }) => !recorded.has(organizationId)
+    );
+    if (unrecorded.length > 0) {
       if (payerIds.length > 0) {
         await transaction
           .select({ id: user.id })
@@ -576,13 +575,13 @@ export const recordInboundOrganizationMailUsage = async (input: {
         .where(
           inArray(
             organization.id,
-            organizations.map(({ organizationId }) => organizationId)
+            unrecorded.map(({ organizationId }) => organizationId)
           )
         )
         .orderBy(asc(organization.id))
         .for("no key update");
       const targets = new Map(
-        organizations.map((target) => [target.organizationId, target])
+        unrecorded.map((target) => [target.organizationId, target])
       );
       for (const team of teams) {
         const target = targets.get(team.id);
