@@ -8,6 +8,7 @@ import { render } from "@react-email/render";
 import type { ReactElement } from "react";
 
 import {
+  AutoTopUpFailedEmail,
   InboundMailNoticeEmail,
   MagicLinkEmail,
   OrganizationInvitationEmail,
@@ -172,7 +173,7 @@ const inboundMailCauses = {
 
 const inboundMailFixes = {
   plan: "Choose a plan",
-  usage: "Turn on extra usage or upgrade the plan",
+  usage: "Add credits or upgrade the plan",
 } as const;
 
 const describeInboundMailStop = (
@@ -195,6 +196,12 @@ const describeInboundMailStop = (
   };
 };
 
+const getBillingUrl = () =>
+  new URL(
+    "/settings?tab=billing",
+    serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000"
+  ).href;
+
 export const sendInboundMailNotice = async (input: InboundMailNotice) => {
   const { reason, stopsAt, teamNames } = input;
   const teams = new Intl.ListFormat("en").format(teamNames);
@@ -205,14 +212,24 @@ export const sendInboundMailNotice = async (input: InboundMailNotice) => {
           title: "Your mail storage is full",
         }
       : describeInboundMailStop(reason, stopsAt, teams);
-  const url = new URL(
-    "/settings?tab=billing",
-    serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000"
-  ).href;
+  const url = getBillingUrl();
   return await sendAuthMail({
     react: InboundMailNoticeEmail({ body, cta: "Open billing", title, url }),
     subject: title,
     text: `${body}\n\n${url}`,
     to: input.email,
+  });
+};
+
+export const sendAutoTopUpFailedEmail = async (email: string) => {
+  const title = "Automatic top-up is off";
+  const body =
+    "Your card could not be charged, so automatic top-ups are off. You have not paid anything. Add credits yourself or update your card, then turn automatic top-ups back on.";
+  const url = getBillingUrl();
+  return await sendAuthMail({
+    react: AutoTopUpFailedEmail({ body, title, url }),
+    subject: title,
+    text: `${body}\n\n${url}`,
+    to: email,
   });
 };

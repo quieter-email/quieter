@@ -1,9 +1,9 @@
 import {
   createBillingCheckout,
   createBillingPortal,
+  createCreditsCheckout,
   getBillingOverview,
   syncBillingCheckout,
-  updateAccountUsageSettings,
   takeOverOrganizationBilling,
 } from "@quieter/billing";
 import { hasUserBillingFeature } from "@quieter/billing/entitlements";
@@ -14,8 +14,13 @@ import {
 } from "@quieter/billing/lifecycle";
 import {
   billingProductIdSchema,
-  MAX_OVERAGE_LIMIT_CENTS,
+  MAX_TOP_UP_LIMIT_CENTS,
 } from "@quieter/billing/plans";
+import {
+  confirmTopUp,
+  topUpAmountSchema,
+  updateAutoTopUp,
+} from "@quieter/billing/top-ups";
 import { z } from "zod";
 
 import { getRequestHeaders } from "../context";
@@ -39,6 +44,13 @@ export const billingRouter = {
       return { hasAccess: entitlement.hasAccess };
     }),
 
+  confirmTopUp: browserSessionProcedure
+    .input(z.object({ id: z.uuid() }))
+    .handler(
+      async ({ context, input }) =>
+        await confirmTopUp({ id: input.id, userId: context.userId })
+    ),
+
   createCheckout: setupProcedure
     .input(
       z.object({
@@ -54,6 +66,18 @@ export const billingRouter = {
           headers: getRequestHeaders(context),
           organizationId: input.organizationId,
           product: input.product,
+          userId: context.userId,
+        })
+    ),
+
+  createCreditsCheckout: browserSessionProcedure
+    .input(z.object({ amountCents: topUpAmountSchema }))
+    .handler(
+      async ({ context, input }) =>
+        await createCreditsCheckout({
+          amountCents: input.amountCents,
+          customerEmail: context.user.email,
+          headers: getRequestHeaders(context),
           userId: context.userId,
         })
     ),
@@ -128,27 +152,17 @@ export const billingRouter = {
         })
     ),
 
-  updateAccountUsageSettings: browserSessionProcedure
+  updateAutoTopUp: browserSessionProcedure
     .input(
       z.object({
-        monthlyOverageLimitCents: z
-          .number()
-          .int()
-          .min(0)
-          .max(MAX_OVERAGE_LIMIT_CENTS)
-          .nullable(),
-        overageEnabled: z.boolean(),
+        amountCents: topUpAmountSchema,
+        enabled: z.boolean(),
+        monthlyLimitCents: z.number().int().min(0).max(MAX_TOP_UP_LIMIT_CENTS),
+        thresholdCents: z.number().int().min(100).max(10_000),
       })
     )
     .handler(async ({ context, input }) => {
-      await updateAccountUsageSettings({
-        monthlyOverageLimitMicroCents:
-          input.monthlyOverageLimitCents === null
-            ? null
-            : input.monthlyOverageLimitCents * 1_000_000,
-        overageEnabled: input.overageEnabled,
-        userId: context.userId,
-      });
+      await updateAutoTopUp({ ...input, userId: context.userId });
       return { saved: true };
     }),
 };

@@ -1,10 +1,10 @@
-import { getMaximumOverageCents } from "@quieter/billing/budget";
 import {
   agentInbox,
   billingAccountSettings,
   billingCreditUsageEvent,
   billingEntitlementOverride,
   billingSubscription,
+  billingTopUp,
   gmailCapturedMessage,
   gmailWatchState,
   inboundMailPause,
@@ -108,6 +108,7 @@ const tables = [
   billingCreditUsageEvent,
   billingEntitlementOverride,
   billingSubscription,
+  billingTopUp,
   gmailCapturedMessage,
   gmailWatchState,
   inboundMailPause,
@@ -361,25 +362,6 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     ]);
     await run(days(33));
     expect(fixture.routes).toStrictEqual(new Set(["two.example"]));
-  });
-
-  test("the larger overage limit survives every later renewal", async () => {
-    const limitAt = async (periodStart: Date, now: Date) => {
-      await database.client`TRUNCATE "billingSubscription"`;
-      await subscribe("payer", {
-        createdAt: start,
-        periodStart,
-        status: "active",
-      });
-      return await getMaximumOverageCents("payer", database.database, now);
-    };
-    const first = await limitAt(start, days(20));
-    const unsettled = await limitAt(days(30), days(31));
-    const settled = await limitAt(days(30), days(36));
-    const nextRenewal = await limitAt(days(60), days(61));
-    expect(unsettled).toBe(first);
-    expect(settled).toBeGreaterThan(first);
-    expect(nextRenewal).toBe(settled);
   });
 
   test("a bill over its storage counts mail from every team but keeps receiving", async () => {

@@ -132,9 +132,6 @@ export const reserveOrganizationMailSend = async (input: {
       });
       const liability = calculateBillingLiability({
         ...budget,
-        authorizedCostMicroCents:
-          budget.authorizedCostMicroCents ??
-          Number.MAX_SAFE_INTEGER - budget.pendingMicroCents,
         costMicroCents: estimatedCostMicroCents,
       });
       if (
@@ -147,7 +144,7 @@ export const reserveOrganizationMailSend = async (input: {
           costMicroCents: estimatedCostMicroCents,
           includedRemainingMicroCents:
             budget.settledIncludedRemainingMicroCents,
-          overageRemainingMicroCents: budget.settledOverageRemainingMicroCents,
+          topUpRemainingMicroCents: budget.settledTopUpRemainingMicroCents,
         });
         if (
           settledLiability.chargeableCostMicroCents >= estimatedCostMicroCents
@@ -163,7 +160,7 @@ export const reserveOrganizationMailSend = async (input: {
         throw new ORPCError("FORBIDDEN", {
           data: { reason: "insufficient_credit" },
           message:
-            "The usage balance or spending limit has been reached for this billing period.",
+            "The usage balance is used up. The billing owner can add credits in Settings.",
         });
       }
     }

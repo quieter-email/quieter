@@ -14,10 +14,9 @@ import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { and, count, eq, inArray, isNotNull } from "drizzle-orm";
 
-import { getAccountUsageSettings } from "./account-settings.ts";
 import { getAiUsageCostMicroCents } from "./ai-pricing.ts";
 import { hasAiCreditReservationGroup } from "./ai-reservation.ts";
-import { getBillingBudget, getMaximumOverageCents } from "./budget.ts";
+import { getBillingBudget } from "./budget.ts";
 import {
   BILLING_CHECKOUT_ATTEMPT_METADATA,
   BILLING_CHECKOUT_CLAIM_MS,
@@ -44,6 +43,7 @@ import {
   BILLING_METADATA_SCOPE,
   BILLING_METADATA_USER_ID,
 } from "./subscription-sync.ts";
+import { createTopUpCheckout, getTopUpOverview } from "./top-ups.ts";
 import {
   getCalendarUsagePeriod,
   getRecordedUsageOverview,
@@ -57,10 +57,7 @@ export {
 
 export { recoverBillingCheckout } from "./checkout-recovery.ts";
 export { syncBillingSubscription } from "./subscription-sync.ts";
-export {
-  updateAccountUsageSettings,
-  takeOverOrganizationBilling,
-} from "./account-settings.ts";
+export { takeOverOrganizationBilling } from "./account-settings.ts";
 
 export const createBillingCheckoutMetadata = (input: {
   organizationId?: string;
@@ -427,6 +424,19 @@ export const createBillingCheckout = async (input: {
   return { checkoutUrl: checkout.url };
 };
 
+export const createCreditsCheckout = async (input: {
+  amountCents: number;
+  customerEmail: string;
+  headers: Headers;
+  userId: string;
+}) =>
+  await createTopUpCheckout({
+    amountCents: input.amountCents,
+    customerEmail: input.customerEmail,
+    returnUrl: getSettingsUrl(input.headers, {}),
+    userId: input.userId,
+  });
+
 export const createBillingPortal = async (input: {
   headers: Headers;
   organizationId?: string;
@@ -539,8 +549,8 @@ const serializeEntitlement = async (
       ? {
           billableCostCents:
             (organizationId === undefined
-              ? usage.billableCostMicroCents
-              : (organizations[0]?.billableCostMicroCents ?? 0)) / 1_000_000,
+              ? usage.beyondPlanMicroCents
+              : (organizations[0]?.beyondPlanMicroCents ?? 0)) / 1_000_000,
           breakdown: breakdown.map((item) => ({
             costCents: item.costMicroCents / 1_000_000,
             kind: item.kind,
@@ -550,7 +560,7 @@ const serializeEntitlement = async (
             organizationId === undefined && budget !== null
               ? Math.max(
                   0,
-                  usage.chargeableCostMicroCents - usage.billableCostMicroCents
+                  usage.chargeableCostMicroCents - usage.beyondPlanMicroCents
                 ) / 1_000_000
               : null,
           heldCreditCents:
@@ -709,7 +719,6 @@ export const getBillingOverview = async (input: { userId: string }) => {
   };
   const accountPromise = loadAccount();
 
-  const settings = await getAccountUsageSettings(input.userId);
   const [management] = await db
     .select({
       checkoutId: billingAccountSettings.checkoutId,
@@ -744,8 +753,7 @@ export const getBillingOverview = async (input: { userId: string }) => {
       customer !== undefined || Boolean(management?.checkoutId),
     isClosing: Boolean(management?.deletionRequestedAt),
     managedUsageRates: getManagedUsageRates(),
-    maximumOverageCents: await getMaximumOverageCents(input.userId, db),
-    settings,
+    topUps: await getTopUpOverview(input.userId),
   };
 
   return { account, teams };

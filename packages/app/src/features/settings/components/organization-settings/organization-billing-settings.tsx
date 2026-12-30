@@ -129,7 +129,7 @@ export const OrganizationBillingSettings = ({
             <AlertDialogTitle>Take over billing?</AlertDialogTitle>
             <AlertDialogDescription>
               Your account plan and balance will fund new usage for this team.
-              Overage follows your account and team spending limits. Previously
+              Credits you added are used once that balance runs out. Previously
               authorized usage stays with the previous payer. If your account
               has no active plan, paid features will be unavailable until you
               choose one in Personal billing.

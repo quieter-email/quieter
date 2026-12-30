@@ -2,29 +2,25 @@ import type { db } from "@quieter/database/client";
 import {
   aiCreditReservation,
   billingCreditUsageEvent,
-  billingAccountSettings,
   billingSubscription,
+  billingTopUp,
   organizationMailUsageSettings,
   organizationMailSendIdempotency,
 } from "@quieter/database/schema";
 import {
   and,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
   lt,
   ne,
-  or,
   sql,
   sum,
 } from "drizzle-orm";
 
 import type { BillingAccount } from "./entitlements.ts";
-import {
-  INITIAL_OVERAGE_LIMIT_CENTS,
-  MAX_OVERAGE_LIMIT_CENTS,
-} from "./plans.ts";
 
 export const assertBillingMoney = (...amounts: number[]) => {
   if (amounts.some((amount) => !Number.isSafeInteger(amount) || amount < 0)) {
@@ -32,35 +28,32 @@ export const assertBillingMoney = (...amounts: number[]) => {
   }
 };
 
+/** The plan balance pays first, then top-up credits. We bear anything beyond. */
 export const calculateBillingLiability = (input: {
+  authorizedCostMicroCents: number | null;
   costMicroCents: number;
   includedRemainingMicroCents: number;
-  overageRemainingMicroCents: number | null;
-  authorizedCostMicroCents: number | null;
+  topUpRemainingMicroCents: number;
 }) => {
-  assertBillingMoney(input.costMicroCents, input.includedRemainingMicroCents);
-  if (input.overageRemainingMicroCents !== null) {
-    assertBillingMoney(input.overageRemainingMicroCents);
-  }
+  assertBillingMoney(
+    input.costMicroCents,
+    input.includedRemainingMicroCents,
+    input.topUpRemainingMicroCents
+  );
   if (input.authorizedCostMicroCents !== null) {
     assertBillingMoney(input.authorizedCostMicroCents);
   }
   const chargeableCostMicroCents = Math.min(
     input.costMicroCents,
     input.authorizedCostMicroCents ?? Number.MAX_SAFE_INTEGER,
-    input.overageRemainingMicroCents === null
-      ? Number.MAX_SAFE_INTEGER
-      : Math.min(
-          Number.MAX_SAFE_INTEGER,
-          input.includedRemainingMicroCents + input.overageRemainingMicroCents
-        )
+    input.includedRemainingMicroCents + input.topUpRemainingMicroCents
   );
   return {
-    billableCostMicroCents: Math.max(
+    chargeableCostMicroCents,
+    topUpCostMicroCents: Math.max(
       0,
       chargeableCostMicroCents - input.includedRemainingMicroCents
     ),
-    chargeableCostMicroCents,
   };
 };
 
@@ -87,49 +80,46 @@ export const getBillingLedgerPeriodFilter = (account: BillingAccount) =>
         lt(billingCreditUsageEvent.createdAt, account.currentPeriodEnd)
       );
 
-const DAY_MS = 86_400_000;
-
-/**
- * Overage is billed after it is used, so an account that never paid a second
- * invoice gets a smaller limit. A renewal starts a new period before its
- * payment settles, so the first one only counts once the subscription stayed
- * active. A second renewal shows that the first was paid.
- */
-export const getMaximumOverageCents = async (
+/** Top-up credits that are paid, not taken back and not used yet. */
+export const getTopUpBalanceMicroCents = async (
   userId: string,
-  client: Pick<typeof db, "select">,
-  now = new Date()
+  client: Pick<typeof db, "select">
 ) => {
-  const [renewed] = await client
-    .select({ id: billingSubscription.id })
-    .from(billingSubscription)
-    .where(
-      and(
-        eq(billingSubscription.userId, userId),
-        eq(billingSubscription.scope, "account"),
-        eq(billingSubscription.status, "active"),
-        or(
-          gte(
-            billingSubscription.currentPeriodStart,
-            sql`${billingSubscription.createdAt} + interval '50 days'`
+  const [[bought], [used]] = await Promise.all([
+    client
+      .select({
+        cents:
+          sql`coalesce(sum(${billingTopUp.amountCents} - ${billingTopUp.reversedCents}), 0)`.mapWith(
+            Number
           ),
-          and(
-            gte(
-              billingSubscription.currentPeriodStart,
-              sql`${billingSubscription.createdAt} + interval '20 days'`
-            ),
-            lt(
-              billingSubscription.currentPeriodStart,
-              new Date(now.getTime() - 5 * DAY_MS)
-            )
-          )
+      })
+      .from(billingTopUp)
+      .where(
+        and(
+          eq(billingTopUp.userId, userId),
+          eq(billingTopUp.status, "paid"),
+          isNull(billingTopUp.disputedAt)
         )
-      )
-    )
-    .limit(1);
-  return renewed === undefined
-    ? INITIAL_OVERAGE_LIMIT_CENTS
-    : MAX_OVERAGE_LIMIT_CENTS;
+      ),
+    client
+      .select({
+        microCents:
+          sql`coalesce(${sum(billingCreditUsageEvent.topUpCostMicroCents)}, 0)`.mapWith(
+            Number
+          ),
+      })
+      .from(billingCreditUsageEvent)
+      .where(
+        and(
+          eq(billingCreditUsageEvent.userId, userId),
+          gt(billingCreditUsageEvent.topUpCostMicroCents, 0)
+        )
+      ),
+  ]);
+  return Math.max(
+    0,
+    (bought?.cents ?? 0) * 1_000_000 - (used?.microCents ?? 0)
+  );
 };
 
 // Admission reserves capacity; settlement consumes only actual usage. Call under
@@ -141,8 +131,8 @@ export const getBillingBudget = async (
 ) => {
   const [totals] = await client
     .select({
-      billableCostMicroCents:
-        sql`coalesce(${sum(billingCreditUsageEvent.billableCostMicroCents)}, 0)`.mapWith(
+      beyondPlanMicroCents:
+        sql`coalesce(sum(${billingCreditUsageEvent.billableCostMicroCents} + coalesce(${billingCreditUsageEvent.topUpCostMicroCents}, 0)), 0)`.mapWith(
           Number
         ),
       chargeableCostMicroCents:
@@ -153,7 +143,7 @@ export const getBillingBudget = async (
     .from(billingCreditUsageEvent)
     .where(getBillingLedgerPeriodFilter(account));
   const usage = {
-    billableCostMicroCents: totals?.billableCostMicroCents ?? 0,
+    beyondPlanMicroCents: totals?.beyondPlanMicroCents ?? 0,
     chargeableCostMicroCents: totals?.chargeableCostMicroCents ?? 0,
     creditAmountMicroCents: account.creditAmountCents * 1_000_000,
   };
@@ -196,33 +186,10 @@ export const getBillingBudget = async (
     monthlyOverageLimitMicroCents: null,
     overageEnabled: true,
   };
-  const [payerSettings] =
+  const topUpBalanceMicroCents =
     account.scope === "account" && account.billingOwnerUserId !== undefined
-      ? await client
-          .select()
-          .from(billingAccountSettings)
-          .where(eq(billingAccountSettings.userId, account.billingOwnerUserId))
-          .limit(1)
-      : [];
-  const accountPolicy =
-    account.scope === "account"
-      ? (payerSettings ?? {
-          monthlyOverageLimitMicroCents: null,
-          overageEnabled: false,
-        })
-      : settings;
-  // Older settings can still say "no limit". The account cap always applies.
-  const maximumOverageMicroCents =
-    (accountPolicy.overageEnabled && account.billingOwnerUserId !== undefined
-      ? await getMaximumOverageCents(account.billingOwnerUserId, client)
-      : INITIAL_OVERAGE_LIMIT_CENTS) * 1_000_000;
-  const accountSettings = {
-    monthlyOverageLimitMicroCents: Math.min(
-      accountPolicy.monthlyOverageLimitMicroCents ?? maximumOverageMicroCents,
-      maximumOverageMicroCents
-    ),
-    overageEnabled: accountPolicy.overageEnabled,
-  };
+      ? await getTopUpBalanceMicroCents(account.billingOwnerUserId, client)
+      : 0;
   const [[ai], [mail], [teamUsage]] = await Promise.all([
     client
       .select({
@@ -319,8 +286,8 @@ export const getBillingBudget = async (
       ),
     client
       .select({
-        billable:
-          sql`coalesce(${sum(billingCreditUsageEvent.billableCostMicroCents)}, 0)`.mapWith(
+        topUp:
+          sql`coalesce(${sum(billingCreditUsageEvent.topUpCostMicroCents)}, 0)`.mapWith(
             Number
           ),
       })
@@ -337,72 +304,55 @@ export const getBillingBudget = async (
   ]);
   const pending = (ai?.cost ?? 0) + (mail?.cost ?? 0);
   const teamPending = (ai?.teamCost ?? 0) + (mail?.teamCost ?? 0);
+  const teamTopUpMicroCents = teamUsage?.topUp ?? 0;
   assertBillingMoney(
     usage.chargeableCostMicroCents,
-    usage.billableCostMicroCents,
+    usage.beyondPlanMicroCents,
     usage.creditAmountMicroCents,
     pending,
     teamPending,
-    teamUsage?.billable ?? 0
+    teamTopUpMicroCents,
+    topUpBalanceMicroCents
   );
-  const includedBeforeHolds = Math.max(
+  const settledIncludedRemainingMicroCents = Math.max(
     0,
     usage.creditAmountMicroCents -
-      Math.max(0, usage.chargeableCostMicroCents - usage.billableCostMicroCents)
+      Math.max(0, usage.chargeableCostMicroCents - usage.beyondPlanMicroCents)
   );
-  const pendingOverage = Math.max(0, pending - includedBeforeHolds);
+  const pendingTopUp = Math.max(
+    0,
+    pending - settledIncludedRemainingMicroCents
+  );
   const includedRemainingMicroCents = Math.max(
     0,
-    includedBeforeHolds - pending
+    settledIncludedRemainingMicroCents - pending
   );
-  const limits = [
-    {
-      existingOverage: usage.billableCostMicroCents,
-      heldOverage: pendingOverage,
-      settings: accountSettings,
-    },
-    {
-      existingOverage: teamUsage?.billable ?? 0,
-      heldOverage: Math.min(teamPending, pendingOverage),
-      settings,
-    },
-  ];
-  const settledOverageLimits: number[] = [];
-  const availableOverageLimits: number[] = [];
-  for (const { existingOverage, heldOverage, settings: policy } of limits) {
-    const cap = policy.monthlyOverageLimitMicroCents;
-    if (policy.overageEnabled && cap === null) {
-      continue;
-    }
-    const available =
-      policy.overageEnabled && cap !== null && Number.isSafeInteger(cap)
-        ? Math.max(0, cap - existingOverage)
-        : 0;
-    settledOverageLimits.push(available);
-    availableOverageLimits.push(Math.max(0, available - heldOverage));
-  }
-  const settledOverageRemainingMicroCents =
-    settledOverageLimits.length === 0
-      ? null
-      : Math.min(...settledOverageLimits);
-  const overageRemainingMicroCents =
-    availableOverageLimits.length === 0
-      ? null
-      : Math.min(...availableOverageLimits);
-  const authorizedCostMicroCents =
-    overageRemainingMicroCents === null
-      ? null
-      : Math.min(
-          Number.MAX_SAFE_INTEGER,
-          includedRemainingMicroCents + overageRemainingMicroCents
-        );
+  // A team can be kept from using top-up credits, or limited per month.
+  const teamCap = settings.overageEnabled
+    ? (settings.monthlyOverageLimitMicroCents ?? Number.MAX_SAFE_INTEGER)
+    : 0;
+  const teamRemaining = Math.max(0, teamCap - teamTopUpMicroCents);
+  const settledTopUpRemainingMicroCents = Math.min(
+    topUpBalanceMicroCents,
+    teamRemaining
+  );
+  const topUpRemainingMicroCents = Math.max(
+    0,
+    Math.min(
+      topUpBalanceMicroCents - pendingTopUp,
+      teamRemaining - Math.min(teamPending, pendingTopUp)
+    )
+  );
   return {
-    authorizedCostMicroCents,
+    authorizedCostMicroCents: Math.min(
+      Number.MAX_SAFE_INTEGER,
+      includedRemainingMicroCents + topUpRemainingMicroCents
+    ),
     includedRemainingMicroCents,
-    overageRemainingMicroCents,
     pendingAiMicroCents: ai?.cost ?? 0,
     pendingMicroCents: pending,
-    settledIncludedRemainingMicroCents: includedBeforeHolds,
-    settledOverageRemainingMicroCents,
+    settledIncludedRemainingMicroCents,
+    settledTopUpRemainingMicroCents,
+    topUpRemainingMicroCents,
   };
 };

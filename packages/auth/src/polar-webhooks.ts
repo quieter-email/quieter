@@ -2,6 +2,12 @@ import {
   billingPolarSubscriptionSchema,
   syncBillingSubscription,
 } from "@quieter/billing/subscription-sync";
+import {
+  syncTopUpDispute,
+  syncTopUpOrder,
+  topUpDisputeSchema,
+  topUpOrderSchema,
+} from "@quieter/billing/top-ups";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { Webhook } from "standardwebhooks";
@@ -23,6 +29,9 @@ const subscriptionEvents = new Set([
   "subscription.uncanceled",
   "subscription.updated",
 ]);
+
+const orderEvents = new Set(["order.paid", "order.refunded", "order.updated"]);
+const disputeEvents = new Set(["dispute.created", "dispute.updated"]);
 
 const webhookPayloadSchema = z.object({ data: z.unknown(), type: z.string() });
 
@@ -94,14 +103,24 @@ export const handlePolarWebhookRequest = async (request: Request) => {
   if (!parsedPayload.success) {
     return new Response("Invalid webhook payload", { status: 400 });
   }
-  if (!subscriptionEvents.has(parsedPayload.data.type)) {
+  const { data, type } = parsedPayload.data;
+  if (orderEvents.has(type) || disputeEvents.has(type)) {
+    try {
+      await (orderEvents.has(type)
+        ? syncTopUpOrder(topUpOrderSchema.parse(data))
+        : syncTopUpDispute(topUpDisputeSchema.parse(data)));
+      return Response.json({ received: true });
+    } catch (error) {
+      reportError(error, { operation: "billing:top-up-webhook" });
+      return new Response("Could not synchronize credits", { status: 500 });
+    }
+  }
+  if (!subscriptionEvents.has(type)) {
     return Response.json({ received: true });
   }
 
   try {
-    const subscription = billingPolarSubscriptionSchema.parse(
-      parsedPayload.data.data
-    );
+    const subscription = billingPolarSubscriptionSchema.parse(data);
     const result = await syncBillingSubscription(subscription);
     if (!result.synced) {
       return new Response("Could not synchronize subscription", {

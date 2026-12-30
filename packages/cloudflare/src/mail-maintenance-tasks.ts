@@ -1,5 +1,7 @@
+import { sendAutoTopUpFailedEmail } from "@quieter/auth/email";
 import { reconcileAiCreditReservations } from "@quieter/billing/ai-reservation";
 import { syncUnreportedBillingCreditUsage } from "@quieter/billing/credits";
+import { runAutoTopUps } from "@quieter/billing/top-ups";
 import { db } from "@quieter/database/client";
 import {
   agentWebhookDelivery,
@@ -311,6 +313,7 @@ export const runMailMaintenance = async (
       }
       await reconcileAiCreditReservations({ limit: 5 });
       await syncUnreportedBillingCreditUsage({ limit: 5 });
+      await runAutoTopUps({ notifyFailure: sendAutoTopUpFailedEmail });
       return { nextWakeAt: Date.now() + 5 * 60_000 };
     }
     case "send-recovery": {

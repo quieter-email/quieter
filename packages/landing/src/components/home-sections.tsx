@@ -705,9 +705,10 @@ const Pricing = () => (
         attachment data costs {attachmentRate} per GB.
       </p>
       <p>
-        Managed mail and AI draw from the same monthly credits. Overage is off
-        by default. Sending and paid AI pause when credits run out unless the
-        billing owner enables overage and the account and team limits allow it.
+        Managed mail and AI draw from the same monthly credits, which do not
+        roll over. You can add credits at any time, and those stay until you use
+        them. Sending and paid AI pause when both run out, so there is never a
+        surprise bill.
       </p>
     </Reveal>
   </section>

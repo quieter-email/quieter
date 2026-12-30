@@ -236,8 +236,8 @@ export const getBillingCreditUsage = async (
   const [[usage], breakdown, organizationBreakdown] = await Promise.all([
     client
       .select({
-        billableCostMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.billableCostMicroCents)}, 0)`.mapWith(
+        beyondPlanMicroCents:
+          sql`coalesce(sum(${billingCreditUsageEvent.billableCostMicroCents} + coalesce(${billingCreditUsageEvent.topUpCostMicroCents}, 0)), 0)`.mapWith(
             Number
           ),
         chargeableCostMicroCents:
@@ -265,8 +265,8 @@ export const getBillingCreditUsage = async (
       .groupBy((selection) => selection.kind),
     client
       .select({
-        billableCostMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.billableCostMicroCents)}, 0)`.mapWith(
+        beyondPlanMicroCents:
+          sql`coalesce(sum(${billingCreditUsageEvent.billableCostMicroCents} + coalesce(${billingCreditUsageEvent.topUpCostMicroCents}, 0)), 0)`.mapWith(
             Number
           ),
         costMicroCents:
@@ -296,21 +296,21 @@ export const getBillingCreditUsage = async (
     {
       organizationId: string | null;
       organizationName: string;
-      billableCostMicroCents: number;
+      beyondPlanMicroCents: number;
       costMicroCents: number;
       breakdown: { kind: BillingUsageKind; costMicroCents: number }[];
     }
   >();
   for (const item of organizationBreakdown) {
     const entry = organizations.get(item.organizationId) ?? {
-      billableCostMicroCents: 0,
+      beyondPlanMicroCents: 0,
       breakdown: [],
       costMicroCents: 0,
       organizationId: item.organizationId,
       organizationName: item.organizationName ?? "Deleted team",
     };
     entry.costMicroCents += item.costMicroCents;
-    entry.billableCostMicroCents += item.billableCostMicroCents;
+    entry.beyondPlanMicroCents += item.beyondPlanMicroCents;
     entry.breakdown.push({
       costMicroCents: item.costMicroCents,
       kind: item.kind,
@@ -319,7 +319,7 @@ export const getBillingCreditUsage = async (
   }
 
   return {
-    billableCostMicroCents: usage?.billableCostMicroCents ?? 0,
+    beyondPlanMicroCents: usage?.beyondPlanMicroCents ?? 0,
     breakdown: breakdown.map((item) => ({
       costMicroCents: item.costMicroCents ?? 0,
       kind: item.kind,
@@ -743,7 +743,7 @@ export const recordBillingCreditUsage = async (
         defaultAuthorization = 0;
       }
     }
-    const { billableCostMicroCents, chargeableCostMicroCents } =
+    const { chargeableCostMicroCents, topUpCostMicroCents } =
       calculateBillingLiability({
         ...budget,
         authorizedCostMicroCents:
@@ -752,12 +752,14 @@ export const recordBillingCreditUsage = async (
             : account.authorizedCostMicroCents,
         costMicroCents: input.costMicroCents,
         includedRemainingMicroCents: budget.settledIncludedRemainingMicroCents,
+        topUpRemainingMicroCents: budget.settledTopUpRemainingMicroCents,
       });
     const createdAt = input.createdAt ?? new Date();
     const [event] = await transaction
       .insert(billingCreditUsageEvent)
       .values({
-        billableCostMicroCents,
+        // Usage is never invoiced afterwards. Older events can still be billable.
+        billableCostMicroCents: 0,
         billingPeriodEnd: account.currentPeriodEnd,
         billingPeriodStart: account.currentPeriodStart,
         category: input.category,
@@ -772,6 +774,7 @@ export const recordBillingCreditUsage = async (
         providerSubscriptionId: account.providerSubscriptionId ?? null,
         scope: account.scope ?? "team",
         sourceOrganizationId: account.organizationId,
+        topUpCostMicroCents,
         userId: account.billingOwnerUserId ?? null,
       })
       .onConflictDoNothing({ target: billingCreditUsageEvent.dedupeKey })
@@ -780,7 +783,7 @@ export const recordBillingCreditUsage = async (
       });
 
     return {
-      billableCostMicroCents: event === undefined ? 0 : billableCostMicroCents,
+      billableCostMicroCents: 0,
       category: input.category,
       chargeableCostMicroCents,
       costMicroCents: input.costMicroCents,

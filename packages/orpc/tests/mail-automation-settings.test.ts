@@ -107,7 +107,7 @@ describe("mail automation settings", () => {
       product: "pro",
     });
     fixtures.credits.mockReset().mockResolvedValue({
-      billableCostMicroCents: 10,
+      beyondPlanMicroCents: 10,
       breakdown: [],
       chargeableCostMicroCents: 10,
       costMicroCents: 10,

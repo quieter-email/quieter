@@ -8,70 +8,7 @@ import {
 } from "@quieter/database/schema";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
-import { getMaximumOverageCents } from "./budget.ts";
 import { assertCanFundTeam } from "./plan-capacity.ts";
-
-export const getAccountUsageSettings = async (
-  userId: string,
-  client: Pick<typeof db, "select"> = db
-) => {
-  const [settings] = await client
-    .select({
-      monthlyOverageLimitMicroCents:
-        billingAccountSettings.monthlyOverageLimitMicroCents,
-      overageEnabled: billingAccountSettings.overageEnabled,
-    })
-    .from(billingAccountSettings)
-    .where(eq(billingAccountSettings.userId, userId))
-    .limit(1);
-  return (
-    settings ?? { monthlyOverageLimitMicroCents: null, overageEnabled: false }
-  );
-};
-
-export const updateAccountUsageSettings = async (input: {
-  monthlyOverageLimitMicroCents: number | null;
-  overageEnabled: boolean;
-  userId: string;
-}) => {
-  await db.transaction(async (transaction) => {
-    await transaction
-      .select({ id: user.id })
-      .from(user)
-      .where(eq(user.id, input.userId))
-      .for("update");
-    if (input.overageEnabled) {
-      const maximumCents = await getMaximumOverageCents(
-        input.userId,
-        transaction
-      );
-      if (
-        input.monthlyOverageLimitMicroCents === null ||
-        input.monthlyOverageLimitMicroCents > maximumCents * 1_000_000
-      ) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: `Choose a monthly overage limit of up to $${maximumCents / 100}.`,
-        });
-      }
-    }
-    await transaction
-      .insert(billingAccountSettings)
-      .values({
-        monthlyOverageLimitMicroCents: input.monthlyOverageLimitMicroCents,
-        overageEnabled: input.overageEnabled,
-        updatedAt: new Date(),
-        userId: input.userId,
-      })
-      .onConflictDoUpdate({
-        set: {
-          monthlyOverageLimitMicroCents: input.monthlyOverageLimitMicroCents,
-          overageEnabled: input.overageEnabled,
-          updatedAt: new Date(),
-        },
-        target: billingAccountSettings.userId,
-      });
-  });
-};
 
 export const takeOverOrganizationBilling = async (input: {
   organizationId: string;

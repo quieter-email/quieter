@@ -1,8 +1,15 @@
 import { z } from "zod";
 
-/** Until a plan has renewed once, a payment method has only paid a single invoice. */
-export const INITIAL_OVERAGE_LIMIT_CENTS = 2500;
-export const MAX_OVERAGE_LIMIT_CENTS = 10_000;
+export const TOP_UP_AMOUNTS_CENTS = [1000, 2500, 5000, 10_000] as const;
+export const AUTO_TOP_UPS_PER_DAY = 3;
+
+/**
+ * Credits an account can buy in 30 days. A card payment can still be disputed
+ * weeks later, so the limit grows with the number of paid renewals.
+ */
+export const getTopUpLimitCents = (paidRenewals: number) =>
+  [10_000, 25_000, 50_000][paidRenewals] ?? 100_000;
+export const MAX_TOP_UP_LIMIT_CENTS = 100_000;
 
 export const BILLING_PRODUCT_IDS = ["managed", "pro"] as const;
 export const billingProductIdSchema = z.enum(BILLING_PRODUCT_IDS);

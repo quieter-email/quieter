@@ -1,0 +1,408 @@
+import { getTopUpBalanceMicroCents } from "@quieter/billing/budget";
+import { recordBillingCreditUsage } from "@quieter/billing/credits";
+import {
+  confirmTopUp,
+  createTopUpCheckout,
+  getTopUpOverview,
+  runAutoTopUps,
+  syncTopUpDispute,
+  syncTopUpOrder,
+  updateAutoTopUp,
+} from "@quieter/billing/top-ups";
+import {
+  aiCreditReservation,
+  billingAccountSettings,
+  billingCreditUsageEvent,
+  billingEntitlementOverride,
+  billingSubscription,
+  billingTopUp,
+  member,
+  organization,
+  organizationMailSendIdempotency,
+  organizationMailUsageSettings,
+  user,
+} from "@quieter/database/schema";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vite-plus/test";
+
+import { createTableStatements } from "./table-fixtures";
+import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
+
+type Order = Parameters<typeof syncTopUpOrder>[0];
+
+const fixture = vi.hoisted(() => ({
+  charge: vi.fn<(order: Order) => Order>(),
+  database: vi.fn<() => PostgresJsDatabase>(),
+  notify: vi.fn<(email: string) => Promise<void>>(),
+  orders: new Map<string, Order>(),
+}));
+
+// oxlint-disable-next-line vitest/prefer-import-in-mock -- The real driver is supplied after the disposable database starts.
+vi.mock("@quieter/database/client", () => ({
+  get db() {
+    return fixture.database();
+  },
+}));
+vi.mock(import("@quieter/env/server"), async (importActual) => {
+  const actual = await importActual();
+  return {
+    ...actual,
+    serverEnv: {
+      ...actual.serverEnv,
+      POLAR_AUTO_TOP_UP_ENABLED: true,
+      POLAR_PRODUCT_CREDITS_ID: "credits",
+      POLAR_PRODUCT_PRO_ID: "test-pro",
+      QUIETER_DEPLOYMENT_ENV: "production" as const,
+    },
+  };
+});
+const createOrder = (metadata: Order["metadata"], amount: number): Order => {
+  const order = {
+    customer: { external_id: "payer" },
+    id: crypto.randomUUID(),
+    metadata,
+    net_amount: amount,
+    product_id: "credits",
+    refunded_amount: 0,
+    status: "draft",
+    total_amount: amount,
+  };
+  fixture.orders.set(order.id, order);
+  return order;
+};
+// oxlint-disable-next-line vitest/prefer-import-in-mock -- Stands in for the payment provider.
+vi.mock("../../billing/src/polar.ts", () => ({
+  getPolarClient: async () => {
+    await Promise.resolve();
+    return {
+      checkouts: {
+        create: async (input: {
+          metadata: Order["metadata"];
+          prices: Record<string, { price_amount: number }[]>;
+        }) => {
+          await Promise.resolve();
+          const order = createOrder(
+            input.metadata,
+            input.prices.credits?.[0]?.price_amount ?? 0
+          );
+          return { id: order.id, url: "https://checkout.example" };
+        },
+      },
+      orders: {
+        create: async (input: {
+          amount: number;
+          metadata: Order["metadata"];
+        }) => {
+          await Promise.resolve();
+          return createOrder(input.metadata, input.amount);
+        },
+        finalize: async (id: string) => {
+          await Promise.resolve();
+          const order = fixture.orders.get(id);
+          if (order?.status !== "draft") {
+            throw new Error("Not a draft.");
+          }
+          const charged = fixture.charge(order);
+          fixture.orders.set(id, charged);
+          return charged;
+        },
+        get: async (id: string) => {
+          await Promise.resolve();
+          return fixture.orders.get(id);
+        },
+        list: async (input: { checkout_id: string }) => {
+          await Promise.resolve();
+          const order = fixture.orders.get(input.checkout_id);
+          return { items: order?.status === "paid" ? [order] : [] };
+        },
+      },
+    };
+  },
+  isPolarChargeRefused: (error: unknown) =>
+    error instanceof Error && error.message === "declined",
+}));
+
+const tables = [
+  aiCreditReservation,
+  billingAccountSettings,
+  billingCreditUsageEvent,
+  billingEntitlementOverride,
+  billingSubscription,
+  billingTopUp,
+  member,
+  organization,
+  organizationMailSendIdempotency,
+  organizationMailUsageSettings,
+  user,
+];
+const DAY_MS = 86_400_000;
+const DOLLAR = 100_000_000;
+let database: Awaited<ReturnType<typeof createTestPostgres>>;
+
+const startPeriod = async (periodStart: Date, createdAt = periodStart) => {
+  await database.client`TRUNCATE "billingSubscription"`;
+  await database.client`
+    INSERT INTO "billingSubscription" ("id", "userId", "scope", "status", "plan", "provider", "createdAt", "currentPeriodStart", "currentPeriodEnd", "periodCreditAmountCents", "providerCustomerId", "providerProductId", "providerSubscriptionId", "metadata", "updatedAt")
+    VALUES ('payer', 'payer', 'account', 'active', 'pro', 'polar', ${createdAt.toISOString()}, ${periodStart.toISOString()}, ${new Date(periodStart.getTime() + 30 * DAY_MS).toISOString()}, 2000, 'customer', 'test-pro', 'subscription', ${JSON.stringify({ quieterProduct: "pro", quieterScope: "account", quieterUserId: "payer" })}::text::jsonb, now())`;
+  return {
+    billingOwnerUserId: "payer",
+    creditAmountCents: 2000,
+    currentPeriodEnd: new Date(periodStart.getTime() + 30 * DAY_MS),
+    currentPeriodStart: periodStart,
+    externalCustomerId: "payer",
+    organizationId: "team",
+    product: "pro" as const,
+    providerSubscriptionId: "subscription",
+    scope: "account" as const,
+  };
+};
+const openCheckout = async (amountCents: number) => {
+  await createTopUpCheckout({
+    amountCents,
+    customerEmail: "payer@example.com",
+    returnUrl: "https://app.example/settings",
+    userId: "payer",
+  });
+  const order = [...fixture.orders.values()].at(-1);
+  if (order === undefined) {
+    throw new Error("No checkout was created.");
+  }
+  return order;
+};
+const pay = async (order: Order) => {
+  const paid = { ...order, status: "paid" };
+  fixture.orders.set(order.id, paid);
+  await syncTopUpOrder(paid);
+  return paid;
+};
+const balance = async () =>
+  (await getTopUpBalanceMicroCents("payer", database.database)) / DOLLAR;
+const enableAuto = async (monthlyLimitCents = 10_000) => {
+  await updateAutoTopUp({
+    amountCents: 1000,
+    enabled: true,
+    monthlyLimitCents,
+    thresholdCents: 5000,
+    userId: "payer",
+  });
+};
+const runAuto = async (now = new Date()) => {
+  await runAutoTopUps({ notifyFailure: fixture.notify, now });
+};
+const isAutoEnabled = async () => {
+  const { auto } = await getTopUpOverview("payer");
+  return auto.enabled;
+};
+const limitAfter = async (daysIntoSecondPeriod: number) => {
+  const periodStart = new Date(Date.now() - daysIntoSecondPeriod * DAY_MS);
+  await startPeriod(periodStart, new Date(periodStart.getTime() - 30 * DAY_MS));
+  const { monthlyLimitCents } = await getTopUpOverview("payer");
+  return monthlyLimitCents;
+};
+
+describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
+  beforeAll(async () => {
+    database = await createTestPostgres(
+      "held_send_test",
+      `${createTableStatements(tables)}
+      ALTER TABLE "billingTopUp" ALTER COLUMN "reversedCents" SET DEFAULT 0;
+      CREATE UNIQUE INDEX ON "billingTopUp" ("userId") WHERE "kind" = 'auto' and "status" = 'pending';
+      CREATE UNIQUE INDEX ON "billingCreditUsageEvent" ("dedupeKey");`
+    );
+  }, 60_000);
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    fixture.orders.clear();
+    fixture.notify.mockReset().mockResolvedValue();
+    fixture.charge
+      .mockReset()
+      .mockImplementation((order) => ({ ...order, status: "paid" }));
+    fixture.database.mockReturnValue(database.database);
+    await database.client.unsafe(
+      tables
+        .map((table) => createTableStatements([table]))
+        .map((statement) => /"(?<name>\w+)"/u.exec(statement)?.groups?.name)
+        .map((name) => `TRUNCATE "${name}";`)
+        .join("")
+    );
+    await database.client`
+      INSERT INTO "user" ("id", "email") VALUES ('payer', 'payer@example.com')`;
+    await database.client`
+      INSERT INTO "organization" ("id", "name", "billingOwnerUserId") VALUES ('team', 'team', 'payer')`;
+    await database.client`
+      INSERT INTO "member" ("id", "organizationId", "userId", "role") VALUES ('member', 'team', 'payer', 'owner')`;
+    await startPeriod(new Date(Date.now() - 10 * DAY_MS));
+  });
+
+  afterAll(async () => {
+    await database.dispose();
+  });
+
+  test("the plan balance pays first and unused credits roll over", async () => {
+    await pay(await openCheckout(2500));
+    const use = async (
+      account: Awaited<ReturnType<typeof startPeriod>>,
+      dollars: number
+    ) =>
+      await recordBillingCreditUsage({
+        account,
+        category: "mail",
+        costMicroCents: dollars * DOLLAR,
+        dedupeKey: crypto.randomUUID(),
+      });
+    const first = await startPeriod(new Date(Date.now() - 29 * DAY_MS));
+    await use(first, 15);
+    await expect(balance()).resolves.toBe(25);
+    await use(first, 15);
+    await expect(balance()).resolves.toBe(15);
+
+    const second = await startPeriod(new Date(Date.now() - DAY_MS));
+    await use(second, 20);
+    await expect(balance()).resolves.toBe(15);
+    // We bear what neither balance covers.
+    const last = await use(second, 40);
+    expect(last.chargeableCostMicroCents).toBe(15 * DOLLAR);
+    await expect(balance()).resolves.toBe(0);
+  });
+
+  test("a repeated or late event never adds credits twice", async () => {
+    const order = await openCheckout(1000);
+    const topUpId = String(order.metadata.quieterTopUpId);
+    await expect(balance()).resolves.toBe(0);
+    fixture.orders.set(order.id, { ...order, status: "paid" });
+    await expect(
+      confirmTopUp({ id: topUpId, userId: "payer" })
+    ).resolves.toStrictEqual({ amountCents: 1000, status: "paid" });
+    const paid = await pay(order);
+    await expect(balance()).resolves.toBe(10);
+
+    await syncTopUpOrder({
+      ...paid,
+      refunded_amount: 400,
+      status: "partially_refunded",
+    });
+    await syncTopUpOrder(paid);
+    await expect(balance()).resolves.toBe(6);
+  });
+
+  test("another person cannot confirm the purchase", async () => {
+    const order = await openCheckout(1000);
+    await expect(
+      confirmTopUp({
+        id: String(order.metadata.quieterTopUpId),
+        userId: "stranger",
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("an order for less than the purchase adds nothing", async () => {
+    const order = await openCheckout(10_000);
+    await pay({ ...order, net_amount: 100, total_amount: 100 });
+    await expect(balance()).resolves.toBe(0);
+  });
+
+  test("a dispute takes credits back and stops further purchases", async () => {
+    await pay(await openCheckout(1000));
+    const order = await openCheckout(1000);
+    await pay(order);
+    await enableAuto();
+    await syncTopUpDispute({ order_id: order.id, status: "needs_response" });
+    await expect(balance()).resolves.toBe(10);
+    await expect(isAutoEnabled()).resolves.toBeFalsy();
+    await expect(openCheckout(1000)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await syncTopUpDispute({ order_id: order.id, status: "won" });
+    await expect(balance()).resolves.toBe(20);
+  });
+
+  test("checkouts opened together cannot pass the monthly limit", async () => {
+    const first = await openCheckout(10_000);
+    const second = await openCheckout(10_000);
+    await pay(first);
+    await pay(second);
+    await expect(balance()).resolves.toBe(100);
+    await expect(getTopUpOverview("payer")).resolves.toMatchObject({
+      isBlocked: true,
+      remainingThisMonthCents: 0,
+    });
+  });
+
+  test("the monthly limit rises only after a renewal had time to fail", async () => {
+    const unsettled = await limitAfter(1);
+    await expect(limitAfter(6)).resolves.toBeGreaterThan(unsettled);
+  });
+
+  test("automatic top-ups need a purchase first and run one at a time", async () => {
+    await expect(enableAuto()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await pay(await openCheckout(1000));
+    await enableAuto();
+    await Promise.all([runAuto(), runAuto()]);
+    expect(fixture.charge).toHaveBeenCalledOnce();
+    await expect(balance()).resolves.toBe(20);
+  });
+
+  test("automatic top-ups stop at the daily and monthly maximum", async () => {
+    await pay(await openCheckout(1000));
+    await enableAuto(4000);
+    await database.client`
+      INSERT INTO "organizationMailUsageSettings" ("organizationId", "overageEnabled") VALUES ('team', false)`;
+    const now = Date.now();
+    const exhaust = async () => {
+      await database.client`
+        INSERT INTO "billingCreditUsageEvent" ("id", "dedupeKey", "userId", "topUpCostMicroCents", "billableCostMicroCents", "costMicroCents", "chargeableCostMicroCents")
+        VALUES (${crypto.randomUUID()}, ${crypto.randomUUID()}, 'payer', ${10 * DOLLAR}, 0, ${10 * DOLLAR}, ${10 * DOLLAR})`;
+    };
+    for (let pass = 0; pass < 6; pass += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- Each pass follows the last one.
+      await exhaust();
+      // oxlint-disable-next-line no-await-in-loop -- Each pass follows the last one.
+      await runAuto(new Date(now + pass * 1000));
+    }
+    expect(fixture.charge).toHaveBeenCalledTimes(3);
+    for (let pass = 2; pass < 6; pass += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- Each pass follows the last one.
+      await exhaust();
+      // oxlint-disable-next-line no-await-in-loop -- Each pass follows the last one.
+      await runAuto(new Date(now + pass * DAY_MS));
+    }
+    expect(fixture.charge).toHaveBeenCalledTimes(4);
+  });
+
+  test("a declined card turns automatic top-ups off once", async () => {
+    await pay(await openCheckout(1000));
+    await enableAuto();
+    fixture.charge.mockImplementation(() => {
+      throw new Error("declined");
+    });
+    await runAuto();
+    await runAuto();
+    expect(fixture.charge).toHaveBeenCalledOnce();
+    expect(fixture.notify).toHaveBeenCalledExactlyOnceWith("payer@example.com");
+    await expect(isAutoEnabled()).resolves.toBeFalsy();
+    await expect(balance()).resolves.toBe(10);
+  });
+
+  test("a charge with a lost answer is credited without a second charge", async () => {
+    await pay(await openCheckout(1000));
+    await enableAuto();
+    fixture.charge.mockImplementation((order) => {
+      fixture.orders.set(order.id, { ...order, status: "paid" });
+      throw new Error("The connection closed.");
+    });
+    await runAuto();
+    await expect(balance()).resolves.toBe(10);
+    await runAuto(new Date(Date.now() + 10 * 60_000));
+    expect(fixture.charge).toHaveBeenCalledOnce();
+    await expect(balance()).resolves.toBe(20);
+  });
+});

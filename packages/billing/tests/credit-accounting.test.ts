@@ -13,7 +13,6 @@ import {
   recordBillingCreditUsage,
   syncUnreportedBillingCreditUsage,
 } from "../src/credits";
-import { MAX_OVERAGE_LIMIT_CENTS } from "../src/plans";
 import type * as PolarModule from "../src/polar";
 
 const mocks = vi.hoisted(() => ({
@@ -105,6 +104,7 @@ describe("credit accounting with PostgreSQL numeric aggregates", () => {
           "billableCostMicroCents",
           "chargeableCostMicroCents",
           "costMicroCents",
+          "topUpCostMicroCents",
         ]) {
           persistedEvent[key] = Number(persistedEvent[key]);
         }
@@ -128,6 +128,9 @@ describe("credit accounting with PostgreSQL numeric aggregates", () => {
         };
       }
       if (query.includes("coalesce(sum(")) {
+        if (query.includes('from "billingTopUp"')) {
+          return { rows: [["1"]] };
+        }
         if (
           query.includes('from "aiCreditReservation"') ||
           query.includes('from "organizationMailSendIdempotency"')
@@ -206,14 +209,14 @@ describe("credit accounting with PostgreSQL numeric aggregates", () => {
     const usage = await getBillingCreditUsage(payerAccount);
 
     expect(usage).toMatchObject({
-      billableCostMicroCents: 0,
+      beyondPlanMicroCents: 0,
       breakdown: [{ costMicroCents: 78_000_000, kind: "aiChat" }],
       costMicroCents: 78_000_000,
       creditAmountMicroCents: 2_000_000_000,
     });
   });
 
-  test("records zero overage for a small charge within the included balance", async () => {
+  test("uses no added credits for a small charge within the included balance", async () => {
     const result = await recordBillingCreditUsage({
       account: payerAccount,
       category: "ai",
@@ -221,51 +224,27 @@ describe("credit accounting with PostgreSQL numeric aggregates", () => {
       dedupeKey: "usage-a",
     });
 
-    expect(result.billableCostMicroCents).toBe(0);
+    expect(persistedEvent).toMatchObject({ topUpCostMicroCents: 0 });
     expect(result.chargeableCostMicroCents).toBe(50_000);
     expect(result.polarEventReportedAt).toBeNull();
     expect(mocks.ingest).not.toHaveBeenCalled();
   });
 
-  test("charges only the portion exceeding the included balance", async () => {
+  test("takes only what added credits hold beyond the included balance", async () => {
     periodCreditAmountCents = 80;
     const result = await recordBillingCreditUsage({
       account: { ...payerAccount, creditAmountCents: 80 },
       category: "ai",
-      costMicroCents: 3_000_000,
+      costMicroCents: 5_000_000,
       dedupeKey: "usage-b",
     });
 
-    expect(result.billableCostMicroCents).toBe(1_000_000);
-    expect(
-      mocks.ingest.mock.calls.flatMap(([events]) => events)
-    ).toContainEqual(
-      expect.objectContaining({
-        metadata: {
-          billableMicroCents: 1_000_000,
-          creditUsageEventId: result.eventId,
-        },
-        name: "account-usage",
-      })
-    );
-  });
-
-  test("an uncapped setting never bills more than the account maximum", async () => {
-    periodCreditAmountCents = 80;
-    const result = await recordBillingCreditUsage({
-      account: {
-        ...payerAccount,
-        authorizedCostMicroCents: null,
-        creditAmountCents: 80,
-      },
-      category: "ai",
-      costMicroCents: 500_000_000_000,
-      dedupeKey: "usage-large",
+    expect(result.chargeableCostMicroCents).toBe(3_000_000);
+    expect(persistedEvent).toMatchObject({
+      billableCostMicroCents: 0,
+      topUpCostMicroCents: 1_000_000,
     });
-
-    expect(result.billableCostMicroCents).toBe(
-      MAX_OVERAGE_LIMIT_CENTS * 1_000_000
-    );
+    expect(mocks.ingest).not.toHaveBeenCalled();
   });
 
   test("retries persisted events with their original time and identity", async () => {

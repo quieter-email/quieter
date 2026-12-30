@@ -4122,6 +4122,10 @@ export const billingAccountSettings = pgTable(
   "billingAccountSettings",
   {
     activatedAt: timestamp("activatedAt"),
+    autoTopUpAmountCents: integer("autoTopUpAmountCents"),
+    autoTopUpEnabled: boolean("autoTopUpEnabled"),
+    autoTopUpMonthlyLimitCents: integer("autoTopUpMonthlyLimitCents"),
+    autoTopUpThresholdCents: integer("autoTopUpThresholdCents"),
     checkoutAttemptId: text("checkoutAttemptId"),
     checkoutExpiresAt: timestamp("checkoutExpiresAt"),
     checkoutId: text("checkoutId"),
@@ -4138,6 +4142,7 @@ export const billingAccountSettings = pgTable(
       () => billingSubscription.id,
       { onDelete: "set null" }
     ),
+    topUpsBlockedAt: timestamp("topUpsBlockedAt"),
     updatedAt: timestamp("updatedAt").notNull(),
     userId: text("userId")
       .primaryKey()
@@ -4147,6 +4152,48 @@ export const billingAccountSettings = pgTable(
     check(
       "billing_account_settings_limit_check",
       sql`${table.monthlyOverageLimitMicroCents} is null or ${table.monthlyOverageLimitMicroCents} >= 0`
+    ),
+  ]
+);
+
+export type BillingTopUpKind = "auto" | "manual";
+export type BillingTopUpStatus = "failed" | "held" | "paid" | "pending";
+
+/** Credits bought in advance. They roll over and are used after the plan balance. */
+export const billingTopUp = pgTable(
+  "billingTopUp",
+  {
+    amountCents: integer("amountCents").notNull(),
+    checkoutId: text("checkoutId"),
+    createdAt: timestamp("createdAt").notNull(),
+    disputedAt: timestamp("disputedAt"),
+    id: text("id").primaryKey(),
+    kind: text("kind").$type<BillingTopUpKind>().notNull(),
+    orderId: text("orderId"),
+    paidAt: timestamp("paidAt"),
+    reversedCents: integer("reversedCents").notNull().default(0),
+    status: text("status").$type<BillingTopUpStatus>().notNull(),
+    updatedAt: timestamp("updatedAt").notNull(),
+    // Kept after the account is gone, like the rest of the ledger.
+    userId: text("userId").notNull(),
+  },
+  (table) => [
+    index("billing_top_up_user_created_idx").on(table.userId, table.createdAt),
+    unique("billing_top_up_order_unique").on(table.orderId),
+    uniqueIndex("billing_top_up_running_auto_unique")
+      .on(table.userId)
+      .where(sql`${table.kind} = 'auto' and ${table.status} = 'pending'`),
+    check(
+      "billing_top_up_amount_check",
+      sql`${table.amountCents} > 0 and ${table.reversedCents} between 0 and ${table.amountCents}`
+    ),
+    check(
+      "billing_top_up_kind_check",
+      sql`${table.kind} in ('auto', 'manual')`
+    ),
+    check(
+      "billing_top_up_status_check",
+      sql`${table.status} in ('failed', 'held', 'paid', 'pending')`
     ),
   ]
 );
@@ -4191,6 +4238,8 @@ export const billingCreditUsageEvent = pgTable(
     providerSubscriptionId: text("providerSubscriptionId"),
     scope: text("scope").$type<BillingScope>().notNull().default("team"),
     sourceOrganizationId: text("sourceOrganizationId"),
+    /** The part of the chargeable cost paid with top-up credits. Never invoiced. */
+    topUpCostMicroCents: bigint("topUpCostMicroCents", { mode: "number" }),
     userId: text("userId"),
   },
   (table) => [

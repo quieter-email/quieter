@@ -243,6 +243,19 @@ export const InboundMailNoticeEmail = (props: {
     preview: props.body,
   });
 
+export const AutoTopUpFailedEmail = (props: {
+  body: string;
+  title: string;
+  url: string;
+}) =>
+  createAuthActionEmail({
+    ...props,
+    cta: "Open billing",
+    footer:
+      "This email was sent because you turned on automatic top-ups on quieter.",
+    preview: props.body,
+  });
+
 export const OrganizationInvitationEmail = (props: {
   organizationName: string;
   url: string;

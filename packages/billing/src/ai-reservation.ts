@@ -196,17 +196,14 @@ const tryReserveAiCreditUsage = async (
     }
     if (
       maximumCostMicroCents !== undefined &&
-      maximumCostMicroCents >
-        (authorizedCostMicroCents ??
-          Number.MAX_SAFE_INTEGER - budget.pendingMicroCents) &&
+      maximumCostMicroCents > authorizedCostMicroCents &&
       openReservation !== undefined
     ) {
       return openReservation;
     }
     const reservedCostMicroCents = Math.min(
       maximumCostMicroCents ?? Number.MAX_SAFE_INTEGER,
-      authorizedCostMicroCents ??
-        Number.MAX_SAFE_INTEGER - budget.pendingMicroCents
+      authorizedCostMicroCents
     );
     const id = crypto.randomUUID();
     await tx.insert(aiCreditReservation).values({

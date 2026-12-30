@@ -87,7 +87,7 @@ describe("interactive memory billing", () => {
       product: "pro",
     });
     mocks.usage.mockResolvedValue({
-      billableCostMicroCents: 0,
+      beyondPlanMicroCents: 0,
       breakdown: [],
       chargeableCostMicroCents: 100,
       costMicroCents: 100,

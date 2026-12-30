@@ -435,7 +435,7 @@ export const getOrganizationMailUsageOverview = async (
       budget?.includedRemainingMicroCents ?? null,
     settings,
     usage: {
-      billableCostMicroCents: organizationUsage?.billableCostMicroCents ?? 0,
+      beyondPlanMicroCents: organizationUsage?.beyondPlanMicroCents ?? 0,
       breakdown: organizationUsage?.breakdown ?? [],
       sesCostMicroCents:
         organizationUsage?.costMicroCents ??
