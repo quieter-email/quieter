@@ -540,20 +540,7 @@ const runSemanticPreparation = async (
         ? "semanticSearch"
         : "searchPreparation";
       const usageKind = input.kind === "memory" ? "aiMemory" : searchUsageKind;
-      const requestId =
-        olderMail === null || mailStarter
-          ? crypto.randomUUID()
-          : hashRequest({
-              chunks: pending.map(
-                ({ sourceKey, sourceRevision, chunkIndex }) => [
-                  sourceKey,
-                  sourceRevision,
-                  chunkIndex,
-                ]
-              ),
-              run: olderMail.mailHistoryRunId,
-            });
-      const externalId = `${usageKind}:${requestId}`;
+      const externalId = `${usageKind}:${crypto.randomUUID()}`;
       recordStage("billingContext");
       const billing = await createMailboxAiBillingContext({
         chatPreparation: input.kind === "chat",
@@ -561,6 +548,17 @@ const runSemanticPreparation = async (
         // Only explicitly reviewed history can use added credits for preparation.
         includedOnly:
           input.kind !== "memory" && input.operation.kind === "index",
+        mailHistoryChunks:
+          olderMail === null || mailStarter
+            ? undefined
+            : pending.map(({ sourceKey, sourceRevision, chunkIndex }) =>
+                hashRequest([
+                  olderMail.mailHistoryRunId,
+                  sourceKey,
+                  sourceRevision,
+                  chunkIndex,
+                ])
+              ),
         mailHistoryLeaseToken: mailStarter ? undefined : olderMail?.leaseToken,
         mailHistoryRunId: mailStarter ? undefined : olderMail?.mailHistoryRunId,
         mailStarter,

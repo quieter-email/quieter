@@ -4373,8 +4373,11 @@ export const billingCreditBalance = pgTable("billingCreditBalance", {
 export const aiCreditReservation = pgTable(
   "aiCreditReservation",
   {
-    account:
-      jsonb("account").$type<NonNullable<MailSendSnapshot["billingAccount"]>>(),
+    account: jsonb("account").$type<
+      NonNullable<MailSendSnapshot["billingAccount"]> & {
+        mailHistoryChunks?: string[];
+      }
+    >(),
     actualCostMicroCents: bigint("actualCostMicroCents", { mode: "number" }),
     billingUserId: text("billingUserId"),
     createdAt: timestamp("createdAt").notNull(),

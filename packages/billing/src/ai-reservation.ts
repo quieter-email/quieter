@@ -41,6 +41,7 @@ export type AiBillingContext =
       groupId: string;
       includedOnly?: boolean;
       mailboxId?: string;
+      mailHistoryChunks?: string[];
       mailHistoryLeaseToken?: string;
       mailHistoryRunId?: string;
       mailStarter?: boolean;
@@ -66,6 +67,7 @@ export const createMailboxAiBillingContext = async (input: {
   externalId: string;
   includedOnly?: boolean;
   mailboxId: string;
+  mailHistoryChunks?: string[];
   mailHistoryLeaseToken?: string;
   mailHistoryRunId?: string;
   mailStarter?: boolean;
@@ -113,6 +115,7 @@ export const createMailboxAiBillingContext = async (input: {
     groupId: input.externalId,
     includedOnly: input.includedOnly,
     kind: "team",
+    mailHistoryChunks: input.mailHistoryChunks,
     mailHistoryLeaseToken: input.mailHistoryLeaseToken,
     mailHistoryRunId: input.mailHistoryRunId,
     mailStarter: input.mailStarter,
@@ -227,7 +230,11 @@ export const reserveAiCreditUsage = async (
           and(
             eq(aiCreditReservation.mailHistoryRunId, mailHistoryRunId),
             eq(aiCreditReservation.usageKind, usageKind),
-            eq(aiCreditReservation.groupId, context.groupId),
+            // Deleting a message can change the batch between attempts.
+            // If any chunk was paid for, absorb the entire retry.
+            context.mailHistoryChunks === undefined
+              ? eq(aiCreditReservation.groupId, context.groupId)
+              : sql`(${aiCreditReservation.account}->'mailHistoryChunks') ?| ${sql.param(context.mailHistoryChunks)}::text[]`,
             inArray(aiCreditReservation.status, ["reserved", "settled"])
           )
         )
@@ -309,6 +316,7 @@ export const reserveAiCreditUsage = async (
         // lowered while the request runs does not make it free.
         includedOnly:
           context.includedOnly === true || budget.isPlanOnly ? true : undefined,
+        mailHistoryChunks: context.mailHistoryChunks,
         topUpReservedMicroCents: Math.max(
           0,
           reservedCostMicroCents - budget.includedRemainingMicroCents
