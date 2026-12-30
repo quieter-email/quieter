@@ -122,16 +122,20 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_SELF_HOSTED: runtimeEnv.QUIETER_SELF_HOSTED,
       QUIETER_SELF_HOST_ALLOWED_EMAILS:
         runtimeEnv.QUIETER_SELF_HOST_ALLOWED_EMAILS,
+      QUIETER_SELF_HOST_BUSINESS: runtimeEnv.QUIETER_SELF_HOST_BUSINESS,
       QUIETER_SELF_HOST_DATABASE_HOST:
         runtimeEnv.QUIETER_SELF_HOST_DATABASE_HOST,
       QUIETER_SELF_HOST_DATABASE_NAME:
         runtimeEnv.QUIETER_SELF_HOST_DATABASE_NAME,
       QUIETER_SELF_HOST_DATABASE_USER:
         runtimeEnv.QUIETER_SELF_HOST_DATABASE_USER,
+      QUIETER_SELF_HOST_DESKTOP: runtimeEnv.QUIETER_SELF_HOST_DESKTOP,
       QUIETER_SELF_HOST_INSTALLATION: runtimeEnv.QUIETER_SELF_HOST_INSTALLATION,
       QUIETER_SELF_HOST_MAIL_API_ORIGIN:
         runtimeEnv.QUIETER_SELF_HOST_MAIL_API_ORIGIN,
       QUIETER_SELF_HOST_MANAGED: runtimeEnv.QUIETER_SELF_HOST_MANAGED,
+      QUIETER_SELF_HOST_MONTHLY_MAIL_CENTS:
+        runtimeEnv.QUIETER_SELF_HOST_MONTHLY_MAIL_CENTS,
       QUIETER_SELF_HOST_OWNER_EMAIL: runtimeEnv.QUIETER_SELF_HOST_OWNER_EMAIL,
       QUIETER_SELF_HOST_RUNTIME_ROLE: runtimeEnv.QUIETER_SELF_HOST_RUNTIME_ROLE,
       QUIETER_STAGING_DATABASE_HOST: runtimeEnv.QUIETER_STAGING_DATABASE_HOST,
@@ -278,12 +282,26 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
         ),
       QUIETER_SELF_HOSTED: optionalBooleanString,
       QUIETER_SELF_HOST_ALLOWED_EMAILS: selfHostAllowedEmails.optional(),
+      QUIETER_SELF_HOST_BUSINESS: optionalBooleanString.refine(
+        (enabled) =>
+          enabled !== true ||
+          (runtimeEnv.QUIETER_SELF_HOSTED === "true" &&
+            runtimeEnv.QUIETER_SELF_HOST_MANAGED === "true"),
+        "Business mode requires a managed self-host installation."
+      ),
       QUIETER_SELF_HOST_DATABASE_HOST: optionalString,
       QUIETER_SELF_HOST_DATABASE_NAME: optionalString,
       QUIETER_SELF_HOST_DATABASE_USER: optionalString,
+      QUIETER_SELF_HOST_DESKTOP: optionalBooleanString,
       QUIETER_SELF_HOST_INSTALLATION: optionalString,
       QUIETER_SELF_HOST_MAIL_API_ORIGIN: optionalHttpUrl,
       QUIETER_SELF_HOST_MANAGED: optionalBooleanString,
+      QUIETER_SELF_HOST_MONTHLY_MAIL_CENTS: z.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(100_000_000)
+        .default(2500),
       QUIETER_SELF_HOST_OWNER_EMAIL: z
         .string()
         .trim()

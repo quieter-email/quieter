@@ -431,6 +431,9 @@ export const handleMcpConsent = async (
   request: Request,
   listMailboxes: ListMcpConsentMailboxes
 ) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return new Response("Not Found", { status: 404 });
+  }
   const mcpAuth = createMcpAuth();
   const parsed = consentDecisionSchema.safeParse(
     await request
@@ -724,6 +727,9 @@ export const handleMcpOAuthRequest = async (
   request: Request,
   listMailboxes?: ListMcpConsentMailboxes
 ): Promise<Response | null> => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return new Response("Not Found", { status: 404 });
+  }
   const pathname = new URL(request.url).pathname.replace(/\/+$/u, "");
   const isRead = request.method === "GET" || request.method === "HEAD";
 
@@ -797,6 +803,7 @@ export const resumeMcpAuthorization = async (
 ) => {
   const query = decodeAuthorizationRequest(request);
   if (
+    serverEnv.QUIETER_SELF_HOSTED === true ||
     session === null ||
     serverEnv.BETTER_AUTH_SECRET === undefined ||
     !(await verifyOAuthQueryParams(query, serverEnv.BETTER_AUTH_SECRET))
@@ -833,6 +840,7 @@ export const getMcpConsentRequest = async (
 ) => {
   const query = decodeAuthorizationRequest(request);
   if (
+    serverEnv.QUIETER_SELF_HOSTED === true ||
     serverEnv.BETTER_AUTH_SECRET === undefined ||
     !(await verifyOAuthQueryParams(query, serverEnv.BETTER_AUTH_SECRET))
   ) {

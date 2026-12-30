@@ -3,7 +3,9 @@ import { z } from "zod";
 
 const config = createSelfHostDeployment();
 if (config.action !== "prepare-storage" || !config.managed) {
-  throw new Error("Choose prepare-storage with the managed profile.");
+  throw new Error(
+    "Choose prepare-storage with the managed or business profile."
+  );
 }
 const { bucket } = config.managed;
 const token = process.env.CLOUDFLARE_API_TOKEN;

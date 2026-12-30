@@ -4511,6 +4511,12 @@ export const billingEntitlementOverride = pgTable(
   ]
 );
 
+// Instance costs survive deletion of the team that incurred them.
+export const selfHostMailSpend = pgTable("selfHostMailSpend", {
+  periodStart: timestamp("periodStart", { withTimezone: true }).primaryKey(),
+  sesCostMicroCents: bigint("sesCostMicroCents", { mode: "number" }).notNull(),
+});
+
 export const organizationMailUsageEvent = pgTable(
   "organizationMailUsageEvent",
   {

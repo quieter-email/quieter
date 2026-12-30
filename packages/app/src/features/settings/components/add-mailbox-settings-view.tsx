@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft01Icon, Mail01Icon } from "@hugeicons/core-free-icons";
-import { mailFeatures } from "@quieter/app/env";
+import { mailFeatures, appName } from "@quieter/app/env";
 import { useAddMailboxSettingsStore } from "@quieter/app/features/settings/components/add-mailbox-settings-store";
 import {
   everyoneAccessDescription,
@@ -330,7 +330,7 @@ const AddMailboxTeamForm = ({
                 onClick={() => {
                   setIsManagedFormVisible(true);
                 }}
-                title="quieter managed mailbox"
+                title={`${appName} managed mailbox`}
               />
             )}
           </SettingsRows>

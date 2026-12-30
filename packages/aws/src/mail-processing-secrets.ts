@@ -43,6 +43,9 @@ export const configureMailProcessingSecrets = () => {
         ? [
             "DATABASE_URL",
             "GMAIL_LIVE_SYNC_TOKEN_SECRET",
+            ...(serverEnv.QUIETER_SELF_HOST_BUSINESS === true
+              ? (["POLAR_ACCESS_TOKEN"] as const)
+              : []),
             "R2_ACCESS_KEY_ID",
             "R2_SECRET_ACCESS_KEY",
           ]

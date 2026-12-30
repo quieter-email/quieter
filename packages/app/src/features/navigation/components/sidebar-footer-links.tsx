@@ -147,7 +147,6 @@ const SidebarHelpMenu = ({
           )}
           {!selfHosted && (
             <>
-              {" "}
               <DropdownMenuItem
                 onSelect={onRequestClose}
                 render={<PublicSiteLink href="/imprint" />}

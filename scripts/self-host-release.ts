@@ -8,6 +8,7 @@ import {
   createSelfHostDeployment,
   parseSelfHostDatabaseUrl,
   selfHostCredentials,
+  selfHostPolarEnvironment,
 } from "@quieter/env/self-host";
 import { selfHostSecretNames } from "@quieter/env/sst-secrets";
 import { z } from "zod";
@@ -32,6 +33,7 @@ const target = createHash("sha256")
       config.databaseName,
       config.runtimeUsername,
       config.migrationUsername,
+      ...(config.business ? [selfHostPolarEnvironment(config.business)] : []),
       ...(config.database === "postgres" ? [config.database] : []),
     ])
   )
@@ -184,6 +186,25 @@ const checkTargets = async () => {
   } = await checkWorker(worker, domain, driveId);
   if (!script && drive.length > 0) {
     throw new Error("Hyperdrive name already in use.");
+  }
+  const hadBusiness = bindings.some(
+    (item) => item.name === "QUIETER_SELF_HOST_BUSINESS" && item.text === "true"
+  );
+  if (script && hadBusiness !== Boolean(config.business)) {
+    throw new Error(
+      "Keep private and public installations separate. Use a new fork, database and hostnames."
+    );
+  }
+  if (script && config.business) {
+    for (const [name, value] of Object.entries(
+      selfHostPolarEnvironment(config.business)
+    )) {
+      if (!bindings.some((item) => item.name === name && item.text === value)) {
+        throw new Error(
+          "Restore the original Polar server, organization and products."
+        );
+      }
+    }
   }
   const hadGmail = bindings.some(
     (item) => item.name === "GOOGLE_GMAIL_CLIENT_ID"
@@ -347,7 +368,18 @@ const checkTargets = async () => {
       "Cloudflare, Google and database usage can incur recurring charges.",
     ].join("\n")}\n`
   );
+  if (config.business) {
+    const { checkSelfHostPolar } =
+      await import("../packages/billing/scripts/self-host-polar.ts");
+    await checkSelfHostPolar(config, credentials);
+    process.stdout.write(
+      `Public signup enabled. Polar ${config.business.sandbox ? "sandbox" : "production"}. Webhook ${config.origin}/api/auth/polar/webhooks\n`
+    );
+  }
   if (config.managed) {
+    process.stdout.write(
+      `Monthly estimated SES limit ${config.monthlyMailCents} USD cents.\n`
+    );
     checkManagedMail(config, config.managed, credentials, hadManaged);
   }
   return { existing: state, hadGmail, hadImap, hadLive, hadManaged };

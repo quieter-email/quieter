@@ -55,7 +55,8 @@ export const assertGmailAccessAllowed = async (userId: string) => {
   }
   if (
     serverEnv.QUIETER_SELF_HOSTED === true &&
-    (serverEnv.QUIETER_SELF_HOST_MANAGED === true ||
+    ((serverEnv.QUIETER_SELF_HOST_MANAGED === true &&
+      serverEnv.QUIETER_SELF_HOST_BUSINESS !== true) ||
       !serverEnv.GOOGLE_GMAIL_CLIENT_ID ||
       !serverEnv.GOOGLE_GMAIL_CLIENT_SECRET ||
       !serverEnv.GMAIL_TOKEN_ENCRYPTION_KEY ||

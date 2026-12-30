@@ -1,4 +1,4 @@
-import { mailFeatures } from "@quieter/app/env";
+import { mailFeatures, appName } from "@quieter/app/env";
 import { useWorkspacePreference } from "@quieter/app/features/console/domain/workspace-preference";
 import {
   SettingsErrorState,
@@ -85,7 +85,7 @@ export const StartupWorkspaceSetting = () => {
         </Select>
       }
     >
-      Choose which workspace opens when you start Quieter.
+      Choose which workspace opens when you start {appName}.
     </SettingsRow>
   );
 };

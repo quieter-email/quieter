@@ -80,7 +80,7 @@ type BillingRuntimeEnvironment = Pick<
   | "NODE_ENV"
   | "QUIETER_DEPLOYMENT_ENV"
   | "QUIETER_LOCAL_BILLING_BYPASS"
->;
+> & { QUIETER_SELF_HOSTED?: boolean };
 
 const isLoopbackUrl = (value = "") => {
   if (value === "") {
@@ -98,21 +98,20 @@ const isLoopbackUrl = (value = "") => {
 export const isLocalDevelopmentBillingEntitlementEnabled = (
   env: BillingRuntimeEnvironment = serverEnv
 ) =>
+  env.QUIETER_SELF_HOSTED !== true &&
   env.NODE_ENV !== "test" &&
   (env.NODE_ENV === "development" || isLoopbackUrl(env.BETTER_AUTH_URL)) &&
   env.QUIETER_DEPLOYMENT_ENV === "local" &&
   env.QUIETER_LOCAL_BILLING_BYPASS === true;
 
-const isPrivateManagedMail = () =>
+const isPrivateSelfHost = () =>
   serverEnv.QUIETER_SELF_HOSTED === true &&
-  serverEnv.QUIETER_SELF_HOST_MANAGED === true;
+  serverEnv.QUIETER_SELF_HOST_BUSINESS !== true;
 
 // Operators pay the provider directly. Record mail usage without reserving
 // Polar credits. Resource limits still apply to all teams owned by one user.
-const privateManagedEntitlement = (
-  feature: BillingFeature
-): BillingEntitlement => {
-  const hasAccess = BILLING_FEATURES[feature].type === "team";
+const privateEntitlement = (): BillingEntitlement => {
+  const hasAccess = serverEnv.QUIETER_SELF_HOST_MANAGED === true;
   return {
     account: null,
     hasAccess,
@@ -344,6 +343,9 @@ const getSubscriptionRecord = async (
   target: { userId: string },
   options: SubscriptionReadOptions = {}
 ) => {
+  if (isPrivateSelfHost()) {
+    return null;
+  }
   const database = "storedOnly" in options ? (options.database ?? db) : db;
   const readNow = "storedOnly" in options ? (options.now ?? new Date()) : null;
 
@@ -522,10 +524,7 @@ export const getAccountBillingEntitlement = async (
   userId: string,
   getSubscription = getAccountSubscriptionRecord
 ) => {
-  if (
-    !isPrivateManagedMail() &&
-    isLocalDevelopmentBillingEntitlementEnabled()
-  ) {
+  if (isLocalDevelopmentBillingEntitlementEnabled()) {
     return localDevelopmentBillingEntitlement();
   }
   const [closing] = await db
@@ -541,8 +540,8 @@ export const getAccountBillingEntitlement = async (
       product: null,
     } satisfies BillingEntitlement;
   }
-  if (isPrivateManagedMail()) {
-    return privateManagedEntitlement("organizationMail");
+  if (isPrivateSelfHost()) {
+    return privateEntitlement();
   }
   const override = await getActiveOverride(userId);
   if (override !== null) {
@@ -572,8 +571,8 @@ export const getStoredAccountPlan = async (
   database: BillingReadDatabase = db,
   now = new Date()
 ): Promise<BillingPlan> => {
-  if (isPrivateManagedMail()) {
-    return "managed";
+  if (isPrivateSelfHost()) {
+    return serverEnv.QUIETER_SELF_HOST_MANAGED === true ? "managed" : "free";
   }
   if (
     isLocalDevelopmentBillingEntitlementEnabled() ||
@@ -633,10 +632,7 @@ const resolveOrganizationEntitlement = async (input: {
   organizationId: string;
   loadSubscription: (ownerId: string) => Promise<SubscriptionRow | null>;
 }): Promise<BillingEntitlement> => {
-  if (
-    !isPrivateManagedMail() &&
-    isLocalDevelopmentBillingEntitlementEnabled()
-  ) {
+  if (isLocalDevelopmentBillingEntitlementEnabled()) {
     return localDevelopmentBillingEntitlement();
   }
 
@@ -646,7 +642,11 @@ const resolveOrganizationEntitlement = async (input: {
     input.organizationId,
     database
   );
-  if (billingOwnerId === null) {
+  if (
+    billingOwnerId === null ||
+    (serverEnv.QUIETER_SELF_HOSTED === true &&
+      BILLING_FEATURES[input.feature].type === "ai")
+  ) {
     return {
       account: null,
       hasAccess: false,
@@ -654,8 +654,8 @@ const resolveOrganizationEntitlement = async (input: {
       product: null,
     };
   }
-  if (isPrivateManagedMail()) {
-    return privateManagedEntitlement(input.feature);
+  if (isPrivateSelfHost()) {
+    return privateEntitlement();
   }
   if ((await getActiveOverride(billingOwnerId, database, now)) !== null) {
     return {

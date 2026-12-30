@@ -1,5 +1,5 @@
 name: Self-host Quieter
-run-name: ${{ inputs.action }} private web at ${{ inputs.hostname }}
+run-name: ${{ inputs.action }} installation at ${{ inputs.hostname }}
 
 on:
   workflow_dispatch:
@@ -33,6 +33,21 @@ jobs:
     env:
       CLOUDFLARE_DEFAULT_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
       SELF_HOST_PROFILE: ${{ vars.SELF_HOST_PROFILE || 'web' }}
+      SELF_HOST_AUTH_MAIL_SENDER: ${{ vars.SELF_HOST_AUTH_MAIL_SENDER }}
+      SELF_HOST_BRAND: ${{ vars.SELF_HOST_BRAND }}
+      SELF_HOST_DESKTOP: ${{ vars.SELF_HOST_DESKTOP }}
+      SELF_HOST_GMAIL_DOMAIN: ${{ vars.SELF_HOST_GMAIL_DOMAIN }}
+      SELF_HOST_MONTHLY_MAIL_CENTS: ${{ vars.SELF_HOST_MONTHLY_MAIL_CENTS }}
+      SELF_HOST_POLAR_ORGANIZATION_ID: ${{ vars.SELF_HOST_POLAR_ORGANIZATION_ID }}
+      SELF_HOST_POLAR_MANAGED_ID: ${{ vars.SELF_HOST_POLAR_MANAGED_ID }}
+      SELF_HOST_POLAR_PRO_ID: ${{ vars.SELF_HOST_POLAR_PRO_ID }}
+      SELF_HOST_POLAR_CREDITS_ID: ${{ vars.SELF_HOST_POLAR_CREDITS_ID }}
+      SELF_HOST_POLAR_SERVER: ${{ vars.SELF_HOST_POLAR_SERVER }}
+      SELF_HOST_PRIVACY_URL: ${{ vars.SELF_HOST_PRIVACY_URL }}
+      SELF_HOST_PUBLIC_SIGNUP: ${{ vars.SELF_HOST_PUBLIC_SIGNUP }}
+      SELF_HOST_SITE_URL: ${{ vars.SELF_HOST_SITE_URL }}
+      SELF_HOST_SUPPORT_EMAIL: ${{ vars.SELF_HOST_SUPPORT_EMAIL }}
+      SELF_HOST_TERMS_URL: ${{ vars.SELF_HOST_TERMS_URL }}
       SELF_HOST_API_DOMAIN: ${{ vars.SELF_HOST_API_DOMAIN }}
       SELF_HOST_DISPATCH_DOMAIN: ${{ vars.SELF_HOST_DISPATCH_DOMAIN }}
       SELF_HOST_IMAP_DOMAIN: ${{ vars.SELF_HOST_IMAP_DOMAIN }}
@@ -81,7 +96,7 @@ jobs:
         run: vp exec node packages/database/scripts/self-host.ts check
 
       - name: Assume the operator mail role
-        if: env.SELF_HOST_PROFILE == 'managed' && inputs.action != 'prepare-storage'
+        if: (env.SELF_HOST_PROFILE == 'managed' || env.SELF_HOST_PROFILE == 'business') && inputs.action != 'prepare-storage'
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
         with:
           role-to-assume: ${{ secrets.SELF_HOST_AWS_ROLE_ARN }}
@@ -93,6 +108,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.SELF_HOST_CLOUDFLARE_API_TOKEN }}
           DATABASE_URL: ${{ secrets.SELF_HOST_DATABASE_URL }}
+          POLAR_ACCESS_TOKEN: ${{ secrets.SELF_HOST_POLAR_ACCESS_TOKEN }}
+          POLAR_WEBHOOK_SECRET: ${{ secrets.SELF_HOST_POLAR_WEBHOOK_SECRET }}
           GOOGLE_AUTH_CLIENT_ID: ${{ secrets.SELF_HOST_GOOGLE_AUTH_CLIENT_ID }}
           GOOGLE_AUTH_CLIENT_SECRET: ${{ secrets.SELF_HOST_GOOGLE_AUTH_CLIENT_SECRET }}
           GOOGLE_GMAIL_CLIENT_ID: ${{ secrets.SELF_HOST_GOOGLE_GMAIL_CLIENT_ID }}
@@ -121,7 +138,7 @@ jobs:
           vp exec node packages/database/scripts/self-host.ts migrate
           vp exec node packages/database/scripts/self-host.ts check
 
-      - name: Publish the private installation
+      - name: Publish the installation
         if: inputs.action == 'deploy'
         env: *cloudflare
         run: vp exec sst deploy --config sst.self-host.config.ts --stage "$SST_STAGE"
@@ -134,7 +151,7 @@ jobs:
             jq -e --arg build "$QUIETER_BUILD_ID" '.healthy == true and .buildId == $build'
 
       - name: Check the transactional API and enable managed mail dispatch
-        if: inputs.action == 'deploy' && env.SELF_HOST_PROFILE == 'managed'
+        if: inputs.action == 'deploy' && (env.SELF_HOST_PROFILE == 'managed' || env.SELF_HOST_PROFILE == 'business')
         env: *database
         run: |
           curl --silent --show-error --fail --retry 12 --retry-all-errors --retry-delay 10 --max-time 15 \

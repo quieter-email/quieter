@@ -5,6 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 import { readBoundedJson } from "./bounded-json";
 import { withDurableObjectReporting } from "./durable-object";
 import {
+  isMaintenanceTaskEnabled,
   mailMaintenanceBootstrap,
   mailMaintenanceDispatchSchema,
   wakeDueBulkMailboxes,
@@ -53,6 +54,12 @@ class MailMaintenanceSchedulerBase extends DurableObject<Env> {
     const pending = await this.ctx.storage.transaction(async (storage) => {
       const current = await storage.get<Pending>("pending");
       if (current === undefined) {
+        return null;
+      }
+      // Alarms survive deployments and changes to the installation's features.
+      if (!isMaintenanceTaskEnabled(current.task)) {
+        await storage.delete("pending");
+        await storage.deleteAlarm();
         return null;
       }
       if (current.dueAt !== null && current.dueAt > Date.now()) {
@@ -124,29 +131,15 @@ const ReportedMailMaintenanceScheduler = withDurableObjectReporting(
 export type MailMaintenanceScheduler = MailMaintenanceSchedulerBase;
 export { ReportedMailMaintenanceScheduler as MailMaintenanceScheduler };
 
-const privateTasks = new Set<MailMaintenanceDispatch["task"]>([
-  "send-recovery",
-  "raw-object-cleanup",
-  "rate-limit-retention",
-  "compose-retention",
-  "managed-rules",
-  "code-retention",
-  "bootstrap-managed-search",
-]);
-
-const isPrivateTask = ({ task }: MailMaintenanceDispatch) =>
-  privateTasks.has(task) ||
-  (task === "imap-session-retention" && serverEnv.IMAP_ACCESS_PAUSED === false);
-
 export default withSentryReporting({
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
-    const privateMail = serverEnv.QUIETER_SELF_HOSTED === true;
+    const selfHosted = serverEnv.QUIETER_SELF_HOSTED === true;
     if (
-      privateMail &&
+      selfHosted &&
       (serverEnv.QUIETER_SELF_HOST_MANAGED !== true ||
         ![
           "/internal/maintenance/bootstrap",
@@ -198,7 +191,7 @@ export default withSentryReporting({
     let registrations: MailMaintenanceDispatch[];
     if (pathname === "/internal/maintenance/bootstrap") {
       registrations = mailMaintenanceBootstrap;
-    } else if (privateMail && pathname === "/internal/maintenance/repair") {
+    } else if (selfHosted && pathname === "/internal/maintenance/repair") {
       registrations = mailMaintenanceBootstrap.filter(
         ({ task }) => task !== "bootstrap-managed-search"
       );
@@ -219,9 +212,6 @@ export default withSentryReporting({
     }
     await Promise.all(
       registrations.map(async (dispatch) => {
-        if (privateMail && !isPrivateTask(dispatch)) {
-          return;
-        }
         await wakeMaintenance(env, dispatch);
       })
     );

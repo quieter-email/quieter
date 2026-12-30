@@ -3,7 +3,7 @@
 import { Key02Icon, Mail01Icon } from "@hugeicons/core-free-icons";
 import { AuthLayout } from "@quieter/app/components/auth-layout";
 import { GoogleLogo } from "@quieter/app/components/google-logo";
-import { clientEnv } from "@quieter/app/env";
+import { appName, mailFeatures } from "@quieter/app/env";
 import { setDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { setManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
 import { authClient, deviceCleanupNotice } from "@quieter/app/lib/auth";
@@ -236,8 +236,7 @@ export const AuthCredentials = ({
 
   return (
     <>
-      {(clientEnv.VITE_QUIETER_SELF_HOSTED !== "true" ||
-        clientEnv.VITE_QUIETER_SELF_HOST_AUTH_MAIL === "true") && (
+      {mailFeatures.authMail && (
         <>
           <form
             action={async () => {
@@ -472,11 +471,11 @@ export const AuthScreen = () => {
     authError = "This account does not have access to the test site.";
   }
   if (error === "google_account_mismatch") {
-    authError = "Use the Google account already linked to quieter.";
+    authError = `Use the Google account already linked to ${appName}.`;
   }
 
   return (
-    <AuthLayout title="Continue to quieter">
+    <AuthLayout title={`Continue to ${appName}`}>
       {deviceCleanup === "unavailable" ? (
         <output className="mb-4 block text-body text-muted-fg">
           {deviceCleanupNotice}

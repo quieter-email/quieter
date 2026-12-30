@@ -73,11 +73,15 @@ See [managed mail setup and rollback](self-hosting-managed.md). The implementati
 
 ### 6. Let operators run the business
 
-- [ ] Separate installed capabilities, user grants and paid entitlements. Add a private policy with explicit quotas and spending limits. Never enable the development billing bypass in a hosted instance.
-- [ ] Configure the operator's Polar organization, products, prices, usage budgets and signed webhooks. Keep private installations free of checkout prompts. Gate AI costs even when billing is off.
-- [ ] Configure the site, brand, sender, support contacts, public policies, desktop endpoints, SDK examples, MCP, connectors and provider attribution. Keep analytics off unless configured and consented to. Audit outbound requests for accidental Quieter dependencies.
+See [business setup and rehearsal](self-hosting-business.md). The business profile combines Gmail and managed mail. The operator supplies a separate Polar catalog, relay, site and policies. MCP, third-party connectors, analytics and AI stay disabled. Distributing your own desktop build is optional.
 
-**Acceptance.** Exercise private access without Polar, then sandbox signup, checkout, webhook replay, cancellation and quota enforcement. Verify disabled integrations are absent from menus and rejected by the server. Confirm credentials, mail and analytics stay within the configured services.
+Local verification used example accounts, disposable PostgreSQL and simulated provider responses. It covered private access, signup restrictions, checkout, signed webhook replay, cancellation, refunds and concurrent sends near the monthly limit.
+
+- [x] Separate installed capabilities, user grants and paid entitlements. Add a private policy with explicit quotas and spending limits. Never enable the development billing bypass in a hosted instance.
+- [x] Configure the operator's Polar organization, products, prices, usage budgets and signed webhooks. Keep private installations free of checkout prompts. Gate AI costs even when billing is off.
+- [x] Configure the site, brand, sender, support contacts, public policies, desktop endpoints, SDK examples and provider attribution. Disable MCP, connectors and analytics in the release and check outbound requests for accidental Quieter dependencies.
+
+**Live acceptance still pending.** Exercise private access without Polar, then sandbox signup, checkout, webhook replay, cancellation and quota enforcement. Verify disabled integrations are absent from menus and rejected by the server. Confirm credentials, mail and analytics stay within the configured services.
 
 ### 7. Make upgrades and recovery repeatable
 

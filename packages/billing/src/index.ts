@@ -39,7 +39,10 @@ import {
   isIncomingMailStopped,
 } from "./incoming-mail.ts";
 import type { BillingProductId } from "./plans.ts";
-import { getBillingExternalIdentity } from "./polar-config.ts";
+import {
+  getBillingExternalIdentity,
+  getBillingScopeMetadata,
+} from "./polar-config.ts";
 import { getPolarClient } from "./polar.ts";
 import { getManagedUsageRates } from "./ses-pricing.ts";
 import {
@@ -71,13 +74,13 @@ export const createBillingCheckoutMetadata = (input: {
   customerMetadata: {
     [BILLING_METADATA_SCOPE]: "account",
     [BILLING_METADATA_USER_ID]: input.userId,
-    quieterEnvironment: serverEnv.QUIETER_DEPLOYMENT_ENV,
+    ...getBillingScopeMetadata(),
   },
   metadata: {
     [BILLING_METADATA_PRODUCT]: input.product,
     [BILLING_METADATA_SCOPE]: "account",
     [BILLING_METADATA_USER_ID]: input.userId,
-    quieterEnvironment: serverEnv.QUIETER_DEPLOYMENT_ENV,
+    ...getBillingScopeMetadata(),
   },
 });
 

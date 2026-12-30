@@ -7,7 +7,7 @@ import type { selfHostSecretNames } from "./sst-secrets";
 export const SELF_HOST_PROFILES = ["gmail", "managed", "business"] as const;
 export const SELF_HOST_DATABASES = ["planetscale", "postgres"] as const;
 
-const operatorDomain = z
+export const operatorDomain = z
   .string()
   .trim()
   .toLowerCase()
@@ -36,12 +36,27 @@ const selfHostPlanInputSchema = z
   .object({
     database: z.enum(SELF_HOST_DATABASES).default("planetscale"),
     domain: operatorDomain,
+    gmailDomain: operatorDomain.optional(),
     imapDomain: operatorDomain.optional(),
     live: z.boolean().default(false),
     liveDomain: operatorDomain.optional(),
     profile: z.enum(SELF_HOST_PROFILES),
   })
   .superRefine((value, ctx) => {
+    if (
+      value.gmailDomain &&
+      (value.profile !== "business" ||
+        [value.domain, value.imapDomain, value.liveDomain].includes(
+          value.gmailDomain
+        ))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Use a separate Gmail push hostname with the business profile.",
+        path: ["gmailDomain"],
+      });
+    }
     if (
       value.imapDomain &&
       (value.profile === "gmail" ||
@@ -81,8 +96,15 @@ const profileDefinitions = {
 } as const;
 
 export const createSelfHostPlan = (input: unknown) => {
-  const { database, domain, imapDomain, live, liveDomain, profile } =
-    selfHostPlanInputSchema.parse(input);
+  const {
+    database,
+    domain,
+    gmailDomain,
+    imapDomain,
+    live,
+    liveDomain,
+    profile,
+  } = selfHostPlanInputSchema.parse(input);
   const capabilities = {
     ...profileDefinitions[profile],
     gmailLive: live || profile === "business",
@@ -95,9 +117,9 @@ export const createSelfHostPlan = (input: unknown) => {
       "Gmail authorization": `${origin}/api/gmail/callback`,
     }),
     ...(capabilities.gmailLive && {
-      "Pub/Sub OIDC audience": `https://${liveDomain ?? "<live-host>"}/gmail/pubsub`,
+      "Pub/Sub OIDC audience": `https://${(profile === "business" ? gmailDomain : liveDomain) ?? "<gmail-push-host>"}/gmail/pubsub`,
     }),
-    ...(profile === "managed" && {
+    ...(capabilities.managedMail && {
       "Mail updates": `wss://${liveDomain ?? "<updates-host>"}/mail/live`,
     }),
     ...(imapDomain && { "IMAP over TLS": `${imapDomain}:993` }),
@@ -135,7 +157,11 @@ export const createSelfHostPlan = (input: unknown) => {
     secretNames.push("IMAP_CREDENTIAL_SECRET", "IMAP_GATEWAY_TOKEN");
   }
   if (capabilities.billing) {
-    secretNames.push("POLAR_ACCESS_TOKEN", "POLAR_WEBHOOK_SECRET");
+    secretNames.push(
+      "POLAR_ACCESS_TOKEN",
+      "POLAR_WEBHOOK_SECRET",
+      "QUIETER_MAIL_API_KEY"
+    );
   }
 
   return { callbacks, capabilities, database, origin, profile, secretNames };
@@ -170,12 +196,105 @@ const releaseEnvironment = z.object({
   SELF_HOST_DOMAIN: operatorDomain,
   SELF_HOST_MIGRATION_ROLE: roleName,
   SELF_HOST_PROFILE: z
-    .enum(["web", "gmail", "gmail-live", "managed"])
+    .enum(["web", "gmail", "gmail-live", "managed", "business"])
     .default("web"),
   SELF_HOST_REPOSITORY: z.string(),
   SELF_HOST_RUNTIME_ROLE: roleName,
   SELF_HOST_ZONE_ID: cloudflareId,
 });
+
+const operatorUrl = z.url({ protocol: /^https$/u }).refine((value) => {
+  const url = new URL(value);
+  return (
+    !url.username &&
+    !url.password &&
+    !url.port &&
+    !url.search &&
+    !url.hash &&
+    operatorDomain.safeParse(url.hostname).success
+  );
+});
+const operatorEmail = z
+  .email()
+  .refine((value) => operatorDomain.safeParse(value.split("@")[1]).success);
+export const businessSettings = z.object({
+  SELF_HOST_AUTH_MAIL_DOMAIN: operatorDomain,
+  SELF_HOST_AUTH_MAIL_SENDER: operatorEmail,
+  SELF_HOST_BRAND: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[\p{L}\p{N} .&'-]+$/u),
+  SELF_HOST_DESKTOP: z.enum(["true", "false", ""]).optional(),
+  SELF_HOST_GMAIL_DOMAIN: operatorDomain,
+  SELF_HOST_POLAR_CREDITS_ID: z.uuid(),
+  SELF_HOST_POLAR_MANAGED_ID: z.uuid(),
+  SELF_HOST_POLAR_ORGANIZATION_ID: z.uuid(),
+  SELF_HOST_POLAR_PRO_ID: z.uuid(),
+  SELF_HOST_POLAR_SERVER: z.enum(["sandbox", "production"]),
+  SELF_HOST_PRIVACY_URL: operatorUrl,
+  SELF_HOST_PUBLIC_SIGNUP: z.literal("true"),
+  SELF_HOST_SITE_URL: operatorUrl,
+  SELF_HOST_SUPPORT_EMAIL: operatorEmail,
+  SELF_HOST_TERMS_URL: operatorUrl,
+});
+
+const getBusinessSettings = (
+  environment: Record<string, string | undefined>,
+  domain: string
+) => {
+  const result = businessSettings.safeParse(environment);
+  if (!result.success) {
+    throw new Error(
+      `Invalid business settings: ${result.error.issues.map((issue) => issue.path.join(".")).join(", ")}`
+    );
+  }
+  const settings = result.data;
+  const {
+    SELF_HOST_POLAR_MANAGED_ID: managedId,
+    SELF_HOST_POLAR_PRO_ID: proId,
+    SELF_HOST_POLAR_CREDITS_ID: creditsId,
+  } = settings;
+  if (
+    new Set([
+      settings.SELF_HOST_POLAR_ORGANIZATION_ID,
+      managedId,
+      proId,
+      creditsId,
+    ]).size !== 4
+  ) {
+    throw new Error(
+      "Use distinct IDs for the Polar organization and each product."
+    );
+  }
+  if (
+    [
+      settings.SELF_HOST_SITE_URL,
+      settings.SELF_HOST_PRIVACY_URL,
+      settings.SELF_HOST_TERMS_URL,
+    ].some((url) => new URL(url).hostname === domain)
+  ) {
+    throw new Error(
+      "Host the public site and policies separately from the app."
+    );
+  }
+  return {
+    brand: settings.SELF_HOST_BRAND,
+    creditsId,
+    desktop: settings.SELF_HOST_DESKTOP === "true",
+    gmailDomain: settings.SELF_HOST_GMAIL_DOMAIN,
+    managedId,
+    organizationId: settings.SELF_HOST_POLAR_ORGANIZATION_ID,
+    privacyUrl: settings.SELF_HOST_PRIVACY_URL,
+    proId,
+    sandbox: settings.SELF_HOST_POLAR_SERVER === "sandbox",
+    sender: settings.SELF_HOST_AUTH_MAIL_SENDER,
+    siteUrl: settings.SELF_HOST_SITE_URL,
+    supportEmail: settings.SELF_HOST_SUPPORT_EMAIL,
+    termsUrl: settings.SELF_HOST_TERMS_URL,
+  };
+};
 
 const managedSettings = z.object({
   SELF_HOST_API_DOMAIN: operatorDomain,
@@ -345,16 +464,52 @@ export const createSelfHostDeployment = (
     throw new Error("Use a dedicated database and two distinct roles.");
   }
   const prefix = `operator-${env.GITHUB_REPOSITORY_ID}`;
+  const business =
+    env.SELF_HOST_PROFILE === "business"
+      ? getBusinessSettings(environment, env.SELF_HOST_DOMAIN)
+      : undefined;
   const gmail =
-    env.SELF_HOST_PROFILE === "gmail" || env.SELF_HOST_PROFILE === "gmail-live";
+    business !== undefined ||
+    env.SELF_HOST_PROFILE === "gmail" ||
+    env.SELF_HOST_PROFILE === "gmail-live";
   const managed =
-    env.SELF_HOST_PROFILE === "managed"
+    business || env.SELF_HOST_PROFILE === "managed"
       ? getManagedSettings(environment, prefix, env.SELF_HOST_DOMAIN)
       : undefined;
+  const configuredLimit = environment.SELF_HOST_MONTHLY_MAIL_CENTS;
+  const monthlyMailCents =
+    managed && (business || configuredLimit) ? Number(configuredLimit) : 2500;
+  if (
+    managed &&
+    (business || configuredLimit) &&
+    (!/^\d+$/u.test(configuredLimit ?? "") || monthlyMailCents > 100_000_000)
+  ) {
+    throw new Error(
+      "Set SELF_HOST_MONTHLY_MAIL_CENTS to a whole number between 0 and 100000000."
+    );
+  }
   const gmailLive =
-    env.SELF_HOST_PROFILE === "gmail-live"
-      ? getLiveSettings(environment, prefix, env.SELF_HOST_DOMAIN)
+    business || env.SELF_HOST_PROFILE === "gmail-live"
+      ? getLiveSettings(
+          business
+            ? { ...environment, SELF_HOST_LIVE_DOMAIN: business.gmailDomain }
+            : environment,
+          prefix,
+          env.SELF_HOST_DOMAIN
+        )
       : undefined;
+  if (
+    business &&
+    managed &&
+    [
+      managed.liveDomain,
+      managed.apiDomain,
+      managed.dispatchDomain,
+      managed.imapDomain,
+    ].includes(business.gmailDomain)
+  ) {
+    throw new Error("Use a separate hostname for Gmail push.");
+  }
   const authMailDomain = env.SELF_HOST_AUTH_MAIL_DOMAIN || undefined;
   if (
     authMailDomain === env.SELF_HOST_DOMAIN ||
@@ -397,6 +552,9 @@ export const createSelfHostDeployment = (
     ...(managed?.imapDomain
       ? (["IMAP_GATEWAY_TOKEN", "IMAP_CREDENTIAL_SECRET"] as const)
       : []),
+    ...(business
+      ? (["POLAR_ACCESS_TOKEN", "POLAR_WEBHOOK_SECRET"] as const)
+      : []),
     ...(authMailDomain ? (["QUIETER_MAIL_API_KEY"] as const) : []),
   ] as const;
   return {
@@ -404,6 +562,7 @@ export const createSelfHostDeployment = (
     action: env.SELF_HOST_ACTION,
     authMailDomain,
     buildId: env.GITHUB_SHA,
+    business,
     caCertificateId: env.SELF_HOST_CA_CERTIFICATE_ID,
     database: env.SELF_HOST_DATABASE,
     databaseHost: env.SELF_HOST_DATABASE_HOST,
@@ -414,6 +573,7 @@ export const createSelfHostDeployment = (
     managed,
     migrationRole,
     migrationUsername: env.SELF_HOST_MIGRATION_ROLE,
+    monthlyMailCents,
     origin: `https://${env.SELF_HOST_DOMAIN}`,
     prefix,
     runtimeRole,
@@ -425,6 +585,26 @@ export const createSelfHostDeployment = (
 };
 
 export type SelfHostDeployment = ReturnType<typeof createSelfHostDeployment>;
+
+export const selfHostPolarEnvironment = (
+  business: NonNullable<SelfHostDeployment["business"]>
+) => ({
+  POLAR_ORGANIZATION_ID: business.organizationId,
+  POLAR_PRODUCT_CREDITS_ID: business.creditsId,
+  POLAR_PRODUCT_MANAGED_ID: business.managedId,
+  POLAR_PRODUCT_PRO_ID: business.proId,
+  POLAR_SANDBOX: String(business.sandbox),
+});
+
+export const selfHostBillingEnvironment = ({
+  business,
+  monthlyMailCents,
+}: SelfHostDeployment) => ({
+  POLAR_AUTO_TOP_UP_ENABLED: "false",
+  QUIETER_SELF_HOST_BUSINESS: String(Boolean(business)),
+  QUIETER_SELF_HOST_MONTHLY_MAIL_CENTS: String(monthlyMailCents),
+  ...(business && selfHostPolarEnvironment(business)),
+});
 
 export const parseSelfHostDatabaseUrl = (
   value: string,
@@ -474,6 +654,10 @@ export const selfHostCredentials = (
         ? credential.endsWith(".apps.googleusercontent.com")
         : z.string().optional(),
       GOOGLE_GMAIL_CLIENT_SECRET: config.gmail
+        ? credential
+        : z.string().optional(),
+      POLAR_ACCESS_TOKEN: config.business ? credential : z.string().optional(),
+      POLAR_WEBHOOK_SECRET: config.business
         ? credential
         : z.string().optional(),
       QUIETER_MAIL_API_KEY: config.authMailDomain

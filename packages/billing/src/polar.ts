@@ -3,12 +3,23 @@ import { PolarClientError } from "@polar-sh/sdk";
 import type { Polar } from "@polar-sh/sdk/2026-04";
 import { serverEnv } from "@quieter/env/server";
 
-import { getPolarServer } from "./polar-config.ts";
+import { getPolarRuntimeConfig, getPolarServer } from "./polar-config.ts";
+import type { PolarRuntimeConfig } from "./polar-config.ts";
+import { isPolarOrganizationAccessToken } from "./polar-credentials.ts";
+
+export { isValidStandardWebhookSecret } from "./polar-credentials.ts";
 
 export {
+  getBillingExternalIdentity,
   getPolarApiOrganizationId,
+  getPolarRuntimeConfig,
   getPolarServer,
+  matchesBillingScopeMetadata,
   resolvePolarServer,
+} from "./polar-config.ts";
+export type {
+  PolarRuntimeConfig,
+  PolarServerEnvironment,
 } from "./polar-config.ts";
 
 let polarClient: {
@@ -17,12 +28,23 @@ let polarClient: {
   client: Polar;
 } | null = null;
 
-const getPolarAccessToken = () => {
-  const accessToken = serverEnv.POLAR_ACCESS_TOKEN;
+const getPolarAccessToken = (
+  config: Extract<PolarRuntimeConfig, { enabled: true }>
+) => {
+  const accessToken = serverEnv.POLAR_ACCESS_TOKEN?.trim();
 
   if (accessToken === undefined || accessToken === "") {
     throw new ORPCError("INTERNAL_SERVER_ERROR", {
       message: "Polar billing is not configured.",
+    });
+  }
+  if (
+    config.kind === "self-host-business" &&
+    !isPolarOrganizationAccessToken(accessToken)
+  ) {
+    throw new ORPCError("INTERNAL_SERVER_ERROR", {
+      message:
+        "Self-hosted business billing requires a Polar organization access token.",
     });
   }
 
@@ -45,14 +67,20 @@ export const isPolarChargeRefused = (error: unknown) =>
  * report usage or read a plan.
  */
 export const getPolarClient = async () => {
-  const environment = getPolarServer();
+  const config = getPolarRuntimeConfig();
+  if (!config.enabled) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Billing is unavailable on this installation.",
+    });
+  }
+  const { environment } = config;
   if (
     serverEnv.QUIETER_DEPLOYMENT_ENV === "local" &&
     environment !== "sandbox"
   ) {
     throw new Error("Local billing requires the Polar sandbox.");
   }
-  const accessToken = getPolarAccessToken();
+  const accessToken = getPolarAccessToken(config);
   if (
     polarClient?.environment === environment &&
     polarClient.accessToken === accessToken

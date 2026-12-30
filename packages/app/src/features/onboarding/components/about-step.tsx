@@ -1,6 +1,6 @@
 import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { PublicSiteLink } from "@quieter/app/components/public-site-link";
-import { mailFeatures } from "@quieter/app/env";
+import { mailFeatures, termsUrl, privacyUrl } from "@quieter/app/env";
 import { ONBOARDING_INTENT_OPTIONS } from "@quieter/app/features/onboarding/domain/onboarding-intents";
 import type { OnboardingIntentId } from "@quieter/app/features/onboarding/domain/onboarding-intents";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
@@ -42,25 +42,31 @@ const TermsConsent = ({
     >
       <CheckboxIndicator />
     </Checkbox>
-    <span>
-      I agree to the{" "}
-      <PublicSiteLink
-        className="text-fg underline"
-        href="/terms"
-        target="_blank"
-      >
-        Terms of Service
-      </PublicSiteLink>{" "}
-      and{" "}
-      <PublicSiteLink
-        className="text-fg underline"
-        href="/privacy"
-        target="_blank"
-      >
-        Privacy Policy
-      </PublicSiteLink>
-      .
-    </span>
+    {termsUrl && privacyUrl ? (
+      <span>
+        I agree to the{" "}
+        <PublicSiteLink
+          className="text-fg underline"
+          href="/terms"
+          target="_blank"
+        >
+          Terms of Service
+        </PublicSiteLink>{" "}
+        and{" "}
+        <PublicSiteLink
+          className="text-fg underline"
+          href="/privacy"
+          target="_blank"
+        >
+          Privacy Policy
+        </PublicSiteLink>
+        .
+      </span>
+    ) : (
+      <span>
+        I agree to the terms and privacy policy provided by my administrator.
+      </span>
+    )}
   </label>
 );
 

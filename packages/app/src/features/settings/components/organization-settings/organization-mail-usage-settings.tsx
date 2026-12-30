@@ -1,6 +1,7 @@
 "use client";
 
 import { Loading03Icon } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import {
   getOrganizationMailUsageQueryKey,
   organizationMailUsageQueryOptions,
@@ -184,39 +185,47 @@ const UsageBreakdown = ({
   const tooltip = useSharedTooltip<UsageCategory>();
   const costs = new Map(breakdown.map((item) => [item.kind, item.costCents]));
   const showTeamSplit = organizations !== undefined && organizations.length > 1;
-  const categories = usageCategories.map((category) => {
-    const activities = usageActivities
-      .filter((activity) => activity.category === category.id)
-      .map((activity) => ({
-        ...activity,
-        costCents: costs.get(activity.kind) ?? 0,
-        teams: showTeamSplit
-          ? organizations.flatMap((organization) => {
-              const costCents =
-                organization.breakdown.find(
-                  (entry) => entry.kind === activity.kind
-                )?.costCents ?? 0;
-              return costCents > 0
-                ? [
-                    {
-                      costCents,
-                      id: organization.organizationId ?? "deleted",
-                      name: organization.organizationName,
-                    },
-                  ]
-                : [];
-            })
-          : [],
-      }));
-    return {
-      ...category,
-      activities,
-      costCents: activities.reduce(
-        (total, activity) => total + activity.costCents,
-        0
-      ),
-    };
-  });
+  const categories = usageCategories
+    .map((category) => {
+      const activities = usageActivities
+        .filter((activity) => activity.category === category.id)
+        .map((activity) => ({
+          ...activity,
+          costCents: costs.get(activity.kind) ?? 0,
+          teams: showTeamSplit
+            ? organizations.flatMap((organization) => {
+                const costCents =
+                  organization.breakdown.find(
+                    (entry) => entry.kind === activity.kind
+                  )?.costCents ?? 0;
+                return costCents > 0
+                  ? [
+                      {
+                        costCents,
+                        id: organization.organizationId ?? "deleted",
+                        name: organization.organizationName,
+                      },
+                    ]
+                  : [];
+              })
+            : [],
+        }));
+      return {
+        ...category,
+        activities,
+        costCents: activities.reduce(
+          (total, activity) => total + activity.costCents,
+          0
+        ),
+      };
+    })
+    .filter(
+      (category) =>
+        mailFeatures.assistant ||
+        category.costCents > 0 ||
+        category.id === "mail" ||
+        category.id === "other"
+    );
   const totalCostCents = categories.reduce(
     (total, category) => total + category.costCents,
     0

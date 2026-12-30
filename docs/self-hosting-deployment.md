@@ -2,7 +2,7 @@
 
 This experimental release runs the web app on your Cloudflare account with your own database and Google sign-in client. PlanetScale with TIN is the default. New installations can also choose [PostgreSQL without TIN](self-hosting-postgres.md). One verified account can sign in and administer the installation. The sign-in page and health endpoint are public. Keep the installation free of real mail until you have tested your deployment and recovery process.
 
-The private web release has been exercised locally. A first deployment and repeat deployment against live operator accounts still need verification. For optional Gmail, live updates, approved users and transactional email, see [Run a private Gmail client](self-hosting-gmail.md). For custom domains and team mailboxes, follow [managed mail setup](self-hosting-managed.md). Paid subscriptions come in a [later phase](self-hosting-plan.md). To try Quieter without provisioning paid services, use the [local setup](self-hosting.md).
+The private web release has been exercised locally. A first deployment and repeat deployment against live operator accounts still need verification. For optional Gmail, live updates, approved users and transactional email, see [Run a private Gmail client](self-hosting-gmail.md). For custom domains and team mailboxes, follow [managed mail setup](self-hosting-managed.md). For public signup and paid subscriptions, start a separate [business installation](self-hosting-business.md). To try Quieter without provisioning paid services, use the [local setup](self-hosting.md).
 
 ## Prepare the fork
 

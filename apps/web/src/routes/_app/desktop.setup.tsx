@@ -1,4 +1,5 @@
 import { AuthLayout } from "@quieter/app/components/auth-layout";
+import { appName } from "@quieter/app/env";
 import { signOutWebSession } from "@quieter/app/lib/auth";
 import { connectionResultMessage } from "@quieter/app/lib/connectors-query";
 import { toastError } from "@quieter/app/lib/error-toast";
@@ -66,7 +67,8 @@ const DesktopSetupScreen = () => {
         {setup.status === "sign_in" && (
           <>
             <Text tone="muted">
-              Sign in with the same quieter account you use in the desktop app.
+              Sign in with the same {appName} account you use in the desktop
+              app.
             </Text>
             <LinkButton search={{ returnTo }} to="/auth">
               Sign in
@@ -76,7 +78,8 @@ const DesktopSetupScreen = () => {
         {setup.status === "wrong_user" && (
           <>
             <Text tone="muted">
-              This browser is signed in as {setup.email}. Switch to the quieter
+              This browser is signed in as {setup.email}. Switch to the{" "}
+              {appName}
               account you use in the desktop app.
             </Text>
             <Button
@@ -88,7 +91,7 @@ const DesktopSetupScreen = () => {
               }}
               pending={switchAccount.isPending}
             >
-              Switch quieter account
+              Switch {appName} account
             </Button>
           </>
         )}
@@ -149,7 +152,7 @@ export const Route = createFileRoute("/_app/desktop/setup")({
   },
   head: () => ({
     meta: [
-      { title: "Connect an account to quieter desktop" },
+      { title: `Connect an account to ${appName} desktop` },
       { content: "noindex, nofollow", name: "robots" },
       { content: "no-referrer", name: "referrer" },
     ],

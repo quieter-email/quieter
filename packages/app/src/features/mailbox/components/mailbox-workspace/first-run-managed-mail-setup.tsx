@@ -9,6 +9,7 @@ import {
   Mail01Icon,
   Wallet02Icon,
 } from "@hugeicons/core-free-icons";
+import { appName } from "@quieter/app/env";
 import { BillingPlans } from "@quieter/app/features/settings/components/billing-product-card";
 import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
@@ -269,7 +270,7 @@ const FirstRunDomainStep = ({
       <div>
         <h2 className="text-body font-medium text-fg">2. Verify your domain</h2>
         <p className="mt-1 text-body text-muted-fg">
-          Add a domain so quieter can create managed mailboxes for your
+          Add a domain so {appName} can create managed mailboxes for your
           addresses.
         </p>
       </div>

@@ -8,6 +8,7 @@ import {
   Key02Icon,
   Refresh01Icon,
 } from "@hugeicons/core-free-icons";
+import { appName } from "@quieter/app/env";
 import {
   SettingsCard,
   SettingsErrorState,
@@ -886,7 +887,7 @@ export const MailboxEmailAppsSettings = ({
   return (
     <SettingsSection
       anchor="email-apps"
-      description="Read this mailbox in another email app. Your mailbox role controls whether you can organize messages or edit drafts. Sending stays in quieter."
+      description={`Read this mailbox in another email app. Your mailbox role controls whether you can organize messages or edit drafts. Sending stays in ${appName}.`}
       title="Email apps"
     >
       {settingsQuery.isError ? (

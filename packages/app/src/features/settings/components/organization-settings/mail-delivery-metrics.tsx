@@ -1,6 +1,7 @@
 "use client";
 
 import { InformationCircleIcon } from "@hugeicons/core-free-icons";
+import { appName } from "@quieter/app/env";
 import type { MailDeliveryMetricsRange } from "@quieter/app/features/settings/components/organization-settings/mail-delivery";
 import type { rpc } from "@quieter/app/lib/orpc";
 import { BarChart } from "@quieter/ui/bar-chart";
@@ -231,11 +232,11 @@ export const GmailMailActivity = ({
         const counts = dailyActivity.get(date);
         return { opened: counts?.opened ?? 0, sent: counts?.sent ?? 0 };
       })}
-      footnote="Counts messages sent from this mailbox using Quieter. Mail sent from other apps is not included. Opens are estimates per message."
+      footnote={`Counts messages sent from this mailbox using ${appName}. Mail sent from other apps is not included. Opens are estimates per message.`}
       series={gmailSeries}
       stats={[
         {
-          hint: "Messages sent from this mailbox using Quieter, counted once per message.",
+          hint: `Messages sent from this mailbox using ${appName}, counted once per message.`,
           label: "Sent",
           value: activity?.sentMessages ?? 0,
         },

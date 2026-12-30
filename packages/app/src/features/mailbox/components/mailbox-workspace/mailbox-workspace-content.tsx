@@ -9,7 +9,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { LoadingState } from "@quieter/app/components/loading-page";
 import { MobileHeader } from "@quieter/app/components/mobile-header";
-import { mailFeatures } from "@quieter/app/env";
+import { mailFeatures, appName } from "@quieter/app/env";
 import { CalendarWorkspace } from "@quieter/app/features/calendar/components/calendar-workspace";
 import { AgentWorkspaceProvider } from "@quieter/app/features/chat/components/agent-workspace";
 import { AssistantSidebar } from "@quieter/app/features/chat/components/assistant-sidebar";
@@ -984,8 +984,8 @@ const MailboxWorkspaceContentInner = ({
               Reconnect Google
             </h1>
             <p className="text-body text-muted-fg">
-              This account needs to reconnect through Google before quieter can
-              load mail.
+              This account needs to reconnect through Google before {appName}{" "}
+              can load mail.
             </p>
             <div className="pt-1">
               <Button

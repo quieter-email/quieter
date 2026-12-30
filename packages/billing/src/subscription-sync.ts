@@ -9,14 +9,31 @@ import {
 import type { BillingSubscriptionStatus } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import { and, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { scheduleAccountDeadline } from "./deadlines.ts";
 import { BILLING_PRODUCTS, billingProductIdSchema } from "./plans.ts";
 import type { BillingProductId } from "./plans.ts";
-import { getBillingExternalIdentity } from "./polar-config.ts";
+import {
+  BILLING_METADATA_INSTALLATION,
+  BILLING_METADATA_POLAR_SERVER,
+  getBillingExternalIdentity,
+  getPolarRuntimeConfig,
+  matchesBillingScopeMetadata,
+} from "./polar-config.ts";
+import type { PolarRuntimeConfig } from "./polar-config.ts";
 
 export const BILLING_METADATA_PRODUCT = "quieterProduct";
 export const BILLING_METADATA_USER_ID = "quieterUserId";
@@ -39,7 +56,14 @@ export type BillingPolarSubscription = Pick<
   | "status"
 > & {
   checkout_id?: string | null;
-  product: Pick<models.Subscription["product"], "metadata">;
+  customer?: {
+    external_id?: string | null;
+    id?: string;
+    organization_id?: string;
+  } | null;
+  product: Pick<models.Subscription["product"], "metadata"> & {
+    organization_id?: string;
+  };
 };
 
 export const billingPolarSubscriptionSchema = z.object({
@@ -48,6 +72,14 @@ export const billingPolarSubscriptionSchema = z.object({
   created_at: z.iso.datetime({ offset: true }),
   current_period_end: z.iso.datetime({ offset: true }),
   current_period_start: z.iso.datetime({ offset: true }),
+  customer: z
+    .object({
+      external_id: z.string().nullable().optional(),
+      id: z.string().min(1).optional(),
+      organization_id: z.string().min(1).optional(),
+    })
+    .nullable()
+    .optional(),
   customer_id: z.string().min(1),
   id: z.string().min(1),
   metadata: z.record(
@@ -60,6 +92,7 @@ export const billingPolarSubscriptionSchema = z.object({
       z.string(),
       z.union([z.string(), z.number(), z.boolean()])
     ),
+    organization_id: z.string().min(1).optional(),
   }),
   product_id: z.string().min(1),
   status: z.enum([
@@ -75,7 +108,19 @@ export const billingPolarSubscriptionSchema = z.object({
   ]),
 }) satisfies z.ZodType<BillingPolarSubscription>;
 
-const getSyncedBillingProduct = (subscription: BillingPolarSubscription) => {
+const getSyncedBillingProduct = (
+  subscription: BillingPolarSubscription,
+  polarConfig: Extract<PolarRuntimeConfig, { enabled: true }>
+) => {
+  if (polarConfig.kind === "self-host-business") {
+    if (polarConfig.products.managedId === subscription.product_id) {
+      return "managed";
+    }
+    if (polarConfig.products.proId === subscription.product_id) {
+      return "pro";
+    }
+    return null;
+  }
   if (serverEnv.POLAR_PRODUCT_MANAGED_ID === subscription.product_id) {
     return "managed";
   }
@@ -209,17 +254,31 @@ export const getPeriodCreditCents = (input: {
 export const syncBillingSubscription = async (
   subscription: BillingPolarSubscription
 ) => {
-  const environment = subscription.metadata.quieterEnvironment;
-  if ((environment ?? "production") !== serverEnv.QUIETER_DEPLOYMENT_ENV) {
+  const polarConfig = getPolarRuntimeConfig();
+  if (!polarConfig.enabled) {
+    return { synced: false };
+  }
+  if (!matchesBillingScopeMetadata(subscription.metadata, polarConfig)) {
     return { ignored: true, synced: true };
   }
   if (subscription.metadata[BILLING_METADATA_SCOPE] === "personal") {
     return { ignored: true, synced: true };
   }
+  if (
+    polarConfig.kind === "self-host-business" &&
+    (subscription.product.organization_id !== polarConfig.organizationId ||
+      (subscription.customer?.organization_id !== undefined &&
+        subscription.customer.organization_id !== polarConfig.organizationId) ||
+      (subscription.customer?.id !== undefined &&
+        subscription.customer.id !== subscription.customer_id) ||
+      subscription.metadata[BILLING_METADATA_SCOPE] !== "account")
+  ) {
+    return { synced: false };
+  }
   const metadataUserId = subscription.metadata[BILLING_METADATA_USER_ID];
   const userId =
     typeof metadataUserId === "string" ? metadataUserId.trim() : "";
-  const product = getSyncedBillingProduct(subscription);
+  const product = getSyncedBillingProduct(subscription, polarConfig);
 
   if (userId === "" || product === null) {
     reportError(new Error("Billing subscription metadata is incomplete."), {
@@ -229,22 +288,51 @@ export const syncBillingSubscription = async (
     return { synced: false };
   }
 
+  let expectedAccountProductId: string | undefined;
+  if (polarConfig.kind === "self-host-business") {
+    expectedAccountProductId =
+      product === "managed"
+        ? polarConfig.products.managedId
+        : polarConfig.products.proId;
+  } else {
+    expectedAccountProductId =
+      product === "managed"
+        ? serverEnv.POLAR_PRODUCT_MANAGED_ID
+        : serverEnv.POLAR_PRODUCT_PRO_ID;
+  }
   if (
     subscription.metadata[BILLING_METADATA_SCOPE] === "account" &&
-    subscription.product_id !==
-      (product === "managed"
-        ? serverEnv.POLAR_PRODUCT_MANAGED_ID
-        : serverEnv.POLAR_PRODUCT_PRO_ID)
+    subscription.product_id !== expectedAccountProductId
   ) {
     return { synced: false };
   }
   if (subscription.metadata[BILLING_METADATA_SCOPE] === "account") {
+    const expectedExternalCustomerId = getBillingExternalIdentity(
+      "user",
+      userId
+    );
+    const payloadExternalId = subscription.customer?.external_id;
+    if (
+      payloadExternalId !== undefined &&
+      payloadExternalId !== null &&
+      payloadExternalId !== expectedExternalCustomerId
+    ) {
+      if (payloadExternalId.startsWith("self-host:")) {
+        return { ignored: true, synced: true };
+      }
+      return { synced: false };
+    }
     const { getPolarClient } = await import("./polar.ts");
     const polar = await getPolarClient();
     const customer = await polar.customers.getExternal(
-      getBillingExternalIdentity("user", userId)
+      expectedExternalCustomerId
     );
-    if (customer.id !== subscription.customer_id) {
+    if (
+      customer.id !== subscription.customer_id ||
+      (polarConfig.kind === "self-host-business" &&
+        (customer.organization_id !== polarConfig.organizationId ||
+          customer.external_id !== expectedExternalCustomerId))
+    ) {
       return { synced: false };
     }
   }
@@ -278,7 +366,14 @@ export const syncBillingSubscription = async (
         existing.metadata?.quieterScope !==
           subscription.metadata[BILLING_METADATA_SCOPE] ||
         existing.metadata?.quieterOrganizationId !==
-          subscription.metadata[BILLING_METADATA_ORGANIZATION_ID])
+          subscription.metadata[BILLING_METADATA_ORGANIZATION_ID] ||
+        (polarConfig.kind === "self-host-business" &&
+          ((existing.metadata?.[BILLING_METADATA_INSTALLATION] !== undefined &&
+            existing.metadata[BILLING_METADATA_INSTALLATION] !==
+              polarConfig.installation) ||
+            (existing.metadata?.[BILLING_METADATA_POLAR_SERVER] !== undefined &&
+              existing.metadata[BILLING_METADATA_POLAR_SERVER] !==
+                polarConfig.environment))))
     ) {
       return { synced: false };
     }
@@ -308,6 +403,7 @@ export const syncBillingSubscription = async (
       subscription.modified_at ?? subscription.created_at
     );
 
+    const normalizedStatus = normalizeSubscriptionStatus(subscription.status);
     const values = {
       cancelAtPeriodEnd: subscription.cancel_at_period_end,
       currentPeriodEnd: new Date(subscription.current_period_end),
@@ -321,6 +417,12 @@ export const syncBillingSubscription = async (
           ])
         ),
         ...(scope === "account" ? { [BILLING_METADATA_PRODUCT]: product } : {}),
+        ...(polarConfig.kind === "self-host-business"
+          ? {
+              [BILLING_METADATA_INSTALLATION]: polarConfig.installation,
+              [BILLING_METADATA_POLAR_SERVER]: polarConfig.environment,
+            }
+          : {}),
       },
       organizationId:
         scope === "account"
@@ -343,7 +445,7 @@ export const syncBillingSubscription = async (
       providerProductId: subscription.product_id,
       providerSubscriptionId: subscription.id,
       scope,
-      status: normalizeSubscriptionStatus(subscription.status),
+      status: normalizedStatus,
       updatedAt: now,
       userId,
     };
@@ -363,9 +465,24 @@ export const syncBillingSubscription = async (
           eq(billingSubscription.scope, scope),
           or(
             isNull(billingSubscription.providerModifiedAt),
-            gte(
+            gt(
               excludedBillingSubscription.providerModifiedAt,
               billingSubscription.providerModifiedAt
+            ),
+            and(
+              eq(
+                excludedBillingSubscription.providerModifiedAt,
+                billingSubscription.providerModifiedAt
+              ),
+              ...(normalizedStatus === "canceled" ||
+              normalizedStatus === "expired"
+                ? []
+                : [
+                    notInArray(billingSubscription.status, [
+                      "canceled",
+                      "expired",
+                    ]),
+                  ])
             )
           )
         ),

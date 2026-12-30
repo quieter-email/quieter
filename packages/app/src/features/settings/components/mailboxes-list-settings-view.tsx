@@ -5,7 +5,7 @@ import {
   ArrowRight02Icon,
   MailSetting01Icon,
 } from "@hugeicons/core-free-icons";
-import { mailFeatures } from "@quieter/app/env";
+import { mailFeatures, appName } from "@quieter/app/env";
 import {
   getMailboxDisplayTitle,
   getProviderLabel,
@@ -120,7 +120,7 @@ const MailboxesListContent = ({
           <p className="text-body text-fg">No mailboxes yet</p>
           <p className="mt-1 text-body/6 text-muted-fg">
             {mailFeatures.gmail && mailFeatures.managed
-              ? "Connect Gmail or create a mailbox to start using quieter."
+              ? `Connect Gmail or create a mailbox to start using ${appName}.`
               : mailboxSetupHint}
           </p>
         </div>

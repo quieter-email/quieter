@@ -12,7 +12,7 @@ Preview the requirements offline from the repository root. Omit the IMAP flag to
 vp run self-host:plan --profile managed --domain app.example.org --live-domain updates.example.org --imap-domain imap.example.org
 ```
 
-1. Follow [private web setup](self-hosting-deployment.md) through environment configuration. Choose PlanetScale with TIN or [PostgreSQL without TIN](self-hosting-postgres.md). Use a new installation or upgrade the web-only profile. The release blocks switching between Gmail and managed mail. The combined business profile is still on the [roadmap](self-hosting-plan.md).
+1. Follow [private web setup](self-hosting-deployment.md) through environment configuration. Choose PlanetScale with TIN or [PostgreSQL without TIN](self-hosting-postgres.md). Use a new installation or upgrade the web-only profile. The release blocks switching between Gmail and managed mail. For both providers and public signup, use a separate [business installation](self-hosting-business.md).
 2. Reserve separate service hostnames in the same active Cloudflare zone. Keep the web hostname, such as `app.example.org`, separate from the test mail domain, such as `trial.example.org`. The latter can use any DNS provider. Use the [approved-user and auth email settings](self-hosting-gmail.md) if needed. The optional invitation and recovery relay needs its own hostname and key.
 3. Choose a dedicated AWS account and an [SES receiving region](https://docs.aws.amazon.com/general/latest/gr/ses.html). Request [production access](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html) there. Preview checks the account, region, sending status, quotas, identities and existing receipt rules. A healthy account with sending enabled and production access is required. Workers use Hyperdrive. Lambda needs direct verified TLS access to the same database with the runtime role.
 4. Configure [GitHub OIDC for AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws). Restrict the role trust to audience `sts.amazonaws.com` and subject `repo:OWNER/REPO:environment:self-host`. Restrict the environment to protected `main`. Scope the role to the chosen account and region. Allow STS caller identity, SES account, identity and rule inspection, and SST provisioning for SES, S3, SNS, SQS, Lambda, EventBridge, CloudWatch Logs and alarms, IAM roles, policies, pass-role and Worker signing users. The deploy role does not need to activate a rule set. Keep that permission with the mail administrator.
@@ -39,7 +39,15 @@ Add these variables to the fork's protected **self-host** environment.
 
 The installation creates an **inactive** SES receipt rule set named `operator-REPOSITORY_ID-mail`. S3 holds landing objects for 21 days. SNS and SQS deliver receipts to Lambda. Private R2 holds canonical messages and attachments. A separate SES configuration set reports delivery, bounces and complaints. Monitor the receipt backlog and both dead-letter alarms. Connect your alert destination to the alarms and verify notifications. Workers handle live updates, dispatch, maintenance and the API.
 
-You pay provider charges directly. Set account budgets and monitor mail volume, storage, requests and egress. The app uses the [Managed resource limits](../packages/billing/src/plans.ts) across an owner's teams. It records usage without charging Polar credits. There is no operator-defined spending ceiling yet. AI, bulk jobs, scheduled sending and Undo Send stay off.
+You pay provider charges directly. Set account budgets and monitor mail volume, storage, requests and egress. The app uses the [Managed resource limits](../packages/billing/src/plans.ts) across an owner's teams. It records usage without charging Polar credits. AI, bulk jobs, scheduled sending and Undo Send stay off.
+
+## Monthly mail limit
+
+Set `SELF_HOST_MONTHLY_MAIL_CENTS` in the protected environment to a whole number of USD cents from 0 to 100000000. A private managed installation defaults to 2500 ($25). Business installations require an explicit value. Zero stops new managed sends. A deployment applies changes to the current month without clearing usage.
+
+The app estimates SES charges across all teams in each UTC calendar month. It reserves the estimate before submitting an outbound message from compose or the API. A rejected or uncertain submission still counts. A retry of an already accepted send does not charge it again. A delivered incoming message counts once even when several teams receive it. Incoming messages can take usage over the threshold because SES has already accepted them. Existing usage before this migration is not backfilled.
+
+This controls new outbound submissions only. Set provider budgets separately for actual AWS and Cloudflare invoices, including storage, bounces and undelivered receipts. Gmail and your independent auth relay are outside this calculation.
 
 ## Verify the domain before moving MX
 

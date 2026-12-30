@@ -1,6 +1,7 @@
 "use client";
 
 import { AuthLayout } from "@quieter/app/components/auth-layout";
+import { appName } from "@quieter/app/env";
 import {
   authClient,
   deviceCleanupNotice,
@@ -25,8 +26,7 @@ import { AuthCredentials } from "#/components/auth-screen";
 
 const routeApi = getRouteApi("/_app/desktop/auth");
 const desktopCallback = `${DESKTOP_AUTH_PROTOCOL_SCHEME}:/${DESKTOP_AUTH_CALLBACK_PATH}`;
-const restartInstruction =
-  "In quieter desktop, choose Start a new sign-in, then use the new browser tab.";
+const restartInstruction = `In ${appName} desktop, choose Start a new sign-in, then use the new browser tab.`;
 
 type Handoff =
   | { kind: "approval" }
@@ -150,7 +150,7 @@ export const DesktopAuthScreen = () => {
   };
 
   return (
-    <AuthLayout title="Continue to quieter">
+    <AuthLayout title={`Continue to ${appName}`}>
       {deviceCleanup === "unavailable" ? (
         <output className="mt-4 block text-body-sm text-muted-fg">
           {deviceCleanupNotice}
@@ -158,7 +158,7 @@ export const DesktopAuthScreen = () => {
       ) : null}
       {desktopAuth === null && (
         <Text className="mt-6" tone="muted">
-          Open the quieter desktop app and choose Continue in browser to sign
+          Open the {appName} desktop app and choose Continue in browser to sign
           in.
         </Text>
       )}
@@ -170,11 +170,11 @@ export const DesktopAuthScreen = () => {
       {desktopAuth !== null && handoff.kind === "issued" && (
         <div className="mt-8 grid gap-3">
           <Button fullWidth onClick={openQuieter} type="button">
-            Open quieter
+            Open {appName}
           </Button>
           <TextField>
             <FieldLabel htmlFor="desktop-sign-in-code">
-              App did not open? Paste this code in quieter.
+              App did not open? Paste this code in {appName}.
             </FieldLabel>
             <TextFieldInput
               aria-describedby="desktop-sign-in-code-help"
@@ -196,7 +196,7 @@ export const DesktopAuthScreen = () => {
           </Button>
           <Text id="desktop-sign-in-code-help" size="sm" tone="muted">
             This code works once and expires after{" "}
-            {DESKTOP_AUTH_CODE_LIFETIME_SECONDS / 60} minutes. If quieter
+            {DESKTOP_AUTH_CODE_LIFETIME_SECONDS / 60} minutes. If {appName}
             rejects it, start a new sign-in from the desktop app.
           </Text>
         </div>
@@ -210,7 +210,7 @@ export const DesktopAuthScreen = () => {
               transferMutation.mutate();
             }}
             pending={transferMutation.isPending}
-            pendingLabel="Opening quieter"
+            pendingLabel={`Opening ${appName}`}
             type="button"
           >
             Continue as {user.name || user.email}

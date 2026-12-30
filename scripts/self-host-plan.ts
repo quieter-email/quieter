@@ -12,7 +12,7 @@ import { ZodError } from "zod";
 const usage = `Preview a self-hosted installation offline
 
   vp run self-host:plan --profile <${SELF_HOST_PROFILES.join("|")}> --domain mail.example.org
-      [--database <${SELF_HOST_DATABASES.join("|")}>] [--live] [--live-domain live.example.org] [--imap-domain imap.example.org]
+      [--database <${SELF_HOST_DATABASES.join("|")}>] [--live] [--live-domain live.example.org] [--gmail-domain push.example.org] [--imap-domain imap.example.org]
 
 PlanetScale is the default. Use --live to add push updates to Gmail.
 Business includes live Gmail. Managed uses custom domains without Gmail.
@@ -58,9 +58,7 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
         ? "Set SELF_HOST_IMAP_DOMAIN and supply SELF_HOST_IMAP_CERT_BASE64 and SELF_HOST_IMAP_KEY_BASE64. Plan for two always-on tasks and a load balancer."
         : "Add --imap-domain to plan optional IMAP."
     );
-    if (!billing) {
-      omitted.push("Undo Send", "scheduled sends");
-    }
+    omitted.push("Undo Send", "scheduled sends");
   } else {
     steps.push(
       "Use direct Gmail sending. Optionally provide independent auth email for invitations and recovery."
@@ -74,7 +72,7 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
   }
   if (billing) {
     steps.push(
-      "Configure Polar products, prices, usage limits and signed webhooks before opening customer registration."
+      "Configure an independent auth mail relay, brand, policies, monthly mail limit, Polar products and signed webhooks. Set SELF_HOST_PUBLIC_SIGNUP=true only for this public installation."
     );
   } else {
     omitted.push("Polar billing", "public signup");
@@ -83,11 +81,17 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
   return [
     `Quieter / ${plan.profile} / ${plan.origin}`,
     ...(billing
-      ? ["The combined business profile is not deployable yet."]
+      ? [
+          "Business enables public registration. Use a separate installation and start in Polar sandbox.",
+        ]
       : []),
-    managedMail
-      ? "Planning only. See docs/self-hosting-managed.md."
-      : "Planning only. See docs/self-hosting-deployment.md and docs/self-hosting-gmail.md.",
+    `Planning only. See ${
+      {
+        business: "docs/self-hosting-business.md",
+        gmail: "docs/self-hosting-deployment.md and docs/self-hosting-gmail.md",
+        managed: "docs/self-hosting-managed.md",
+      }[plan.profile]
+    }.`,
     "",
     "Operator checklist",
     ...steps.map((step) => `- ${step}`),
@@ -112,6 +116,7 @@ try {
     options: {
       database: { type: "string" },
       domain: { type: "string" },
+      "gmail-domain": { type: "string" },
       help: { short: "h", type: "boolean" },
       "imap-domain": { type: "string" },
       live: { type: "boolean" },
@@ -125,6 +130,7 @@ try {
       : formatSelfHostPlan(
           createSelfHostPlan({
             ...values,
+            gmailDomain: values["gmail-domain"],
             imapDomain: values["imap-domain"],
             liveDomain: values["live-domain"],
           })

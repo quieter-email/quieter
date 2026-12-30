@@ -6,6 +6,7 @@ import {
   gmailComposeOperation,
   gmailMessageOpenTracking,
 } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import {
   createDraft,
   deleteDraft,
@@ -45,7 +46,7 @@ import { classifyGmailRequestError } from "./gmail-errors";
 import { decryptSecret, encryptSecret } from "./gmail-mailbox-access";
 import { prepareGmailOpenTracking } from "./gmail-open-tracking";
 import { withMailComposeLock } from "./mail/compose-lock";
-import { isSelfHostedGmailOnly } from "./mail/delivery-policy";
+import { isDeferredMailDeliveryEnabled } from "./mail/delivery-policy";
 import {
   buildOpenTrackingHtmlTransform,
   resolveOrganizationMailOpenTracking,
@@ -732,7 +733,9 @@ export const sendGmailMessage = async (
       const operation = await prepareComposeOperation({
         draftId: message.draftId,
         followUpReminder:
-          !isSelfHostedGmailOnly() && message.followUpReminder && actorUserId
+          isDeferredMailDeliveryEnabled() &&
+          message.followUpReminder &&
+          actorUserId
             ? {
                 intent: {
                   ...message.followUpReminder,
@@ -807,7 +810,7 @@ export const sendGmailMessage = async (
       const tracking = buildOpenTrackingHtmlTransform({
         messageHeaderId: operation.messageHeaderId,
         openTrackingEnabled:
-          !isSelfHostedGmailOnly() && organizationId
+          serverEnv.QUIETER_SELF_HOSTED !== true && organizationId
             ? await resolveOrganizationMailOpenTracking({ organizationId })
             : false,
       });

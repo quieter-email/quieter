@@ -262,7 +262,7 @@ export class ReminderNotificationService {
       return "inactive";
     }
     const notification = new Notification({
-      body: "Open quieter to see your reminder.",
+      body: `Open ${app.getName()} to see your reminder.`,
       title: "Reminder due",
     });
     this.retained.set(key, notification);

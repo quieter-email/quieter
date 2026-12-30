@@ -1,4 +1,5 @@
 import type { SelfHostDeployment } from "@quieter/env/self-host";
+import { selfHostBillingEnvironment } from "@quieter/env/self-host";
 
 import { provisionMailResources } from "./mail";
 import { createMailDomainCleanup } from "./mail-domain-cleanup";
@@ -30,6 +31,7 @@ export const createSelfHostMailAws = async (input: {
   const mailDispatchUrl = `https://${managed.dispatchDomain}/mail/dispatch/event`;
   const r2Endpoint = `https://${config.accountId}.r2.cloudflarestorage.com`;
   const databaseEnvironment = {
+    ...selfHostBillingEnvironment(config),
     NODE_ENV: "production",
     QUIETER_SEARCH_ENGINE: config.searchEngine,
     QUIETER_SELF_HOSTED: "true",
@@ -70,7 +72,6 @@ export const createSelfHostMailAws = async (input: {
       ...databaseEnvironment,
       BETTER_AUTH_URL: config.origin,
       MAIL_DISPATCH_URL: mailDispatchUrl,
-      POLAR_AUTO_TOP_UP_ENABLED: "false",
       QUIETER_AGENT_INBOXES_ENABLED: "false",
       QUIETER_DEPLOYMENT_ENV: "production",
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED: "false",
@@ -78,6 +79,9 @@ export const createSelfHostMailAws = async (input: {
     },
     processingLinks: [
       database,
+      ...(config.business
+        ? [requireSecretResource(secretResources, "POLAR_ACCESS_TOKEN")]
+        : []),
       requireSecretResource(secretResources, "GMAIL_LIVE_SYNC_TOKEN_SECRET"),
       requireSecretResource(secretResources, "R2_ACCESS_KEY_ID"),
       requireSecretResource(secretResources, "R2_SECRET_ACCESS_KEY"),

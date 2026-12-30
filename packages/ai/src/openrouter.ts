@@ -14,7 +14,11 @@ import {
   resolveModelFallbacks,
 } from "./chat-models";
 import { openRouterStreamMiddleware } from "./openrouter-stream";
-import { getInferenceKey, privateProviderRouting } from "./provider-privacy";
+import {
+  getInferenceKey,
+  getProviderAttribution,
+  privateProviderRouting,
+} from "./provider-privacy";
 
 type MaxPrice = { completion: number; prompt: number; request: number };
 
@@ -206,10 +210,11 @@ export const createChatModel = (
       ? { allow_fallbacks: false, data_collection: "deny", only: ["anthropic"] }
       : privateProviderRouting),
   };
+  const attribution = getProviderAttribution();
   const provider = createOpenRouter({
     apiKey: getInferenceKey(options.billing),
-    appName: "quieter",
-    appUrl: "https://quieter.email",
+    appName: attribution["X-Title"],
+    appUrl: attribution["HTTP-Referer"],
   });
   return wrapLanguageModel({
     middleware: [

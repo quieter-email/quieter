@@ -1,6 +1,7 @@
 "use client";
 
 import { Delete02Icon } from "@hugeicons/core-free-icons";
+import { appName } from "@quieter/app/env";
 import {
   SettingsCard,
   SettingsRow,
@@ -59,7 +60,7 @@ export const MailboxRemovalSettings = ({
           >
             {isManaged
               ? "Delete this mailbox and its saved mail for everyone with access."
-              : "Remove this account's mail and calendar access from quieter. Snoozed conversations will not return automatically after disconnection."}
+              : `Remove this account's mail and calendar access from ${appName}. Snoozed conversations will not return automatically after disconnection.`}
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
@@ -98,7 +99,7 @@ export const MailboxRemovalSettings = ({
             ) : (
               <>
                 <p className="text-body text-muted-fg">
-                  quieter will remove its saved credentials, mailbox data, and
+                  {appName} will remove its saved credentials, mailbox data, and
                   calendar access. Your messages and events stay in Google.
                 </p>
                 <p className="text-body text-muted-fg">

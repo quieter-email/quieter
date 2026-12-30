@@ -1,9 +1,15 @@
 import { COMPATIBILITY_DATE } from "@quieter/cloudflare/compatibility-date";
-import { parseSelfHostDatabaseUrl } from "@quieter/env/self-host";
+import {
+  parseSelfHostDatabaseUrl,
+  selfHostBillingEnvironment,
+} from "@quieter/env/self-host";
 import type { SelfHostDeployment } from "@quieter/env/self-host";
 import { selfHostSecretNames } from "@quieter/env/sst-secrets";
 
-import { createSelfHostGmail } from "./self-host-gmail";
+import {
+  createSelfHostGmail,
+  selfHostGmailEnvironment,
+} from "./self-host-gmail";
 import type { SecretResources, SstLinkable } from "./types";
 import { webSitePath, WebTanStackStart } from "./web-tanstack";
 
@@ -84,25 +90,32 @@ export const createSelfHostInfrastructure = async (
       properties: {},
     });
   }
-  const live =
-    config.gmailLive && liveSecret
-      ? createSelfHostGmail(config, appDatabase, bindings, liveSecret)
-      : undefined;
+  const { business } = config;
+  const live = config.gmailLive && selfHostGmailEnvironment(config.gmailLive);
   const environment = {
-    BETTER_AUTH_APP_NAME: "quieter",
+    ...selfHostBillingEnvironment(config),
+    BETTER_AUTH_APP_NAME: business?.brand ?? "quieter",
+    QUIETER_SELF_HOST_DESKTOP: String(Boolean(business?.desktop)),
+    VITE_QUIETER_SELF_HOST_BUSINESS: String(Boolean(business)),
+    ...(business && {
+      VITE_QUIETER_BRAND: business.brand,
+      VITE_QUIETER_PRIVACY_URL: business.privacyUrl,
+      VITE_QUIETER_SITE_URL: business.siteUrl,
+      VITE_QUIETER_SUPPORT_EMAIL: business.supportEmail,
+      VITE_QUIETER_TERMS_URL: business.termsUrl,
+    }),
     BETTER_AUTH_TRUSTED_ORIGINS: config.origin,
     BETTER_AUTH_URL: config.origin,
     GMAIL_BODY_STORAGE_ENABLED: "false",
     IMAP_ACCESS_PAUSED: String(!managed?.imapDomain),
     ...(managed?.imapDomain && { IMAP_HOST: managed.imapDomain }),
     NODE_ENV: "production",
-    POLAR_AUTO_TOP_UP_ENABLED: "false",
     QUIETER_AGENT_INBOXES_ENABLED: "false",
     ...(config.authMailDomain && {
       QUIETER_MAIL_API_URL: `https://${config.authMailDomain}`,
     }),
     QUIETER_AUTH_MAIL_MODE: "api",
-    QUIETER_AUTH_MAIL_SENDER: `auth@${config.domain}`,
+    QUIETER_AUTH_MAIL_SENDER: business?.sender ?? `auth@${config.domain}`,
     QUIETER_BUILD_ID: config.buildId,
     QUIETER_DEPLOYMENT_ENV: "production",
     QUIETER_GMAIL_AI_AUTOMATION_ENABLED: "false",
@@ -116,6 +129,7 @@ export const createSelfHostInfrastructure = async (
     VITE_QUIETER_SELF_HOST_MANAGED: String(Boolean(managed)),
     ...(managed && {
       QUIETER_SELF_HOST_MAIL_API_ORIGIN: `https://${managed.apiDomain}`,
+      VITE_QUIETER_MAIL_API_ORIGIN: `https://${managed.apiDomain}`,
     }),
     QUIETER_SELF_HOST_DATABASE_NAME: config.databaseName,
     QUIETER_SELF_HOST_INSTALLATION: config.prefix,
@@ -145,6 +159,16 @@ export const createSelfHostInfrastructure = async (
           secretResources,
         })
       : undefined;
+
+  if (config.gmailLive && liveSecret) {
+    createSelfHostGmail(
+      config,
+      appDatabase,
+      bindings,
+      liveSecret,
+      mail?.outputs.mailUpdates
+    );
+  }
 
   $util.runtime.registerStackTransformation(({ name, opts, props, type }) =>
     type === "command:local:Command" && name === "WebBuilder"

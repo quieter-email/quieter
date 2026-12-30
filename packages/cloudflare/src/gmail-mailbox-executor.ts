@@ -238,8 +238,14 @@ const runAdmittedTask = async (
 ): Promise<ExecutionOutcome> => {
   const { pauseIdleGmailMailbox, pruneFreeGmailCopies } =
     await import("@quieter/orpc/gmail-free-usage");
-  const applyFreeLimits = serverEnv.QUIETER_SELF_HOSTED !== true;
-  if (applyFreeLimits && dispatch.task === "sync" && dispatch.notification === undefined) {
+  const applyFreeLimits =
+    serverEnv.QUIETER_SELF_HOSTED !== true ||
+    serverEnv.QUIETER_SELF_HOST_BUSINESS === true;
+  if (
+    applyFreeLimits &&
+    dispatch.task === "sync" &&
+    dispatch.notification === undefined
+  ) {
     try {
       await pruneFreeGmailCopies(dispatch.mailboxId);
     } catch (error) {

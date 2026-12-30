@@ -4,11 +4,21 @@ import type { selfHostSecretNames } from "@quieter/env/sst-secrets";
 
 import type { SstLinkable } from "./types";
 
+export const selfHostGmailEnvironment = (
+  live: NonNullable<SelfHostDeployment["gmailLive"]>
+) => ({
+  GMAIL_LIVE_SYNC_URL: `wss://${live.domain}/mail/live`,
+  GMAIL_PUBSUB_TOPIC: live.topic,
+  MAIL_UPDATES_URL: `wss://${live.domain}/mail/live`,
+  QUIETER_GMAIL_MAILBOX_LANES: "true",
+});
+
 export const createSelfHostGmail = (
   config: SelfHostDeployment,
   appDatabase: sst.cloudflare.Hyperdrive,
   bindings: Partial<Record<keyof typeof selfHostSecretNames, SstLinkable>>,
-  liveSecret: sst.Secret
+  liveSecret: sst.Secret,
+  mailUpdates?: $util.Input<string>
 ) => {
   const { accountId, gmailLive: live } = config;
   if (!live) {
@@ -32,15 +42,13 @@ export const createSelfHostGmail = (
     }
     return binding;
   });
-  const environment = {
-    GMAIL_LIVE_SYNC_URL: `wss://${live.domain}/mail/live`,
-    GMAIL_PUBSUB_TOPIC: live.topic,
-    MAIL_UPDATES_URL: `wss://${live.domain}/mail/live`,
-    QUIETER_GMAIL_MAILBOX_LANES: "true",
-  };
-  const users = new sst.cloudflare.DurableObject("MailLiveUser", {
-    className: "MailLiveUser",
-  });
+  const environment = selfHostGmailEnvironment(live);
+  const users =
+    mailUpdates === undefined
+      ? new sst.cloudflare.DurableObject("MailLiveUser", {
+          className: "MailLiveUser",
+        })
+      : undefined;
   const scheduler = new sst.cloudflare.DurableObject("GmailMailboxScheduler", {
     className: "GmailMailboxScheduler",
   });
@@ -89,16 +97,26 @@ export const createSelfHostGmail = (
       QUIETER_GMAIL_EVENTS_ENABLED: "false",
       QUIETER_SEARCH_ENGINE: config.searchEngine,
       QUIETER_SELF_HOSTED: "true",
+      QUIETER_SELF_HOST_BUSINESS: String(Boolean(config.business)),
       QUIETER_SELF_HOST_DATABASE_NAME: config.databaseName,
       QUIETER_SELF_HOST_INSTALLATION: config.prefix,
+      QUIETER_SELF_HOST_MANAGED: String(Boolean(config.managed)),
       QUIETER_SELF_HOST_RUNTIME_ROLE: config.runtimeRole,
     },
     handler: "packages/cloudflare/src/self-host-gmail-worker.ts",
-    link: [appDatabase, users, scheduler, quota, queue, liveSecret, ...links],
+    link: [
+      appDatabase,
+      ...(users ? [users] : []),
+      scheduler,
+      quota,
+      queue,
+      liveSecret,
+      ...links,
+    ],
     migrations: [
       {
         newSqliteClasses: [
-          users.className,
+          ...(users ? [users.className] : []),
           scheduler.className,
           quota.className,
         ],
@@ -109,6 +127,19 @@ export const createSelfHostGmail = (
       worker(args) {
         if (args.scriptName !== live.workerName) {
           throw new Error("Unexpected operator Gmail Worker name.");
+        }
+        if (mailUpdates !== undefined) {
+          args.bindings = $util
+            .all([args.bindings, mailUpdates])
+            .apply(([workerBindings, scriptName]) => [
+              ...(workerBindings ?? []),
+              {
+                className: "MailLiveUser",
+                name: "MailLiveUser",
+                scriptName,
+                type: "durable_object_namespace" as const,
+              },
+            ]);
         }
         args.limits = { cpuMs: 300_000 };
         args.observability = { enabled: false };
@@ -139,5 +170,4 @@ export const createSelfHostGmail = (
     service: scriptName,
     zoneId: config.zoneId,
   });
-  return environment;
 };

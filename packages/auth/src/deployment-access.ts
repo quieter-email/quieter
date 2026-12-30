@@ -33,6 +33,10 @@ const approvedEmails = (ownerOnly = false) => {
 const approvedVerifiedUser = (database: AccessDatabase, ownerOnly = false) => {
   const email = sql`lower(${user.email})`;
   if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    // Public signup never grants access to platform operations.
+    if (serverEnv.QUIETER_SELF_HOST_BUSINESS === true && !ownerOnly) {
+      return eq(user.emailVerified, true);
+    }
     return and(
       eq(user.emailVerified, true),
       inArray(email, approvedEmails(ownerOnly))
@@ -52,7 +56,10 @@ const approvedVerifiedUser = (database: AccessDatabase, ownerOnly = false) => {
 /** Whether an address may request a sign-in link or create an account. */
 export const isDeploymentEmailApproved = async (email: string) => {
   if (serverEnv.QUIETER_SELF_HOSTED === true) {
-    return approvedEmails().includes(email.trim().toLowerCase());
+    return (
+      serverEnv.QUIETER_SELF_HOST_BUSINESS === true ||
+      approvedEmails().includes(email.trim().toLowerCase())
+    );
   }
   if (!isDeploymentRestricted()) {
     return true;

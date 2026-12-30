@@ -113,6 +113,9 @@ export const hashMcpToken = async (token: string) => {
 export const getMcpAccount = async (
   request: Request
 ): Promise<McpAccount | null> => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return null;
+  }
   const token = MCP_ACCESS_TOKEN_PATTERN.exec(
     request.headers.get("authorization") ?? ""
   )?.groups?.token;
@@ -208,6 +211,9 @@ export const getMcpAccount = async (
 };
 
 export const getMcpEventGrant = async (consentId: string) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return null;
+  }
   const latest = alias(oauthConsent, "latest");
   const [grant] = await db
     .select({

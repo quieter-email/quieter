@@ -2,7 +2,7 @@
 
 import { CodeIcon } from "@hugeicons/core-free-icons";
 import { ConsentPreferencesLink } from "@quieter/app/components/consent-preferences-link";
-import { mailFeatures } from "@quieter/app/env";
+import { mailFeatures, selfHosted } from "@quieter/app/env";
 import {
   isDemoModeAvailable,
   setDemoModeEnabled,
@@ -74,7 +74,9 @@ export const PreferencesSettingsPanel = () => (
     <SettingsSection title="Privacy and content">
       <SettingsRows>
         <ExternalImagesSetting />
-        {supportsBrowserSettings() && <PrivacyPreferencesSetting />}
+        {!selfHosted && supportsBrowserSettings() && (
+          <PrivacyPreferencesSetting />
+        )}
       </SettingsRows>
     </SettingsSection>
   </div>

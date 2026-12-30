@@ -1,4 +1,5 @@
 import { COMPATIBILITY_DATE } from "@quieter/cloudflare/compatibility-date";
+import { selfHostBillingEnvironment } from "@quieter/env/self-host";
 import type { SelfHostDeployment } from "@quieter/env/self-host";
 import type { selfHostSecretNames } from "@quieter/env/sst-secrets";
 
@@ -38,34 +39,38 @@ export const createSelfHostMailWorkers = (input: {
       date: COMPATIBILITY_DATE,
       flags: ["nodejs_compat", "global_fetch_strictly_public"],
     },
-    environment: Object.fromEntries(
-      Object.entries(input.environment).filter(([key]) =>
-        [
-          "AWS_REGION",
-          "BETTER_AUTH_URL",
-          "IMAP_ACCESS_PAUSED",
-          "MAIL_DISPATCH_URL",
-          "MAIL_UPDATES_URL",
-          "NODE_ENV",
-          "QUIETER_AUTH_MAIL_SENDER",
-          "QUIETER_DEPLOYMENT_ENV",
-          "QUIETER_GMAIL_AI_AUTOMATION_ENABLED",
-          "QUIETER_MAIL_API_URL",
-          "QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED",
-          "QUIETER_SEARCH_ENGINE",
-          "QUIETER_SELF_HOSTED",
-          "QUIETER_SELF_HOST_DATABASE_NAME",
-          "QUIETER_SELF_HOST_INSTALLATION",
-          "QUIETER_SELF_HOST_MAIL_API_ORIGIN",
-          "QUIETER_SELF_HOST_MANAGED",
-          "QUIETER_SELF_HOST_RUNTIME_ROLE",
-          "R2_ACCOUNT_ID",
-          "R2_BUCKET",
-          "R2_ENDPOINT",
-          "SES_CONFIGURATION_SET_NAME",
-        ].includes(key)
-      )
-    ),
+    environment: {
+      ...selfHostBillingEnvironment(config),
+      ...Object.fromEntries(
+        Object.entries(input.environment).filter(([key]) =>
+          [
+            "AWS_REGION",
+            "BETTER_AUTH_APP_NAME",
+            "BETTER_AUTH_URL",
+            "IMAP_ACCESS_PAUSED",
+            "MAIL_DISPATCH_URL",
+            "MAIL_UPDATES_URL",
+            "NODE_ENV",
+            "QUIETER_AUTH_MAIL_SENDER",
+            "QUIETER_DEPLOYMENT_ENV",
+            "QUIETER_GMAIL_AI_AUTOMATION_ENABLED",
+            "QUIETER_MAIL_API_URL",
+            "QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED",
+            "QUIETER_SEARCH_ENGINE",
+            "QUIETER_SELF_HOSTED",
+            "QUIETER_SELF_HOST_DATABASE_NAME",
+            "QUIETER_SELF_HOST_INSTALLATION",
+            "QUIETER_SELF_HOST_MAIL_API_ORIGIN",
+            "QUIETER_SELF_HOST_MANAGED",
+            "QUIETER_SELF_HOST_RUNTIME_ROLE",
+            "R2_ACCOUNT_ID",
+            "R2_BUCKET",
+            "R2_ENDPOINT",
+            "SES_CONFIGURATION_SET_NAME",
+          ].includes(key)
+        )
+      ),
+    },
     url: false,
   };
   const links = [appDatabase, binding("GMAIL_LIVE_SYNC_TOKEN_SECRET")];
@@ -101,7 +106,14 @@ export const createSelfHostMailWorkers = (input: {
   const maintenance = new sst.cloudflare.Worker("MM", {
     ...shared,
     handler: "packages/cloudflare/src/mail-maintenance-worker.ts",
-    link: [...links, ...storage, scheduler],
+    link: [
+      ...links,
+      ...storage,
+      scheduler,
+      ...(config.business
+        ? [binding("POLAR_ACCESS_TOKEN"), binding("QUIETER_MAIL_API_KEY")]
+        : []),
+    ],
     migrations: [
       { newSqliteClasses: [scheduler.className], tag: "maintenance-v1" },
     ],
@@ -206,6 +218,7 @@ export const createSelfHostMailWorkers = (input: {
       ...storage,
       send,
       binding("BETTER_AUTH_SECRET"),
+      ...(config.business ? [binding("POLAR_ACCESS_TOKEN")] : []),
       binding("QUIETER_SELF_HOST_OWNER_EMAIL"),
       binding("QUIETER_SELF_HOST_ALLOWED_EMAILS"),
     ],

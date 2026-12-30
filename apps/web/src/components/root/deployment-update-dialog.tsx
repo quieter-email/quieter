@@ -1,3 +1,4 @@
+import { appName } from "@quieter/app/env";
 import { readQueuedChatText } from "@quieter/app/features/chat/domain/chat-recovery";
 import { authClient } from "@quieter/app/lib/auth";
 import { prepareForDeploymentReload } from "@quieter/app/lib/deployment-reload";
@@ -98,7 +99,7 @@ const ReloadPrompt = ({ sessionId }: { sessionId: string | undefined }) => {
           <AlertDialogTitle>Reload to continue</AlertDialogTitle>
           <AlertDialogDescription>
             {warning ??
-              "Quieter has been updated. Reload this tab to continue working."}
+              `${appName} has been updated. Reload this tab to continue working.`}
             {queuedText && !warning
               ? " Your queued assistant messages will wait for you to resume them."
               : ""}

@@ -6,7 +6,7 @@ import {
   Globe02Icon,
   Loading03Icon,
 } from "@hugeicons/core-free-icons";
-import { clientEnv } from "@quieter/app/env";
+import { appName, clientEnv } from "@quieter/app/env";
 import { RecordState } from "@quieter/app/features/settings/components/organization-settings/domain-status";
 import type {
   getDomainVerificationStatus,
@@ -251,7 +251,7 @@ const DomainConnectCard = ({
         value={
           availability?.available === true ? (
             <>
-              Authorize the exact records, then quieter verifies DNS when you
+              Authorize the exact records, then {appName} verifies DNS when you
               return.
             </>
           ) : null

@@ -14,10 +14,6 @@ const DEFERRED_FEATURE_MESSAGES: Record<DeferredMailFeature, string> = {
   "undo-send": "Undo Send is not available on this deployment.",
 };
 
-export const isSelfHostedGmailOnly = () =>
-  serverEnv.QUIETER_SELF_HOSTED === true &&
-  serverEnv.QUIETER_SELF_HOST_MANAGED !== true;
-
 export const isDeferredMailDeliveryEnabled = () =>
   serverEnv.QUIETER_SELF_HOSTED !== true;
 
@@ -44,6 +40,7 @@ export const assertSupportedComposeProvider = (
 ) => {
   if (
     serverEnv.QUIETER_SELF_HOSTED !== true ||
+    serverEnv.QUIETER_SELF_HOST_BUSINESS === true ||
     provider ===
       (serverEnv.QUIETER_SELF_HOST_MANAGED === true ? "managed" : "gmail")
   ) {
