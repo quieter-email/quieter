@@ -50,6 +50,12 @@ export const heldSendSchema = `
         "userId" text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
         PRIMARY KEY ("mailboxId", "userId", "sendOperationId")
       );
+      CREATE TABLE "rateLimitBucket" (
+        key text PRIMARY KEY,
+        count integer NOT NULL,
+        "windowStart" timestamp NOT NULL,
+        "expiresAt" timestamp NOT NULL
+      );
       CREATE TABLE "gmailComposeOperation" (
         "acceptedAt" timestamp,
         "createdAt" timestamp NOT NULL,

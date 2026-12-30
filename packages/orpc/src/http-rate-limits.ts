@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+
 import { getClientNetwork } from "@quieter/database/rate-limit";
 import { serverEnv } from "@quieter/env/server";
 import {
@@ -18,6 +20,17 @@ import {
 } from "@quieter/orpc/batching";
 
 import { isAuthenticatedImapGateway } from "./managed-mail/imap/config";
+
+/** Our own sign-in and billing emails share one sender, so they get more room. */
+export const SYSTEM_MAIL_RATE_LIMIT = { limit: 1200, windowMs: 60_000 };
+
+const digest = (value: string) => createHash("sha256").update(value).digest();
+
+export const isSystemMailRequest = (headers: Headers) => {
+  const expected = serverEnv.QUIETER_MAIL_API_KEY ?? "";
+  const token = readApiBearerToken(headers) ?? "";
+  return expected !== "" && timingSafeEqual(digest(token), digest(expected));
+};
 
 const readRateLimitBuckets = new Map<
   string,
@@ -74,7 +87,9 @@ const getRateLimitPolicy = (
     pathname === SEND_API_PATH ||
     (pathname === MCP_API_PATH && headers.has(API_VERSION_HEADER))
   ) {
-    return { group: "send", limit: 60, windowMs: 60_000 };
+    return isSystemMailRequest(headers)
+      ? { group: "system-send", ...SYSTEM_MAIL_RATE_LIMIT }
+      : { group: "send", limit: 60, windowMs: 60_000 };
   }
   if (pathname === MCP_API_PATH) {
     return { group: "mcp", limit: 1200, windowMs: 60_000 };
@@ -174,7 +189,16 @@ const consumeReadRateLimit = (headers: Headers) => {
   const policy = { group: "read", limit: 1200, windowMs: 60_000 };
   const key = getRequestClientAddress(headers);
   if (readRateLimitBuckets.size >= 1000 && !readRateLimitBuckets.has(key)) {
-    readRateLimitBuckets.clear();
+    const now = Date.now();
+    for (const [other, { expiresAt }] of readRateLimitBuckets) {
+      if (expiresAt <= now) {
+        readRateLimitBuckets.delete(other);
+      }
+    }
+    // Many people at once must not lock out the next one.
+    if (readRateLimitBuckets.size >= 1000) {
+      readRateLimitBuckets.clear();
+    }
   }
   const result = consumeMemoryRateLimit(readRateLimitBuckets, {
     ...policy,

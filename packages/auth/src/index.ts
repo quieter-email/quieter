@@ -440,7 +440,12 @@ export const auth = lazyAuth(
               throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
             }
           }
-          await consumeAuthEmail(ctx.path, ctx.body, ctx.headers);
+          if (
+            ctx.path !== "/change-email" ||
+            (await getSessionFromCtx(ctx).catch(() => null)) !== null
+          ) {
+            await consumeAuthEmail(ctx.path, ctx.body, ctx.headers);
+          }
           if (ctx.path === "/sign-in/social" || ctx.path === "/link-social") {
             const googleRequest = googleIdentityOAuthRequest.safeParse(
               ctx.body

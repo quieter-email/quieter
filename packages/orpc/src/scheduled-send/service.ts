@@ -18,7 +18,7 @@ import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 
-import { lockCount } from "../abuse-protection";
+import { assertRateLimit, lockCount } from "../abuse-protection";
 import { publishMailUpdate } from "../mail-updates";
 import { composeMailOperations } from "../mail/compose";
 import { withMailComposeLock } from "../mail/compose-lock";
@@ -516,6 +516,13 @@ const createScheduledSendWithinLock = async (
     }
   }
   await assertCanHoldAnotherSend(input, db);
+  // A cancelled message frees its place at once, but its files stay for a day.
+  await assertRateLimit({
+    key: `scheduled-send:${input.userId}`,
+    limit: 200,
+    message: "You sent or scheduled many messages. Try again in an hour.",
+    windowMs: 3_600_000,
+  });
   const id = crypto.randomUUID();
   const rawObject = await storeRawMailObject(
     new TextEncoder().encode(JSON.stringify(payload))
