@@ -3,12 +3,14 @@ import { filterMcpMailboxes } from "@quieter/auth/mcp";
 import { db } from "@quieter/database/client";
 import { user } from "@quieter/database/schema";
 import { requireServerEnv } from "@quieter/env/server";
+import { reportError } from "@quieter/observability";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { getRequestHeaders } from "../../context";
 import type { OrpcContext } from "../../context";
 import { readGmailLive, moveGmailLive } from "../../gmail-live";
+import { recordGmailOwnerActivity } from "../../gmail-sync/free-usage";
 import {
   createMailUpdateConnection,
   listMailUpdateRecipients,
@@ -221,6 +223,9 @@ export const mailboxProcedures = {
       const [mailboxPreferences, mailboxState] = await Promise.all([
         getUserMailboxPreferences(context.userId),
         listAccessibleMailboxState({ userId: context.userId }),
+        recordGmailOwnerActivity(context.userId).catch((error: unknown) => {
+          reportError(error, { operation: "gmail-sync:owner-activity" });
+        }),
       ]);
       const { mcpAccess } = context;
       let { groups } = mailboxState;

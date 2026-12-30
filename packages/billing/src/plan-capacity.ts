@@ -9,6 +9,7 @@ import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
   agentInbox,
   apikey,
+  inboundMailPause,
   mailbox,
   mailDomain,
   member,
@@ -196,29 +197,6 @@ const noPayerError = () =>
       "A team owner needs to take over billing in the team's settings first.",
   });
 
-export const getPlanUsage = async (
-  organizationId: string,
-  resource: PlanResource,
-  database: CapacityDatabase
-) => {
-  const payerUserId = await getOrganizationBillingOwnerId(
-    organizationId,
-    database
-  );
-  const plan =
-    payerUserId === null
-      ? "free"
-      : await getStoredAccountPlan(payerUserId, database);
-  return {
-    limit: payerUserId === null ? 0 : PLAN_LIMITS[plan][resource],
-    used: await countPlanResource(
-      database,
-      resource,
-      payerUserId === null ? { organizationId } : { payerUserId }
-    ),
-  };
-};
-
 /** Fails early, before provider work. The locked check below stays authoritative. */
 export const assertPlanHasRoom = async (
   organizationId: string,
@@ -294,6 +272,35 @@ export const lockPlanCapacity = async (
     payerUserId,
     plan: await getStoredAccountPlan(payerUserId, transaction),
   };
+};
+
+/**
+ * Stored mail is measured in the background, which records teams over the limit.
+ * Reading that record keeps a write from summing every message on the bill.
+ */
+export const assertHostedStorageRoom = async (
+  organizationId: string,
+  database: CapacityDatabase = db
+) => {
+  const [full] = await database
+    .select({ organizationId: inboundMailPause.organizationId })
+    .from(inboundMailPause)
+    .where(
+      and(
+        eq(inboundMailPause.reason, "storage"),
+        inArray(
+          inboundMailPause.organizationId,
+          organizationsOnSameBill(database, organizationId)
+        )
+      )
+    )
+    .limit(1);
+  if (full !== undefined) {
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        "The teams on this bill are out of mail storage. Delete mail you no longer need or upgrade the plan.",
+    });
+  }
 };
 
 /** Call after `lockPlanCapacity` and before inserting the new row. */

@@ -22,15 +22,42 @@ Use the protected deployment and account administration workflows below. Before 
 
 Drain or preserve outstanding provider calls, mail submissions, and reporting obligations. Reconcile ambiguous provider attempts separately. Retire old subscriptions through the explicitly authorized provider operation. Apply migrations and deploy every billing writer together, including web, background Workers, receipt processing, and mail sending. The bootstrap grants access only. It does not drain work or cancel subscriptions. Verify the deployed application and remove the temporary bootstrap variables afterward.
 
-Gmail connection slots remain per team and inherit the funding payer's plan. Monetary usage is pooled across the account.
+Plan limits are pooled in the same way. See [Plan limits](#plan-limits).
 
 Unlimited accounts retain the full usage overview for UTC calendar months. Their recorded costs have no usage cap or new usage charges. Settled, nonfinancial AI request records retain each actual cost once without creating a billing ledger event or reporting it to the payment provider. The overview combines recorded costs with historical source records and removes overlapping measurements. Historical chat and memory costs that were never persisted remain unavailable.
 
+## Plan limits
+
+Limits belong to the paying account and cover every team it funds, so creating another team never adds allowance. `PLAN_LIMITS` in `packages/billing/src/plans.ts` is the source for the app, the landing page, and enforcement.
+
+| Limit                   | Free | Managed | Pro   |
+| ----------------------- | ---- | ------- | ----- |
+| Gmail accounts          | 3    | 15      | 50    |
+| Teams                   | 3    | 10      | 25    |
+| Custom domains          | 0    | 3       | 10    |
+| Hosted mailboxes        | 0    | 25      | 100   |
+| Hosted storage          | 0    | 10 GB   | 50 GB |
+| Agent inboxes           | 0    | 10      | 50    |
+| API keys                | 0    | 10      | 50    |
+| Invitation emails a day | 5    | 50      | 50    |
+
+`packages/billing/src/plan-capacity.ts` counts and enforces them. Anything that adds a resource locks the payer, then the team, then mailbox access, and counts inside that transaction. Taking over billing for a team counts toward the new payer's limits. An account that is already over a limit keeps what it has and cannot add more.
+
+Account overage is off by default and always has a maximum. It is $25 until the subscription has renewed once and $100 afterwards. Older settings without a limit are treated as the maximum.
+
+A plan change within a period raises the included balance only for the remaining part of that period, because the customer pays for that part only.
+
+Three background limits run in the `UsageLimits` job every 15 minutes:
+
+- A Free account that nobody opens for 30 days stops syncing Gmail. Opening the app resumes it from the last position. Gmail history can expire in the meantime, in which case the normal recovery runs.
+- Free accounts keep stored copies of Gmail messages for about 90 days. Gmail keeps the originals. A plan that ended within the last 30 days still counts as paid here.
+- Incoming hosted mail stops after warnings, as described in [Domains and mail after access ends](#domains-and-mail-after-access-ends).
+
 ## Gmail connections and live updates
 
-All plans receive Gmail live updates. Free teams can connect 5 Gmail accounts, Managed teams 25, and Pro teams 100. The allowance is shared across team members; each Gmail mailbox remains private to its owner. Managed mailboxes do not consume Gmail slots. Limits are defined in `packages/billing/src/plans.ts` and enforced at OAuth start, transactionally at OAuth completion, and when moving a mailbox into a team.
+All plans receive Gmail live updates. The Gmail allowance is shared across team members; each Gmail mailbox remains private to its owner. Hosted mailboxes do not consume Gmail slots. The limit is checked at OAuth start, transactionally at OAuth completion, and when moving a mailbox into a team.
 
-Concurrent connections lock the destination team before counting and writing. Reconnecting an existing mailbox remains allowed after a downgrade; additions and incoming moves stop at the new limit without deleting existing mail. Paid Gmail AI assistance retains its separate entitlement. Watch renewal and notification ingestion do not require that entitlement.
+Reconnecting an existing mailbox remains allowed after a downgrade; additions and incoming moves stop at the new limit without deleting existing mail. Paid Gmail AI assistance retains its separate entitlement. Watch renewal and notification ingestion do not require that entitlement.
 
 Ordinary paid access requires a confirmed active or trialing subscription with a future period end. An active status alone does not extend an overdue period. Failed reconciliation and unconfirmed renewal deny paid access. Scheduled cancellation retains access only until the confirmed end. Existing Gmail connections and live updates remain subject to the separate rules above. A valid unlimited override is resolved before provider reconciliation.
 
@@ -79,7 +106,7 @@ After Polar corrects the period, the webhook or the next billing reconciliation 
 
 ## Usage accounting and recovery
 
-Account usage is scoped to its frozen payer, provider subscription, and period start. A real renewal advances the start and begins a new allowance. Extending only the end retains usage and does not reset credit. For the same subscription and period start, synchronization retains the highest included allowance observed across plan changes. An upgrade can increase that period's allowance. A later downgrade does not claw it back or reset usage. A new period uses the current plan allowance.
+Account usage is scoped to its frozen payer, provider subscription, and period start. A real renewal advances the start and begins a new allowance. Extending only the end retains usage and does not reset credit. For the same subscription and period start, synchronization retains the highest included allowance observed across plan changes. An upgrade increases that period's allowance in proportion to the time left in it. A later downgrade does not claw it back or reset usage. A new period uses the current plan allowance.
 
 The ledger separates three amounts. `costMicroCents` preserves measured retail usage cost. `chargeableCostMicroCents` is the customer-authorized portion, including included usage. `billableCostMicroCents` is only the overage owed after the allowance. The merchant absorbs cost above authorization, consent, or hard caps. Historical null chargeable values decode to historical cost. New account records populate the amounts and frozen accounting fields explicitly.
 
@@ -246,7 +273,19 @@ For local manual verification, use the approved `quieter_dev` configuration or a
 
 Sending, API requests, domain setup changes, and new keys require active billing. Domains and existing keys remain registered, and they work again after billing recovers. Authorized users can still view and remove them. Removing a domain can require removing or migrating its managed inboxes first.
 
-Existing mail is retained and incoming delivery continues for configured inboxes. There is no automated domain deletion, inbound shutdown, or retention deadline. This protects accepted messages from being silently discarded, but receiving and storage can still incur costs. A future inbound suspension policy must address sender rejection and already accepted messages before removing receipt rules or filtering ingestion.
+Existing mail is retained and stays readable. Domains are never deleted automatically. Incoming mail stops in three cases, and always after an email to the payer, or to the team owners when nobody pays:
+
+| Reason | First notice | Final notice | Stops |
+| --- | --- | --- | --- |
+| No paid plan | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
+| Hosted storage over the plan | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
+| Received mail nobody pays for | At $5 in 30 days with no balance or overage left | None | At $10, at least an hour after the notice |
+
+`packages/orpc/src/mail-domain/inbound-pause.ts` records each reason in `inboundMailPause`. Stopping removes the domain's receipt rule, so senders get a rejection from the provider instead of losing the message silently. Mail that was already accepted is still delivered. Hosted agent addresses share one receipt rule, so their mail is dropped at ingestion. Checking a domain while it is paused does not restore the rule. Once the plan, storage, or balance is in order, the next run restores the rule.
+
+The clock starts at the first notice, so teams whose plan ended before this shipped also get 30 days. A plan the provider cannot confirm is skipped until it can. If one run would warn more than 25 teams or stop more than 10, the job stops that step and reports an error, because a wrong setting is more likely than that many real endings.
+
+Over the storage limit, new mailboxes, agent inboxes, and drafts with large attachments are refused.
 
 ## Resolve deferred customer liability
 

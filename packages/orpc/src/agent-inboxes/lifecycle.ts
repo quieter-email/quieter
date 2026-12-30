@@ -1,7 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
-import { lockPlanCapacity } from "@quieter/billing/plan-capacity";
+import {
+  assertHostedStorageRoom,
+  lockPlanCapacity,
+} from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import {
@@ -236,6 +239,7 @@ export const resolveAgentInboxCreation = async (
     }
     return { existing: inboxSummary(existing) };
   }
+  await assertHostedStorageRoom(organizationId, tx);
   const usage = await agentInboxUsage(organizationId, tx);
   if (usage.active >= limit) {
     throw new ORPCError("FORBIDDEN", {

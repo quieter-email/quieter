@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import {
+  assertHostedStorageRoom,
   assertPlanCapacity,
   lockPlanCapacity,
 } from "@quieter/billing/plan-capacity";
@@ -502,6 +503,7 @@ export const createManagedMailbox = async (
     }
 
     await assertPlanCapacity(tx, capacity, "hostedMailboxes");
+    await assertHostedStorageRoom(input.organizationId, tx);
     await insertManagedMailbox(tx, {
       displayName: input.displayName ?? null,
       domainId: receivingDomain.id,

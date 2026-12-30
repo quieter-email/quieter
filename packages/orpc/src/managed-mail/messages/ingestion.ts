@@ -5,6 +5,7 @@ import type { DatabaseExecutor } from "@quieter/database/client";
 import { activeMailDomainReceiptRoute } from "@quieter/database/mail-domain-state";
 import {
   agentInbox,
+  inboundMailPause,
   mailbox,
   mailDomain,
   managedMailAttachment,
@@ -626,6 +627,11 @@ const resolveInboundManagedTargets = async (
       emailAddress: agentInbox.emailAddress,
       id: agentInbox.id,
       mailboxId: mailbox.id,
+      paused: sql<boolean>`exists (
+        select 1 from ${inboundMailPause}
+        where ${inboundMailPause.organizationId} = ${agentInbox.organizationId}
+          and ${inboundMailPause.pausedAt} is not null
+      )`,
       routeId: mailDomain.id,
     })
     .from(agentInbox)
@@ -683,6 +689,10 @@ const resolveInboundManagedTargets = async (
       continue;
     }
     const hosted = entry.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`);
+    // Hosted addresses share one receiving route, so a paused team is skipped here.
+    if (hosted && entry.paused) {
+      continue;
+    }
     if (hosted ? entry.domainId !== null : entry.routeId === null) {
       unresolved = acceptedAt !== undefined;
       continue;

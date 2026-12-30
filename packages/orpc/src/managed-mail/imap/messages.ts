@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
   managedImapEntry,
   managedImapFolder,
@@ -303,6 +304,9 @@ export const readImapHeaders = async (
   return { messages };
 };
 
+/** The same daily allowance as Gmail. A full mailbox downloads over several days. */
+const DAILY_IMAP_DOWNLOAD_KILOBYTES = 2_500_000;
+
 export const readImapMime = async (
   actor: ImapMailboxActor,
   input: { folder: ImapFolder; uid: number }
@@ -323,6 +327,18 @@ export const readImapMime = async (
   if ((record.rawSizeBytes ?? 0) > maxImapMessageBytes) {
     throw new ORPCError("PAYLOAD_TOO_LARGE", {
       message: "Message exceeds the IMAP fetch limit.",
+    });
+  }
+  const { allowed } = await consumeRateLimit({
+    cost: Math.max(1, Math.ceil((record.rawSizeBytes ?? 0) / 1000)),
+    key: `imap:download:${actor.mailboxId}`,
+    limit: DAILY_IMAP_DOWNLOAD_KILOBYTES,
+    windowMs: 86_400_000,
+  });
+  if (!allowed) {
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message:
+        "This mailbox reached its daily download limit for mail apps. Try again tomorrow.",
     });
   }
   const raw = await readRawMailObject(record, {

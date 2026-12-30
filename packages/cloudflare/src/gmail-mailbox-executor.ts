@@ -224,6 +224,8 @@ const runGmailMailboxTask = async (
   };
 };
 
+const INACTIVE_RECHECK_MS = 24 * 60 * 60_000;
+
 const taskWork = {
   actions: "mixed",
   catchup: "arrival",
@@ -239,6 +241,13 @@ const runAdmittedTask = async (
   dispatch: GmailDispatch,
   env: Env
 ): Promise<ExecutionOutcome> => {
+  const { pauseIdleGmailMailbox } =
+    await import("@quieter/orpc/gmail-free-usage");
+  if (await pauseIdleGmailMailbox(dispatch.mailboxId)) {
+    return dispatch.task === "sync"
+      ? { nextAt: Date.now() + INACTIVE_RECHECK_MS, wakes: {} }
+      : { nextAt: null };
+  }
   const { withGmailLive } = await import("@quieter/orpc/gmail-live");
   const result = await withGmailLive(
     dispatch.mailboxId,

@@ -1566,6 +1566,7 @@ export const gmailWatchState = pgTable(
     mailboxId: text("mailboxId")
       .primaryKey()
       .references(() => mailbox.id, { onDelete: "cascade" }),
+    ownerActiveAt: timestamp("ownerActiveAt"),
     processingLeaseExpiresAt: timestamp("processingLeaseExpiresAt"),
     processingLeaseId: text("processingLeaseId"),
     processingWorkLeaseId: text("processingWorkLeaseId"),
@@ -1574,6 +1575,7 @@ export const gmailWatchState = pgTable(
     recoveryBefore: timestamp("recoveryBefore"),
     recoveryPageToken: text("recoveryPageToken"),
     schedulerRepairAt: timestamp("schedulerRepairAt"),
+    syncPausedAt: timestamp("syncPausedAt"),
     updatedAt: timestamp("updatedAt").notNull(),
     watchExpirationAt: timestamp("watchExpirationAt"),
     watchRenewedAt: timestamp("watchRenewedAt"),
@@ -4002,6 +4004,29 @@ export const mailDomainCleanup = pgTable("mailDomainCleanup", {
   notBefore: timestamp("notBefore").notNull(),
   removedOwner: boolean("removedOwner").notNull(),
 });
+
+export type InboundMailPauseReason = "plan" | "storage" | "usage";
+
+/** Why a team's incoming mail is about to stop, or has stopped. */
+export const inboundMailPause = pgTable(
+  "inboundMailPause",
+  {
+    finalNoticeSentAt: timestamp("finalNoticeSentAt"),
+    noticeSentAt: timestamp("noticeSentAt").notNull(),
+    organizationId: text("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    pausedAt: timestamp("pausedAt"),
+    reason: text("reason").$type<InboundMailPauseReason>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.reason] }),
+    check(
+      "inbound_mail_pause_reason_check",
+      sql`${table.reason} in ('plan', 'storage', 'usage')`
+    ),
+  ]
+);
 
 export const mailDomainConnectAttempt = pgTable(
   "mailDomainConnectAttempt",

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
+import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
 import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
@@ -164,6 +165,9 @@ const assertPrivateDraftContext = async (
   }
 };
 
+/** Text drafts can always be saved. Larger ones carry attachments. */
+const FREE_DRAFT_BYTES = 1_000_000;
+
 export const saveManagedDraft = async (input: {
   authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
   draft: ComposeDraftInput;
@@ -292,6 +296,13 @@ export const saveManagedDraft = async (input: {
         sentAt: now,
       })
     );
+  if (
+    selectedMailbox.organizationId !== null &&
+    raw.byteLength > FREE_DRAFT_BYTES &&
+    raw.byteLength > (existing?.rawSizeBytes ?? 0)
+  ) {
+    await assertHostedStorageRoom(selectedMailbox.organizationId);
+  }
   if (
     existing !== undefined &&
     draft.baseRevision !== existing.updatedAt.toISOString()

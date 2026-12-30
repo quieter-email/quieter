@@ -14,6 +14,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { BILLING_PRODUCTS, billingProductIdSchema } from "./plans.ts";
+import type { BillingProductId } from "./plans.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 
 export const BILLING_METADATA_PRODUCT = "quieterProduct";
@@ -145,6 +146,52 @@ export const normalizeSubscriptionStatus = (
   }
 };
 
+/**
+ * Someone who changes plan during a period pays for the rest of it, so a higher
+ * balance also covers only the rest. A balance never shrinks within a period.
+ */
+export const getPeriodCreditCents = (input: {
+  changedAt: Date;
+  periodEnd: Date;
+  periodStart: Date;
+  previous:
+    | Pick<
+        typeof billingSubscription.$inferSelect,
+        "currentPeriodStart" | "periodCreditAmountCents" | "plan"
+      >
+    | undefined;
+  product: BillingProductId;
+}) => {
+  const { periodEnd, periodStart, previous, product } = input;
+  const full = BILLING_PRODUCTS[product].creditAmountCents;
+  if (
+    previous === undefined ||
+    previous.currentPeriodStart.getTime() !== periodStart.getTime()
+  ) {
+    return full;
+  }
+  const current = previous.periodCreditAmountCents;
+  if (previous.plan === product) {
+    return current ?? full;
+  }
+  const before = BILLING_PRODUCTS[previous.plan].creditAmountCents;
+  if (full <= before) {
+    return current ?? before;
+  }
+  const remaining = Math.min(
+    1,
+    Math.max(
+      0,
+      (periodEnd.getTime() - input.changedAt.getTime()) /
+        Math.max(1, periodEnd.getTime() - periodStart.getTime())
+    )
+  );
+  return Math.max(
+    current ?? 0,
+    before + Math.round((full - before) * remaining)
+  );
+};
+
 export const syncBillingSubscription = async (
   subscription: BillingPolarSubscription
 ) => {
@@ -267,7 +314,13 @@ export const syncBillingSubscription = async (
           : sql`(select ${organization.id} from ${organization} where ${organization.id} = ${organizationId})`,
       periodCreditAmountCents:
         scope === "account"
-          ? BILLING_PRODUCTS[product].creditAmountCents
+          ? getPeriodCreditCents({
+              changedAt: providerModifiedAt,
+              periodEnd: new Date(subscription.current_period_end),
+              periodStart: new Date(subscription.current_period_start),
+              previous: existing,
+              product,
+            })
           : null,
       plan: product,
       provider: BILLING_PROVIDER,
@@ -289,14 +342,7 @@ export const syncBillingSubscription = async (
         id: crypto.randomUUID(),
       })
       .onConflictDoUpdate({
-        set: {
-          ...values,
-          periodCreditAmountCents: sql`case
-            when ${excludedBillingSubscription.scope} <> 'account' then null
-            when ${billingSubscription.currentPeriodStart} = ${excludedBillingSubscription.currentPeriodStart}
-            then greatest(coalesce(${billingSubscription.periodCreditAmountCents}, 0), ${excludedBillingSubscription.periodCreditAmountCents})
-            else ${excludedBillingSubscription.periodCreditAmountCents} end`,
-        },
+        set: values,
         setWhere: and(
           eq(billingSubscription.userId, userId),
           eq(billingSubscription.providerCustomerId, subscription.customer_id),

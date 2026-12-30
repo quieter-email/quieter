@@ -8,6 +8,7 @@ import { render } from "@react-email/render";
 import type { ReactElement } from "react";
 
 import {
+  InboundMailNoticeEmail,
   MagicLinkEmail,
   OrganizationInvitationEmail,
   VerificationEmail,
@@ -148,3 +149,55 @@ export const sendOrganizationInvitationEmail = async (input: {
     text: `Sign in with the email address that received this invitation to join ${input.organizationName}.\n\n${input.url}`,
     to: input.email,
   });
+
+export type InboundMailNotice = {
+  email: string;
+  reason: "plan" | "storage" | "usage";
+  /** When mail stops, "soon" for a balance that is running out, or null once it has. */
+  stopsAt: Date | "soon" | null;
+  teamNames: string[];
+};
+
+const noticeDate = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  timeZone: "UTC",
+  year: "numeric",
+});
+
+const inboundMailCauses = {
+  plan: "The paid plan has ended.",
+  storage: "Stored mail is over the limit of the plan.",
+  usage: "Received mail has used up this month’s balance.",
+} as const satisfies Record<InboundMailNotice["reason"], string>;
+
+const inboundMailFixes = {
+  plan: "Choose a plan",
+  storage: "Delete mail you no longer need or upgrade the plan",
+  usage: "Turn on extra usage or upgrade the plan",
+} as const satisfies Record<InboundMailNotice["reason"], string>;
+
+export const sendInboundMailNotice = async (input: InboundMailNotice) => {
+  const { reason, stopsAt, teamNames } = input;
+  const teams = new Intl.ListFormat("en").format(teamNames);
+  const cause = inboundMailCauses[reason];
+  const fix = inboundMailFixes[reason];
+  let title = "Incoming mail has stopped";
+  let body = `${cause} New mail for ${teams} is no longer delivered, and senders get an error. ${fix} to receive mail again. Mail you already have stays available.`;
+  if (stopsAt !== null) {
+    const when =
+      stopsAt === "soon" ? "soon" : `on ${noticeDate.format(stopsAt)}`;
+    title = `Incoming mail will stop ${when}`;
+    body = `${cause} New mail for ${teams} will stop arriving ${when}, and senders will get an error. ${fix} to keep receiving mail.`;
+  }
+  const url = new URL(
+    "/settings?tab=billing",
+    serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000"
+  ).href;
+  return await sendAuthMail({
+    react: InboundMailNoticeEmail({ body, cta: "Open billing", title, url }),
+    subject: title,
+    text: `${body}\n\n${url}`,
+    to: input.email,
+  });
+};

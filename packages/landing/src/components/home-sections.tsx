@@ -1,7 +1,7 @@
 "use client";
 
 import type { WaitlistOutcome } from "@quieter/app/lib/waitlist-outcome";
-import { BILLING_PRODUCTS, GMAIL_MAILBOX_LIMITS } from "@quieter/billing/plans";
+import { BILLING_PRODUCTS, PLAN_LIMITS } from "@quieter/billing/plans";
 import {
   getManagedUsageRates,
   SES_INBOUND_CHUNK_BYTES,
@@ -51,8 +51,8 @@ const paths = [
           wide: "Unified inbox with live updates",
         },
         value: {
-          narrow: `Up to ${GMAIL_MAILBOX_LIMITS.pro}`,
-          wide: `Up to ${GMAIL_MAILBOX_LIMITS.pro} accounts`,
+          narrow: `Up to ${PLAN_LIMITS.pro.gmailAccounts}`,
+          wide: `Up to ${PLAN_LIMITS.pro.gmailAccounts} accounts`,
         },
       },
       {
@@ -280,7 +280,7 @@ const smallThingsNarrow = [
 const tiers = [
   {
     features: [
-      `Up to ${GMAIL_MAILBOX_LIMITS.free} Gmail accounts per team`,
+      `Up to ${PLAN_LIMITS.free.gmailAccounts} Gmail accounts`,
       "Live inbox updates",
       "Calendar, snooze, reminders",
     ],
@@ -290,8 +290,8 @@ const tiers = [
   },
   {
     features: [
-      `Up to ${GMAIL_MAILBOX_LIMITS.managed} Gmail accounts per team`,
-      "Managed mail and custom domains",
+      `Up to ${PLAN_LIMITS.managed.gmailAccounts} Gmail accounts`,
+      `${PLAN_LIMITS.managed.customDomains} domains and ${PLAN_LIMITS.managed.hostedMailboxes} mailboxes`,
       "Team API keys",
       `$${BILLING_PRODUCTS.managed.creditAmountCents / 100} in credits included`,
     ],
@@ -301,7 +301,7 @@ const tiers = [
   },
   {
     features: [
-      `Up to ${GMAIL_MAILBOX_LIMITS.pro} Gmail accounts per team`,
+      `Up to ${PLAN_LIMITS.pro.gmailAccounts} Gmail accounts`,
       "Everything in Managed",
       "Chat, auto labels, memory, actions",
       `$${BILLING_PRODUCTS.pro.creditAmountCents / 100} in credits included`,

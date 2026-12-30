@@ -36,7 +36,7 @@ flowchart TB
     subgraph AWS["AWS eu-central-1 (managed mail only)"]
         direction TB
         SESIN["SES receiving<br/>receipt rule set quieter-mail"]
-        S3["S3 MailBucket<br/>ses/landing/*<br/>45-day replay retention"]
+        S3["S3 MailBucket<br/>ses/landing/*<br/>21-day replay retention"]
         SNIN["SNS MailReceiptTopic"]
         RECEIPT["Lambda MailReceiptProcessor<br/>receipt.handler, 60s"]
         INGRESS["Lambda MailIngress + Function URL<br/>inbound.handler, 60s, bearer token"]
@@ -129,7 +129,7 @@ flowchart TB
 
 | Resource | SST type | Entry point | Triggered by | Talks to | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `MailBucket` | `sst.aws.Bucket` | — | SES receipt rule | Receipt processor | Bucket policy restricts SES writes to the receipt prefixes. Lifecycle expires objects under `ses/landing/` after 45 days. Legacy objects under `mail/inbound/` can still be referenced by stored messages. |
+| `MailBucket` | `sst.aws.Bucket` | — | SES receipt rule | Receipt processor | Bucket policy restricts SES writes to the receipt prefixes. Lifecycle expires objects under `ses/landing/` after 21 days, longer than the receipt queue and its dead letters keep a message. Legacy objects under `mail/inbound/` can still be referenced by stored messages. |
 | `MailReceiptTopic` | `sst.aws.SnsTopic` | — | SES receipt notifications | `MailReceiptProcessor` Lambda | Topic policy allows SES publish from the account. |
 | `MailReceiptRole` | IAM role | — | SES receipt rule | S3, SNS | Assumed by `ses.amazonaws.com` under receipt-rule conditions; least-privilege PutObject/Publish. |
 | `MailReceiptProcessor` | `sst.aws.Function` (SNS subscription) | `packages/aws/src/receipt.handler` | SNS message | S3 (Head/Get), R2, PostgreSQL, Polar, Sentry | Parses MIME, writes one row per exact managed recipient with catch-all fallback, records usage, deletes untracked S3 objects. |

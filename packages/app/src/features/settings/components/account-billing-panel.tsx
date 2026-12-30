@@ -29,14 +29,6 @@ import {
   MAX_OVERAGE_LIMIT_CENTS,
 } from "@quieter/billing/plans";
 import { ActionFooter } from "@quieter/ui/action-footer";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { Fieldset } from "@quieter/ui/fieldset";
 import {
@@ -57,29 +49,28 @@ const periodFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
 });
 const AccountUsageSettings = ({
+  maximumOverageCents,
   settings,
 }: {
+  maximumOverageCents: number;
   settings: AccountBilling["settings"];
 }) => {
   const queryClient = useQueryClient();
-  const [confirmUncapped, setConfirmUncapped] = useState(false);
   const [overageEnabled, setOverageEnabled] = useState(settings.overageEnabled);
-  const savedLimitCents =
+  const savedLimitCents = Math.min(
+    maximumOverageCents,
     settings.monthlyOverageLimitMicroCents === null
-      ? null
-      : settings.monthlyOverageLimitMicroCents / 1_000_000;
+      ? maximumOverageCents
+      : settings.monthlyOverageLimitMicroCents / 1_000_000
+  );
   const [limitDollars, setLimitDollars] = useState<number | null>(
-    savedLimitCents === null ? null : savedLimitCents / 100
+    savedLimitCents / 100
   );
   const limitCents =
     limitDollars === null ? null : Math.round(limitDollars * 100);
   const hasChanges =
     overageEnabled !== settings.overageEnabled ||
     limitCents !== savedLimitCents;
-  const needsUncappedConfirmation =
-    overageEnabled &&
-    limitCents === null &&
-    (!settings.overageEnabled || savedLimitCents !== null);
   const updateMutation = useMutation({
     ...orpc.billing.updateAccountUsageSettings.mutationOptions(),
     onError: (error) => {
@@ -89,7 +80,6 @@ const AccountUsageSettings = ({
       });
     },
     onSuccess: async () => {
-      setConfirmUncapped(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY }),
         queryClient.invalidateQueries({
@@ -127,53 +117,40 @@ const AccountUsageSettings = ({
             </SettingsInsetRow>
             <SettingsInsetFieldRow>
               <SettingsRowText title="Monthly overage limit">
-                Maximum extra spend across your teams each billing period.
+                {`The most you can spend on top of your plan, up to $${maximumOverageCents / 100}.`}
+                {maximumOverageCents < MAX_OVERAGE_LIMIT_CENTS &&
+                  ` This rises to $${MAX_OVERAGE_LIMIT_CENTS / 100} after your first renewal.`}
               </SettingsRowText>
-              <div className="flex items-center gap-2">
-                <NumberField
-                  disabled={!overageEnabled}
-                  format={{
-                    currency: "USD",
-                    maximumFractionDigits: 2,
-                    minimumFractionDigits: 2,
-                    style: "currency",
-                  }}
-                  max={MAX_OVERAGE_LIMIT_CENTS / 100}
-                  min={0}
-                  onValueChange={setLimitDollars}
-                  step={5}
-                  value={limitDollars}
-                >
-                  <NumberFieldGroup className="w-44">
-                    <NumberFieldDecrement />
-                    <NumberFieldInput
-                      aria-label="Account monthly overage limit"
-                      placeholder="No limit"
-                    />
-                    <NumberFieldIncrement />
-                  </NumberFieldGroup>
-                </NumberField>
-                <Button
-                  disabled={!overageEnabled || limitDollars === null}
-                  onClick={() => {
-                    setLimitDollars(null);
-                  }}
-                  size="sm"
-                  variant="ghost"
-                >
-                  Clear
-                </Button>
-              </div>
+              <NumberField
+                disabled={!overageEnabled}
+                format={{
+                  currency: "USD",
+                  maximumFractionDigits: 2,
+                  minimumFractionDigits: 2,
+                  style: "currency",
+                }}
+                max={maximumOverageCents / 100}
+                min={0}
+                onValueChange={setLimitDollars}
+                step={5}
+                value={limitDollars}
+              >
+                <NumberFieldGroup className="w-44">
+                  <NumberFieldDecrement />
+                  <NumberFieldInput aria-label="Account monthly overage limit" />
+                  <NumberFieldIncrement />
+                </NumberFieldGroup>
+              </NumberField>
             </SettingsInsetFieldRow>
             <SettingsInsetRow>
               <ActionFooter>
                 <Button
-                  disabled={!hasChanges || updateMutation.isPending}
+                  disabled={
+                    !hasChanges ||
+                    limitCents === null ||
+                    updateMutation.isPending
+                  }
                   onClick={() => {
-                    if (needsUncappedConfirmation) {
-                      setConfirmUncapped(true);
-                      return;
-                    }
                     updateMutation.mutate({
                       monthlyOverageLimitCents: limitCents,
                       overageEnabled,
@@ -190,44 +167,6 @@ const AccountUsageSettings = ({
           </SettingsInsetRows>
         </SettingsCard>
       </Fieldset>
-      <AlertDialog open={confirmUncapped} onOpenChange={setConfirmUncapped}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Allow overage without a monthly limit?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Paid usage across the teams you fund can continue after your
-              shared credits run out. Your account will have no monthly limit on
-              these extra charges. Team limits still apply.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <Button
-              disabled={updateMutation.isPending}
-              onClick={() => {
-                setConfirmUncapped(false);
-              }}
-              variant="secondary"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                updateMutation.mutate({
-                  confirmUncapped: true,
-                  monthlyOverageLimitCents: null,
-                  overageEnabled: true,
-                });
-              }}
-              pending={updateMutation.isPending}
-              pendingLabel="Saving…"
-            >
-              Allow uncapped overage
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </SettingsSection>
   );
 };
@@ -409,7 +348,8 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
       )}
       {!account.hasUnlimitedAccess && account.hasAccess && (
         <AccountUsageSettings
-          key={`${account.settings.overageEnabled}-${account.settings.monthlyOverageLimitMicroCents}`}
+          key={`${account.settings.overageEnabled}-${account.settings.monthlyOverageLimitMicroCents}-${account.maximumOverageCents}`}
+          maximumOverageCents={account.maximumOverageCents}
           settings={account.settings}
         />
       )}
