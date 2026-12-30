@@ -25,7 +25,7 @@ The payer can raise the limit in Billing by choosing how much of their credits i
 
 ## Mail routing
 
-The provider allows 200 rules in a set. Each rule therefore carries up to 100 domains. A domain stores its rule number. One writer rebuilds a changed rule from the database, so repeats are safe and changes to the same rule are combined. That covers about 20,000 domains. The next limit is 10,000 sending identities in a region, which the provider can raise. Confirm on staging that mail for a domain without a rule is refused during delivery and not billed. A paused agent inbox shares its domain with others, so its mail is returned to authenticated senders instead of being dropped.
+The provider allows 200 rules in a set, and that cannot be raised. Each rule therefore carries up to 100 domains, and a table stores which rule lists a domain. One writer rebuilds a changed rule from the database, so repeats are safe and changes to the same rule are combined. That covers about 19,000 domains, and an alert starts at 150 rules. The next limit is 10,000 sending identities in a region, which the provider can raise. The provider documents that it blocks mail for a domain without a rule, but it may still bill it. Confirm both on staging. A paused agent inbox shares its domain with others, so its mail is returned to authenticated senders instead of being dropped.
 
 ## Storage and copies
 
