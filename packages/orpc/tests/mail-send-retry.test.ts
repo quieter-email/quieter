@@ -165,6 +165,13 @@ describe.skipIf(!canRunTestPostgres())("retrying a mail send", () => {
     fixture.submit.mockRejectedValue(refusal());
     fixture.beforeReservation.mockResolvedValue();
     const stop = new Error("connection lost");
+    const onSubmission = vi.fn<() => void>();
+    fixture.beforeReservation.mockRejectedValueOnce(stop);
+    await expect(
+      sendPreparedMail({ ...createAttempt(), onSubmission })
+    ).rejects.toBe(stop);
+    // Nothing was submitted, so a held message may simply try again.
+    expect(onSubmission).not.toHaveBeenCalled();
     await expect(
       sendPreparedMail({
         ...createAttempt(),
@@ -172,8 +179,10 @@ describe.skipIf(!canRunTestPostgres())("retrying a mail send", () => {
         authorizeSender: async () => {
           throw stop;
         },
+        onSubmission,
       })
     ).rejects.toBe(stop);
+    expect(onSubmission).toHaveBeenCalledOnce();
     await expect(readStoredKey()).resolves.toMatchObject({
       status: "prepared",
     });

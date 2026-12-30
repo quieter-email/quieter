@@ -190,3 +190,29 @@ describe(composeMailOperations.getClientComposeSendStatus, () => {
     expect(fixture.query).not.toHaveBeenCalled();
   });
 });
+
+describe(composeMailOperations.sendMessage, () => {
+  test("a failure before submission says that the send can run again", async () => {
+    vi.resetAllMocks();
+    fixture.access.mockRejectedValue(new Error("connection lost"));
+    await expect(
+      composeMailOperations.sendMessage({
+        context: request.context,
+        input: {
+          mailboxId: request.input.mailboxId,
+          message: {
+            attachments: [],
+            bodyHtml: "",
+            bodyText: "Hello",
+            inlineImages: [],
+            localId: "draft",
+            recipients: { bcc: "", cc: "", to: "person@example.test" },
+            saveStatus: "saved",
+            subject: "Hello",
+            updatedAt: 0,
+          },
+        },
+      })
+    ).rejects.toMatchObject({ data: { sendNotStarted: true }, status: 500 });
+  });
+});

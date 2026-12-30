@@ -39,6 +39,7 @@ export const sendManagedMailboxMessage = async (input: {
   };
   mailboxId: string;
   message: z.infer<typeof composeMessageInputSchema>;
+  onSubmission?: () => void;
   userId: string;
 }) => {
   const selectedMailbox = await getAuthorizedManagedMailbox({
@@ -204,6 +205,7 @@ export const sendManagedMailboxMessage = async (input: {
       id,
       idempotencyKey,
       messageHeaderId,
+      onSubmission: input.onSubmission,
       organizationId,
       raw,
       requestHash,

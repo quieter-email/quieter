@@ -291,6 +291,8 @@ type PreparedMailInput = {
   id: string;
   idempotencyKey: string;
   messageHeaderId: string;
+  /** Called before the message may reach the provider. Earlier failures are safe to retry. */
+  onSubmission?: () => void;
   organizationId: string;
   raw: string;
   requestHash: string;
@@ -497,6 +499,9 @@ const submitPreparedMail = async (
       throw error;
     }
   }
+  if (operation.status !== "prepared") {
+    input.onSubmission?.();
+  }
   if (operation.idempotencyKey !== input.idempotencyKey) {
     throw new ORPCError("CONFLICT", {
       data: { draftConflict: true },
@@ -536,6 +541,7 @@ const submitPreparedMail = async (
       operation.snapshot?.sender ?? ""
     );
     const prepared = operation;
+    input.onSubmission?.();
     const claimed = await db.transaction(async (transaction) => {
       await lockTeamBill(transaction, input.organizationId);
       let agentRecipientCount: number | null = null;
