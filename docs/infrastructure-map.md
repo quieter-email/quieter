@@ -54,7 +54,7 @@ flowchart TB
         GAPI["Gmail API<br/>history, messages, labels, watch, modify"]
         GOAUTH["Google Identity OAuth<br/>sign-in only"]
         OR["OpenRouter<br/>chat, code extraction,<br/>titles"]
-        POLAR["Polar<br/>products, checkout, webhooks, usage"]
+        POLAR["Polar<br/>products, checkout, credits, webhooks, usage"]
         LINEAR["Linear<br/>OAuth + MCP"]
         GCAL["Google Calendar<br/>OAuth + events"]
         SENTRY["Sentry<br/>web, background workers, AWS Lambda"]

@@ -19,7 +19,11 @@ import {
 import { z } from "zod";
 
 import { AiCreditAdmissionBusyError } from "./ai-credit-errors.ts";
-import { getAiUsageCostMicroCents } from "./ai-pricing.ts";
+import {
+  AI_COST_RECOVERY_BASIS_POINTS,
+  getAiUsageCostMicroCents,
+  getReservedAiCostMicroCents,
+} from "./ai-pricing.ts";
 import { assertBillingMoney, getBillingBudget } from "./budget.ts";
 import { lockBillingAccount, recordBillingCreditUsage } from "./credits.ts";
 import type { BillingUsageKind } from "./credits.ts";
@@ -209,6 +213,7 @@ const tryReserveAiCreditUsage = async (
     await tx.insert(aiCreditReservation).values({
       account: {
         ...account,
+        aiCostRecoveryBasisPoints: AI_COST_RECOVERY_BASIS_POINTS,
         authorizedCostMicroCents:
           maximumCostMicroCents === undefined
             ? authorizedCostMicroCents
@@ -509,10 +514,10 @@ export const reconcileAiCreditReservations = async (
           result.success &&
           result.data.data.id === row.providerGenerationId
         ) {
-          const actualCostMicroCents =
-            result.data.data.total_cost === 0
-              ? 0
-              : getAiUsageCostMicroCents(result.data.data.total_cost);
+          const actualCostMicroCents = getReservedAiCostMicroCents(
+            row.account,
+            result.data.data.total_cost
+          );
           assertBillingMoney(actualCostMicroCents);
           await withLockedAiReservation(row.id, async (_current, tx) => {
             await tx
@@ -564,11 +569,11 @@ export const settleAiCreditUsage = async (input: {
   if (!Number.isFinite(input.costUsd) || input.costUsd < 0) {
     throw new Error("AI provider cost must be finite and nonnegative.");
   }
-  const actualCostMicroCents =
-    input.costUsd === 0 ? 0 : getAiUsageCostMicroCents(input.costUsd);
-  assertBillingMoney(actualCostMicroCents);
   const { reservationId } = input;
   if (input.billing.kind === "team" && input.billing.account === null) {
+    const actualCostMicroCents =
+      input.costUsd === 0 ? 0 : getAiUsageCostMicroCents(input.costUsd);
+    assertBillingMoney(actualCostMicroCents);
     const [row] = await db
       .update(aiCreditReservation)
       .set({
@@ -592,6 +597,11 @@ export const settleAiCreditUsage = async (input: {
       if (row.status === "released") {
         throw new Error("The AI billing reservation is unavailable.");
       }
+      const actualCostMicroCents = getReservedAiCostMicroCents(
+        row.account,
+        input.costUsd
+      );
+      assertBillingMoney(actualCostMicroCents);
       await tx
         .update(aiCreditReservation)
         .set({

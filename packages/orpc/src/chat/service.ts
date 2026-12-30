@@ -146,6 +146,7 @@ import { assertExactChatToolApproval } from "./tool-approval";
 type UIMessagePart = UIMessage["parts"][number];
 
 const CHAT_EDIT_INSERT_BATCH_SIZE = 1000;
+const MAX_OUTPUT_TOKENS_PER_STEP = 32_000;
 const CHAT_MODEL_IDLE_TIMEOUT_MS = 60_000;
 const CHAT_STREAM_KEEP_ALIVE_MS = 15_000;
 const CHAT_INTERRUPTED_MESSAGE = "The reply was interrupted.";
@@ -2109,6 +2110,8 @@ const createAiChatResponseInRequest = async (
   const result = streamText({
     abortSignal: exchangeSignal,
     instructions: systemPrompt,
+    // Bounds what one step can cost before its usage is known.
+    maxOutputTokens: MAX_OUTPUT_TOKENS_PER_STEP,
     messages: [
       {
         content: JSON.stringify({

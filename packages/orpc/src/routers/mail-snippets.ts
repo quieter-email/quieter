@@ -8,6 +8,7 @@ import { z } from "zod";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { mailboxIdSchema, protectedProcedure } from "./base";
 
+const MAX_SNIPPETS_PER_MAILBOX = 200;
 const mailSnippetIdSchema = z.string().trim().min(1);
 const mailSnippetMutationSchema = z.object({
   bodyHtml: z
@@ -35,6 +36,15 @@ export const mailSnippetsRouter = {
         mailboxId: input.mailboxId,
         userId: context.userId,
       });
+      const saved = await db.$count(
+        mailSnippet,
+        eq(mailSnippet.mailboxId, input.mailboxId)
+      );
+      if (saved >= MAX_SNIPPETS_PER_MAILBOX) {
+        throw new ORPCError("FORBIDDEN", {
+          message: `A mailbox can have ${MAX_SNIPPETS_PER_MAILBOX} snippets. Delete one to add another.`,
+        });
+      }
       const now = new Date();
       const [created] = await db
         .insert(mailSnippet)

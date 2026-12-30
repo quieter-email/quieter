@@ -23,6 +23,7 @@ import {
 } from "@quieter/billing/top-ups";
 import { z } from "zod";
 
+import { assertRateLimit } from "../abuse-protection";
 import { getRequestHeaders } from "../context";
 import { assertUserOrganizationMember } from "../mail-domain/service";
 import {
@@ -30,6 +31,25 @@ import {
   protectedProcedure,
   setupProcedure,
 } from "./base";
+
+/** These calls reach the payment provider, which limits all of us together. */
+const assertPaymentRateLimit = async (userId: string) => {
+  await assertRateLimit({
+    key: `billing:payment:${userId}`,
+    limit: 20,
+    windowMs: 60_000,
+  });
+};
+const paymentProcedure = setupProcedure.use(async ({ context, next }) => {
+  await assertPaymentRateLimit(context.userId);
+  return await next();
+});
+const creditsProcedure = browserSessionProcedure.use(
+  async ({ context, next }) => {
+    await assertPaymentRateLimit(context.userId);
+    return await next();
+  }
+);
 
 export const billingRouter = {
   assistantAccess: protectedProcedure
@@ -44,14 +64,14 @@ export const billingRouter = {
       return { hasAccess: entitlement.hasAccess };
     }),
 
-  confirmTopUp: browserSessionProcedure
+  confirmTopUp: creditsProcedure
     .input(z.object({ id: z.uuid() }))
     .handler(
       async ({ context, input }) =>
         await confirmTopUp({ id: input.id, userId: context.userId })
     ),
 
-  createCheckout: setupProcedure
+  createCheckout: paymentProcedure
     .input(
       z.object({
         organizationId: z.string().trim().min(1).optional(),
@@ -70,7 +90,7 @@ export const billingRouter = {
         })
     ),
 
-  createCreditsCheckout: browserSessionProcedure
+  createCreditsCheckout: creditsProcedure
     .input(z.object({ amountCents: topUpAmountSchema }))
     .handler(
       async ({ context, input }) =>
@@ -82,7 +102,7 @@ export const billingRouter = {
         })
     ),
 
-  createPortal: setupProcedure
+  createPortal: paymentProcedure
     .input(
       z.object({
         organizationId: z.string().trim().min(1).optional(),
@@ -128,7 +148,7 @@ export const billingRouter = {
     async ({ context }) => await resumeAccountBilling(context.userId)
   ),
 
-  syncCheckout: setupProcedure
+  syncCheckout: paymentProcedure
     .input(
       z.object({
         checkoutId: z.uuid(),
@@ -144,13 +164,20 @@ export const billingRouter = {
 
   takeOverBilling: browserSessionProcedure
     .input(z.object({ organizationId: z.string().trim().min(1) }))
-    .handler(
-      async ({ context, input }) =>
-        await takeOverOrganizationBilling({
-          organizationId: input.organizationId,
-          userId: context.userId,
-        })
-    ),
+    .handler(async ({ context, input }) => {
+      // Each payer gets their own notices, so payers cannot alternate.
+      await assertRateLimit({
+        key: `billing:takeover:${input.organizationId}`,
+        limit: 3,
+        message:
+          "This team's billing changed several times today. Try again tomorrow.",
+        windowMs: 86_400_000,
+      });
+      return await takeOverOrganizationBilling({
+        organizationId: input.organizationId,
+        userId: context.userId,
+      });
+    }),
 
   updateAutoTopUp: browserSessionProcedure
     .input(

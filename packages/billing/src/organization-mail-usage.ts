@@ -283,6 +283,9 @@ const getPeriodUsageMicroCents = async (input: {
   };
 };
 
+/** Marks mail received while the payer had unlimited access. Nobody owes it. */
+export const UNLIMITED_ACCESS_METADATA = "unlimitedAccess";
+
 export const recordOrganizationMailUsage = async (
   input: OrganizationMailUsageInput,
   transaction?: DatabaseTransaction
@@ -296,6 +299,7 @@ export const recordOrganizationMailUsage = async (
         })
       : {
           account: input.billingAccount,
+          hasUnlimitedAccess: false,
         };
   const now = input.occurredAt ?? new Date();
   const dedupeKey = `${input.direction}:${input.organizationId}:${input.providerMessageId}`;
@@ -315,7 +319,9 @@ export const recordOrganizationMailUsage = async (
       incomingChunkCount: input.incomingChunkCount,
       messageCount: input.messageCount,
       messageSizeBytes: input.messageSizeBytes,
-      metadata: input.metadata ?? {},
+      metadata: entitlement.hasUnlimitedAccess
+        ? { ...input.metadata, [UNLIMITED_ACCESS_METADATA]: true }
+        : (input.metadata ?? {}),
       organizationId: input.organizationId,
       provider: "ses",
       providerMessageId: input.providerMessageId,

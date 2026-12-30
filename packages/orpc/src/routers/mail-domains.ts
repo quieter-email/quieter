@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { getOrganizationBillingOwnerId } from "@quieter/billing/entitlements";
 import {
   assertPlanCapacity,
   lockPlanCapacity,
@@ -13,7 +14,7 @@ import { mailbox, mailDomain } from "@quieter/database/schema";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { consumeRateLimit } from "../abuse-protection";
+import { assertRateLimit } from "../abuse-protection";
 import { assertDomainBillingAccess } from "../mail-domain/billing";
 import { setMailDomainCatchAll } from "../mail-domain/catch-all";
 import { cleanupRemovedMailDomain } from "../mail-domain/cleanup";
@@ -146,6 +147,12 @@ export const mailDomainsRouter = {
         userId: context.userId,
       });
       await assertDomainBillingAccess(input.organizationId);
+      await assertRateLimit({
+        key: `mail-domain-check:${input.organizationId}`,
+        limit: 20,
+        message: "This team checked its domains many times. Try in a minute.",
+        windowMs: 60_000,
+      });
       return await verifyMailDomainSetup(input);
     }),
 
@@ -166,16 +173,17 @@ export const mailDomainsRouter = {
 
       const domain = normalizeMailDomain(input.domain);
       const mailFromDomain = `bounce.${domain}`;
-      const attempts = await consumeRateLimit({
-        key: `mail-domain-setup:${input.organizationId}`,
+      const payerUserId = await getOrganizationBillingOwnerId(
+        input.organizationId,
+        db
+      );
+      await assertRateLimit({
+        key: `mail-domain-setup:${payerUserId ?? input.organizationId}`,
         limit: DAILY_DOMAIN_SETUP_LIMIT,
+        message:
+          "Too many domains were set up on this bill today. Try tomorrow.",
         windowMs: 86_400_000,
       });
-      if (!attempts.allowed) {
-        throw new ORPCError("TOO_MANY_REQUESTS", {
-          message: "This team set up too many domains today. Try tomorrow.",
-        });
-      }
       // Claim the slot first, so the billing lock never waits for the provider.
       const reserved = await withMailDomainLock(domain, async (database) => {
         await assertMailDomainOwnerAvailable({

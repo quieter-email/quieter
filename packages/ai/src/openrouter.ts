@@ -62,7 +62,21 @@ const modelCatalogSchema = z.object({
   ),
 });
 
+const TOKEN_RATES_CACHE_MS = 60 * 60_000;
+let cachedTokenRates:
+  | {
+      expiresAt: number;
+      rates: {
+        model: (typeof chatModels)[number]["value"];
+        tokenPairRate: number;
+      }[];
+    }
+  | undefined;
+
 export const getChatModelTokenRates = async () => {
+  if (cachedTokenRates && cachedTokenRates.expiresAt > Date.now()) {
+    return cachedTokenRates.rates;
+  }
   const response = await fetch("https://openrouter.ai/api/v1/models", {
     signal: AbortSignal.timeout(3000),
   });
@@ -71,12 +85,14 @@ export const getChatModelTokenRates = async () => {
   }
   const { data } = modelCatalogSchema.parse(await response.json());
   const prices = new Map(data.map(({ id, pricing }) => [id, pricing]));
-  return chatModels.flatMap(({ value }) => {
+  const rates = chatModels.flatMap(({ value }) => {
     const price = catalogPricingSchema.safeParse(prices.get(value)).data;
     return price === undefined
       ? []
       : [{ model: value, tokenPairRate: price.prompt + price.completion }];
   });
+  cachedTokenRates = { expiresAt: Date.now() + TOKEN_RATES_CACHE_MS, rates };
+  return rates;
 };
 
 const openRouterUsageMetadataSchema = z.looseObject({

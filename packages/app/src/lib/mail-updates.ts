@@ -614,11 +614,14 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
         return;
       }
     }
-    if (
+    if (typedChange?.kinds.includes("verification-code.available") === true) {
+      pendingCodeMailboxes.add(mailboxId);
+      clearTimeout(codeRefreshTimer);
+      void refreshCodes();
+    } else if (
       (type === "mailbox.changed" &&
         typedChange === undefined &&
         !localCommand) ||
-      typedChange?.kinds.includes("verification-code.available") === true ||
       typedChange?.kinds.includes("mailbox.reconcile") === true
     ) {
       pendingCodeMailboxes.add(mailboxId);

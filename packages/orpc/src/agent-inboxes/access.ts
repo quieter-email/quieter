@@ -2,11 +2,19 @@ import { createHash } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { getStoredOrganizationBillingEntitlement } from "@quieter/billing/entitlements";
-import { organizationsOnSameBill } from "@quieter/billing/plan-capacity";
+import {
+  countActiveAgentKeys,
+  organizationsOnSameBill,
+} from "@quieter/billing/plan-capacity";
 import { PLAN_LIMITS } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
-import { activeAgentInbox } from "@quieter/database/mailbox-ownership";
+import {
+  activeAgentCredential,
+  activeAgentInbox,
+  agentCredentialMembership,
+  isTeamManager,
+} from "@quieter/database/mailbox-ownership";
 import {
   agentCredential,
   agentInbox,
@@ -15,7 +23,7 @@ import {
   mailboxGrant,
   mailboxOwnership,
 } from "@quieter/database/schema";
-import { and, eq, gt, gte, count, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 
 import type { OrpcContext } from "../context";
 
@@ -40,8 +48,6 @@ export const agentInboxLimit = async (
   });
   return plan.hasAccess ? PLAN_LIMITS[plan.product ?? "free"].agentInboxes : 0;
 };
-
-export const isTeamManager = sql`string_to_array(${member.role}, ',') && array['owner', 'admin']`;
 
 export const lockAgentManager = async (
   tx: DatabaseTransaction,
@@ -69,24 +75,13 @@ export const lockAgentManager = async (
   };
 };
 
-export const agentMembership = and(
-  eq(member.id, agentCredential.memberId),
-  eq(member.organizationId, agentCredential.organizationId),
-  eq(member.userId, agentCredential.userId),
-  isTeamManager
-);
+export const agentMembership = agentCredentialMembership;
 
 export const agentSecretVersion = sql<
   string | null
 >`encode(sha256(convert_to(${agentCredential.keyHash}, 'UTF8')), 'hex')`;
 
-export const activeCredential = and(
-  isNull(agentCredential.revokedAt),
-  or(
-    isNull(agentCredential.expiresAt),
-    gt(agentCredential.expiresAt, sql`clock_timestamp()`)
-  )
-);
+export const activeCredential = activeAgentCredential;
 
 // Membership changes and revocation also lock the issuer and key before inbox rows.
 export const lockActiveAgentCredential = async (
@@ -141,22 +136,14 @@ export const activeInbox = activeAgentInbox;
 export const activeAgentKeyCount = async (
   organizationId: string,
   database: Pick<DatabaseTransaction, "select"> = db
-) => {
-  const [usage] = await database
-    .select({ keys: count() })
-    .from(agentCredential)
-    .innerJoin(member, agentMembership)
-    .where(
-      and(
-        inArray(
-          agentCredential.organizationId,
-          organizationsOnSameBill(database, organizationId)
-        ),
-        activeCredential
-      )
-    );
-  return usage.keys;
-};
+) =>
+  await countActiveAgentKeys(
+    database,
+    inArray(
+      agentCredential.organizationId,
+      organizationsOnSameBill(database, organizationId)
+    )
+  );
 
 /** Counted across every team on the same bill. */
 export const agentInboxUsage = async (

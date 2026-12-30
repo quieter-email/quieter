@@ -1,5 +1,6 @@
 import {
   assertCanAddTeam,
+  assertApiKeyCanBeActivated,
   assertCanFundTeam,
   assertPlanCapacity,
   consumeInvitationEmail,
@@ -109,7 +110,7 @@ describe.skipIf(!canRunTestPostgres())("limits per paying account", () => {
 
   beforeEach(async () => {
     await database.client`
-      TRUNCATE "user", "organization", "member", "mailbox", "apikey",
+      TRUNCATE "agentCredential", "user", "organization", "member", "mailbox", "apikey",
         "rateLimitBucket", "billingEntitlementOverride", "agentInbox",
         "billingAccountSettings", "billingSubscription", "mailDomain"`;
     await addUser("payer");
@@ -213,6 +214,17 @@ describe.skipIf(!canRunTestPostgres())("limits per paying account", () => {
     await expect(takeOver()).rejects.toMatchObject({ code: "FORBIDDEN" });
     await makePro("payer");
     await expect(takeOver()).resolves.toBeUndefined();
+
+    for (let index = 0; index <= PLAN_LIMITS.pro.agentInboxes; index += 1) {
+      const team = index === 0 ? "large" : "team-a";
+      const owner = index === 0 ? "other" : "payer";
+      // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
+      await database.client`
+        INSERT INTO "agentCredential" ("id", "memberId", "organizationId", "userId")
+        SELECT ${crypto.randomUUID()}, "id", ${team}, ${owner} FROM "member"
+        WHERE "organizationId" = ${team} AND "userId" = ${owner}`;
+    }
+    await expect(takeOver()).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   test("free teams get no paid resources and paid teams pool them", async () => {
@@ -245,6 +257,30 @@ describe.skipIf(!canRunTestPostgres())("limits per paying account", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
       removeExcessApiKey({ id: "key-2", referenceId: "team-a" })
+    ).resolves.toBeUndefined();
+  });
+
+  test("a full plan cannot turn a disabled or expired API key back on", async () => {
+    await makePro("payer");
+    await database.client`
+      INSERT INTO "apikey" ("id", "referenceId")
+      SELECT 'key-' || value, 'team-a'
+      FROM generate_series(1, ${PLAN_LIMITS.pro.apiKeys}) AS value`;
+    await database.client`
+      INSERT INTO "apikey" ("id", "referenceId", "enabled", "expiresAt")
+      VALUES ('disabled', 'team-b', false, null),
+             ('expired', 'team-b', true, now() - interval '1 day')`;
+    for (const id of ["disabled", "expired"]) {
+      await expect(
+        transact(async (tx) => {
+          await assertApiKeyCanBeActivated(id, tx);
+        })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+    await expect(
+      transact(async (tx) => {
+        await assertApiKeyCanBeActivated("key-1", tx);
+      })
     ).resolves.toBeUndefined();
   });
 

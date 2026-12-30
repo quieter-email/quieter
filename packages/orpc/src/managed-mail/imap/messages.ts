@@ -2,9 +2,11 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
+  mailbox,
   managedImapEntry,
   managedImapFolder,
   managedMailMessage,
+  organization,
 } from "@quieter/database/schema";
 import {
   composeSaveDraftInputSchema,
@@ -192,6 +194,41 @@ const selectImapRawRecords = async (
     .innerJoin(managedMailMessage, imapEntryMessageJoin)
     .where(imapFolderCondition(actor.mailboxId, input.folder, input.uids));
 
+/** The same daily allowance as Gmail. A full mailbox downloads over several days. */
+const DAILY_IMAP_DOWNLOAD_KILOBYTES = 2_500_000;
+/** Shared by every mailbox on one bill. */
+const DAILY_BILL_DOWNLOAD_KILOBYTES = 10_000_000;
+/** Reading a message costs something even when little of it is delivered. */
+const MINIMUM_IMAP_DOWNLOAD_BYTES = 16_000;
+
+const countImapDownload = async (mailboxId: string, bytes: number) => {
+  const cost = Math.max(1, Math.ceil(bytes / 1000));
+  const [team] = await db
+    .select({ id: organization.id, payer: organization.billingOwnerUserId })
+    .from(mailbox)
+    .innerJoin(organization, eq(organization.id, mailbox.organizationId))
+    .where(eq(mailbox.id, mailboxId))
+    .limit(1);
+  const own = await consumeRateLimit({
+    cost,
+    key: `imap:download:${mailboxId}`,
+    limit: DAILY_IMAP_DOWNLOAD_KILOBYTES,
+    windowMs: 86_400_000,
+  });
+  const shared = await consumeRateLimit({
+    cost,
+    key: `imap:download:bill:${team?.payer ?? team?.id ?? mailboxId}`,
+    limit: DAILY_BILL_DOWNLOAD_KILOBYTES,
+    windowMs: 86_400_000,
+  });
+  if (!own.allowed || !shared.allowed) {
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message:
+        "This mailbox reached its daily download limit for mail apps. Try again tomorrow.",
+    });
+  }
+};
+
 export const readImapHeaders = async (
   actor: ImapMailboxActor,
   input: { folder: ImapFolder; uids: number[] }
@@ -301,13 +338,12 @@ export const readImapHeaders = async (
     );
     messages.push(...headers);
   }
+  await countImapDownload(
+    actor.mailboxId,
+    messages.reduce((total, { header }) => total + header.length, 0)
+  );
   return { messages };
 };
-
-/** The same daily allowance as Gmail. A full mailbox downloads over several days. */
-const DAILY_IMAP_DOWNLOAD_KILOBYTES = 2_500_000;
-/** Reading a message costs something even when little of it is delivered. */
-const MINIMUM_IMAP_DOWNLOAD_BYTES = 16_000;
 
 export const readImapMime = async (
   actor: ImapMailboxActor,
@@ -315,10 +351,19 @@ export const readImapMime = async (
     /** What the client will receive, when that is less than the message. */
     deliveredBytes?: number;
     folder: ImapFolder;
+    /** Parts sent from a message that was already read. Only counts them. */
+    measuredBytes?: number;
     uid: number;
   }
 ) => {
   assertImapFolderAccess(actor, input.folder);
+  if (input.measuredBytes !== undefined) {
+    await countImapDownload(
+      actor.mailboxId,
+      input.measuredBytes - MINIMUM_IMAP_DOWNLOAD_BYTES
+    );
+    return Buffer.alloc(0);
+  }
   const [record] = await selectImapRawRecords(actor, {
     folder: input.folder,
     uids: [input.uid],
@@ -342,18 +387,7 @@ export const readImapMime = async (
     MINIMUM_IMAP_DOWNLOAD_BYTES,
     Math.min(record.rawSizeBytes ?? 0, input.deliveredBytes ?? Infinity)
   );
-  const { allowed } = await consumeRateLimit({
-    cost: Math.ceil(downloadBytes / 1000),
-    key: `imap:download:${actor.mailboxId}`,
-    limit: DAILY_IMAP_DOWNLOAD_KILOBYTES,
-    windowMs: 86_400_000,
-  });
-  if (!allowed) {
-    throw new ORPCError("TOO_MANY_REQUESTS", {
-      message:
-        "This mailbox reached its daily download limit for mail apps. Try again tomorrow.",
-    });
-  }
+  await countImapDownload(actor.mailboxId, downloadBytes);
   const raw = await readRawMailObject(record, {
     kind: "bounded",
     maxBytes: maxImapMessageBytes,

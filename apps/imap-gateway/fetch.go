@@ -21,6 +21,9 @@ const (
 	contentCommandTimeout   = 90 * time.Second
 )
 
+// The service already counts this much for every message it reads.
+const minimumDownloadBytes = 16_000
+
 type fetchData struct {
 	size     int64
 	envelope *imap.Envelope
@@ -132,7 +135,8 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 				if msg.Size != nil && *msg.Size > int64(maxCommandMIMEBytes-budget.readBytes) {
 					return workLimit
 				}
-				raw, err := s.messageContent(ctx, msg.UID, deliveredBytes(options))
+				delivered, measure := deliveredBytes(options)
+				raw, err := s.messageContent(ctx, msg.UID, delivered)
 				if err != nil {
 					return err
 				}
@@ -143,6 +147,11 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 				prepared[i], err = budget.prepare(raw, options)
 				if err != nil {
 					return err
+				}
+				if measure {
+					if err := s.countDownload(ctx, msg.UID, prepared[i].sections); err != nil {
+						return err
+					}
 				}
 			} else if headerIndex < len(headers) && headers[headerIndex].UID == msg.UID {
 				item := headers[headerIndex]
@@ -222,7 +231,9 @@ func (s *session) messageContent(ctx context.Context, uid imap.UID, delivered *i
 
 // The service limits daily downloads. Clients read large messages in ranges and
 // scan structures, so tell it how much of the message they can receive at most.
-func deliveredBytes(options *imap.FetchOptions) *int64 {
+// The size of a MIME part is only known after reading the message. Those reads
+// are measured afterwards.
+func deliveredBytes(options *imap.FetchOptions) (delivered *int64, measure bool) {
 	var total int64
 	for _, section := range options.BodySection {
 		switch {
@@ -230,11 +241,28 @@ func deliveredBytes(options *imap.FetchOptions) *int64 {
 			total += min(section.Partial.Size, maxCommandMIMEBytes)
 		case len(section.Part) == 0 && section.Specifier == imap.PartSpecifierHeader:
 			total += maxHeaderSize
+		case len(section.Part) != 0:
+			measure = true
 		default:
-			return nil
+			return nil, false
 		}
 	}
-	return &total
+	if measure {
+		total = 0
+	}
+	return &total, measure
+}
+
+func (s *session) countDownload(ctx context.Context, uid imap.UID, sections [][]byte) error {
+	total := 0
+	for _, section := range sections {
+		total += len(section)
+	}
+	if total <= minimumDownloadBytes {
+		return nil
+	}
+	var none []byte
+	return s.call(ctx, request{Operation: "mime", Folder: s.selected.folder, UID: uid, MeasuredBytes: total}, &none)
 }
 
 func (s *session) messageHeaders(ctx context.Context, uids []imap.UID) ([]headerMetadata, error) {

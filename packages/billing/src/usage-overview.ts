@@ -24,7 +24,10 @@ import {
   sql,
 } from "drizzle-orm";
 
-import { getAiUsageCostMicroCents } from "./ai-pricing.ts";
+import {
+  getAiUsageCostMicroCents,
+  PREVIOUS_AI_COST_RECOVERY_BASIS_POINTS,
+} from "./ai-pricing.ts";
 import { BILLING_USAGE_KINDS, billingCreditUsageKind } from "./credits.ts";
 import type { BillingUsageKind, getBillingCreditUsage } from "./credits.ts";
 import { isPersonalGmailUsage } from "./personal-gmail.ts";
@@ -233,7 +236,10 @@ export const getRecordedUsageOverview = async (
       beyondPlanMicroCents: 0,
       costMicroCents: Math.max(
         0,
-        getAiUsageCostMicroCents(item.costUsd) - item.recordedCostMicroCents
+        getAiUsageCostMicroCents(
+          item.costUsd,
+          PREVIOUS_AI_COST_RECOVERY_BASIS_POINTS
+        ) - item.recordedCostMicroCents
       ),
     })),
   ];

@@ -14,7 +14,7 @@ import {
 } from "@quieter/database/schema";
 import { requireServerEnv, serverEnv } from "@quieter/env/server";
 import { parsePublicHttpsEndpoint } from "@quieter/mail/public-endpoint";
-import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -57,6 +57,8 @@ const endpointSchema = z.strictObject({
 });
 const overlapMs = 5 * 60_000;
 const maxPerGrant = 32;
+// Anyone can register more apps, so a limit per app is not enough.
+const maxPerUser = 128;
 type Subscription = typeof subscription.$inferSelect;
 type Owner = Pick<Subscription, "id" | "mailboxId" | "consentId">;
 
@@ -256,19 +258,35 @@ const saveSubscription = async (
       .from(subscription)
       .where(eq(subscription.id, owner.id))
       .for("update");
-    if (
-      current === undefined &&
-      (await tx.$count(
-        subscription,
-        and(
-          eq(subscription.consentId, owner.consentId),
-          or(isNull(subscription.expiresAt), gt(subscription.expiresAt, now))
-        )
-      )) >= maxPerGrant
-    ) {
-      throw new McpEventError(-32_013, "Too many subscriptions.", {
-        reason: "subscriptions",
-      });
+    if (current === undefined) {
+      const isActive = or(
+        isNull(subscription.expiresAt),
+        gt(subscription.expiresAt, now)
+      );
+      const [forGrant, forUser] = [
+        await tx.$count(
+          subscription,
+          and(eq(subscription.consentId, owner.consentId), isActive)
+        ),
+        await tx.$count(
+          subscription,
+          and(
+            inArray(
+              subscription.consentId,
+              tx
+                .select({ id: oauthConsent.id })
+                .from(oauthConsent)
+                .where(eq(oauthConsent.userId, account.id))
+            ),
+            isActive
+          )
+        ),
+      ];
+      if (forGrant >= maxPerGrant || forUser >= maxPerUser) {
+        throw new McpEventError(-32_013, "Too many subscriptions.", {
+          reason: "subscriptions",
+        });
+      }
     }
     if (cached && existing.encryptedEndpoint !== current?.encryptedEndpoint) {
       throw new McpEventError(

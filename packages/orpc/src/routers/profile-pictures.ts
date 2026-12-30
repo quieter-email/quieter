@@ -18,6 +18,7 @@ import {
 import { and, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { assertRateLimit } from "../abuse-protection";
 import { getAuthorizedManagedMailbox } from "../mailbox/access";
 import { LOCAL_MAIL_BUCKET } from "../managed-mail/local-storage";
 import {
@@ -283,6 +284,12 @@ export const profilePicturesRouter = {
       await db.transaction(
         async (tx) => await authorizeTarget(tx, target, userId)
       );
+      await assertRateLimit({
+        key: `profile-picture:${userId}`,
+        limit: 20,
+        message: "You changed pictures many times. Try again in an hour.",
+        windowMs: 3_600_000,
+      });
       const data = await encodePicture(jpeg);
       const bucket =
         serverEnv.QUIETER_DEPLOYMENT_ENV === "local"

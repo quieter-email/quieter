@@ -4,8 +4,13 @@ import type {
   DatabaseExecutor,
   DatabaseTransaction,
 } from "@quieter/database/client";
-import { scheduledMailSendAbandonment } from "@quieter/database/schema";
-import { and, eq, sql } from "drizzle-orm";
+import {
+  scheduledMailSend,
+  scheduledMailSendAbandonment,
+} from "@quieter/database/schema";
+import { and, eq, inArray, sql } from "drizzle-orm";
+
+const MAX_HELD_SENDS = 200;
 
 type ScheduledSendAttempt = {
   mailboxId: string;
@@ -23,6 +28,38 @@ export const withScheduledSendAttemptLock = async <Result>(
     );
     return await run(database);
   });
+
+/**
+ * Each waiting message keeps its attachments stored. The two kinds count apart,
+ * so scheduled messages never stop someone from sending now.
+ */
+export const assertCanHoldAnotherSend = async (
+  input: { deliveryKind: "scheduled" | "undo"; userId: string },
+  database: DatabaseExecutor
+) => {
+  const held = await database.$count(
+    scheduledMailSend,
+    and(
+      eq(scheduledMailSend.userId, input.userId),
+      eq(scheduledMailSend.deliveryKind, input.deliveryKind),
+      inArray(scheduledMailSend.status, [
+        "preparing",
+        "scheduled",
+        "sending",
+        "failed",
+        "uncertain",
+      ])
+    )
+  );
+  if (held >= MAX_HELD_SENDS) {
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        input.deliveryKind === "undo"
+          ? "Too many messages are waiting or failed. Open Sent to clear some."
+          : `You can schedule ${MAX_HELD_SENDS} messages at a time. Cancel one to add another.`,
+    });
+  }
+};
 
 export const assertScheduledSendAttemptActive = async (
   scope: ScheduledSendAttempt,

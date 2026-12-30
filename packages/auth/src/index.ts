@@ -4,6 +4,7 @@ import { passkey } from "@better-auth/passkey";
 import { takeOverOrganizationBilling } from "@quieter/billing/account-settings";
 import { getOrganizationBillingEntitlement } from "@quieter/billing/entitlements";
 import {
+  assertApiKeyCanBeActivated,
   assertCanAddTeam,
   assertPlanHasRoom,
   consumeInvitationEmail,
@@ -53,6 +54,7 @@ import {
   DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
   DESKTOP_AUTH_PROTOCOL_SCHEME,
 } from "./desktop";
+import { consumeAuthEmail } from "./email-limits";
 import {
   GOOGLE_AUTH_SCOPES,
   GOOGLE_MAILBOX_SIGN_IN_CALLBACK,
@@ -157,6 +159,12 @@ const handleApiKeyCreateGuard = async (body: unknown) => {
     });
   }
 };
+
+// These changes can bring back a key that no longer counts toward the plan.
+const apiKeyActivation = z.union([
+  z.looseObject({ enabled: z.literal(true), keyId: z.string() }),
+  z.looseObject({ expiresIn: z.number().nullable(), keyId: z.string() }),
+]);
 
 const appName = serverEnv.BETTER_AUTH_APP_NAME;
 const googleIdentityScopes = new Set<string>([
@@ -420,6 +428,7 @@ export const auth = lazyAuth(
               throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
             }
           }
+          await consumeAuthEmail(ctx.path, ctx.body, ctx.headers);
           if (ctx.path === "/sign-in/social" || ctx.path === "/link-social") {
             const googleRequest = googleIdentityOAuthRequest.safeParse(
               ctx.body
@@ -440,7 +449,8 @@ export const auth = lazyAuth(
           const requiresSession =
             ctx.path === "/get-session" ||
             ctx.path.startsWith("/organization") ||
-            ctx.path === "/api-key/create";
+            ctx.path === "/api-key/create" ||
+            ctx.path === "/api-key/update";
 
           if (!requiresSession) {
             return;
@@ -475,6 +485,15 @@ export const auth = lazyAuth(
 
           if (ctx.path === "/api-key/create") {
             await handleApiKeyCreateGuard(ctx.body);
+          }
+
+          if (ctx.path === "/api-key/update") {
+            const update = apiKeyActivation.safeParse(ctx.body);
+            if (update.success) {
+              await withPlanErrors(async () => {
+                await assertApiKeyCanBeActivated(update.data.keyId, db);
+              });
+            }
           }
 
           if (ctx.path === "/organization/invite-member") {

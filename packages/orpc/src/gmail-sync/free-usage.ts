@@ -56,9 +56,17 @@ const isOnFreePlan = (now: Date) =>
         .where(
           and(
             isMailboxPayer(billingSubscription.userId),
-            gt(
-              billingSubscription.currentPeriodEnd,
-              new Date(now.getTime() - PLAN_GRACE_MS)
+            or(
+              gt(
+                billingSubscription.currentPeriodEnd,
+                new Date(now.getTime() - PLAN_GRACE_MS)
+              ),
+              // Not renewed on time, but not confirmed as ended either.
+              inArray(billingSubscription.status, [
+                "active",
+                "past_due",
+                "trialing",
+              ])
             )
           )
         )

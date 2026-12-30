@@ -219,6 +219,7 @@ export type MailSendSnapshot = {
   actorUserId?: string;
   rawSizeBytes: number;
   billingAccount?: {
+    aiCostRecoveryBasisPoints?: number;
     authorizedCostMicroCents?: number | null;
     billingOwnerUserId?: string;
     creditAmountCents: number;

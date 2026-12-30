@@ -11,6 +11,7 @@ on:
           - inspect
           - inspect-ai-memory-usage
           - grant-unlimited
+          - release-top-ups
           - write-off-deferred
       user_id:
         description: Exact internal user ID for other actions. The AI memory report uses a production secret.
@@ -130,7 +131,7 @@ jobs:
         run: |
           set -euo pipefail
           args=(--action "$BILLING_ACTION" --user-id "$BILLING_USER_ID")
-          if [[ "$BILLING_ACTION" == grant-unlimited || "$BILLING_ACTION" == write-off-deferred ]]; then
+          if [[ "$BILLING_ACTION" == grant-unlimited || "$BILLING_ACTION" == release-top-ups || "$BILLING_ACTION" == write-off-deferred ]]; then
             args+=(--reason "$BILLING_REASON" --operator "github:$GITHUB_TRIGGERING_ACTOR:run:$GITHUB_RUN_ID")
           fi
           if [[ -n "$BILLING_EVENT_ID" ]]; then args+=(--event-id "$BILLING_EVENT_ID"); fi
