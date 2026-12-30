@@ -23,6 +23,7 @@ type BulkAction =
   | "markThreadsDone"
   | "returnThreadsToInbox"
   | "deleteDrafts"
+  | "deleteThreadsPermanently"
   | "markThreadsAsRead"
   | "markThreadsAsSpam"
   | "markThreadsAsUnread"
@@ -109,6 +110,8 @@ export const createUnifiedInboxActions = ({
       if (
         (action === "markThreadsAsSpam" &&
           !context.mailboxActions.canMoveToSpam) ||
+        (action === "deleteThreadsPermanently" &&
+          !context.mailboxActions.canDeletePermanently) ||
         (action === "moveThreadsToTrash" &&
           !context.mailboxActions.canMoveToTrash) ||
         ((action === "unmarkThreadsAsSpam" || action === "untrashThreads") &&
@@ -301,6 +304,11 @@ export const createUnifiedInboxActions = ({
       }
       return outcome;
     },
+    get canDeletePermanently() {
+      return [...contextsByThreadId.values()].some(
+        (context) => context.mailboxActions.canDeletePermanently
+      );
+    },
     get canMarkRead() {
       return [...contextsByThreadId.values()].some(
         (context) => context.mailboxActions.canMarkRead
@@ -344,6 +352,8 @@ export const createUnifiedInboxActions = ({
     deleteDrafts: async (threads) => {
       await runBulkAction("deleteDrafts", threads);
     },
+    deleteThreadsPermanently: async (threads) =>
+      await runBulkAction("deleteThreadsPermanently", threads),
     markMessageAsRead: async (id) => {
       await runMessageAction("markMessageAsRead", id);
     },
@@ -524,6 +534,9 @@ export const createUnifiedInboxActions = ({
       ...context,
       mailboxActions: {
         ...sharedActions,
+        get canDeletePermanently() {
+          return context.mailboxActions.canDeletePermanently;
+        },
         get canMarkRead() {
           return context.mailboxActions.canMarkRead;
         },

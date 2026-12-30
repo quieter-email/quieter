@@ -288,6 +288,20 @@ export const applyBulkChangesInMailbox = async (
           target.conversationFolder !== undefined &&
           getMailConversationFolder(message) === target.conversationFolder) ||
         messageIds.has(message.id);
+      if (command.kind === "delete-permanently") {
+        removeMessagesFromCachedMailboxQueries(
+          queryClient,
+          mailboxId,
+          (message) =>
+            message.threadId === target.threadId && affectsMessage(message)
+        );
+        queryClient.setQueryData(
+          threadKey,
+          (current: ThreadMessagesResult | undefined) =>
+            removeMessagesFromThreadData(current, affectsMessage)
+        );
+        continue;
+      }
       const placementRows =
         command.kind === "set-placement"
           ? [

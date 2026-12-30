@@ -28,6 +28,7 @@ import { z } from "zod";
 import { markBulkMailMessagesImportant } from "../mail-importance";
 import { getAuthorizedManagedMailbox } from "../mailbox/access";
 import { advanceManagedMailboxContentRevision } from "../managed-mail/changes";
+import { deleteManagedMessages } from "../managed-mail/messages/permanent-deletion";
 import {
   getManagedMessageCategoryCondition,
   patchManagedMessageState,
@@ -92,6 +93,7 @@ const getManagedBulkActionCondition = ({ action }: BulkMailProviderPlan) => {
     case "move-trash": {
       return activeStates;
     }
+    case "delete-permanently":
     case "restore": {
       return inArray(managedMailMessage.mailboxState, ["spam", "trash"]);
     }
@@ -300,7 +302,10 @@ export const planManagedBulkMailPage = async (
 };
 
 const getManagedBulkPatch = (
-  action: Exclude<BulkMailAction, { kind: "mark-important" }>
+  action: Exclude<
+    BulkMailAction,
+    { kind: "delete-permanently" | "mark-important" }
+  >
 ): Parameters<typeof patchManagedMessageState>[1]["patch"] => {
   switch (action.kind) {
     case "done": {
@@ -380,13 +385,18 @@ export const applyManagedBulkMailBatch = async (
     }
     await input.beforeWrite(tx);
     const now = new Date();
-    await patchManagedMessageState(tx, {
-      mailboxId,
-      messageIds: eligible.map(({ id }) => id),
-      now,
-      patch: getManagedBulkPatch(action),
-      userId,
-    });
+    const messageIds = eligible.map(({ id }) => id);
+    if (action.kind === "delete-permanently") {
+      await deleteManagedMessages(tx, { mailboxId, messageIds });
+    } else {
+      await patchManagedMessageState(tx, {
+        mailboxId,
+        messageIds,
+        now,
+        patch: getManagedBulkPatch(action),
+        userId,
+      });
+    }
     await advanceManagedMailboxContentRevision(tx, {
       mailboxId,
       updatedAt: now,

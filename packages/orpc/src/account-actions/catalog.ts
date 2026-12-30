@@ -178,7 +178,7 @@ export const orpcActions = {
   mail: {
     applyChanges: [
       "mail_change",
-      "Mark exact messages read or important, archive them as Done, change labels, or move them to Trash. Supports permanent deletion.",
+      "Mark exact messages read or important, archive them as Done, change labels, or move them to Trash. In hosted mailboxes, managers can also delete messages in Trash or Spam permanently, which cannot be undone.",
     ],
     applySnooze: [
       "write",

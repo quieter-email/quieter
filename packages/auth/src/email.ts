@@ -160,8 +160,8 @@ export const sendOrganizationInvitationEmail = async (input: {
 export type InboundMailNotice = {
   email: string;
   reason: "plan" | "storage" | "usage";
-  /** When mail stops, "soon" for a balance that is running out, or null once it has. Storage never stops mail. */
-  stopsAt: Date | "soon" | null;
+  /** When mail stops, "soon" for a balance that is running out, "never" for a warning only, or null once it has. */
+  stopsAt: Date | "never" | "soon" | null;
   teamNames: string[];
 };
 
@@ -174,17 +174,19 @@ const noticeDate = new Intl.DateTimeFormat("en-GB", {
 
 const inboundMailCauses = {
   plan: "The paid plan has ended.",
+  storage: "Stored mail is over the limit of the plan.",
   usage: "Received mail has used up this month’s balance.",
 } as const;
 
 const inboundMailFixes = {
   plan: "Choose a plan",
+  storage: "Delete mail permanently from Trash and Spam, or upgrade the plan,",
   usage: "Add credits or upgrade the plan",
 } as const;
 
 const describeInboundMailStop = (
   reason: keyof typeof inboundMailCauses,
-  stopsAt: InboundMailNotice["stopsAt"],
+  stopsAt: Exclude<InboundMailNotice["stopsAt"], "never">,
   teams: string
 ) => {
   const cause = inboundMailCauses[reason];
@@ -212,9 +214,9 @@ export const sendInboundMailNotice = async (input: InboundMailNotice) => {
   const { reason, stopsAt, teamNames } = input;
   const teams = new Intl.ListFormat("en").format(teamNames);
   const { body, title } =
-    reason === "storage"
+    stopsAt === "never"
       ? {
-          body: `Stored mail for ${teams} is over the limit of the plan. Mail keeps arriving, but you cannot add mailboxes or save drafts with large attachments. Upgrade the plan or contact support.`,
+          body: `Stored mail for ${teams} is over the limit of the plan. Mail keeps arriving, but you cannot add mailboxes or save drafts with large attachments. Upgrade the plan, or delete mail permanently from Trash and Spam.`,
           title: "Your mail storage is full",
         }
       : describeInboundMailStop(reason, stopsAt, teams);

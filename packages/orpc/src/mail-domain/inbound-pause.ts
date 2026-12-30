@@ -249,11 +249,13 @@ const getUnpaidInboundMicroCents = async (bill: Bill, now: Date) => {
  * One stored file counts once. It can belong to several messages, for example
  * mail to several mailboxes, a copy, or an API email shown in a mailbox. Each of
  * them stores the text again, so every one after the first counts its text.
+ * `deletable` leaves out files of API email, which nobody can delete.
  */
 const getStoredMailBytes = async (payerUserId: string) => {
   const hosted = db
     .select({
       bytes: managedMailMessage.rawSizeBytes,
+      isApi: sql<boolean>`false`.as("isApi"),
       object:
         sql<string>`coalesce(${managedMailMessage.rawObjectKey}, ${managedMailMessage.id})`.as(
           "object"
@@ -267,6 +269,7 @@ const getStoredMailBytes = async (payerUserId: string) => {
   const sent = db
     .select({
       bytes: organizationApiMailMessage.rawSizeBytes,
+      isApi: sql<boolean>`true`.as("isApi"),
       object:
         sql<string>`coalesce(${organizationApiMailMessage.rawObjectKey}, ${organizationApiMailMessage.id})`.as(
           "object"
@@ -286,16 +289,21 @@ const getStoredMailBytes = async (payerUserId: string) => {
         sql<number>`coalesce(max(${stored.bytes}), 0) + sum(${stored.text}) - max(${stored.text})`.as(
           "bytes"
         ),
+      isApi: sql<boolean>`bool_or(${stored.isApi})`.as("isApi"),
     })
     .from(stored)
     .groupBy(stored.object)
     .as("files");
   const [row] = await db
     .select({
+      deletable:
+        sql`coalesce(sum(${files.bytes}) filter (where not ${files.isApi}), 0)`.mapWith(
+          Number
+        ),
       total: sql`coalesce(sum(${files.bytes}), 0)`.mapWith(Number),
     })
     .from(files);
-  return row?.total ?? 0;
+  return row ?? { deletable: 0, total: 0 };
 };
 
 type Findings = Record<InboundMailPauseReason, Map<string, Finding>>;
@@ -376,18 +384,17 @@ const inspectBill = async (
       findings.plan = new Map(bill.teams.map(({ id }) => [id, {}]));
     }
   }
-  if (
-    plan !== "free" &&
-    input.checkStorage &&
-    bill.payerUserId !== null &&
-    (await getStoredMailBytes(bill.payerUserId)) >
-      PLAN_LIMITS[plan].hostedStorageBytes
-  ) {
-    // Hosted mail cannot be deleted for good yet, so mail keeps arriving. New
-    // mailboxes and large drafts are refused while the notice stands.
-    findings.storage = new Map(
-      bill.teams.map(({ id }) => [id, { noticeOnly: true }])
-    );
+  if (plan !== "free" && input.checkStorage && bill.payerUserId !== null) {
+    const stored = await getStoredMailBytes(bill.payerUserId);
+    const limit = PLAN_LIMITS[plan].hostedStorageBytes;
+    if (stored.total > limit) {
+      // API email cannot be deleted. Mail only stops for a payer who can get
+      // back under the limit by deleting hosted mail.
+      const noticeOnly = stored.deletable <= limit;
+      findings.storage = new Map(
+        bill.teams.map(({ id }) => [id, { noticeOnly }])
+      );
+    }
   }
   if (entitlement?.hasUnlimitedAccess === true) {
     return { account, findings, plan, unknown };
@@ -508,7 +515,7 @@ const stopReceiving = async (
 ) => {
   const planState = await readPlanState(bill.payerUserId, db);
   const { account, findings, unknown } = await inspectBill(bill, {
-    checkStorage: false,
+    checkStorage: reason === "storage",
     now: clock(),
   });
   const finding = findings[reason].get(team.id);
@@ -579,7 +586,7 @@ type Change = {
   isFlood: boolean;
   reason: InboundMailPauseReason;
   step: Step;
-  stopsAt: Date | "soon" | null;
+  stopsAt: Date | "never" | "soon" | null;
   teams: Team[];
 };
 
@@ -589,8 +596,11 @@ const getNoticeDate = (
   pause: Pause | undefined,
   now: Date
 ) => {
-  if (step === "pause" || finding.noticeOnly === true) {
+  if (step === "pause") {
     return null;
+  }
+  if (finding.noticeOnly === true) {
+    return "never";
   }
   if (finding.unpaidMicroCents !== undefined) {
     return "soon";
@@ -607,9 +617,10 @@ const isStillPaused = (
   finding: Finding | undefined
 ) =>
   finding !== undefined &&
-  (finding.unpaidMicroCents === undefined ||
-    pause.pausedAt === null ||
-    !isForPreviousPayer(team, pause));
+  (pause.pausedAt === null ||
+    (finding.noticeOnly !== true &&
+      (finding.unpaidMicroCents === undefined ||
+        !isForPreviousPayer(team, pause))));
 
 const planChanges = (
   bill: Bill,
@@ -780,8 +791,7 @@ const applyChange = async (change: Change, clock: Clock) => {
 /**
  * Stops incoming mail for teams that no longer pay for it, after telling them.
  * Mail that already arrived stays readable. Receiving starts again by itself on
- * the next run once the plan or balance is in order. Storage over the plan only
- * gets a notice.
+ * the next run once the plan, balance or storage is in order.
  */
 export const enforceInboundMailLimits = async (input: {
   checkStorage: boolean;

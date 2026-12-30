@@ -20,6 +20,7 @@ import { publishMailboxChange } from "../../mailbox-changes";
 import { appendManagedMailboxContentChange } from "../changes";
 import { expungeManagedDraft } from "../messages/drafts";
 import { IMAP_COPY_PROVIDER_ID_PREFIX } from "../messages/identity";
+import { deleteManagedMessages } from "../messages/permanent-deletion";
 import { patchManagedMessageState } from "../messages/service";
 import { storedTextBytes } from "../messages/stored-text";
 import type { ImapFolder, ImapMailboxActor } from "./folders";
@@ -81,7 +82,7 @@ export const storeImapFlags = async (
   assertImapFolderAccess(actor, folder);
   const flags = new Set(input.flags.map((flag) => flag.toLowerCase()));
   const supported = new Set(["\\seen", "\\answered", "\\flagged"]);
-  if (folder !== "Trash") {
+  if (folder !== "Trash" || actor.canDeletePermanently) {
     supported.add("\\deleted");
   }
   if (folder === "Drafts") {
@@ -114,7 +115,9 @@ export const storeImapFlags = async (
     for (const record of records) {
       const state = {
         answered: updatedFlag("\\answered", record.answered),
-        deleted: folder !== "Trash" && updatedFlag("\\deleted", record.deleted),
+        deleted:
+          (folder !== "Trash" || current.canDeletePermanently) &&
+          updatedFlag("\\deleted", record.deleted),
         flagged: updatedFlag("\\flagged", record.flagged),
       };
       const isRead = updatedFlag("\\seen", record.isRead);
@@ -430,10 +433,10 @@ export const expungeImapMessages = async (
   authorizeWrite: AuthorizeImapWrite
 ) => {
   const { folder } = input;
-  if (folder === "Trash") {
+  assertImapFolderAccess(actor, folder);
+  if (folder === "Trash" && !actor.canDeletePermanently) {
     return { uids: [] };
   }
-  assertImapFolderAccess(actor, folder);
   await prepareImapMailbox(actor.mailboxId);
   const result = await db.transaction(async (tx) => {
     const current = await authorizeWrite(tx);
@@ -448,6 +451,24 @@ export const expungeImapMessages = async (
       return { changed: null, marked };
     }
     const messageIds = marked.map(({ id }) => id);
+    if (folder === "Trash") {
+      if (!current.canDeletePermanently) {
+        return { changed: null, marked: [] };
+      }
+      await deleteManagedMessages(tx, {
+        mailboxId: current.mailboxId,
+        messageIds,
+      });
+      const changed = await appendManagedMailboxContentChange(tx, {
+        changes: marked.map(({ id, threadId }) => ({
+          kind: "message.deleted",
+          messageId: id,
+          threadId,
+        })),
+        mailboxId: current.mailboxId,
+      });
+      return { changed, marked };
+    }
     await patchManagedMessageState(tx, {
       mailboxId: current.mailboxId,
       messageIds,

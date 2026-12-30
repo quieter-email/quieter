@@ -344,7 +344,7 @@ export const assertHostedStorageRoom = async (
   if (full !== undefined) {
     throw new ORPCError("FORBIDDEN", {
       message:
-        "The teams on this bill are out of mail storage. Upgrade the plan or contact support.",
+        "The teams on this bill are out of mail storage. Delete mail permanently from Trash and Spam, or upgrade the plan.",
     });
   }
 };

@@ -669,7 +669,7 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     await expect(hold(60_000_000)).resolves.toBeUndefined();
   });
 
-  test("a bill over its storage counts mail from every team but keeps receiving", async () => {
+  test("a bill over its storage counts mail from every team and stops after 30 days", async () => {
     await addTeam("one", "payer");
     await addTeam("two", "payer");
     await addDomain("one", "one.example");
@@ -688,15 +688,37 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     await run(start, false);
     expect(fixture.send).not.toHaveBeenCalled();
     await run(start);
-    await run(days(60));
+    await run(days(23));
+    await run(days(29));
     expect(fixture.routes.size).toBe(1);
-    expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ reason: "storage" })
+    await run(days(30));
+    expect(fixture.routes.size).toBe(0);
+    expect(fixture.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ reason: "storage", stopsAt: null })
     );
     await database.client`DELETE FROM "managedMailMessage" WHERE "mailboxId" = 'two'`;
-    await run(days(61));
+    await run(days(31));
+    expect(fixture.routes.size).toBe(1);
     const pauses = await database.client`SELECT * FROM "inboundMailPause"`;
     expect(pauses).toHaveLength(0);
+  });
+
+  test("API email over the storage limit never stops mail", async () => {
+    await addTeam("one", "payer");
+    await addDomain("one", "one.example");
+    await makePro("payer");
+    await database.client`
+      INSERT INTO "organizationApiMailMessage" ("id", "organizationId", "rawObjectKey", "rawSizeBytes")
+      SELECT 'sent-' || file, 'one', 'file-' || file, 2000000000
+      FROM generate_series(1, 30) file`;
+    for (const day of [0, 23, 30, 60]) {
+      // oxlint-disable-next-line no-await-in-loop -- Each run builds on the previous one.
+      await run(days(day));
+    }
+    expect(fixture.routes.size).toBe(1);
+    expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reason: "storage", stopsAt: "never" })
+    );
   });
 
   test("Gmail sync pauses for an idle Free account and resumes on return", async () => {

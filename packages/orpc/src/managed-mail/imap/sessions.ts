@@ -45,6 +45,7 @@ import {
 import type { ManagedImapIneligibleReason } from "./eligibility";
 
 export type ManagedImapSessionAuthorization = {
+  canDeletePermanently: boolean;
   canWrite: boolean;
   credentialId: string;
   emailAddress: string;
@@ -825,6 +826,7 @@ export const authorizeManagedImapSession = async (
 
   await assertNotExpired();
   return {
+    canDeletePermanently: canWrite && authorized.role === "manager",
     canWrite,
     credentialId: credential.id,
     emailAddress: authorized.emailAddress,
