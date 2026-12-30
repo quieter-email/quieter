@@ -153,7 +153,11 @@ export const reserveOrganizationMailSend = async (input: {
           settledLiability.chargeableCostMicroCents >= estimatedCostMicroCents
         ) {
           throw new ORPCError("CONFLICT", {
-            data: { reason: "billing_contention" },
+            data: {
+              reason: "billing_contention",
+              retryableSendAdmission: true,
+              sendNotStarted: true,
+            },
             message:
               "Pending usage is holding the credits needed for this send. Retry with the same idempotency key.",
           });

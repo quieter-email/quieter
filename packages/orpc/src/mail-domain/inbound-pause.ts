@@ -314,13 +314,16 @@ const isBalanceEmpty = async (
   if (account === null) {
     return true;
   }
-  const { authorizedCostMicroCents } = await getBillingBudget(
+  // Running requests only hold credits, so they must not stop paid mail.
+  const budget = await getBillingBudget(
     { ...account, organizationId },
     database
   );
   return (
-    authorizedCostMicroCents !== null &&
-    authorizedCostMicroCents < EMPTY_BUDGET_MICRO_CENTS
+    budget.settledOverageRemainingMicroCents !== null &&
+    budget.settledIncludedRemainingMicroCents +
+      budget.settledOverageRemainingMicroCents <
+      EMPTY_BUDGET_MICRO_CENTS
   );
 };
 

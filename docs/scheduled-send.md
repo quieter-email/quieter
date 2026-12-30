@@ -20,7 +20,7 @@ Wake and dispatch requests use the existing linked `GMAIL_LIVE_SYNC_TOKEN_SECRET
 
 The minute maintenance worker scans only records whose `nextWakeAt` is due. It requests another durable wake after an interrupted preparation, missed alarm registration, stale execution claim, or deferred delivery reconciliation. It does not poll future messages every minute. A recovery claim moves its next repair time forward before requesting a wake, so concurrent maintenance workers do not repeatedly register the same due timer.
 
-A send that cannot start because credential refresh temporarily fails or an AI credit reservation is active remains scheduled for retry with its original operation ID. Once submission may have started, recovery keeps the message reserved until the existing delivery receipts establish the outcome.
+A send that cannot start because credential refresh, the database or message storage temporarily fails, or because running requests hold the credits, remains scheduled for retry with its original operation ID. Once submission may have started, recovery keeps the message reserved until the existing delivery receipts establish the outcome.
 
 Check delivery for an ordinary send first checks for a hold, then looks up direct delivery by the original operation ID. A missing hold or receipt leaves delivery unresolved. Only a definitive rejection lets the composer unlock the draft and issue a new send operation.
 

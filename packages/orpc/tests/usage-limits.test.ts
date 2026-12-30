@@ -313,6 +313,26 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     expect(fixture.routes.size).toBe(0);
   });
 
+  test("credits held by a running request do not stop incoming mail", async () => {
+    await addTeam("team", "payer");
+    await addDomain("team", "a.example");
+    const now = new Date();
+    const yesterday = new Date(now.getTime() - 86_400_000);
+    await subscribe("payer", {
+      createdAt: yesterday,
+      periodStart: yesterday,
+      status: "active",
+    });
+    await receive("team", 12, now);
+    await database.client`
+      INSERT INTO "aiCreditReservation" ("id", "groupId", "billingUserId", "organizationId", "status", "reservedCostMicroCents", "account", "createdAt")
+      VALUES ('held', 'held', 'payer', 'team', 'reserved', 2000000000, '{"scope":"account"}', ${now.toISOString()})`;
+    await run(now);
+    await run(new Date(now.getTime() + 3_600_000));
+    expect(fixture.send).not.toHaveBeenCalled();
+    expect(fixture.routes.size).toBe(1);
+  });
+
   test("an address that can never receive the warning does not prevent the stop", async () => {
     await addTeam("team", "payer");
     await addDomain("team", "a.example");
