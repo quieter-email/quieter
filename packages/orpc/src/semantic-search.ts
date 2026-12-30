@@ -467,6 +467,7 @@ const runSemanticPreparation = async (
         await normalizeCapturedMailMetadata({
           ...input,
           mailCutoff,
+          messageIds: olderMail?.messageIds,
           preparationSources,
         });
       }
