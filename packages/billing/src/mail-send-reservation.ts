@@ -27,6 +27,8 @@ export const reserveOrganizationMailSend = async (input: {
     key: string;
     provider: ManagedMailRawObjectProvider;
   };
+  /** Set when the message was already stored for an earlier attempt. */
+  isReusedObject?: boolean;
   requestHash: string;
   snapshot: MailSendSnapshot;
 }) => {
@@ -170,6 +172,13 @@ export const reserveOrganizationMailSend = async (input: {
     // A refused send gave up its stored message. The new one has its own details.
     const isStoredAgain =
       existing === undefined || existing.rawObjectKey === null;
+    if (isStoredAgain && input.isReusedObject === true) {
+      // Another attempt was refused in the meantime and deletes that object.
+      throw new ORPCError("CONFLICT", {
+        message:
+          "This send is already being processed. Retry with the same request.",
+      });
+    }
     const snapshot = {
       ...(isStoredAgain
         ? input.snapshot
@@ -212,7 +221,12 @@ export const reserveOrganizationMailSend = async (input: {
         .where(
           and(
             eq(organizationMailSendIdempotency.id, existing.id),
-            eq(organizationMailSendIdempotency.status, existing.status)
+            eq(organizationMailSendIdempotency.status, existing.status),
+            eq(
+              organizationMailSendIdempotency.requestHash,
+              existing.requestHash
+            ),
+            sql`${organizationMailSendIdempotency.rawObjectKey} is not distinct from ${existing.rawObjectKey}`
           )
         )
         .returning();

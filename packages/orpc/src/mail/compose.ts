@@ -40,6 +40,7 @@ import { sendManagedMailboxMessage } from "../managed-mail/messages/send";
 import {
   removeDraftMetadata,
   saveDraftMetadata,
+  assertRoomForDraftFields,
 } from "../reminders/draft-state";
 import { hashRequest } from "../request-hash";
 import {
@@ -427,6 +428,10 @@ export const composeMailOperations = {
               }),
               bodyText: input.draft.snippetSource.bodyText,
             };
+            if (snippetSource) {
+              // Before Gmail changes, or the fields would no longer match it.
+              await assertRoomForDraftFields(context.userId, snippetSource);
+            }
             const saved = await saveGmailDraft(
               accessToken,
               input.mailboxId,

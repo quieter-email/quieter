@@ -26,6 +26,22 @@ const sealedSourceSchema = z.object({
   userId: z.string(),
 });
 
+/** Free accounts can save drafts too, and we keep these fields for them. */
+export const assertRoomForDraftFields = async (
+  userId: string,
+  snippetSource: z.infer<typeof composeSnippetSourceSchema>
+) => {
+  // Encryption adds a third.
+  const bytes = Buffer.byteLength(JSON.stringify(snippetSource)) * (4 / 3);
+  await assertRateLimit({
+    cost: Math.ceil(bytes / 1000),
+    key: `draft-fields:${userId}`,
+    limit: DAILY_DRAFT_FIELD_KILOBYTES,
+    message: "You saved very large drafts many times. Try again tomorrow.",
+    windowMs: 86_400_000,
+  });
+};
+
 export const saveDraftMetadata = async (
   input: DraftScope & {
     intent?: FollowUpReminderIntent;
@@ -54,16 +70,6 @@ export const saveDraftMetadata = async (
           ),
         }
       : null;
-  if (response) {
-    // Free accounts can save drafts too, and we keep these fields for them.
-    await assertRateLimit({
-      cost: Math.ceil(response.sealedSnippetSource.length / 1000),
-      key: `draft-fields:${userId}`,
-      limit: DAILY_DRAFT_FIELD_KILOBYTES,
-      message: "You saved very large drafts many times. Try again tomorrow.",
-      windowMs: 86_400_000,
-    });
-  }
   const metadata = input.intent
     ? { intent: input.intent, userId: input.userId }
     : null;
