@@ -500,7 +500,10 @@ export const organization = pgTable(
     slug: text("slug").notNull(),
     updatedAt: timestamp("updatedAt"),
   },
-  (table) => [unique("organization_slug_unique").on(table.slug)]
+  (table) => [
+    index("organization_billing_owner_idx").on(table.billingOwnerUserId),
+    unique("organization_slug_unique").on(table.slug),
+  ]
 );
 
 export const session = pgTable("session", {
@@ -4029,7 +4032,14 @@ export const mailDomainCleanup = pgTable("mailDomainCleanup", {
   removedOwner: boolean("removedOwner").notNull(),
 });
 
-export type AccountDeadlineKind = "incomingMail" | "incomingMailNotice";
+export type AccountDeadlineKind =
+  | "autoTopUp"
+  | "autoTopUpNotice"
+  | "incomingMail"
+  | "incomingMailNotice"
+  | "plan"
+  | "planNotice"
+  | "topUpCheck";
 
 /**
  * When something about an account has to be looked at again. Written in the
@@ -4048,6 +4058,15 @@ export const accountDeadline = pgTable(
     index("account_deadline_due_at_idx").on(table.dueAt),
   ]
 );
+
+/**
+ * What mail cost that arrived for a bill without a plan. The next plan removes
+ * the row. The subject is the payer, or `team:` and the team when nobody pays.
+ */
+export const unpaidIncomingMail = pgTable("unpaidIncomingMail", {
+  costMicroCents: bigint("costMicroCents", { mode: "number" }).notNull(),
+  subjectId: text("subjectId").primaryKey(),
+});
 
 export type InboundMailPauseReason = "plan" | "storage" | "usage";
 
@@ -4215,7 +4234,7 @@ export const billingTopUp = pgTable(
     checkoutId: text("checkoutId"),
     createdAt: timestamp("createdAt").notNull(),
     disputedAt: timestamp("disputedAt"),
-    /** Set while the customer still has to be told that the charge was refused. */
+    /** No longer written. `accountDeadline` holds these notices. */
     failureNoticeDueAt: timestamp("failureNoticeDueAt"),
     id: text("id").primaryKey(),
     kind: text("kind").$type<BillingTopUpKind>().notNull(),

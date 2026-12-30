@@ -1,9 +1,15 @@
+import {
+  sendAutoTopUpFailedEmail,
+  UndeliverableAuthMailError,
+} from "@quieter/auth/email";
+import { checkTopUp, runAutoTopUp } from "@quieter/billing/top-ups";
 import { db } from "@quieter/database/client";
-import { accountDeadline } from "@quieter/database/schema";
+import { accountDeadline, user } from "@quieter/database/schema";
 import type { AccountDeadlineKind } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, lte, or, sql } from "drizzle-orm";
 
+import { sendEndedPlanNotice, updatePlanState } from "./mail-domain/ended-plan";
 import {
   sendIncomingMailNotice,
   updateIncomingMailState,
@@ -14,13 +20,37 @@ const PAGE_SIZE = 20;
 const LEASE_MS = 10 * 60_000;
 const MAX_RETRY_MS = 6 * 3_600_000;
 
+const sendAutoTopUpNotice = async (userId: string) => {
+  const [payer] = await db
+    .select({ email: user.email })
+    .from(user)
+    .where(eq(user.id, userId));
+  try {
+    if (payer !== undefined) {
+      await sendAutoTopUpFailedEmail(payer.email);
+    }
+  } catch (error) {
+    // Another attempt cannot reach this address either.
+    if (!(error instanceof UndeliverableAuthMailError)) {
+      throw error;
+    }
+    reportError(error, { operation: "account-deadline:undeliverable-notice" });
+  }
+  return null;
+};
+
 /** Each looks at the stored state again, so running one twice changes nothing. */
 const handlers: Record<
   AccountDeadlineKind,
   (subjectId: string, now: Date) => Promise<Date | null>
 > = {
+  autoTopUp: runAutoTopUp,
+  autoTopUpNotice: sendAutoTopUpNotice,
   incomingMail: updateIncomingMailState,
   incomingMailNotice: sendIncomingMailNotice,
+  plan: updatePlanState,
+  planNotice: sendEndedPlanNotice,
+  topUpCheck: checkTopUp,
 };
 
 const claimDeadlines = async (now: Date) =>

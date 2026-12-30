@@ -8,11 +8,11 @@ import {
   recordBillingCreditUsage,
 } from "@quieter/billing/credits";
 import {
+  checkTopUp,
   confirmTopUp,
   createTopUpCheckout,
   getTopUpOverview,
-  reconcileTopUps,
-  runAutoTopUps,
+  runAutoTopUp,
   syncTopUpDispute,
   syncTopUpOrder,
   updateAutoTopUp,
@@ -55,7 +55,6 @@ const fixture = vi.hoisted(() => ({
   database: vi.fn<() => PostgresJsDatabase>(),
   disputes: new Map<string, string>(),
   listDisputes: vi.fn<() => Promise<void>>(),
-  notify: vi.fn<(email: string) => Promise<void>>(),
   orders: new Map<string, Order>(),
 }));
 
@@ -225,7 +224,7 @@ const dispute = async (order: Order, status: string) => {
   await syncTopUpDispute({ order_id: order.id, status });
 };
 type Account = Awaited<ReturnType<typeof startPeriod>>;
-const use = async (
+const spend = async (
   account: Account,
   dollars: number,
   aiReservationId?: string
@@ -266,16 +265,30 @@ const enableAuto = async (monthlyLimitCents = 10_000) => {
     thresholdCents: 1000,
     userId: "payer",
   });
-  // The account is due right away, without spending anything first.
-  await database.client`
-    UPDATE "billingAccountSettings" SET "autoTopUpThresholdCents" = 5000`;
 };
-const nextHour = async () => {
-  await database.client`TRUNCATE "rateLimitBucket"`;
-  await reconcileTopUps();
+/** Leaves $9 of the $20 plan balance and a $10 purchase, below the trigger. */
+const spendBelowTrigger = async () => {
+  const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
+  await spend(account, 21);
+  return account;
 };
+/** Looks up every purchase, as the due dates do over time. */
+const checkAll = async () => {
+  const topUps = await database.client<{ id: string }[]>`
+    SELECT "id" FROM "billingTopUp"`;
+  for (const { id } of topUps) {
+    // oxlint-disable-next-line no-await-in-loop -- The fixture has two connections.
+    await checkTopUp(id, new Date());
+  }
+};
+/** A failed run is reported and repeated later. */
 const runAuto = async (now = new Date()) => {
-  await runAutoTopUps({ notifyFailure: fixture.notify, now });
+  await runAutoTopUp("payer", now).catch(() => null);
+};
+const isDue = async (kind: string) => {
+  const rows = await database.client`
+    SELECT 1 FROM "accountDeadline" WHERE "kind" = ${kind} AND "dueAt" <= now()`;
+  return rows.length > 0;
 };
 const isAutoEnabled = async () => {
   const { auto } = await getTopUpOverview("payer");
@@ -304,7 +317,6 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     vi.clearAllMocks();
     fixture.disputes.clear();
     fixture.orders.clear();
-    fixture.notify.mockReset().mockResolvedValue();
     fixture.listDisputes.mockReset().mockResolvedValue();
     fixture.beforeDraft.mockReset().mockResolvedValue();
     fixture.charge
@@ -339,16 +351,16 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
   test("the plan balance pays first and unused credits roll over", async () => {
     await pay(await openCheckout(2500));
     const first = await startPeriod(new Date(Date.now() - 29 * DAY_MS));
-    await use(first, 15);
+    await spend(first, 15);
     await expect(balance()).resolves.toBe(25);
-    await use(first, 15);
+    await spend(first, 15);
     await expect(balance()).resolves.toBe(15);
 
     const second = await startPeriod(new Date(Date.now() - DAY_MS));
-    await use(second, 20);
+    await spend(second, 20);
     await expect(balance()).resolves.toBe(15);
     // We bear what neither balance covers.
-    const last = await use(second, 40);
+    const last = await spend(second, 40);
     expect(last.chargeableCostMicroCents).toBe(15 * DOLLAR);
     await expect(balance()).resolves.toBe(0);
   });
@@ -407,6 +419,28 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     await expect(balance()).resolves.toBe(20);
   });
 
+  test("a dispute is read again when its purchase changes meanwhile", async () => {
+    const order = await openCheckout(1000);
+    const paid = await pay(order);
+    fixture.disputes.set(order.id, "needs_response");
+    let reads = 0;
+    fixture.listDisputes.mockImplementation(async () => {
+      reads += 1;
+      if (reads === 2) {
+        // The dispute is won and a refund arrives while the first answer is on its way.
+        fixture.disputes.set(order.id, "won");
+        await syncTopUpOrder({
+          ...paid,
+          refunded_amount: 400,
+          status: "partially_refunded",
+        });
+      }
+    });
+    await syncTopUpDispute({ order_id: order.id, status: "needs_response" });
+    expect(reads).toBe(3);
+    await expect(balance()).resolves.toBe(6);
+  });
+
   test("a dispute that arrives before its payment still counts", async () => {
     const order = await openCheckout(1000);
     const paid = { ...order, status: "paid" };
@@ -419,18 +453,15 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
   test("a dispute without an event is found once and can be released", async () => {
     const order = await openCheckout(1000);
     await pay(order);
-    await reconcileTopUps();
     fixture.disputes.set(order.id, "lost");
-    await reconcileTopUps();
-    await expect(balance()).resolves.toBe(10);
-    await nextHour();
+    await checkAll();
     await expect(balance()).resolves.toBe(0);
     await expect(openCheckout(1000)).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
     await database.client`
       UPDATE "billingAccountSettings" SET "topUpsBlockedAt" = NULL`;
-    await nextHour();
+    await checkAll();
     // The provider can also send the same event again.
     await syncTopUpDispute({ order_id: order.id, status: "lost" });
     await expect(getTopUpOverview("payer")).resolves.toMatchObject({
@@ -440,25 +471,25 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
 
   test("a payment and a refund without an event are found", async () => {
     const order = await openCheckout(1000);
-    await nextHour();
+    await checkAll();
     await expect(balance()).resolves.toBe(0);
     fixture.orders.set(order.id, { ...order, status: "paid" });
-    await nextHour();
-    await nextHour();
+    await checkAll();
+    await checkAll();
     await expect(balance()).resolves.toBe(10);
     fixture.orders.set(order.id, {
       ...order,
       refunded_amount: 400,
       status: "partially_refunded",
     });
-    await nextHour();
+    await checkAll();
     await expect(balance()).resolves.toBe(6);
   });
 
   test("a request that may only use the plan balance never holds added credits", async () => {
     await pay(await openCheckout(1000));
     const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
-    await use(account, 15);
+    await spend(account, 15);
     await reserve(account, true);
     await expect(
       getBillingBudget(account, database.database)
@@ -468,6 +499,7 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
   test("a claimed charge ends when the plan ended before its draft", async () => {
     await pay(await openCheckout(1000));
     await enableAuto();
+    await spendBelowTrigger();
     fixture.beforeDraft.mockRejectedValueOnce(new Error("timed out"));
     await runAuto();
     await database.client`TRUNCATE "billingSubscription"`;
@@ -507,7 +539,7 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
   test("a send from a team without added credits never spends them", async () => {
     await pay(await openCheckout(1000));
     const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
-    await use(account, 20);
+    await spend(account, 20);
     await recordBillingCreditUsage({
       account: {
         ...account,
@@ -523,7 +555,7 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
 
   test("AI keeps working on added credits alone, unless the team may not", async () => {
     const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
-    await use(account, 20);
+    await spend(account, 20);
     await expect(hasUsageBalance(account)).resolves.toBeFalsy();
     await pay(await openCheckout(1000));
     await expect(hasUsageBalance(account)).resolves.toBeTruthy();
@@ -537,7 +569,7 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
     await database.client`
       INSERT INTO "organizationMailUsageSettings" ("organizationId", "overageEnabled") VALUES ('team', false)`;
-    await use(account, 30, await reserve(account));
+    await spend(account, 30, await reserve(account));
     await expect(balance()).resolves.toBe(25);
   });
 
@@ -554,32 +586,32 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
   test("a running request pays what it held after the team limit drops", async () => {
     await pay(await openCheckout(2500));
     const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
-    await use(account, 20);
+    await spend(account, 20);
     const reservation = await reserve(account);
     await database.client`
       INSERT INTO "organizationMailUsageSettings" ("organizationId", "overageEnabled") VALUES ('team', false)`;
-    await use(account, 10, reservation);
+    await spend(account, 10, reservation);
     await expect(balance()).resolves.toBe(15);
   });
 
   test("search preparation never spends added credits", async () => {
     await pay(await openCheckout(2500));
     const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
-    await use(account, 30, await reserve(account, true));
+    await spend(account, 30, await reserve(account, true));
     await expect(balance()).resolves.toBe(25);
   });
 
   test("a request that runs across a renewal keeps its credits", async () => {
     await pay(await openCheckout(2500));
     const first = await startPeriod(new Date(Date.now() - 29 * DAY_MS));
-    await use(first, 20);
+    await spend(first, 20);
     const beforeRenewal = new Date(Date.now() - 3_600_000);
     const reservation = await reserve(first, false, beforeRenewal);
     const second = await startPeriod(new Date(Date.now() - 1_800_000));
     const admitted = await getBillingBudget(second, database.database);
     // The plan balance of $20 and the $15 that the request does not hold.
     expect(admitted.authorizedCostMicroCents).toBe(35 * DOLLAR);
-    await use(first, 25, reservation);
+    await spend(first, 25, reservation);
     await expect(balance()).resolves.toBe(0);
   });
 
@@ -614,9 +646,10 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     await expect(enableAuto()).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await pay(await openCheckout(1000));
     await enableAuto();
+    await spendBelowTrigger();
     await Promise.all([runAuto(), runAuto()]);
     expect(fixture.charge).toHaveBeenCalledOnce();
-    await expect(balance()).resolves.toBe(20);
+    await expect(balance()).resolves.toBe(19);
   });
 
   test("one automatic top-up must reach the amount that starts it", async () => {
@@ -633,19 +666,86 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     await expect(isAutoEnabled()).resolves.toBeFalsy();
   });
 
+  test("only usage of the customer starts an automatic top-up", async () => {
+    await pay(await openCheckout(1000));
+    await updateAutoTopUp({
+      amountCents: 1000,
+      enabled: true,
+      monthlyLimitCents: 5000,
+      thresholdCents: 1000,
+      userId: "payer",
+    });
+    await runAuto();
+    expect(fixture.charge).not.toHaveBeenCalled();
+    await database.client`TRUNCATE "accountDeadline"`;
+    const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
+
+    await spend(account, 15);
+    await expect(isDue("autoTopUp")).resolves.toBeFalsy();
+    await database.client`
+      UPDATE "billingAccountSettings" SET "incomingMailLimitCents" = 10000`;
+    await recordBillingCreditUsage({
+      account,
+      category: "mail",
+      costMicroCents: 28 * DOLLAR,
+      dedupeKey: "strangers",
+      metadata: { direction: "inbound" },
+    });
+    await expect(isDue("autoTopUp")).resolves.toBeFalsy();
+
+    await spend(account, 1);
+    await expect(isDue("autoTopUp")).resolves.toBeTruthy();
+    await runAuto();
+    await runAuto(new Date(Date.now() + 10 * 60_000));
+    expect(fixture.charge).toHaveBeenCalledOnce();
+  });
+
+  test("a limit holds a top-up back until the next day", async () => {
+    await pay(await openCheckout(1000));
+    await enableAuto(1000);
+    const account = await spendBelowTrigger();
+    const now = new Date();
+    await expect(runAutoTopUp("payer", now)).resolves.toBeNull();
+    await spend(account, 10);
+    await expect(runAutoTopUp("payer", now)).resolves.toStrictEqual(
+      new Date(now.getTime() + DAY_MS)
+    );
+    expect(fixture.charge).toHaveBeenCalledOnce();
+  });
+
+  test("each purchase is looked up less and less often, then never again", async () => {
+    const order = await openCheckout(1000);
+    const id = String(order.metadata.quieterTopUpId);
+    const opened = Date.now();
+    await expect(checkTopUp(id, new Date())).resolves.not.toBeNull();
+    await expect(
+      checkTopUp(id, new Date(opened + 2 * DAY_MS))
+    ).resolves.toBeNull();
+    await pay(order);
+    const next = await checkTopUp(id, new Date(opened + 2 * DAY_MS));
+    expect(next?.getTime()).toBeGreaterThan(opened + 6 * DAY_MS);
+    await expect(
+      checkTopUp(id, new Date(opened + 121 * DAY_MS))
+    ).resolves.toBeNull();
+  });
+
   test("automatic top-ups also work during a trial", async () => {
     await pay(await openCheckout(1000));
     await enableAuto();
+    await spendBelowTrigger();
     await database.client`UPDATE "billingSubscription" SET "status" = 'trialing'`;
     await runAuto();
     expect(fixture.charge).toHaveBeenCalledOnce();
-    await expect(balance()).resolves.toBe(20);
+    await expect(balance()).resolves.toBe(19);
   });
 
   test("a running request does not trigger an automatic top-up", async () => {
-    await pay(await openCheckout(5000));
+    await pay(await openCheckout(1000));
     await enableAuto();
-    await reserve(await startPeriod(new Date(Date.now() - 10 * DAY_MS)));
+    const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
+    // $11 is left, and the request holds more than the last dollar.
+    await spend(account, 19);
+    await reserve(account);
     await runAuto();
     expect(fixture.charge).not.toHaveBeenCalled();
   });
@@ -653,7 +753,7 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
   test("credits refunded after use stop automatic top-ups", async () => {
     const paid = await pay(await openCheckout(1000));
     await enableAuto();
-    await use(await startPeriod(new Date(Date.now() - 10 * DAY_MS)), 30);
+    await spend(await startPeriod(new Date(Date.now() - 10 * DAY_MS)), 30);
     await syncTopUpOrder({ ...paid, refunded_amount: 1000 });
     await expect(getTopUpOverview("payer")).resolves.toMatchObject({
       balanceCents: 0,
@@ -666,6 +766,7 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
   test("changed settings cancel a charge that is still waiting", async () => {
     await pay(await openCheckout(1000));
     await enableAuto();
+    await spendBelowTrigger();
     fixture.charge.mockImplementation(() => {
       throw new Error("The connection closed.");
     });
@@ -680,42 +781,31 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     fixture.charge.mockClear();
     await runAuto(new Date(Date.now() + 10 * 60_000));
     expect(fixture.charge).not.toHaveBeenCalled();
-    await expect(balance()).resolves.toBe(10);
+    await expect(balance()).resolves.toBe(9);
   });
 
   test("turning it off while the charge is prepared prevents the charge", async () => {
     await pay(await openCheckout(1000));
     await enableAuto();
+    await spendBelowTrigger();
     fixture.beforeDraft.mockImplementation(async () => {
       await updateAutoTopUp({
         amountCents: 1000,
         enabled: false,
         monthlyLimitCents: 1000,
-        thresholdCents: 5000,
+        thresholdCents: 1000,
         userId: "payer",
       });
     });
     await runAuto();
+    expect(fixture.beforeDraft).toHaveBeenCalledOnce();
     expect(fixture.charge).not.toHaveBeenCalled();
-  });
-
-  test("the email about a declined card is sent again until it goes out", async () => {
-    await pay(await openCheckout(1000));
-    await enableAuto();
-    fixture.charge.mockImplementation(() => {
-      throw new Error("declined");
-    });
-    fixture.notify.mockRejectedValueOnce(new Error("mail is down"));
-    await runAuto();
-    await runAuto();
-    await runAuto();
-    expect(fixture.charge).toHaveBeenCalledOnce();
-    expect(fixture.notify).toHaveBeenCalledTimes(2);
   });
 
   test("automatic top-ups stop at the daily and monthly maximum", async () => {
     await pay(await openCheckout(1000));
     await enableAuto(4000);
+    await spend(await startPeriod(new Date(Date.now() - 10 * DAY_MS)), 20);
     await database.client`
       INSERT INTO "organizationMailUsageSettings" ("organizationId", "overageEnabled") VALUES ('team', false)`;
     const now = Date.now();
@@ -744,28 +834,30 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
   test("a declined card turns automatic top-ups off once", async () => {
     await pay(await openCheckout(1000));
     await enableAuto();
+    await spendBelowTrigger();
     fixture.charge.mockImplementation(() => {
       throw new Error("declined");
     });
     await runAuto();
     await runAuto();
     expect(fixture.charge).toHaveBeenCalledOnce();
-    expect(fixture.notify).toHaveBeenCalledExactlyOnceWith("payer@example.com");
+    await expect(isDue("autoTopUpNotice")).resolves.toBeTruthy();
     await expect(isAutoEnabled()).resolves.toBeFalsy();
-    await expect(balance()).resolves.toBe(10);
+    await expect(balance()).resolves.toBe(9);
   });
 
   test("a charge with a lost answer is credited without a second charge", async () => {
     await pay(await openCheckout(1000));
     await enableAuto();
+    await spendBelowTrigger();
     fixture.charge.mockImplementation((order) => {
       fixture.orders.set(order.id, { ...order, status: "paid" });
       throw new Error("The connection closed.");
     });
     await runAuto();
-    await expect(balance()).resolves.toBe(10);
+    await expect(balance()).resolves.toBe(9);
     await runAuto(new Date(Date.now() + 10 * 60_000));
     expect(fixture.charge).toHaveBeenCalledOnce();
-    await expect(balance()).resolves.toBe(20);
+    await expect(balance()).resolves.toBe(19);
   });
 });

@@ -22,6 +22,7 @@ import {
 } from "./credits.ts";
 import { getOrganizationBillingEntitlement } from "./entitlements.ts";
 import type { BillingAccount } from "./entitlements.ts";
+import { getBillSubjectId, recordUnpaidIncomingMail } from "./incoming-mail.ts";
 import {
   applyManagedUsageMarkup,
   getManagedUsageRates,
@@ -523,6 +524,8 @@ export const recordInboundOrganizationMailUsage = async (input: {
         account: input.hasVerifiedReceiptTime ? entitlement.account : null,
         addresses,
         hasUnlimitedAccess: entitlement.hasUnlimitedAccess,
+        isUnpaid:
+          entitlement.account === null && !entitlement.hasUnlimitedAccess,
         organizationId,
       };
     })
@@ -586,7 +589,7 @@ export const recordInboundOrganizationMailUsage = async (input: {
         if (target === undefined) {
           continue;
         }
-        const { account, addresses, hasUnlimitedAccess } = target;
+        const { account, addresses, hasUnlimitedAccess, isUnpaid } = target;
         const recordedOwnerSince = team.billingOwnerChangedAt ?? team.updatedAt;
         const originalAccount =
           account !== null &&
@@ -597,12 +600,13 @@ export const recordInboundOrganizationMailUsage = async (input: {
           account.currentPeriodEnd > input.receivedAt
             ? account
             : null;
+        const usage = estimateInboundOrganizationMailUsage({
+          messageSizeBytes: input.messageSizeBytes,
+          recipientCount: addresses.size,
+        });
         await recordOrganizationMailUsage(
           {
-            ...estimateInboundOrganizationMailUsage({
-              messageSizeBytes: input.messageSizeBytes,
-              recipientCount: addresses.size,
-            }),
+            ...usage,
             billingAccount: originalAccount,
             hasUnlimitedAccess,
             metadata: { recipients: [...addresses].join(",") },
@@ -612,6 +616,13 @@ export const recordInboundOrganizationMailUsage = async (input: {
           },
           transaction
         );
+        if (isUnpaid) {
+          // oxlint-disable-next-line no-await-in-loop -- One transaction runs one query at a time.
+          await recordUnpaidIncomingMail(transaction, {
+            sesCostMicroCents: usage.sesCostMicroCents,
+            subjectId: getBillSubjectId(team),
+          });
+        }
       }
     }
     return await transaction
