@@ -622,7 +622,7 @@ export const recordBillingCreditUsage = async (
       };
     }
     const funding = await lockBillingAccount(account, transaction);
-    let isIncludedOnly = false;
+    let isIncludedOnly = input.account.includedOnly === true;
     if (input.aiReservationId !== undefined) {
       const [reservation] = await transaction
         .select({

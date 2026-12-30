@@ -449,6 +449,10 @@ export const syncTopUpOrder = async (
         updatedAt: new Date(),
       })
       .where(eq(billingTopUp.id, id));
+    if (isDisputed && topUp.disputedAt === null && hasPayer) {
+      // Also here, so a failure further on cannot leave automatic charges on.
+      await blockTopUps(transaction, topUp.userId, now);
+    }
     if (isNew && status === "held") {
       if (hasPayer) {
         await blockTopUps(transaction, topUp.userId, now);
@@ -512,7 +516,7 @@ export const syncTopUpDispute = async (
       eq(billingTopUp.orderId, dispute.order_id)
     );
     const [found] = await transaction
-      .select({ userId: billingTopUp.userId })
+      .select({ status: billingTopUp.status, userId: billingTopUp.userId })
       .from(billingTopUp)
       .where(matches);
     if (found === undefined) {
@@ -526,10 +530,26 @@ export const syncTopUpDispute = async (
       current.length === 0 ? [dispute] : current
     );
     const changedAt = new Date();
+    const settings = await getSettings(transaction, found.userId);
+    // Nobody can use credits that come back to a deleted or closing account.
+    const isRefundDue =
+      !isDisputed &&
+      found.status === "paid" &&
+      (!hasPayer || (settings?.deletionRequestedAt ?? null) !== null);
     await transaction
       .update(billingTopUp)
-      .set({ disputedAt: isDisputed ? changedAt : null, updatedAt: changedAt })
+      .set({
+        disputedAt: isDisputed ? changedAt : null,
+        status: isRefundDue ? "held" : found.status,
+        updatedAt: changedAt,
+      })
       .where(matches);
+    if (isRefundDue) {
+      reportError(
+        new Error("A won dispute left credits on a closed account."),
+        { operation: "billing:top-up-held" }
+      );
+    }
     if (isDisputed && hasPayer) {
       await blockTopUps(transaction, found.userId, changedAt);
     }

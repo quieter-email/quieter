@@ -119,6 +119,7 @@ export const reserveOrganizationMailSend = async (input: {
       });
     }
     const { account } = entitlement;
+    let isPlanOnly = false;
     let topUpReservedMicroCents = 0;
     if (!entitlement.hasUnlimitedAccess) {
       if (account === null) {
@@ -129,6 +130,7 @@ export const reserveOrganizationMailSend = async (input: {
       const budget = await getBillingBudget(account, tx, {
         mailSendId: existing?.id,
       });
+      ({ isPlanOnly } = budget);
       topUpReservedMicroCents = Math.max(
         0,
         estimatedCostMicroCents - budget.includedRemainingMicroCents
@@ -179,6 +181,7 @@ export const reserveOrganizationMailSend = async (input: {
               authorizedCostMicroCents: estimatedCostMicroCents,
               currentPeriodEnd: account.currentPeriodEnd.toISOString(),
               currentPeriodStart: account.currentPeriodStart.toISOString(),
+              includedOnly: isPlanOnly ? true : undefined,
               topUpReservedMicroCents,
             },
     };

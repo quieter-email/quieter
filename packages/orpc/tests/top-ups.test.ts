@@ -52,6 +52,7 @@ const fixture = vi.hoisted(() => ({
   charge: vi.fn<(order: Order) => Order>(),
   database: vi.fn<() => PostgresJsDatabase>(),
   disputes: new Map<string, string>(),
+  listDisputes: vi.fn<() => Promise<void>>(),
   notify: vi.fn<(email: string) => Promise<void>>(),
   orders: new Map<string, Order>(),
 }));
@@ -115,7 +116,7 @@ vi.mock("../../billing/src/polar.ts", () => ({
           }
         },
         list: async (input: { order_id: string[] }) => {
-          await Promise.resolve();
+          await fixture.listDisputes();
           const status = fixture.disputes.get(input.order_id[0] ?? "");
           return { items: status === undefined ? [] : [{ status }] };
         },
@@ -281,6 +282,7 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     fixture.disputes.clear();
     fixture.orders.clear();
     fixture.notify.mockReset().mockResolvedValue();
+    fixture.listDisputes.mockReset().mockResolvedValue();
     fixture.beforeDraft.mockReset().mockResolvedValue();
     fixture.charge
       .mockReset()
@@ -408,6 +410,49 @@ describe.skipIf(!canRunTestPostgres())("top-up credits", () => {
     await expect(getTopUpOverview("payer")).resolves.toMatchObject({
       isBlocked: false,
     });
+  });
+
+  test("a dispute stops automatic charges even when the second check fails", async () => {
+    const order = await openCheckout(1000);
+    await pay(order);
+    await enableAuto();
+    fixture.disputes.set(order.id, "needs_response");
+    fixture.listDisputes.mockResolvedValueOnce();
+    fixture.listDisputes.mockRejectedValueOnce(new Error("timed out"));
+    await expect(
+      syncTopUpDispute({ order_id: order.id, status: "needs_response" })
+    ).rejects.toThrow("timed out");
+    await expect(balance()).resolves.toBe(0);
+    await runAuto();
+    expect(fixture.charge).not.toHaveBeenCalled();
+  });
+
+  test("a dispute won after the account is gone waits for a refund", async () => {
+    const order = await openCheckout(1000);
+    await pay(order);
+    await dispute(order, "needs_response");
+    await database.client`DELETE FROM "user"`;
+    await dispute(order, "won");
+    await expect(balance()).resolves.toBe(0);
+    const [topUp] = await database.client`SELECT "status" FROM "billingTopUp"`;
+    expect(topUp).toMatchObject({ status: "held" });
+  });
+
+  test("a send from a team without added credits never spends them", async () => {
+    await pay(await openCheckout(1000));
+    const account = await startPeriod(new Date(Date.now() - 10 * DAY_MS));
+    await use(account, 20);
+    await recordBillingCreditUsage({
+      account: {
+        ...account,
+        authorizedCostMicroCents: DOLLAR,
+        includedOnly: true,
+      },
+      category: "mail",
+      costMicroCents: DOLLAR,
+      dedupeKey: "send",
+    });
+    await expect(balance()).resolves.toBe(10);
   });
 
   test("AI keeps working on added credits alone, unless the team may not", async () => {

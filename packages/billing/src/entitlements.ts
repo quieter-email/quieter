@@ -57,6 +57,8 @@ export type BillingAccount = {
   currentPeriodEnd: Date;
   currentPeriodStart: Date;
   externalCustomerId: string;
+  /** Set for admitted work that may not use added credits. */
+  includedOnly?: boolean;
   organizationId: string;
   product: BillingProductId;
   providerSubscriptionId?: string;
