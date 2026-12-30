@@ -21,6 +21,7 @@ Validation errors can include field details in `issues`.
 - `400 invalid_message` indicates invalid JSON, fields, parameters, or keys.
 - `404 not_found` means no match for this team.
 - `405 method_not_allowed` lists valid methods in `Allow`.
+- `400 invalid_message` also covers messages whose text and html exceed 2 MB together, or whose subject, headers, tags and metadata exceed 64 KB together.
 - `413 payload_too_large` means the JSON exceeds 25 MiB.
 - `422 recipient_suppressed` identifies a [blocked recipient](/suppressions).
 

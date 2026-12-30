@@ -51,7 +51,7 @@ export const bulkMailTools = {
       readOnlyHint: false,
     },
     description:
-      "Prepare a bulk change for all messages matching one scope in a mailbox. Bounded ordinary changes auto-start. Trash, Spam, whole-mailbox, and larger jobs need review via the returned Quieter link.",
+      "Prepare a bulk change for all messages matching one scope in a mailbox. Bounded ordinary changes auto-start. Trash, Spam, permanent deletion, whole-mailbox, and larger jobs need review via the returned Quieter link. Permanent deletion only works in Trash or Spam of hosted mailboxes and cannot be undone.",
     inputSchema: prepareInput,
     title: "Prepare bulk mail change",
   },

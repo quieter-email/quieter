@@ -102,15 +102,74 @@ export const BillingCheckoutResultNotice = ({
   return null;
 };
 
+/** Confirms bought credits when the buyer returns from checkout. */
+const TopUpResultNotice = ({
+  onDismiss,
+  topUp,
+}: {
+  onDismiss: () => void;
+  topUp?: string;
+}) => {
+  const queryClient = useQueryClient();
+  const handled = useRef<string | null>(null);
+  const { mutate: confirm } = useMutation({
+    ...orpc.billing.confirmTopUp.mutationOptions(),
+    onError: (error) => {
+      toastError(error, {
+        boundary: "billing",
+        fallback:
+          "Could not check your payment. Reload this page to try again.",
+      });
+    },
+    onSuccess: async (result, input) => {
+      if (result.status === "pending") {
+        toast.message("Your payment is awaiting confirmation.", {
+          action: {
+            label: "Check again",
+            onClick: () => {
+              confirm(input);
+            },
+          },
+        });
+        return;
+      }
+      if (result.status === "paid") {
+        toast.success(`$${result.amountCents / 100} of credits added.`);
+      } else {
+        toast.message(
+          "We received your payment and are reviewing it. Contact support if your credits do not appear."
+        );
+      }
+      onDismiss();
+      await queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
+    },
+  });
+
+  useEffect(() => {
+    if (topUp === undefined || handled.current === topUp) {
+      return;
+    }
+    handled.current = topUp;
+    confirm({ id: topUp });
+  }, [confirm, topUp]);
+
+  return null;
+};
+
 export const BillingCheckoutResult = () => {
   const navigate = useNavigate();
-  const { billing, checkoutId } = workspaceRouteApi.useSearch();
+  const { billing, checkoutId, topUp } = workspaceRouteApi.useSearch();
   const onDismiss = useCallback(() => {
     void navigate({
       replace: true,
       resetScroll: false,
       search: (previous) => {
-        const next = { ...previous, billing: undefined, checkoutId: undefined };
+        const next = {
+          ...previous,
+          billing: undefined,
+          checkoutId: undefined,
+          topUp: undefined,
+        };
         Reflect.deleteProperty(next, "customer_session_token");
         return next;
       },
@@ -119,10 +178,13 @@ export const BillingCheckoutResult = () => {
   }, [navigate]);
 
   return (
-    <BillingCheckoutResultNotice
-      billing={billing}
-      checkoutId={checkoutId}
-      onDismiss={onDismiss}
-    />
+    <>
+      <BillingCheckoutResultNotice
+        billing={billing}
+        checkoutId={checkoutId}
+        onDismiss={onDismiss}
+      />
+      <TopUpResultNotice onDismiss={onDismiss} topUp={topUp} />
+    </>
   );
 };

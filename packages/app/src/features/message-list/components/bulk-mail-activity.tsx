@@ -192,6 +192,8 @@ const BulkMailReviewDialog = ({
               <AlertDialogDescription>
                 {job.action.kind === "move-trash" &&
                   "Messages can be restored while they are in Trash."}
+                {job.action.kind === "delete-permanently" &&
+                  "This also deletes attachments, for everyone with access. You can’t undo this action."}
                 {job.action.kind === "move-spam" &&
                   "You can move them back from Spam later."}
                 {!destructive &&

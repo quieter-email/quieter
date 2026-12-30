@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
+import {
+  assertHostedStorageRoom,
+  assertPlanCapacity,
+  lockPlanCapacity,
+} from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { inboundMailDomainReady } from "@quieter/database/mail-domain-state";
@@ -418,9 +423,7 @@ export const createManagedMailbox = async (
       message: parsed.error.issues[0]?.message,
     });
   }
-  if (input.receiveWholeDomain === true) {
-    await assertDomainBillingAccess(input.organizationId);
-  }
+  await assertDomainBillingAccess(input.organizationId);
   const grants = input.grants ?? [];
   if (
     grants.some(
@@ -443,6 +446,7 @@ export const createManagedMailbox = async (
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
     );
+    const capacity = await lockPlanCapacity(tx, input.organizationId);
     const [receivingDomain] = await tx
       .select({
         catchAllMailboxId: mailDomain.catchAllMailboxId,
@@ -498,6 +502,8 @@ export const createManagedMailbox = async (
       });
     }
 
+    await assertPlanCapacity(tx, capacity, "hostedMailboxes");
+    await assertHostedStorageRoom(input.organizationId, tx);
     await insertManagedMailbox(tx, {
       displayName: input.displayName ?? null,
       domainId: receivingDomain.id,

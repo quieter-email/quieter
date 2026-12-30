@@ -88,10 +88,10 @@ export class LimitedJsonRequestError extends Error {
   }
 }
 
-export const readLimitedJsonRequest = async (
+const readLimitedChunks = async (
   request: Pick<Request, "headers" | "body">,
   maxBytes: number
-): Promise<unknown> => {
+) => {
   const declaredLength = request.headers.get("content-length");
   if (
     declaredLength !== null &&
@@ -129,7 +129,36 @@ export const readLimitedJsonRequest = async (
   } finally {
     reader.releaseLock();
   }
+  return chunks;
+};
 
+/** The same request with its body already read, or a rejection when it is too large. */
+export const limitRequestBody = async (request: Request, maxBytes: number) => {
+  if (request.body === null) {
+    return request;
+  }
+  const chunks = await readLimitedChunks(request, maxBytes);
+  const body = new Uint8Array(
+    chunks.reduce((total, chunk) => total + chunk.byteLength, 0)
+  );
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new Request(request.url, {
+    body,
+    headers: request.headers,
+    method: request.method,
+    signal: request.signal,
+  });
+};
+
+export const readLimitedJsonRequest = async (
+  request: Pick<Request, "headers" | "body">,
+  maxBytes: number
+): Promise<unknown> => {
+  const chunks = await readLimitedChunks(request, maxBytes);
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
   let text = "";
   try {

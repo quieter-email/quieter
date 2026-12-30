@@ -8,6 +8,8 @@ import { render } from "@react-email/render";
 import type { ReactElement } from "react";
 
 import {
+  AutoTopUpFailedEmail,
+  InboundMailNoticeEmail,
   MagicLinkEmail,
   OrganizationInvitationEmail,
   VerificationEmail,
@@ -68,6 +70,11 @@ const getAuthMailBaseUrl = () => {
   return serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000";
 };
 
+/** The address cannot receive mail, for example because it bounced before. */
+export class UndeliverableAuthMailError extends Error {
+  override name = "UndeliverableAuthMailError";
+}
+
 export const sendAuthMail = async (input: AuthMailInput) => {
   if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" && shouldLogAuthMail()) {
     process.stdout.write(
@@ -104,11 +111,12 @@ export const sendAuthMail = async (input: AuthMailInput) => {
   });
 
   if (!response.ok) {
-    throw new Error(
-      `Could not send auth email. Mail API returned ${response.status}: ${await parseSendError(
-        response
-      )}`
-    );
+    const message = `Could not send auth email. Mail API returned ${response.status}: ${await parseSendError(
+      response
+    )}`;
+    throw response.status === 422
+      ? new UndeliverableAuthMailError(message)
+      : new Error(message);
   }
   return "sent" as const;
 };
@@ -148,3 +156,88 @@ export const sendOrganizationInvitationEmail = async (input: {
     text: `Sign in with the email address that received this invitation to join ${input.organizationName}.\n\n${input.url}`,
     to: input.email,
   });
+
+export type InboundMailNotice = {
+  email: string;
+  reason: "plan" | "storage" | "usage";
+  /** When mail stops, "soon" for a balance that is running out, "never" for a warning only, or null once it has. */
+  stopsAt: Date | "never" | "soon" | null;
+  teamNames: string[];
+};
+
+const noticeDate = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  timeZone: "UTC",
+  year: "numeric",
+});
+
+const inboundMailCauses = {
+  plan: "The paid plan has ended.",
+  storage: "Stored mail is over the limit of the plan.",
+  usage: "Received mail has used up this month’s balance.",
+} as const;
+
+const inboundMailFixes = {
+  plan: "Choose a plan",
+  storage: "Delete mail permanently from Trash and Spam, or upgrade the plan,",
+  usage: "Add credits or upgrade the plan",
+} as const;
+
+const describeInboundMailStop = (
+  reason: keyof typeof inboundMailCauses,
+  stopsAt: Exclude<InboundMailNotice["stopsAt"], "never">,
+  teams: string
+) => {
+  const cause = inboundMailCauses[reason];
+  const fix = inboundMailFixes[reason];
+  if (stopsAt === null) {
+    return {
+      body: `${cause} New mail for ${teams} is no longer delivered, and senders get an error. ${fix} to receive mail again. Mail you already have stays available.`,
+      title: "Incoming mail has stopped",
+    };
+  }
+  const when = stopsAt === "soon" ? "soon" : `on ${noticeDate.format(stopsAt)}`;
+  return {
+    body: `${cause} New mail for ${teams} will stop arriving ${when}, and senders will get an error. ${fix} to keep receiving mail.`,
+    title: `Incoming mail will stop ${when}`,
+  };
+};
+
+const getBillingUrl = () =>
+  new URL(
+    "/?settings=billing",
+    serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000"
+  ).href;
+
+export const sendInboundMailNotice = async (input: InboundMailNotice) => {
+  const { reason, stopsAt, teamNames } = input;
+  const teams = new Intl.ListFormat("en").format(teamNames);
+  const { body, title } =
+    stopsAt === "never"
+      ? {
+          body: `Stored mail for ${teams} is over the limit of the plan. Mail keeps arriving, but you cannot add mailboxes or save drafts with large attachments. Upgrade the plan, or delete mail permanently from Trash and Spam.`,
+          title: "Your mail storage is full",
+        }
+      : describeInboundMailStop(reason, stopsAt, teams);
+  const url = getBillingUrl();
+  return await sendAuthMail({
+    react: InboundMailNoticeEmail({ body, cta: "Open billing", title, url }),
+    subject: title,
+    text: `${body}\n\n${url}`,
+    to: input.email,
+  });
+};
+
+export const sendAutoTopUpFailedEmail = async (email: string) => {
+  const title = "Automatic top-up is off";
+  const body =
+    "Your card could not be charged, so automatic top-ups are off. You have not paid anything. Add credits yourself or update your card, then turn automatic top-ups back on.";
+  const url = getBillingUrl();
+  return await sendAuthMail({
+    react: AutoTopUpFailedEmail({ body, title, url }),
+    subject: title,
+    text: `${body}\n\n${url}`,
+    to: email,
+  });
+};

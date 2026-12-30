@@ -6,7 +6,11 @@ import {
 import { readApiBearerToken } from "@quieter/mail/public-api";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import { isTeamActive } from "@quieter/orpc/gmail-live/team";
-import { tooManyApiRequests } from "@quieter/orpc/http-rate-limits";
+import {
+  isSystemMailRequest,
+  SYSTEM_MAIL_RATE_LIMIT,
+  tooManyApiRequests,
+} from "@quieter/orpc/http-rate-limits";
 
 const unauthorized = () =>
   Response.json(
@@ -50,7 +54,9 @@ export const authorizeOrganizationApiKey = async (
     return unauthorized();
   }
 
-  const policy = ORGANIZATION_API_KEY_RATE_LIMIT;
+  const policy = isSystemMailRequest(request.headers)
+    ? SYSTEM_MAIL_RATE_LIMIT
+    : ORGANIZATION_API_KEY_RATE_LIMIT;
   const result = await consumeRateLimit({
     ...policy,
     key: `transactional-api-key:${verifiedApiKey.key.id}`,

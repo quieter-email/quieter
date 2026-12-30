@@ -3,6 +3,7 @@ import {
   activeSstSecretNames,
   mailDatabaseSecretNames,
   mailProcessingSecretNames,
+  usageLimitSecretNames,
 } from "@quieter/env/sst-secrets";
 import { Resource } from "sst";
 import { z } from "zod";
@@ -26,6 +27,12 @@ export const configureMailDatabaseSecrets = () => {
     return;
   }
   configureServerEnv(readLinkedSecrets(mailDatabaseSecretNames(environment)));
+};
+
+export const configureUsageLimitSecrets = () => {
+  configureServerEnv(
+    readLinkedSecrets(usageLimitSecretNames(serverEnv.QUIETER_DEPLOYMENT_ENV))
+  );
 };
 
 export const configureMailProcessingSecrets = () => {

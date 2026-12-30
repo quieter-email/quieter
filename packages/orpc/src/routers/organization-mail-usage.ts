@@ -2,7 +2,7 @@ import {
   getOrganizationMailUsageOverview,
   updateOrganizationMailUsageSettings,
 } from "@quieter/billing/organization-mail-usage";
-import { MAX_OVERAGE_LIMIT_CENTS } from "@quieter/billing/plans";
+import { MAX_TOP_UP_LIMIT_CENTS } from "@quieter/billing/plans";
 import { z } from "zod";
 
 import {
@@ -45,7 +45,7 @@ const serializeOverview = async (organizationId: string, userId: string) => {
       revision: overview.settings.revision,
     },
     usage: {
-      billableCostCents: toCents(overview.usage.billableCostMicroCents),
+      billableCostCents: toCents(overview.usage.beyondPlanMicroCents),
       breakdown: overview.usage.breakdown.map((item) => ({
         costCents: item.costMicroCents / microCentsPerCent,
         kind: item.kind,
@@ -89,7 +89,7 @@ export const organizationMailUsageRouter = {
                 .number()
                 .int()
                 .min(0)
-                .max(MAX_OVERAGE_LIMIT_CENTS)
+                .max(MAX_TOP_UP_LIMIT_CENTS)
                 .nullable()
                 .optional(),
               overageEnabled: z.boolean().optional(),

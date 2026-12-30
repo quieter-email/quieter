@@ -454,7 +454,9 @@ const runSemanticPreparation = async (
       recordStage("billingContext");
       const billing = await createMailboxAiBillingContext({
         externalId,
-        includedOnly: input.kind !== "memory",
+        // Preparation runs in the background, so it never uses added credits.
+        includedOnly:
+          input.kind !== "memory" && input.operation.kind === "index",
         mailboxId: input.mailboxId,
         usageKind,
         userId: input.userId,

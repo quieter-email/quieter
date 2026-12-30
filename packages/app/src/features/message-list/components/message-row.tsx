@@ -251,7 +251,7 @@ export const getMessageRowContextMenuTarget = ({
   mailboxProvider,
   keepOpenOnPlacement,
   onCloseExcluded,
-  onDeleteDrafts,
+  onDelete,
   onOpenDraft,
   onThreadSnooze,
   pendingActions,
@@ -265,7 +265,7 @@ export const getMessageRowContextMenuTarget = ({
   mailboxProvider: MessageListProps["mailboxProvider"];
   keepOpenOnPlacement?: boolean;
   onCloseExcluded?: () => void;
-  onDeleteDrafts: (threads: ThreadListEntry[]) => void;
+  onDelete: (threads: ThreadListEntry[]) => void;
   onOpenDraft: MessageListProps["onOpenDraft"];
   onThreadSnooze: (thread: ThreadListEntry) => void;
   pendingActions: MessageListProps["pendingActions"];
@@ -288,7 +288,15 @@ export const getMessageRowContextMenuTarget = ({
   });
   if (threadActions.onDeleteDraft) {
     threadActions.onDeleteDraft = () => {
-      onDeleteDrafts([thread]);
+      onDelete([thread]);
+    };
+  }
+  if (
+    mailboxProvider === "managed" &&
+    (mailboxContext?.mailboxActions ?? mailboxActions).canDeletePermanently
+  ) {
+    threadActions.onDeletePermanently = () => {
+      onDelete([thread]);
     };
   }
   return {

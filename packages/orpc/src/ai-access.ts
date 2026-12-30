@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { getBillingCreditUsage } from "@quieter/billing/credits";
+import { hasUsageBalance } from "@quieter/billing/credits";
 import { hasUserBillingFeature } from "@quieter/billing/entitlements";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 
@@ -39,8 +39,7 @@ export const assertCanUseAi = async ({
     });
   }
 
-  const usage = await getBillingCreditUsage(entitlement.account);
-  if (usage.costMicroCents >= usage.creditAmountMicroCents) {
+  if (!(await hasUsageBalance(entitlement.account))) {
     throw new ORPCError("FORBIDDEN", {
       message: "AI features require available usage balance.",
     });

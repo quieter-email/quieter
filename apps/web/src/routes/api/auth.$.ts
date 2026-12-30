@@ -1,12 +1,29 @@
+import { LimitedJsonRequestError, limitRequestBody } from "@quieter/env/http";
 import { createFileRoute } from "@tanstack/react-router";
 
-const handleAuthRequest = async (request: Request) => {
-  const pathname = new URL(request.url).pathname.replace(/\/+$/u, "");
+/** Anyone can call these endpoints, and some of them store what they get. */
+const MAX_AUTH_BODY_BYTES = 64 * 1024;
+
+const handleAuthRequest = async (incoming: Request) => {
+  const pathname = new URL(incoming.url).pathname.replace(/\/+$/u, "");
 
   if (pathname === "/api/auth/polar/webhooks") {
     const { handlePolarWebhookRequest } =
       await import("@quieter/auth/polar-webhooks");
-    return await handlePolarWebhookRequest(request);
+    return await handlePolarWebhookRequest(incoming);
+  }
+
+  let request: Request;
+  try {
+    request = await limitRequestBody(incoming, MAX_AUTH_BODY_BYTES);
+  } catch (error) {
+    if (error instanceof LimitedJsonRequestError) {
+      return Response.json(
+        { message: error.message },
+        { status: error.status }
+      );
+    }
+    throw error;
   }
 
   if (request.method === "GET" && pathname === "/api/auth/get-session") {

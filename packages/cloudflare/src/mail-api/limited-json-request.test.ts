@@ -1,5 +1,12 @@
-import { readLimitedJsonRequest } from "@quieter/env/http";
+import { limitRequestBody, readLimitedJsonRequest } from "@quieter/env/http";
 import { describe, expect, test, vi } from "vite-plus/test";
+
+const post = (body: string) =>
+  new Request("https://example.test/api/auth/sign-in", {
+    body,
+    headers: { "content-type": "application/json", cookie: "a=b" },
+    method: "POST",
+  });
 
 describe("limited JSON requests", () => {
   test("releases the reader when the request stream fails", async () => {
@@ -60,6 +67,16 @@ describe("limited JSON requests", () => {
     });
     expect(cancel).toHaveBeenCalledOnce();
     expect(request.body?.locked).toBeFalsy();
+  });
+
+  test("passes a small request on unchanged and refuses a large one", async () => {
+    const limited = await limitRequestBody(post("éé"), 4);
+    expect(limited.method).toBe("POST");
+    expect(limited.headers.get("cookie")).toBe("a=b");
+    await expect(limited.text()).resolves.toBe("éé");
+    await expect(limitRequestBody(post("ééé"), 4)).rejects.toMatchObject({
+      status: 413,
+    });
   });
 
   test("rejects invalid UTF-8 and missing bodies", async () => {

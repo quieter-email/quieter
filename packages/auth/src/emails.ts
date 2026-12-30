@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 type AuthActionEmailProps = {
   body: string;
   cta: string;
+  footer?: string;
   preview: string;
   title: string;
   url: string;
@@ -203,7 +204,8 @@ const createAuthActionEmail = (props: AuthActionEmailProps) =>
               {
                 style: styles.footer,
               },
-              "This email was sent because someone requested access to quieter."
+              props.footer ??
+                "This email was sent because someone requested access to quieter."
             )
           )
         )
@@ -227,6 +229,31 @@ export const MagicLinkEmail = (props: { url: string }) =>
     preview: "Use this link to sign in to quieter.",
     title: "Sign in to quieter",
     url: props.url,
+  });
+
+export const InboundMailNoticeEmail = (props: {
+  body: string;
+  cta: string;
+  title: string;
+  url: string;
+}) =>
+  createAuthActionEmail({
+    ...props,
+    footer: "This email was sent because you manage a team on quieter.",
+    preview: props.body,
+  });
+
+export const AutoTopUpFailedEmail = (props: {
+  body: string;
+  title: string;
+  url: string;
+}) =>
+  createAuthActionEmail({
+    ...props,
+    cta: "Open billing",
+    footer:
+      "This email was sent because you turned on automatic top-ups on quieter.",
+    preview: props.body,
   });
 
 export const OrganizationInvitationEmail = (props: {

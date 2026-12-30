@@ -64,6 +64,7 @@ export const createPublicApiWorkers = (input: {
           "BETTER_AUTH_SECRET",
           "GMAIL_LIVE_SYNC_TOKEN_SECRET",
           "POLAR_ACCESS_TOKEN",
+          "QUIETER_MAIL_API_KEY",
           "R2_ACCESS_KEY_ID",
           "R2_SECRET_ACCESS_KEY",
         ] as const

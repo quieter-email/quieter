@@ -260,8 +260,7 @@ export const applyBulkChangesInMailbox = async (
   const placementUndo =
     options?.undo && createPlacementUndo(queryClient, mailboxId);
   const updater = getMailCommandUpdater(command);
-  const requestId =
-    command.kind === "delete-permanently" ? undefined : crypto.randomUUID();
+  const requestId = crypto.randomUUID();
   const input = { command, mailboxId, requestId, targets };
   const apply = (
     appliedTargets: MailMutationTarget[],
@@ -288,6 +287,20 @@ export const applyBulkChangesInMailbox = async (
           target.conversationFolder !== undefined &&
           getMailConversationFolder(message) === target.conversationFolder) ||
         messageIds.has(message.id);
+      if (command.kind === "delete-permanently") {
+        removeMessagesFromCachedMailboxQueries(
+          queryClient,
+          mailboxId,
+          (message) =>
+            message.threadId === target.threadId && affectsMessage(message)
+        );
+        queryClient.setQueryData(
+          threadKey,
+          (current: ThreadMessagesResult | undefined) =>
+            removeMessagesFromThreadData(current, affectsMessage)
+        );
+        continue;
+      }
       const placementRows =
         command.kind === "set-placement"
           ? [
@@ -451,7 +464,7 @@ export const applyBulkChangesInMailbox = async (
       try {
         confirmed = await rpc.mail.applyChanges(input);
       } catch (error) {
-        if (requestId === undefined || !(error instanceof TypeError)) {
+        if (!(error instanceof TypeError)) {
           throw error;
         }
         confirmed = await rpc.mail.applyChanges(input);

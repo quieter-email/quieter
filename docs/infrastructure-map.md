@@ -36,7 +36,7 @@ flowchart TB
     subgraph AWS["AWS eu-central-1 (managed mail only)"]
         direction TB
         SESIN["SES receiving<br/>receipt rule set quieter-mail"]
-        S3["S3 MailBucket<br/>ses/landing/*<br/>45-day replay retention"]
+        S3["S3 MailBucket<br/>ses/landing/*<br/>21-day replay retention"]
         SNIN["SNS MailReceiptTopic"]
         RECEIPT["Lambda MailReceiptProcessor<br/>receipt.handler, 60s"]
         INGRESS["Lambda MailIngress + Function URL<br/>inbound.handler, 60s, bearer token"]
@@ -54,7 +54,7 @@ flowchart TB
         GAPI["Gmail API<br/>history, messages, labels, watch, modify"]
         GOAUTH["Google Identity OAuth<br/>sign-in only"]
         OR["OpenRouter<br/>chat, code extraction,<br/>titles"]
-        POLAR["Polar<br/>products, checkout, webhooks, usage"]
+        POLAR["Polar<br/>products, checkout, credits, webhooks, usage"]
         LINEAR["Linear<br/>OAuth + MCP"]
         GCAL["Google Calendar<br/>OAuth + events"]
         SENTRY["Sentry<br/>web, background workers, AWS Lambda"]
@@ -129,7 +129,7 @@ flowchart TB
 
 | Resource | SST type | Entry point | Triggered by | Talks to | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `MailBucket` | `sst.aws.Bucket` | — | SES receipt rule | Receipt processor | Bucket policy restricts SES writes to the receipt prefixes. Lifecycle expires objects under `ses/landing/` after 45 days. Legacy objects under `mail/inbound/` can still be referenced by stored messages. |
+| `MailBucket` | `sst.aws.Bucket` | — | SES receipt rule | Receipt processor | Bucket policy restricts SES writes to the receipt prefixes. Lifecycle expires objects under `ses/landing/` after 21 days, longer than the receipt queue and its dead letters keep a message. Legacy objects under `mail/inbound/` can still be referenced by stored messages. |
 | `MailReceiptTopic` | `sst.aws.SnsTopic` | — | SES receipt notifications | `MailReceiptProcessor` Lambda | Topic policy allows SES publish from the account. |
 | `MailReceiptRole` | IAM role | — | SES receipt rule | S3, SNS | Assumed by `ses.amazonaws.com` under receipt-rule conditions; least-privilege PutObject/Publish. |
 | `MailReceiptProcessor` | `sst.aws.Function` (SNS subscription) | `packages/aws/src/receipt.handler` | SNS message | S3 (Head/Get), R2, PostgreSQL, Polar, Sentry | Parses MIME, writes one row per exact managed recipient with catch-all fallback, records usage, deletes untracked S3 objects. |
@@ -241,7 +241,7 @@ sequenceDiagram
 
 Activate [mail event dispatch](mail-dispatch.md) and verify its maintenance enrollment before deploying with `QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED=true`. That flag removes the minute trigger. With the flag unset, the minute trigger provides rolling-deployment coverage while the Worker accepts registrations. The local `vp run dev:trigger mail-recovery` command runs the maintenance operations directly. Use `vp run dev:trigger actions` to drain one Action. Connector credentials reach the Worker through linked SST Secrets.
 
-Organization mailbox cleanup records raw-object cleanup jobs in the same transaction that moves Gmail mailboxes and deletes managed mailboxes. Object deletion runs after commit; failures are reported and retained for maintenance retries. Cleanup workers atomically claim due jobs and preserve objects referenced by managed messages, API messages, or send reservations, including legacy S3 message references. In event mode a referenced object leaves the cleanup schedule until a transaction releases a reference.
+Organization mailbox cleanup records raw-object cleanup jobs in the same transaction that moves Gmail mailboxes and deletes managed mailboxes. Object deletion runs after commit; failures are reported and retained for maintenance retries. Cleanup workers atomically claim due jobs and preserve objects referenced by managed messages, API messages, or send reservations, including legacy S3 message references. In event mode a referenced object leaves the cleanup schedule until a transaction releases a reference. Deleting single messages permanently uses the same cleanup. The received copy in the landing bucket expires after 21 days, and a delivery that is repeated after the deletion can bring the message back.
 
 ### 6. Chat with tools
 

@@ -127,6 +127,8 @@ const billingReturnFields = {
     .catch(undefined),
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
   checkoutId: z.uuid().optional().catch(undefined),
+  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
+  topUp: z.uuid().optional().catch(undefined),
 };
 
 const SETTINGS_MENU = "menu";

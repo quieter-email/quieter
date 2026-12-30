@@ -364,6 +364,7 @@ export const applyMailboxSearchPatch = (
     next.connector = state.connector;
     next.connectorRetry = state.connectorRetry;
     next.gmail = state.gmail;
+    next.topUp = state.topUp;
   }
   return next;
 };

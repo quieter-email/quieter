@@ -34,7 +34,7 @@ curl https://quieter.email/api/send \
 - `html` adds an HTML body.
 - `openTracking: false` disables the tracking image for one HTML email if the team allows **Per-message control**. Otherwise the team setting applies.
 - `metadata` appears in [delivery status](/messages). Include up to 16 keys of 1 to 64 characters. Values can be strings up to 512 characters, numbers, booleans, or `null`.
-- `tags` accepts an array of string `name` and `value` pairs. Quieter reserves `quieter_send_id`.
+- `tags` accepts an array of string `name` and `value` pairs. Names and values can use up to 256 ASCII letters, numbers, underscores and dashes. Quieter reserves `quieter_send_id`.
 
 ## Attachments
 

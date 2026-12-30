@@ -10,6 +10,7 @@ const entrypoints = [
   "mail-domain-cleanup.ts",
   "outbound-feedback.ts",
   "receipt.ts",
+  "usage-limits.ts",
 ].map((fileName) => path.join(packageRoot, "src", fileName));
 
 await rm(outputDirectory, { force: true, recursive: true });

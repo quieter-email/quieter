@@ -3,8 +3,17 @@ import { electron } from "@better-auth/electron";
 import { passkey } from "@better-auth/passkey";
 import { takeOverOrganizationBilling } from "@quieter/billing/account-settings";
 import { getOrganizationBillingEntitlement } from "@quieter/billing/entitlements";
+import {
+  assertApiKeyCanBeActivated,
+  assertCanAddTeam,
+  assertPlanHasRoom,
+  consumeInvitationEmail,
+  readPlanError,
+  removeExcessApiKey,
+} from "@quieter/billing/plan-capacity";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
+import { refundRateLimit } from "@quieter/database/rate-limit";
 import {
   account,
   invitation,
@@ -46,6 +55,7 @@ import {
   DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
   DESKTOP_AUTH_PROTOCOL_SCHEME,
 } from "./desktop";
+import { consumeAuthEmail } from "./email-limits";
 import {
   GOOGLE_AUTH_SCOPES,
   GOOGLE_MAILBOX_SIGN_IN_CALLBACK,
@@ -58,11 +68,13 @@ import {
 import {
   assertCanChangeFundingMembership,
   assertCanDeleteOrganization,
+  assertCanInviteToOrganization,
   assertCanLeaveOrganization,
   assertCanRemoveOrganizationMember,
   assertOrganizationLifecycleOpen,
   cleanupMailboxesForDeletedOrganization,
   cleanupOrganizationsForDeletedUser,
+  deleteUnfundedOrganization,
   detachGmailAfterTeamExit,
   ensureUserOrganizationState,
   prepareAccountDeletion,
@@ -83,6 +95,19 @@ const throwPlanRequiredError = (plan: string, description: string) => {
   throw new APIError("FORBIDDEN", {
     message: `${description} requires ${plan} billing.`,
   });
+};
+
+/** Better Auth only forwards its own errors to the client. */
+const withPlanErrors = async (check: () => Promise<unknown>) => {
+  try {
+    await check();
+  } catch (error) {
+    const planError = readPlanError(error);
+    if (planError === null) {
+      throw error;
+    }
+    throw new APIError(planError.code, { message: planError.message });
+  }
 };
 
 const getOrganizationIdFromBody = (body: unknown) => {
@@ -129,7 +154,18 @@ const handleApiKeyCreateGuard = async (body: unknown) => {
       requirement.description
     );
   }
+  if (organizationId !== null) {
+    await withPlanErrors(async () => {
+      await assertPlanHasRoom(organizationId, "apiKeys", db);
+    });
+  }
 };
+
+// These changes can bring back a key that no longer counts toward the plan.
+const apiKeyActivation = z.union([
+  z.looseObject({ enabled: z.literal(true), keyId: z.string() }),
+  z.looseObject({ expiresIn: z.number().nullable(), keyId: z.string() }),
+]);
 
 const appName = serverEnv.BETTER_AUTH_APP_NAME;
 const googleIdentityScopes = new Set<string>([
@@ -185,6 +221,9 @@ const organizationApiKeyPlugin = apiKey({
     shouldStore: true,
   },
 });
+
+// Only a request that used up an invitation email can give it back.
+const countedInvitations = new WeakMap<Request, string>();
 
 // Better Auth passes the same user object to both deletion hooks.
 const deletingGmailConnections = new WeakMap<object, string[]>();
@@ -295,6 +334,17 @@ export const auth = lazyAuth(
             }
             return;
           }
+          if (ctx.path === "/api-key/create") {
+            const createdKey = z
+              .looseObject({ id: z.string(), referenceId: z.string() })
+              .safeParse(ctx.context.returned);
+            if (createdKey.success) {
+              await withPlanErrors(async () => {
+                await removeExcessApiKey(createdKey.data);
+              });
+            }
+            return;
+          }
           if (ctx.path !== "/organization/invite-member") {
             return;
           }
@@ -307,6 +357,14 @@ export const auth = lazyAuth(
             })
             .safeParse(ctx.context.returned);
           if (!created.success) {
+            const refunded =
+              ctx.request === undefined ||
+              !(ctx.context.returned instanceof Error)
+                ? undefined
+                : countedInvitations.get(ctx.request);
+            if (refunded !== undefined) {
+              await refundRateLimit(refunded);
+            }
             return;
           }
 
@@ -381,6 +439,12 @@ export const auth = lazyAuth(
               throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
             }
           }
+          if (
+            ctx.path !== "/change-email" ||
+            (await getSessionFromCtx(ctx).catch(() => null)) !== null
+          ) {
+            await consumeAuthEmail(ctx.path, ctx.body, ctx.headers);
+          }
           if (ctx.path === "/sign-in/social" || ctx.path === "/link-social") {
             const googleRequest = googleIdentityOAuthRequest.safeParse(
               ctx.body
@@ -401,7 +465,8 @@ export const auth = lazyAuth(
           const requiresSession =
             ctx.path === "/get-session" ||
             ctx.path.startsWith("/organization") ||
-            ctx.path === "/api-key/create";
+            ctx.path === "/api-key/create" ||
+            ctx.path === "/api-key/update";
 
           if (!requiresSession) {
             return;
@@ -436,6 +501,38 @@ export const auth = lazyAuth(
 
           if (ctx.path === "/api-key/create") {
             await handleApiKeyCreateGuard(ctx.body);
+          }
+
+          if (ctx.path === "/api-key/update") {
+            const update = apiKeyActivation.safeParse(ctx.body);
+            if (update.success) {
+              await withPlanErrors(async () => {
+                await assertApiKeyCanBeActivated(update.data.keyId, db);
+              });
+            }
+          }
+
+          if (ctx.path === "/organization/invite-member") {
+            const invitedOrganizationId =
+              organizationId ??
+              z
+                .object({ activeOrganizationId: z.string() })
+                .safeParse(currentSession.session).data?.activeOrganizationId;
+            if (invitedOrganizationId !== undefined) {
+              await assertCanInviteToOrganization({
+                organizationId: invitedOrganizationId,
+                userId: currentSession.user.id,
+              });
+              await withPlanErrors(async () => {
+                const counted = await consumeInvitationEmail(
+                  invitedOrganizationId,
+                  db
+                );
+                if (ctx.request !== undefined) {
+                  countedInvitations.set(ctx.request, counted);
+                }
+              });
+            }
           }
 
           if (ctx.path === "/get-session") {
@@ -473,9 +570,18 @@ export const auth = lazyAuth(
               organization: createdTeam,
               user: creator,
             }) => {
-              await takeOverOrganizationBilling({
-                organizationId: createdTeam.id,
-                userId: creator.id,
+              await withPlanErrors(async () => {
+                try {
+                  await takeOverOrganizationBilling({
+                    organizationId: createdTeam.id,
+                    userId: creator.id,
+                  });
+                } catch (error) {
+                  // Parallel requests can all pass the earlier check. Only the
+                  // locked takeover decides, so a team without a payer goes.
+                  await deleteUnfundedOrganization(createdTeam.id);
+                  throw error;
+                }
               });
             },
             afterRemoveMember: async ({ member: removedMember }) => {
@@ -511,6 +617,9 @@ export const auth = lazyAuth(
             },
             beforeCreateOrganization: async ({ user: creator }) => {
               await assertOrganizationLifecycleOpen({ userId: creator.id });
+              await withPlanErrors(async () => {
+                await assertCanAddTeam(creator.id, db);
+              });
             },
             beforeDeleteOrganization: async ({
               organization: deletedOrganization,

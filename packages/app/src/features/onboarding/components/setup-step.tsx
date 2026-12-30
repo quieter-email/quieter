@@ -277,8 +277,7 @@ const AddDomainSection = ({
         </p>
       ) : (
         <p className="min-h-8 text-caption text-muted-fg">
-          Sending pauses at your monthly credit limit unless you turn on
-          overage.
+          Sending pauses when your credits run out. You can add more in Billing.
         </p>
       )}
     </div>

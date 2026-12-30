@@ -285,9 +285,6 @@ func (s *session) Expunge(w *imapserver.ExpungeWriter, set *imap.UIDSet) (result
 	if s.selected.readOnly || data.ReadOnly {
 		return readOnly
 	}
-	if s.selected.folder == "Trash" {
-		return nil
-	}
 	var targets imap.NumSet
 	if set != nil {
 		targets = *set

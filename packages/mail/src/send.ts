@@ -15,6 +15,8 @@ export type { SendMessageResult } from "./delivery";
 
 export { SEND_API_PATH } from "./public-api";
 
+const MAX_SEND_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_SEND_DETAILS_BYTES = 64 * 1024;
 export const MAX_SEND_PAYLOAD_BYTES = 25 * 1024 * 1024;
 export const MAX_SEND_ATTACHMENTS = 100;
 export const MAX_SEND_ATTACHMENT_METADATA_LENGTH = 998;
@@ -170,9 +172,18 @@ export const sendAttachmentListResourcesSchema = z
   )
   .max(MAX_SEND_ATTACHMENTS);
 
+/** What the mail provider accepts. Anything else would be refused later. */
+const sendTagTextSchema = z
+  .string()
+  .trim()
+  .regex(/^[\w-]{0,256}$/u, {
+    message:
+      "Tags can use up to 256 letters, numbers, underscores, and dashes.",
+  });
+
 export const sendTagSchema = z.object({
-  name: z.string().trim().min(1),
-  value: z.string().trim(),
+  name: sendTagTextSchema.min(1),
+  value: sendTagTextSchema,
 });
 
 export const sendMessageInputSchema = z
@@ -215,6 +226,37 @@ export const sendMessageInputSchema = z
     }
   )
   .superRefine((input, ctx) => {
+    const encoder = new TextEncoder();
+    if (
+      encoder.encode(input.text).length +
+        encoder.encode(input.html ?? "").length >
+      MAX_SEND_BODY_BYTES
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The text and html together can be up to 2 MB.",
+        path: [input.html === undefined ? "text" : "html"],
+      });
+    }
+    const details = JSON.stringify([
+      input.from,
+      input.to,
+      input.cc,
+      input.bcc,
+      input.headers,
+      input.metadata,
+      input.replyTo,
+      input.subject,
+      input.tags,
+    ]);
+    if (encoder.encode(details).length > MAX_SEND_DETAILS_BYTES) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "The addresses, subject, headers, tags and metadata together can be up to 64 KB.",
+        path: ["headers"],
+      });
+    }
     const headers = Array.isArray(input.headers)
       ? input.headers
       : Object.entries(input.headers ?? {}).map(([name, value]) => ({

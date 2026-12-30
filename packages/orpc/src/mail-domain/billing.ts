@@ -8,7 +8,7 @@ export const assertDomainBillingAccess = async (organizationId: string) => {
   });
   if (!entitlement.hasAccess) {
     throw new ORPCError("FORBIDDEN", {
-      message: "Custom team domains require Team billing.",
+      message: "Custom domains and mailboxes require Managed or Pro.",
     });
   }
 };

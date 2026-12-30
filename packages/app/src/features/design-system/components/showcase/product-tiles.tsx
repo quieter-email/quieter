@@ -259,7 +259,7 @@ export const MailboxesTile = () => {
 
 export const BillingTile = () => {
   const [plan, setPlan] = useState<BillingProductId>("pro");
-  const [overage, setOverage] = useState(true);
+  const [autoTopUp, setAutoTopUp] = useState(true);
   return (
     // The full activity list is taller than the tile, so it scrolls inside.
     <div className="flex size-full overflow-y-auto p-3">
@@ -286,14 +286,14 @@ export const BillingTile = () => {
           <SettingsRowLayout
             action={
               <Switch
-                aria-label="Allow overage"
-                checked={overage}
-                onCheckedChange={setOverage}
+                aria-label="Automatic top-up"
+                checked={autoTopUp}
+                onCheckedChange={setAutoTopUp}
               >
                 <SwitchThumb />
               </Switch>
             }
-            title="Allow overage"
+            title="Automatic top-up"
           />
         </SettingsCard>
       </div>
