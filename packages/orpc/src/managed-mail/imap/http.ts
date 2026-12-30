@@ -9,6 +9,7 @@ import {
   loginManagedImap,
   revokeManagedImapSession,
 } from "./credentials";
+import { countImapDownload } from "./downloads";
 import {
   assertImapFolderAccess,
   listImapFolders,
@@ -68,8 +69,15 @@ const requestSchema = z.discriminatedUnion("operation", [
     username: z.string().min(1).max(320),
   }),
   session.extend({ operation: z.literal("folders") }),
-  session.extend({ operation: z.literal("logout") }),
+  session.extend({
+    bytes: z.number().int().nonnegative().optional(),
+    operation: z.literal("logout"),
+  }),
   session.extend({ operation: z.literal("revision") }),
+  session.extend({
+    bytes: z.number().int().positive(),
+    operation: z.literal("usage"),
+  }),
   selected.extend({ operation: z.literal("status") }),
   selected.extend({
     cursor: z
@@ -81,8 +89,6 @@ const requestSchema = z.discriminatedUnion("operation", [
     operation: z.literal("snapshotPage"),
   }),
   selected.extend({
-    deliveredBytes: z.number().int().nonnegative().optional(),
-    measuredBytes: z.number().int().positive().optional(),
     operation: z.literal("mime"),
     uid,
   }),
@@ -235,7 +241,7 @@ export const handleManagedImapRequest = async (
     }
     const { sessionToken } = input;
     if (input.operation === "logout") {
-      return Response.json(await revokeManagedImapSession({ sessionToken }), {
+      return Response.json(await revokeManagedImapSession(input), {
         headers: noCache,
       });
     }
@@ -269,6 +275,13 @@ export const handleManagedImapRequest = async (
         return Response.json(await readImapRevision(actor), {
           headers: noCache,
         });
+      }
+      case "usage": {
+        const message = await countImapDownload(actor.mailboxId, input.bytes);
+        if (message !== null) {
+          throw new ORPCError("TOO_MANY_REQUESTS", { message });
+        }
+        return Response.json({}, { headers: noCache });
       }
       case "headers": {
         const result = await readImapHeaders(actor, input);

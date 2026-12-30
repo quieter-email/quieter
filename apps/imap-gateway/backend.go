@@ -53,10 +53,8 @@ type request struct {
 	Flags        *[]imap.Flag    `json:"flags,omitempty"`
 	Subscribed   *bool           `json:"subscribed,omitempty"`
 	Cursor       *snapshotCursor `json:"cursor,omitempty"`
-	// The most the client receives of a message, before anything is measured.
-	DeliveredBytes *int64 `json:"deliveredBytes,omitempty"`
-	// Counts parts of a message that was already read. No content comes back.
-	MeasuredBytes int `json:"measuredBytes,omitempty"`
+	// What the client received since the last count.
+	Bytes int64 `json:"bytes,omitempty"`
 }
 
 type snapshotCursor struct {
@@ -241,11 +239,12 @@ func (b *backend) post(ctx context.Context, operation string, body []byte, heade
 }
 
 var (
-	unavailable = no("UNAVAILABLE", "Mail is temporarily unavailable")
-	tooBig      = no("TOOBIG", "Message exceeds the gateway size limit")
-	workLimit   = no("LIMIT", "Command exceeds the work limit. Request a smaller message range.")
-	readOnly    = no("NOPERM", "Folder is selected read-only")
-	revoked     = errors.New("mail access ended")
+	unavailable   = no("UNAVAILABLE", "Mail is temporarily unavailable")
+	tooBig        = no("TOOBIG", "Message exceeds the gateway size limit")
+	workLimit     = no("LIMIT", "Command exceeds the work limit. Request a smaller message range.")
+	downloadLimit = no("LIMIT", "Download limit reached. Try again later, or tomorrow if this continues.")
+	readOnly      = no("NOPERM", "Folder is selected read-only")
+	revoked       = errors.New("mail access ended")
 )
 
 func no(code imap.ResponseCode, text string) *imap.Error {
@@ -283,8 +282,8 @@ func backendError(operation string, status int) error {
 	case http.StatusRequestEntityTooLarge:
 		return tooBig
 	case http.StatusTooManyRequests:
-		if operation == "mime" || operation == "headers" {
-			return no("LIMIT", "Download limit reached. Try again later, or tomorrow if this continues.")
+		if operation == "usage" {
+			return downloadLimit
 		}
 		return no("LIMIT", "Too many requests. Try again shortly.")
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
