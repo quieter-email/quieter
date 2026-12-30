@@ -25,6 +25,7 @@ const serializeOverview = async (organizationId: string, userId: string) => {
   );
 
   return {
+    canRaiseLimits: overview.canRaiseLimits,
     hasAccess: overview.hasAccess,
     hasUnlimitedAccess: overview.hasUnlimitedAccess,
     includedManagedUsageCents: toCents(overview.includedSesUsageMicroCents),
@@ -111,6 +112,7 @@ export const organizationMailUsageRouter = {
       });
       const limitCents = input.spending?.monthlyOverageLimitCents;
       await updateOrganizationMailUsageSettings({
+        actorUserId: context.userId,
         alertMilestonePercents: input.alertMilestonePercents,
         organizationId: input.organizationId,
         spending:
