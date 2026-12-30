@@ -4,7 +4,7 @@
 
 Personal settings owns Billing, including the account plan, payments, shared usage balance, extra credits, and automatic top-ups. A team's Usage & limits page shows its own usage and limits on using extra credits. Only the account payer can manage the plan or view usage from sibling teams. Organization admins cannot open the payer's customer portal.
 
-`user.id` is the canonical account payer and production external customer identity. `organization.billingOwnerUserId` records explicit funding consent for that organization. Every admission verifies that the payer still has an owner membership. One allowance covers all organizations explicitly funded by that account. Admission and settlement lock the payer before the originating organization. Reservations and ledger events freeze the payer, source organization, destination, subscription, and admitted period.
+`user.id` is the canonical account payer and production external customer identity. `organization.billingOwnerUserId` records explicit funding consent for that organization. Every admission verifies that the payer still has an owner membership. One allowance covers all organizations explicitly funded by that account. Admission and settlement lock the payer before the originating organization. That lock does not block rows that only refer to the payer, such as a sign-in. Reservations and ledger events freeze the payer, source organization, destination, subscription, and admitted period.
 
 Live billing uses account subscriptions only. There is no team-plan fallback, legacy plan adoption action, or automatic choice of another owner. A new payer must personally accept funding through the account takeover flow. The current payer cannot leave, be removed, or lose their owner role before funding transfers. Nothing is charged after use. Usage beyond the plan balance needs [top-up credits](#top-up-credits) bought in advance, and a team can be kept from using them or limited per month.
 
@@ -21,6 +21,17 @@ Stripe merchant activation remains deferred until the user supplies the pending 
 Use the protected deployment and account administration workflows below. Before account-only writers publish, verify the exact authorized founder's permanent unlimited override and explicit organization funding. Active overrides resolve before provider reconciliation, so unavailable renewal capability does not remove authorized unlimited access.
 
 Drain or preserve outstanding provider calls, mail submissions, and reporting obligations. Reconcile ambiguous provider attempts separately. Retire old subscriptions through the explicitly authorized provider operation. Apply migrations and deploy every billing writer together, including web, background Workers, receipt processing, and mail sending. The bootstrap grants access only. It does not drain work or cancel subscriptions. Verify the deployed application and remove the temporary bootstrap variables afterward.
+
+### How the balance is kept
+
+`billingCreditUsageEvent` is the ledger. Two tables hold its totals, so that no request adds up past usage:
+
+- `billingPeriodUsage` has one row per payer, billing period, team, and kind of usage.
+- `billingCreditBalance` has one row per payer: paid credits minus what was spent of them.
+
+Triggers on the ledger and on `billingTopUp` change the totals in the same transaction, whichever code or script writes the row. Never write the totals directly.
+
+A request holds the most it can cost before it starts, and settlement replaces that with the real cost. For AI, the maximum comes from the current model prices, the size of the input, and the output limit. Requests on one bill run side by side. Settlement never takes what another request holds, and never passes the team's limit. The last request on a balance may cost more than what is left. We bear that part.
 
 Plan limits are pooled in the same way. See [Plan limits](#plan-limits).
 
