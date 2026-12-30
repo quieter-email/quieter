@@ -40,7 +40,10 @@ import {
   recordGmailOwnerActivity,
 } from "../src/gmail-sync/free-usage";
 import { assertRoomForHeldSend } from "../src/scheduled-send/storage";
-import { getBillingTotalsMigration } from "./billing-totals";
+import {
+  getBillingTotalsMigration,
+  getMailStorageMigration,
+} from "./billing-totals";
 import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
@@ -153,7 +156,8 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     database = await createTestPostgres(
       "held_send_test",
       `${createTableStatements(tables)}
-${getBillingTotalsMigration()}`
+${getBillingTotalsMigration()}
+${getMailStorageMigration()}`
     );
     fixture.database.mockReturnValue(database.database);
   }, 60_000);
@@ -161,12 +165,12 @@ ${getBillingTotalsMigration()}`
   beforeEach(async () => {
     vi.clearAllMocks();
     fixture.database.mockReturnValue(database.database);
+    const names = tables.map(
+      (table) =>
+        /"(?<name>\w+)"/u.exec(createTableStatements([table]))?.groups?.name
+    );
     await database.client.unsafe(
-      createTableStatements(tables)
-        .split("\n")
-        .map((statement) => /"(?<name>\w+)"/u.exec(statement)?.groups?.name)
-        .map((name) => `TRUNCATE "${name}";`)
-        .join("")
+      `TRUNCATE ${[...names, "mailboxStorage"].map((name) => `"${name}"`).join(", ")}`
     );
   });
 

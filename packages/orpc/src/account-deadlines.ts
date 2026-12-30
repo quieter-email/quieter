@@ -9,11 +9,13 @@ import type { AccountDeadlineKind } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, lte, or, sql } from "drizzle-orm";
 
-import { sendEndedPlanNotice, updatePlanState } from "./mail-domain/ended-plan";
+import { updatePlanState } from "./mail-domain/ended-plan";
+import { updateStorageState } from "./mail-domain/full-storage";
 import {
   sendIncomingMailNotice,
   updateIncomingMailState,
 } from "./mail-domain/incoming-mail-limit";
+import { sendStopNotice } from "./mail-domain/stop-steps";
 
 const PAGE_SIZE = 20;
 /** Someone else takes over when a run stops halfway. */
@@ -49,7 +51,10 @@ const handlers: Record<
   incomingMail: updateIncomingMailState,
   incomingMailNotice: sendIncomingMailNotice,
   plan: updatePlanState,
-  planNotice: sendEndedPlanNotice,
+  planNotice: async (subjectId) => await sendStopNotice(subjectId, "plan"),
+  storage: updateStorageState,
+  storageNotice: async (subjectId) =>
+    await sendStopNotice(subjectId, "storage"),
   topUpCheck: checkTopUp,
 };
 
