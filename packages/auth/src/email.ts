@@ -69,6 +69,11 @@ const getAuthMailBaseUrl = () => {
   return serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000";
 };
 
+/** The address cannot receive mail, for example because it bounced before. */
+export class UndeliverableAuthMailError extends Error {
+  override name = "UndeliverableAuthMailError";
+}
+
 export const sendAuthMail = async (input: AuthMailInput) => {
   if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" && shouldLogAuthMail()) {
     process.stdout.write(
@@ -105,11 +110,12 @@ export const sendAuthMail = async (input: AuthMailInput) => {
   });
 
   if (!response.ok) {
-    throw new Error(
-      `Could not send auth email. Mail API returned ${response.status}: ${await parseSendError(
-        response
-      )}`
-    );
+    const message = `Could not send auth email. Mail API returned ${response.status}: ${await parseSendError(
+      response
+    )}`;
+    throw response.status === 422
+      ? new UndeliverableAuthMailError(message)
+      : new Error(message);
   }
   return "sent" as const;
 };
