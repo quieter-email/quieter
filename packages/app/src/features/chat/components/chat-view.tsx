@@ -112,7 +112,6 @@ import { executeWorkspaceTool } from "../domain/workspace-tools";
 import type { ChatViewProps } from "../types";
 import { ChatComposer } from "./chat-composer";
 import { ChatContextPicker } from "./chat-context-picker";
-import { preloadChatMarkdown } from "./chat-message";
 import { ChatTranscript } from "./chat-transcript";
 
 type ChatEdit = {
@@ -170,9 +169,6 @@ const ChatSession = ({
   });
   const canUseAiChat = billing.data?.hasAccess === true;
   const canSend = canUseAiChat && historyInitialized;
-  useEffect(() => {
-    void Promise.allSettled([preloadChatMarkdown()]);
-  }, []);
   const userId = authClient.useSession().data?.user.id;
   const activeWorkspace = inboxRouteApi.useSearch({
     select: (search) => search.workspace,

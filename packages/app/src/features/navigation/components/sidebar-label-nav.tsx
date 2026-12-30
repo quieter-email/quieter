@@ -3,7 +3,6 @@
 import { MoreVerticalIcon } from "@hugeicons/core-free-icons";
 import { applyMailboxSearchPatch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import type { MailboxSearchPatch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
-import { loadLabelsWorkspacePanel } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import { MailboxLabelSwatch } from "@quieter/app/features/message-labels/components/mailbox-label-swatch";
 import {
   computeEffectiveHiddenLabelIds,
@@ -332,9 +331,6 @@ export const SidebarLabelNav = ({
                   aria-label={`Manage ${labelNounPlural}`}
                   nativeButton={embedded}
                   onClick={openManageLabels}
-                  onFocus={() => void loadLabelsWorkspacePanel()}
-                  onMouseEnter={() => void loadLabelsWorkspacePanel()}
-                  onPointerDown={() => void loadLabelsWorkspacePanel()}
                   render={
                     embedded ? undefined : (
                       <Link

@@ -29,24 +29,11 @@ import { toast } from "@quieter/ui/toast";
 import { TokenField, TokenText } from "@quieter/ui/token-field";
 import type { TokenFieldHandle } from "@quieter/ui/token-field";
 import type { UIMessage } from "ai";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 
 import { chatConnectorTokens } from "../domain/chat-connector-tokens";
-
-export const preloadChatMarkdown = async () => {
-  const { MarkdownContent } = await import("./markdown-content");
-  return { default: MarkdownContent };
-};
-
-const MarkdownContent = lazy(preloadChatMarkdown);
+import { MarkdownContent } from "./markdown-content";
 
 const copyMessage = async (text: string) => {
   try {
@@ -480,15 +467,7 @@ export const ChatMessage = ({
           }
         >
           {segment.kind === "text" ? (
-            <Suspense
-              fallback={
-                <Text className="wrap-anywhere whitespace-pre-wrap" size="sm">
-                  {segment.text}
-                </Text>
-              }
-            >
-              <MarkdownContent markdown={segment.text} />
-            </Suspense>
+            <MarkdownContent markdown={segment.text} />
           ) : (
             <>
               <ToolActivity activity={segment} isStreaming={isStreaming} />

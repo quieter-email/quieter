@@ -1,100 +1,49 @@
+import { calendarAccountsQueryOptions } from "@quieter/app/lib/calendar-query";
+import { orpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
-import type { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { subscribeQuerySessionInvalidation } from "./query-persister";
 
-const COMPOSE_SNIPPETS_STALE_MS = 60_000;
+const SNIPPETS_STALE_MS = 60_000;
 
-export const warmComposeDestination = async ({
+export const prefetchSnippets = async ({
   isSandboxMode = false,
   mailboxId,
   queryClient,
-  signal,
 }: {
   isSandboxMode?: boolean;
   mailboxId?: string | null;
   queryClient: QueryClient;
-  signal?: AbortSignal;
 }) => {
-  if (signal?.aborted ?? false) {
+  if (isSandboxMode || !mailboxId || isSandboxMailboxId(mailboxId)) {
     return;
   }
-  const canWarmSnippets =
-    !isSandboxMode &&
-    typeof mailboxId === "string" &&
-    mailboxId.length > 0 &&
-    !isSandboxMailboxId(mailboxId);
   await Promise.allSettled([
-    (async () => {
-      const { loadComposeWorkspace } =
-        await import("@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders");
-      if (signal?.aborted !== true) {
-        await loadComposeWorkspace();
-      }
-    })(),
-    canWarmSnippets
-      ? (async () => {
-          const { orpc } = await import("@quieter/app/lib/orpc");
-          if (signal?.aborted !== true) {
-            await queryClient.query(
-              orpc.mailSnippets.list.queryOptions({
-                input: { mailboxId },
-                staleTime: COMPOSE_SNIPPETS_STALE_MS,
-              })
-            );
-          }
-        })()
-      : undefined,
+    queryClient.query(
+      orpc.mailSnippets.list.queryOptions({
+        gcTime: Infinity,
+        input: { mailboxId },
+        staleTime: SNIPPETS_STALE_MS,
+      })
+    ),
   ]);
 };
 
 export const warmCalendarDestination = async ({
   isSandboxMode = false,
-  eventScope,
   queryClient,
   userId,
 }: {
   isSandboxMode?: boolean;
-  eventScope?: {
-    route: ReturnType<typeof mailboxSearchSchema.parse>;
-    signal: AbortSignal;
-  };
   queryClient: QueryClient;
   userId?: string | null;
 }) => {
-  if (eventScope?.signal.aborted === true) {
+  if (isSandboxMode || !userId || userId === "preview") {
     return;
   }
-  const canWarmData =
-    !isSandboxMode &&
-    typeof userId === "string" &&
-    userId.length > 0 &&
-    userId !== "preview";
   await Promise.allSettled([
-    (async () => {
-      const { loadCalendarWorkspace } =
-        await import("@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders");
-      if (eventScope?.signal.aborted !== true) {
-        await loadCalendarWorkspace();
-      }
-    })(),
-    canWarmData
-      ? (async () => {
-          if (eventScope === undefined) {
-            const { calendarAccountsQueryOptions } =
-              await import("@quieter/app/lib/calendar-query");
-            await queryClient.query(calendarAccountsQueryOptions(userId));
-          } else {
-            const { prefetchCalendarWorkspace } =
-              await import("../features/calendar/domain/calendar-prefetch");
-            await prefetchCalendarWorkspace(queryClient, {
-              ...eventScope,
-              userId,
-            });
-          }
-        })()
-      : undefined,
+    queryClient.query(calendarAccountsQueryOptions(userId)),
   ]);
 };
 

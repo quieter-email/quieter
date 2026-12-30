@@ -9,7 +9,6 @@ import {
   Settings01Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
-import { loadCombinedMailPanels } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import {
   appEaseOut,
   appMotionDuration,
@@ -763,9 +762,6 @@ export const MailboxSwitcherDropdown = ({
                       aria-current={allInboxesActive ? "page" : undefined}
                       data-mailbox-switcher-navigation-item
                       onSelect={onSelectAllInboxes}
-                      onFocus={() => void loadCombinedMailPanels()}
-                      onMouseEnter={() => void loadCombinedMailPanels()}
-                      onPointerDown={() => void loadCombinedMailPanels()}
                     >
                       <Icon
                         aria-hidden

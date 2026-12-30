@@ -3,6 +3,7 @@ import {
   AuthPendingPage,
   LoadingPage,
 } from "@quieter/app/components/loading-page";
+import { ConsoleRouteComponent } from "@quieter/app/features/console/components/console-route-component";
 import { SettingsDialogHost } from "@quieter/app/features/settings/components/settings-dialog-host";
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
@@ -38,6 +39,7 @@ import { z } from "zod";
 import { DesktopAuthScreen } from "./auth-screen";
 import { DesktopSetupEvents } from "./desktop-setup";
 import { DesktopErrorScreen, DesktopNotFoundScreen } from "./error-screen";
+import { DesktopInboxRoute } from "./inbox-route";
 
 const userSchema = z.object({
   defaultWorkspace: z.enum(["mail", "console"]).nullish(),
@@ -149,10 +151,7 @@ const authRoute = createRoute({
 
 const inboxRoute = createRoute({
   validateSearch: zodValidator(mailboxSearchSchema),
-  component: lazyRouteComponent(
-    async () => await import("./inbox-route"),
-    "DesktopInboxRoute"
-  ),
+  component: DesktopInboxRoute,
   getParentRoute: () => appRoute,
   loader: async ({ location }) => {
     const user = await loadAuthorizedSessionUser(loadUser);
@@ -188,11 +187,7 @@ const inboxRoute = createRoute({
 
 const consoleRoute = createRoute({
   validateSearch: zodValidator(consoleSearchSchema),
-  component: lazyRouteComponent(
-    async () =>
-      await import("@quieter/app/features/console/components/console-route-component"),
-    "ConsoleRouteComponent"
-  ),
+  component: ConsoleRouteComponent,
   getParentRoute: () => appRoute,
   loader: async ({ location }) => {
     const user = await loadAuthorizedSessionUser(loadUser);

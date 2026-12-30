@@ -117,7 +117,6 @@
     "./features/mailbox/components/mailbox-workspace/use-mailbox-route-search": "./src/features/mailbox/components/mailbox-workspace/use-mailbox-route-search.ts",
     "./features/mailbox/components/mailbox-workspace/use-mailbox-selection": "./src/features/mailbox/components/mailbox-workspace/use-mailbox-selection.ts",
     "./features/mailbox/components/mailbox-workspace/use-workspace-ui-state": "./src/features/mailbox/components/mailbox-workspace/use-workspace-ui-state.ts",
-    "./features/mailbox/components/mailbox-workspace/workspace-component-loaders": "./src/features/mailbox/components/mailbox-workspace/workspace-component-loaders.ts",
     "./features/mailbox/components/recent-conversations-provider": "./src/features/mailbox/components/recent-conversations-provider.tsx",
     "./features/mailbox/components/unified-inbox-actions": "./src/features/mailbox/components/unified-inbox-actions.ts",
     "./features/mailbox/components/unified-inbox-header": "./src/features/mailbox/components/unified-inbox-header.tsx",
