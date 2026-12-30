@@ -1,7 +1,8 @@
 import { z } from "zod";
 
+import { selfHostAllowedEmails } from "./schema";
 import { hostedZone } from "./sst";
-import type { activeSstSecretNames } from "./sst-secrets";
+import type { selfHostSecretNames } from "./sst-secrets";
 
 export const SELF_HOST_PROFILES = ["gmail", "managed", "business"] as const;
 export const SELF_HOST_DATABASES = ["planetscale", "postgres"] as const;
@@ -36,9 +37,22 @@ const selfHostPlanInputSchema = z
     database: z.enum(SELF_HOST_DATABASES).default("planetscale"),
     domain: operatorDomain,
     live: z.boolean().default(false),
+    liveDomain: operatorDomain.optional(),
     profile: z.enum(SELF_HOST_PROFILES),
   })
   .superRefine((value, ctx) => {
+    if (
+      value.liveDomain &&
+      (value.liveDomain === value.domain ||
+        (!value.live && value.profile !== "business"))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Use a separate live hostname with --live or the business profile.",
+        path: ["liveDomain"],
+      });
+    }
     if (value.live && value.profile === "managed") {
       ctx.addIssue({
         code: "custom",
@@ -56,7 +70,7 @@ const profileDefinitions = {
 } as const;
 
 export const createSelfHostPlan = (input: unknown) => {
-  const { database, domain, live, profile } =
+  const { database, domain, live, liveDomain, profile } =
     selfHostPlanInputSchema.parse(input);
   const capabilities = {
     ...profileDefinitions[profile],
@@ -69,17 +83,19 @@ export const createSelfHostPlan = (input: unknown) => {
       "Gmail authorization": `${origin}/api/gmail/callback`,
     }),
     ...(capabilities.gmailLive && {
-      "Pub/Sub OIDC audience": `${origin}/gmail/pubsub`,
+      "Pub/Sub OIDC audience": `https://${liveDomain ?? "<live-host>"}/gmail/pubsub`,
     }),
     ...(capabilities.billing && {
       "Polar webhook": `${origin}/api/auth/polar/webhooks`,
     }),
   };
-  const secretNames: (keyof typeof activeSstSecretNames)[] = [
+  const secretNames: (keyof typeof selfHostSecretNames)[] = [
     "BETTER_AUTH_SECRET",
     "DATABASE_URL",
     "GOOGLE_AUTH_CLIENT_ID",
     "GOOGLE_AUTH_CLIENT_SECRET",
+    "QUIETER_SELF_HOST_OWNER_EMAIL",
+    "QUIETER_SELF_HOST_ALLOWED_EMAILS",
   ];
   if (capabilities.gmailInteractive) {
     secretNames.push(
@@ -124,6 +140,9 @@ const releaseEnvironment = z.object({
   GITHUB_SHA: z.string().regex(/^[0-9a-f]{40}$/u),
   GITHUB_WORKFLOW_REF: z.string(),
   SELF_HOST_ACTION: z.enum(["preview", "deploy"]),
+  SELF_HOST_AUTH_MAIL_DOMAIN: z
+    .union([z.literal(""), operatorDomain])
+    .optional(),
   SELF_HOST_CA_CERTIFICATE_ID: z.union([cloudflareId, z.uuid()]),
   SELF_HOST_CONFIRM_DOMAIN: z.string(),
   SELF_HOST_DATABASE_HOST: z
@@ -132,10 +151,54 @@ const releaseEnvironment = z.object({
   SELF_HOST_DATABASE_NAME: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/u),
   SELF_HOST_DOMAIN: operatorDomain,
   SELF_HOST_MIGRATION_ROLE: roleName,
+  SELF_HOST_PROFILE: z.enum(["web", "gmail", "gmail-live"]).default("web"),
   SELF_HOST_REPOSITORY: z.string(),
   SELF_HOST_RUNTIME_ROLE: roleName,
   SELF_HOST_ZONE_ID: cloudflareId,
 });
+
+const getLiveSettings = (
+  env: Record<string, string | undefined>,
+  prefix: string,
+  domain: string
+) => {
+  const settings = z
+    .object({
+      SELF_HOST_GOOGLE_PROJECT: z
+        .string()
+        .regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/u),
+      SELF_HOST_LIVE_DOMAIN: operatorDomain,
+      SELF_HOST_PUSH_SERVICE_ACCOUNT: z.email(),
+    })
+    .safeParse(env);
+  if (!settings.success) {
+    throw new Error(
+      "Live Gmail requires a live hostname, Google project ID and push service account."
+    );
+  }
+  const {
+    SELF_HOST_LIVE_DOMAIN: liveDomain,
+    SELF_HOST_GOOGLE_PROJECT: project,
+    SELF_HOST_PUSH_SERVICE_ACCOUNT: serviceAccount,
+  } = settings.data;
+  if (
+    domain === liveDomain ||
+    !serviceAccount.endsWith(`@${project}.iam.gserviceaccount.com`)
+  ) {
+    throw new Error(
+      "Use a separate live hostname and a push identity in the Gmail project."
+    );
+  }
+  return {
+    deadLetterQueueName: `${prefix}-gmail-dead`,
+    domain: liveDomain,
+    queueName: `${prefix}-gmail`,
+    serviceAccount,
+    subscription: `projects/${project}/subscriptions/${prefix}-gmail`,
+    topic: `projects/${project}/topics/${prefix}-gmail`,
+    workerName: `quieter-self-host-${prefix}-gmscript`,
+  };
+};
 
 export const createSelfHostDeployment = (
   environment: Record<string, string | undefined> = process.env
@@ -181,27 +244,54 @@ export const createSelfHostDeployment = (
     throw new Error("Use a dedicated database and two distinct roles.");
   }
   const prefix = `operator-${env.GITHUB_REPOSITORY_ID}`;
+  const gmail = env.SELF_HOST_PROFILE !== "web";
+  const gmailLive =
+    env.SELF_HOST_PROFILE === "gmail-live"
+      ? getLiveSettings(environment, prefix, env.SELF_HOST_DOMAIN)
+      : undefined;
+  const authMailDomain = env.SELF_HOST_AUTH_MAIL_DOMAIN || undefined;
+  if (
+    authMailDomain === env.SELF_HOST_DOMAIN ||
+    (authMailDomain && authMailDomain === gmailLive?.domain)
+  ) {
+    throw new Error("Use a separate hostname for your transactional mail API.");
+  }
+  const secretNames = [
+    "BETTER_AUTH_SECRET",
+    "DATABASE_URL",
+    "GOOGLE_AUTH_CLIENT_ID",
+    "GOOGLE_AUTH_CLIENT_SECRET",
+    "QUIETER_SELF_HOST_OWNER_EMAIL",
+    "QUIETER_SELF_HOST_ALLOWED_EMAILS",
+    ...(gmail
+      ? ([
+          "GOOGLE_GMAIL_CLIENT_ID",
+          "GOOGLE_GMAIL_CLIENT_SECRET",
+          "GMAIL_TOKEN_ENCRYPTION_KEY",
+          "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
+        ] as const)
+      : []),
+    ...(gmailLive ? (["GMAIL_LIVE_SYNC_TOKEN_SECRET"] as const) : []),
+    ...(authMailDomain ? (["QUIETER_MAIL_API_KEY"] as const) : []),
+  ] as const;
   return {
     accountId: env.CLOUDFLARE_DEFAULT_ACCOUNT_ID,
     action: env.SELF_HOST_ACTION,
+    authMailDomain,
     buildId: env.GITHUB_SHA,
     caCertificateId: env.SELF_HOST_CA_CERTIFICATE_ID,
     databaseHost: env.SELF_HOST_DATABASE_HOST,
     databaseName: env.SELF_HOST_DATABASE_NAME,
     domain: env.SELF_HOST_DOMAIN,
+    gmail,
+    gmailLive,
     migrationRole,
     migrationUsername: env.SELF_HOST_MIGRATION_ROLE,
     origin: `https://${env.SELF_HOST_DOMAIN}`,
     prefix,
     runtimeRole,
     runtimeUsername: env.SELF_HOST_RUNTIME_ROLE,
-    secretNames: [
-      "BETTER_AUTH_SECRET",
-      "DATABASE_URL",
-      "GOOGLE_AUTH_CLIENT_ID",
-      "GOOGLE_AUTH_CLIENT_SECRET",
-      "QUIETER_SELF_HOST_OWNER_EMAIL",
-    ] as const,
+    secretNames,
     zoneId: env.SELF_HOST_ZONE_ID,
   };
 };
@@ -242,6 +332,7 @@ export const parseSelfHostDatabaseUrl = (
 };
 
 export const selfHostCredentials = (
+  config: SelfHostDeployment,
   environment: Record<string, string | undefined> = process.env
 ) => {
   const credential = z.string().regex(/^\S+$/u);
@@ -251,6 +342,16 @@ export const selfHostCredentials = (
       DATABASE_URL: credential,
       GOOGLE_AUTH_CLIENT_ID: credential.endsWith(".apps.googleusercontent.com"),
       GOOGLE_AUTH_CLIENT_SECRET: credential,
+      GOOGLE_GMAIL_CLIENT_ID: config.gmail
+        ? credential.endsWith(".apps.googleusercontent.com")
+        : z.string().optional(),
+      GOOGLE_GMAIL_CLIENT_SECRET: config.gmail
+        ? credential
+        : z.string().optional(),
+      QUIETER_MAIL_API_KEY: config.authMailDomain
+        ? credential
+        : z.string().optional(),
+      QUIETER_SELF_HOST_ALLOWED_EMAILS: selfHostAllowedEmails.default([]),
       QUIETER_SELF_HOST_OWNER_EMAIL: z.email().toLowerCase(),
     })
     .safeParse(environment);
@@ -259,5 +360,19 @@ export const selfHostCredentials = (
       `Missing or invalid self-host secrets: ${credentials.error.issues.map((issue) => issue.path.join(".")).join(", ")}`
     );
   }
-  return credentials.data;
+  const values = credentials.data;
+  if (
+    config.gmail &&
+    (values.GOOGLE_AUTH_CLIENT_ID === values.GOOGLE_GMAIL_CLIENT_ID ||
+      values.GOOGLE_AUTH_CLIENT_SECRET === values.GOOGLE_GMAIL_CLIENT_SECRET)
+  ) {
+    throw new Error("Use different web OAuth clients for sign-in and Gmail.");
+  }
+  const allowed =
+    [...new Set(values.QUIETER_SELF_HOST_ALLOWED_EMAILS)].join(",") ||
+    values.QUIETER_SELF_HOST_OWNER_EMAIL;
+  if (allowed.length > 4000) {
+    throw new Error("Shorten the approved email list.");
+  }
+  return { ...values, QUIETER_SELF_HOST_ALLOWED_EMAILS: allowed };
 };

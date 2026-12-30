@@ -45,6 +45,7 @@ import { classifyGmailRequestError } from "./gmail-errors";
 import { decryptSecret, encryptSecret } from "./gmail-mailbox-access";
 import { prepareGmailOpenTracking } from "./gmail-open-tracking";
 import { withMailComposeLock } from "./mail/compose-lock";
+import { isSelfHostedGmailOnly } from "./mail/delivery-policy";
 import {
   buildOpenTrackingHtmlTransform,
   resolveOrganizationMailOpenTracking,
@@ -731,7 +732,7 @@ export const sendGmailMessage = async (
       const operation = await prepareComposeOperation({
         draftId: message.draftId,
         followUpReminder:
-          message.followUpReminder && actorUserId
+          !isSelfHostedGmailOnly() && message.followUpReminder && actorUserId
             ? {
                 intent: {
                   ...message.followUpReminder,
@@ -805,9 +806,10 @@ export const sendGmailMessage = async (
       }
       const tracking = buildOpenTrackingHtmlTransform({
         messageHeaderId: operation.messageHeaderId,
-        openTrackingEnabled: organizationId
-          ? await resolveOrganizationMailOpenTracking({ organizationId })
-          : false,
+        openTrackingEnabled:
+          !isSelfHostedGmailOnly() && organizationId
+            ? await resolveOrganizationMailOpenTracking({ organizationId })
+            : false,
       });
       await prepareGmailOpenTracking({
         enabled:

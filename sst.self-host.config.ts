@@ -22,6 +22,6 @@ export default $config({
       throw new Error("Use the protected self-host release workflow.");
     }
     const { createSelfHostInfrastructure } = await import("./infra/self-host");
-    return await createSelfHostInfrastructure(config);
+    return createSelfHostInfrastructure(config);
   },
 });

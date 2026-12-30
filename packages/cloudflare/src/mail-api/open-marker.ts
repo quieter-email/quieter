@@ -28,7 +28,7 @@ export const handleMailOpenMarker = async (
   token: string,
   head: boolean
 ): Promise<Response> => {
-  if (head) {
+  if (head || serverEnv.QUIETER_SELF_HOSTED === true) {
     return gifResponse();
   }
   const secret = serverEnv.BETTER_AUTH_SECRET;

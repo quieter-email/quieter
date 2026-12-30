@@ -1,5 +1,6 @@
 "use client";
 
+import { mailFeatures } from "@quieter/app/env";
 import { AgentInboxesView } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes-view";
 import { ApiKeysView } from "@quieter/app/features/settings/components/organization-settings/api-keys-view";
 import { DivisionsView } from "@quieter/app/features/settings/components/organization-settings/divisions-view";
@@ -70,7 +71,10 @@ export const OrganizationDetailView = ({
   });
   const fullOrganization = details.data;
   const fullOrganizationError = getBlockingQueryError(details);
-  const billingQuery = useQuery(userBillingQueryOptions());
+  const billingQuery = useQuery({
+    ...userBillingQueryOptions(),
+    enabled: mailFeatures.billing,
+  });
   const { data: billing, isPending: isBillingPending } = billingQuery;
   const { isError: isBillingError, isSuccess: isBillingSuccess } = billingQuery;
   const activeMember =
@@ -84,9 +88,11 @@ export const OrganizationDetailView = ({
   const canDeleteOrganization = hasOrganizationPermission(activeRole, {
     organization: ["delete"],
   });
-  const canInviteMembers = hasOrganizationPermission(activeRole, {
-    invitation: ["create"],
-  });
+  const canInviteMembers =
+    mailFeatures.authMail &&
+    hasOrganizationPermission(activeRole, {
+      invitation: ["create"],
+    });
   const canRemoveMembers = hasOrganizationPermission(activeRole, {
     member: ["delete"],
   });
@@ -270,7 +276,7 @@ export const OrganizationDetailView = ({
         title="General"
       />
       <SettingsCard>
-        {canUpdateOrganization && (
+        {mailFeatures.objectStorage && canUpdateOrganization && (
           <PictureSettingsRow
             key={fullOrganization.id}
             name={fullOrganization.name}

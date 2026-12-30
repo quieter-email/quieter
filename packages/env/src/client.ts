@@ -4,6 +4,9 @@ import { z } from "zod";
 import { httpUrl, throwEnvironmentValidationError } from "./schema";
 
 type WebClientRuntimeEnv = Readonly<{
+  VITE_QUIETER_SELF_HOST_GMAIL?: string;
+  VITE_QUIETER_SELF_HOST_LIVE?: string;
+  VITE_QUIETER_SELF_HOST_AUTH_MAIL?: string;
   VITE_QUIETER_SELF_HOSTED?: string;
   VITE_QUIETER_LOCAL_TELEMETRY?: string;
   VITE_QUIETER_PREVIEW_PERSONAS_ENABLED?: string;
@@ -29,6 +32,11 @@ export const createWebClientEnv = (runtimeEnv: object) => {
         .enum(["true", "false"])
         .default("false"),
       VITE_QUIETER_SELF_HOSTED: z.enum(["true", "false"]).default("false"),
+      VITE_QUIETER_SELF_HOST_AUTH_MAIL: z
+        .enum(["true", "false"])
+        .default("false"),
+      VITE_QUIETER_SELF_HOST_GMAIL: z.enum(["true", "false"]).default("false"),
+      VITE_QUIETER_SELF_HOST_LIVE: z.enum(["true", "false"]).default("false"),
       VITE_SENTRY_DSN: httpUrl.optional(),
     },
     clientPrefix: "VITE_",
@@ -45,6 +53,11 @@ export const createWebClientEnv = (runtimeEnv: object) => {
         "VITE_QUIETER_PREVIEW_PERSONAS_ENABLED"
       ),
       VITE_QUIETER_SELF_HOSTED: read("VITE_QUIETER_SELF_HOSTED"),
+      VITE_QUIETER_SELF_HOST_AUTH_MAIL: read(
+        "VITE_QUIETER_SELF_HOST_AUTH_MAIL"
+      ),
+      VITE_QUIETER_SELF_HOST_GMAIL: read("VITE_QUIETER_SELF_HOST_GMAIL"),
+      VITE_QUIETER_SELF_HOST_LIVE: read("VITE_QUIETER_SELF_HOST_LIVE"),
       VITE_SENTRY_DSN: read("VITE_SENTRY_DSN"),
     },
   });

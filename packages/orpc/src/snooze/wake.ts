@@ -4,7 +4,12 @@ import type { MailSnoozeScope } from "@quieter/mail/snooze-ticket";
 import { signMailPayload } from "@quieter/mail/updates";
 import { reportError } from "@quieter/observability";
 
+import { isDeferredMailDeliveryEnabled } from "../mail/delivery-policy";
+
 export const requestMailSnoozeWake = async (scope: MailSnoozeScope) => {
+  if (!isDeferredMailDeliveryEnabled()) {
+    return false;
+  }
   const base = serverEnv.MAIL_UPDATES_URL ?? serverEnv.GMAIL_LIVE_SYNC_URL;
   const secret = serverEnv.GMAIL_LIVE_SYNC_TOKEN_SECRET;
   if (!base || !secret) {

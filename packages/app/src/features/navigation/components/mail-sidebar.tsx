@@ -12,6 +12,7 @@ import {
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import { LoadingState } from "@quieter/app/components/loading-page";
+import { mailFeatures } from "@quieter/app/env";
 import { useWorkspacePreference } from "@quieter/app/features/console/domain/workspace-preference";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import {
@@ -308,7 +309,8 @@ const SidebarInboxSection = ({
       id: "snippets",
       label: "Snippets",
     },
-    ...(!allInboxesActive &&
+    ...(mailFeatures.assistant &&
+    !allInboxesActive &&
     (selectedMailboxProvider === "gmail" ||
       selectedMailboxProvider === "managed")
       ? [
@@ -816,7 +818,7 @@ const SidebarContent = ({
                 "p-1": mode === "standard",
               })}
             >
-              {showShortcut && (
+              {mailFeatures.managed && showShortcut && (
                 <SidebarNavItem
                   entry={{
                     icon: ComputerTerminal01Icon,

@@ -3,6 +3,7 @@ import {
   getSessionWithOrganization,
   hasCompletedOnboarding,
 } from "@quieter/auth/session";
+import { serverEnv } from "@quieter/env/server";
 import { z } from "zod";
 
 import { getRequestHeaders } from "../context";
@@ -14,46 +15,101 @@ export { mailCategorySchema as mailboxCategorySchema } from "@quieter/mail/data-
 export const base = os.errors(orpcErrorMap).$context<OrpcContext>();
 export const publicProcedure = base;
 
-export const setupProcedure = base.use(async ({ context, errors, next }) => {
-  const actor = context.actionUser ?? context.mcpUser;
-  if (actor !== undefined) {
+// Enforce the private installation's service boundaries even for clients
+// that predate the UI flags. Reads used by shared settings stay available.
+const unavailableOnPrivateWeb = new Set([
+  "billing.confirmTopUp",
+  "billing.createCheckout",
+  "billing.createCreditsCheckout",
+  "billing.createPortal",
+  "billing.resumeAccountBilling",
+  "billing.syncCheckout",
+  "billing.takeOverBilling",
+  "billing.updateAutoTopUp",
+  "mail.setMailWebhook",
+  "mail.testMailWebhook",
+  "mail.changeManagedMailboxAccess",
+  "mail.createManagedMailbox",
+  "mail.createManagedMailboxForApiMessage",
+  "mail.createManagedImapCredential",
+  "mail.deleteManagedMailbox",
+  "mail.moveTeamEnvironment",
+  "mail.revokeManagedImapCredential",
+  "mail.rotateManagedImapCredential",
+  "mail.setManagedImapEnabled",
+  "mail.setManagedMailboxPreference",
+  "mail.updateManagedMailbox",
+  "mail.setGmailAutoLabeling",
+  "mail.setGmailUsefulDetails",
+  "mail.setGmailUsefulDetailFeedback",
+  "organization.sendTestEmail",
+  "organization.setMailTrackingSettings",
+  "profilePictures.set",
+  "reminders.create",
+  "reminders.change",
+  "reminders.acceptSuggestion",
+  "reminders.updatePreferences",
+]);
+const unavailableServices = new Set([
+  "ai",
+  "agentInboxes",
+  "chat",
+  "connectors",
+  "mailAgent",
+  "mailDomains",
+]);
+
+export const setupProcedure = base.use(
+  async ({ context, errors, next, path }) => {
+    if (
+      serverEnv.QUIETER_SELF_HOSTED === true &&
+      (unavailableServices.has(path[0] ?? "") ||
+        unavailableOnPrivateWeb.has(path.join(".")))
+    ) {
+      throw errors.FORBIDDEN({
+        message: "This feature is unavailable on this installation.",
+      });
+    }
+    const actor = context.actionUser ?? context.mcpUser;
+    if (actor !== undefined) {
+      return await next({
+        context: {
+          ...context,
+          onboardingComplete:
+            context.actionUser === undefined ||
+            hasCompletedOnboarding(context.actionUser),
+          user: actor,
+          userId: actor.id,
+        },
+      });
+    }
+
+    const headers = getRequestHeaders(context);
+    const sessionStartedAt = performance.now();
+    const session = await getSessionWithOrganization(headers);
+    context.resHeaders?.append(
+      "Server-Timing",
+      `session;dur=${(performance.now() - sessionStartedAt).toFixed(1)}`
+    );
+
+    if (session?.user === undefined || session.session === undefined) {
+      throw errors.UNAUTHORIZED();
+    }
+
     return await next({
       context: {
         ...context,
-        onboardingComplete:
-          context.actionUser === undefined ||
-          hasCompletedOnboarding(context.actionUser),
-        user: actor,
-        userId: actor.id,
+        onboardingComplete: hasCompletedOnboarding(session.user),
+        user: {
+          email: session.user.email,
+          id: session.user.id,
+          name: session.user.name,
+        },
+        userId: session.user.id,
       },
     });
   }
-
-  const headers = getRequestHeaders(context);
-  const sessionStartedAt = performance.now();
-  const session = await getSessionWithOrganization(headers);
-  context.resHeaders?.append(
-    "Server-Timing",
-    `session;dur=${(performance.now() - sessionStartedAt).toFixed(1)}`
-  );
-
-  if (session?.user === undefined || session.session === undefined) {
-    throw errors.UNAUTHORIZED();
-  }
-
-  return await next({
-    context: {
-      ...context,
-      onboardingComplete: hasCompletedOnboarding(session.user),
-      user: {
-        email: session.user.email,
-        id: session.user.id,
-        name: session.user.name,
-      },
-      userId: session.user.id,
-    },
-  });
-});
+);
 
 export const protectedProcedure = setupProcedure.use(
   async ({ context, errors, next }) => {

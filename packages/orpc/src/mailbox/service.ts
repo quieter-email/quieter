@@ -64,7 +64,7 @@ import { assertTeamActive, readTeamEnvironment } from "../gmail-live/team";
 import {
   assertGmailAccessAllowed,
   CALENDAR_SCOPES,
-  encryptSecret,
+  encryptGmailToken,
   getGmailOAuthConfig,
   GMAIL_SCOPES,
   REQUIRED_GMAIL_SCOPES,
@@ -1007,6 +1007,7 @@ export const assertAccessibleMailbox = async (input: {
 };
 
 export const getGmailAuthorizationUrl = (input: {
+  capability?: "calendar";
   codeVerifier: string;
   loginHint?: string;
   nonce?: string;
@@ -1028,7 +1029,11 @@ export const getGmailAuthorizationUrl = (input: {
   );
   authorizationUrl.searchParams.set("redirect_uri", config.redirectUri);
   authorizationUrl.searchParams.set("response_type", "code");
-  authorizationUrl.searchParams.set("scope", GMAIL_SCOPES.join(" "));
+  const scopes =
+    serverEnv.QUIETER_SELF_HOSTED === true && input.capability !== "calendar"
+      ? REQUIRED_GMAIL_SCOPES
+      : GMAIL_SCOPES;
+  authorizationUrl.searchParams.set("scope", scopes.join(" "));
   authorizationUrl.searchParams.set("state", input.state);
   if (input.loginHint) {
     authorizationUrl.searchParams.set("login_hint", input.loginHint);
@@ -1054,6 +1059,9 @@ export const startGmailOAuth = async (input: {
   returnTo?: string;
   userId: string;
 }) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    await assertGmailAccessAllowed(input.userId);
+  }
   if (input.capability === "calendar" && !input.mailboxId) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Choose a Gmail mailbox before enabling calendar access.",
@@ -1109,6 +1117,7 @@ export const startGmailOAuth = async (input: {
 
   return {
     authorizationUrl: getGmailAuthorizationUrl({
+      capability: input.capability,
       codeVerifier,
       loginHint: loginHint ?? undefined,
       state,
@@ -1275,7 +1284,10 @@ const persistGmailOAuthMailbox = async (input: {
   const { existingMailboxId, refreshToken } = input;
   const persist = async (database: DatabaseTransaction) => {
     const now = new Date();
-    if (serverEnv.QUIETER_DEPLOYMENT_ENV === "production") {
+    if (
+      serverEnv.QUIETER_DEPLOYMENT_ENV === "production" &&
+      serverEnv.QUIETER_SELF_HOSTED !== true
+    ) {
       await lockGmailLiveSubject(database, input.tokenInfo.sub);
     }
     await lockMailboxAddress(database, input.emailAddress);
@@ -1363,8 +1375,10 @@ const persistGmailOAuthMailbox = async (input: {
           status: "connected",
           updatedAt: now,
         });
-    const encryptedAccessToken = encryptSecret(
-      input.tokenResponse.access_token
+    const encryptedAccessToken = encryptGmailToken(
+      input.tokenResponse.access_token,
+      { mailboxId: input.mailboxId, userId: input.ownerUserId },
+      "access"
     );
     await mailboxWrite;
     await database
@@ -1531,7 +1545,11 @@ export const connectGmailOAuthGrant = async (
   let refreshToken: GmailOAuthRefreshToken | null = null;
   if (tokenResponse.refresh_token !== undefined) {
     refreshToken = {
-      encrypted: encryptSecret(tokenResponse.refresh_token),
+      encrypted: encryptGmailToken(
+        tokenResponse.refresh_token,
+        { mailboxId, userId },
+        "refresh"
+      ),
       kind: "new",
     };
   } else if (existing?.encryptedRefreshToken && existing.scopes) {

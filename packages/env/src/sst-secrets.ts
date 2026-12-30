@@ -43,6 +43,7 @@ export const activeSstSecretNames = {
 
 export const selfHostSecretNames = {
   ...activeSstSecretNames,
+  QUIETER_SELF_HOST_ALLOWED_EMAILS: "QuieterSelfHostAllowedEmails",
   QUIETER_SELF_HOST_OWNER_EMAIL: "QuieterSelfHostOwnerEmail",
 } as const;
 

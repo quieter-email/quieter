@@ -76,10 +76,17 @@ export class UndeliverableAuthMailError extends Error {
 }
 
 export const sendAuthMail = async (input: AuthMailInput) => {
-  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+  if (
+    serverEnv.QUIETER_SELF_HOSTED === true &&
+    serverEnv.QUIETER_MAIL_API_URL?.startsWith("https://") !== true
+  ) {
     throw new Error("Email delivery is disabled on this site.");
   }
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" && shouldLogAuthMail()) {
+  if (
+    serverEnv.QUIETER_SELF_HOSTED !== true &&
+    serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" &&
+    shouldLogAuthMail()
+  ) {
     process.stdout.write(
       `${[
         `Auth email for ${input.to}: ${input.subject}`,
@@ -111,6 +118,10 @@ export const sendAuthMail = async (input: AuthMailInput) => {
       "content-type": "application/json",
     },
     method: "POST",
+    ...(serverEnv.QUIETER_SELF_HOSTED === true && {
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    }),
   });
 
   if (!response.ok) {

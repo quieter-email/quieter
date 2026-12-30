@@ -18,6 +18,8 @@ import { SettingsSearch } from "@quieter/app/features/settings/components/settin
 import { SettingsSidebar } from "@quieter/app/features/settings/components/settings-sidebar";
 import {
   settingsTeamSection,
+  supportsSettingsTab,
+  supportsTeamSettingsView,
   TEAM_SETTINGS_NAV,
 } from "@quieter/app/features/settings/domain/settings-destination";
 import { SETTINGS_TITLES } from "@quieter/app/features/settings/domain/settings-navigation";
@@ -85,6 +87,15 @@ export const SettingsScreen = ({
         : undefined,
     [from, preview, queryClient, router, shouldWarmMail, userId]
   );
+  if (
+    !supportsSettingsTab(tab) ||
+    (tab === "organization" &&
+      !supportsTeamSettingsView(routeSearch.organizationView))
+  ) {
+    return (
+      <Navigate replace to="/settings" search={{ from, tab: "overview" }} />
+    );
+  }
   if (
     tab === "organization" &&
     isConsoleSetting(routeSearch.organizationView)

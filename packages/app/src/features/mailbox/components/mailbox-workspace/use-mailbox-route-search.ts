@@ -1,6 +1,7 @@
 "use client";
 
 import { ORPCError } from "@orpc/client";
+import { mailFeatures } from "@quieter/app/env";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import type { MixedMailScope } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { useInboxContents } from "@quieter/app/features/settings/domain/mail-layout-setting";
@@ -583,11 +584,13 @@ export const useMailWorkspaceRouteSearch = () => {
   const isSnippetMailbox = routeMailbox === "snippets";
   const isComposeMailbox = routeMailbox === "compose";
   const activeMailbox =
-    routeMailbox === "snippets" || routeMailbox === "compose"
+    routeMailbox === "snippets" ||
+    routeMailbox === "compose" ||
+    (!mailFeatures.deferredDelivery && routeMailbox === "later")
       ? "inbox"
       : (routeMailbox ?? "inbox");
   const chatId = inboxRouteApi.useSearch({
-    select: (search) => search.chatId,
+    select: (search) => (mailFeatures.assistant ? search.chatId : undefined),
   });
   const gmailLink = inboxRouteApi.useSearch({
     select: (search) => search.gmailLink,
@@ -605,7 +608,11 @@ export const useMailWorkspaceRouteSearch = () => {
     select: (search) => search.query,
   });
   const view = inboxRouteApi.useSearch({
-    select: (search) => search.view,
+    select: (search) =>
+      !mailFeatures.assistant &&
+      (search.view === "rules" || search.view === "actions")
+        ? "inbox"
+        : search.view,
   });
   const setMailboxSearch = useMailboxSearchActions();
 

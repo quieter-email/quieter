@@ -2,7 +2,7 @@
 
 This experimental release runs the web app on your Cloudflare account with your own PlanetScale Postgres database and Google sign-in client. One verified account can sign in and administer the installation. The sign-in page and health endpoint are public. Keep the installation free of real mail until you have tested your deployment and recovery process.
 
-The private web release has been exercised locally. A first deployment and repeat deployment against live operator accounts still need verification. Gmail access, transactional email, managed mail and paid subscriptions come in [later phases](self-hosting-plan.md). To try Quieter without provisioning paid services, use the [local setup](self-hosting.md).
+The private web release has been exercised locally. A first deployment and repeat deployment against live operator accounts still need verification. For optional Gmail, live updates, approved users and transactional email, see [Run a private Gmail client](self-hosting-gmail.md). Managed mail and paid subscriptions come in [later phases](self-hosting-plan.md). To try Quieter without provisioning paid services, use the [local setup](self-hosting.md).
 
 ## Prepare the fork
 
@@ -42,7 +42,7 @@ Confirm backups and restore access before the first release. Keep both URLs in t
 - Use a dedicated Cloudflare account with an active zone, Workers, Hyperdrive and R2 enabled. Select an unused subdomain such as `mail.example.org`. Leave DNS for that exact hostname empty. The deployment creates one Worker custom domain. It leaves MX records and the zone apex alone.
 - Upload the CA certificate for your database endpoint and [enable it for Hyperdrive](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/). Keep its certificate ID. Hyperdrive uses `verify-full` and disables query caching.
 - Scope a Cloudflare API token to your account and zone. Allow reading the zone, DNS records and CA certificate, managing Workers scripts, custom domains, routes and Hyperdrive, and managing R2 buckets and objects. Restrict access to the private `sst-state` bucket. It holds deployment state, secrets and their passphrase. The workflow refuses an existing bucket without this installation's state.
-- Create a Google OAuth web client for sign-in. Register your HTTPS origin and exactly `https://mail.example.org/api/auth/callback/google` with your own hostname. Add the owner as a test user if needed. Use a Gmail address or a Google Workspace identity with a hosted-domain claim. Use a separate client for Gmail when that phase becomes available.
+- Create a Google OAuth web client for sign-in. Register your HTTPS origin and exactly `https://mail.example.org/api/auth/callback/google` with your own hostname. Add the owner as a test user if needed. Use a Gmail address or a Google Workspace identity with a hosted-domain claim. Gmail requires a separate client.
 
 ## Configure the self-host environment
 
@@ -73,6 +73,6 @@ Confirm backups and restore access before the first release. Keep both URLs in t
 2. Check the target IDs, roles, hostname and recurring resources in the log. Review costs for Workers, Hyperdrive, R2 and PlanetScale. Review the commit and its migrations before approving **deploy** for the same hostname. Deploy repeats the checks, initializes SST Secrets, runs the SST diff, applies migrations and publishes the Worker. There is no second approval between these steps.
 3. Check that `/api/health` reports the deployed commit. Visit `/auth`, sign in as the designated owner, reload and verify that another Google identity cannot sign in. Repeat the deployment and confirm that the Worker, database, session and keys persist.
 
-SST generates the session signing key once. The Worker receives the sign-in credentials, signing key, owner email and a Hyperdrive binding. To change the owner, update the owner secret and redeploy. The old owner loses access when the new Worker takes over. Existing data stays with its original account.
+SST generates the session signing key once. The Worker receives the sign-in credentials, signing key, owner email and a Hyperdrive binding. To change the owner, update the owner secret and redeploy. The old owner loses administrator access when the new Worker takes over. They retain sign-in only if separately approved. Existing data stays with its original account.
 
 If a release fails, inspect the failed step and Cloudflare resources before retrying. Restore missing state and secrets from your private backup. A matching installation can retry the forward migrations. A partial resource conflict requires manual review. Never delete the state bucket to bypass a conflict. For a code rollback, revert through protected `main` and confirm compatibility with the current schema. A code rollback cannot undo a database migration.

@@ -2,6 +2,7 @@
 
 import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { AuthLayout } from "@quieter/app/components/auth-layout";
+import { mailFeatures } from "@quieter/app/env";
 import {
   isOnboardingIntentId,
   loadStoredOnboardingIntents,
@@ -171,10 +172,15 @@ export const OnboardingScreen = () => {
   const { teamName } = draft;
   const gmailMailboxes = state?.gmailMailboxes ?? [];
   const isGmailConnected = gmailMailboxes.length > 0;
-  const selectedIntents = useMemo<OnboardingIntentId[]>(
-    () => draft.intents ?? (isGmailConnected ? ["gmail"] : []),
-    [draft.intents, isGmailConnected]
-  );
+  const selectedIntents = useMemo<OnboardingIntentId[]>(() => {
+    if (!mailFeatures.gmail) {
+      return [];
+    }
+    if (!mailFeatures.managed) {
+      return ["gmail"];
+    }
+    return draft.intents ?? (isGmailConnected ? ["gmail"] : []);
+  }, [draft.intents, isGmailConnected]);
   const needsDomain =
     selectedIntents.includes("api") || selectedIntents.includes("custom");
   // Google sign-in usually connects Gmail already, which leaves nothing to set
@@ -183,7 +189,9 @@ export const OnboardingScreen = () => {
     needsDomain ||
     (selectedIntents.includes("gmail") &&
       (!isGmailConnected || draft.setupReached === true));
-  const starterMailboxes = state?.starterActionMailboxes ?? [];
+  const starterMailboxes = mailFeatures.assistant
+    ? (state?.starterActionMailboxes ?? [])
+    : [];
   const steps: OnboardingStepId[] = [
     "about",
     ...(needsSetup ? (["setup"] as const) : []),
@@ -499,6 +507,7 @@ export const OnboardingScreen = () => {
 
   useEffect(() => {
     if (
+      !mailFeatures.gmail ||
       gmailLink !== "start" ||
       autoStartedGmailRef.current ||
       isGmailConnected ||

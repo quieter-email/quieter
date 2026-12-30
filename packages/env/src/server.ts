@@ -7,6 +7,7 @@ import {
   optionalHttpUrl,
   optionalString,
   optionalUrl,
+  selfHostAllowedEmails,
   throwEnvironmentValidationError,
   webSocketUrl,
 } from "./schema";
@@ -117,6 +118,8 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_PREVIEW_PERSONAS_ENABLED:
         runtimeEnv.QUIETER_PREVIEW_PERSONAS_ENABLED,
       QUIETER_SELF_HOSTED: runtimeEnv.QUIETER_SELF_HOSTED,
+      QUIETER_SELF_HOST_ALLOWED_EMAILS:
+        runtimeEnv.QUIETER_SELF_HOST_ALLOWED_EMAILS,
       QUIETER_SELF_HOST_DATABASE_NAME:
         runtimeEnv.QUIETER_SELF_HOST_DATABASE_NAME,
       QUIETER_SELF_HOST_OWNER_EMAIL: runtimeEnv.QUIETER_SELF_HOST_OWNER_EMAIL,
@@ -253,6 +256,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: optionalBooleanString,
       QUIETER_PREVIEW_PERSONAS_ENABLED: optionalBooleanString,
       QUIETER_SELF_HOSTED: optionalBooleanString,
+      QUIETER_SELF_HOST_ALLOWED_EMAILS: selfHostAllowedEmails.optional(),
       QUIETER_SELF_HOST_DATABASE_NAME: optionalString,
       QUIETER_SELF_HOST_OWNER_EMAIL: z
         .string()

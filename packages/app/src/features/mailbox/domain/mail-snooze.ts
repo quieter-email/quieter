@@ -1,3 +1,4 @@
+import { mailFeatures } from "@quieter/app/env";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { getZonedDateTimeFields } from "@quieter/calendar/time";
 import type { MessageListItem } from "@quieter/mail/messages";
@@ -74,6 +75,9 @@ export const getMailSnoozeAction = (
   snooze: MailSnoozeState | undefined,
   messages: readonly MessageListItem[]
 ): MailSnoozeAction | null => {
+  if (!mailFeatures.deferredDelivery) {
+    return null;
+  }
   if (snooze?.status === "active" || snooze?.status === "suspended") {
     return "reschedule";
   }

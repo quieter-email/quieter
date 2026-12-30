@@ -1,3 +1,4 @@
+import { mailFeatures } from "@quieter/app/env";
 import { useWorkspacePreference } from "@quieter/app/features/console/domain/workspace-preference";
 import {
   SettingsErrorState,
@@ -247,24 +248,26 @@ export const DefaultMailboxSections = () => {
   const mailboxesError = getBlockingQueryError(mailboxes);
   return (
     <>
-      <SettingsSection title="Workspace">
-        {workspace.error || (!workspace.home && mailboxesError) ? (
-          <SettingsErrorState
-            message="Could not load workspace preferences."
-            onRetry={() => {
-              void workspace.refetch();
-              if (mailboxesError) {
-                void mailboxes.refetch();
-              }
-            }}
-          />
-        ) : (
-          <SettingsRows>
-            <StartupWorkspaceSetting />
-            <WorkspaceShortcutSetting />
-          </SettingsRows>
-        )}
-      </SettingsSection>
+      {mailFeatures.managed && (
+        <SettingsSection title="Workspace">
+          {workspace.error || (!workspace.home && mailboxesError) ? (
+            <SettingsErrorState
+              message="Could not load workspace preferences."
+              onRetry={() => {
+                void workspace.refetch();
+                if (mailboxesError) {
+                  void mailboxes.refetch();
+                }
+              }}
+            />
+          ) : (
+            <SettingsRows>
+              <StartupWorkspaceSetting />
+              <WorkspaceShortcutSetting />
+            </SettingsRows>
+          )}
+        </SettingsSection>
+      )}
       <SettingsSection title="Mail">
         {mailboxesError ? (
           <SettingsErrorState

@@ -1,13 +1,13 @@
 import { db } from "@quieter/database/client";
 import { member, stagingAccess, user } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
-import { and, eq, exists, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, sql } from "drizzle-orm";
 
 export const deploymentAccessError = () =>
   serverEnv.QUIETER_SELF_HOSTED === true
     ? {
         code: "OWNER_ACCESS_REQUIRED",
-        message: "Sign in with the Google account configured for this site.",
+        message: "Sign in with an approved account for this site.",
       }
     : {
         code: "STAGING_ACCESS_REQUIRED",
@@ -20,13 +20,23 @@ export const isDeploymentRestricted = () =>
   serverEnv.QUIETER_SELF_HOSTED === true ||
   serverEnv.QUIETER_DEPLOYMENT_ENV === "staging";
 
-const approvedVerifiedUser = (database: AccessDatabase) => {
+const approvedEmails = (ownerOnly = false) => {
+  const owner = serverEnv.QUIETER_SELF_HOST_OWNER_EMAIL;
+  if (!owner) {
+    return [];
+  }
+  return ownerOnly
+    ? [owner]
+    : [owner, ...(serverEnv.QUIETER_SELF_HOST_ALLOWED_EMAILS ?? [])];
+};
+
+const approvedVerifiedUser = (database: AccessDatabase, ownerOnly = false) => {
   const email = sql`lower(${user.email})`;
   if (serverEnv.QUIETER_SELF_HOSTED === true) {
-    const owner = serverEnv.QUIETER_SELF_HOST_OWNER_EMAIL;
-    return owner === undefined
-      ? sql`false`
-      : and(eq(user.emailVerified, true), eq(email, owner));
+    return and(
+      eq(user.emailVerified, true),
+      inArray(email, approvedEmails(ownerOnly))
+    );
   }
   return and(
     eq(user.emailVerified, true),
@@ -42,9 +52,7 @@ const approvedVerifiedUser = (database: AccessDatabase) => {
 /** Whether an address may request a sign-in link or create an account. */
 export const isDeploymentEmailApproved = async (email: string) => {
   if (serverEnv.QUIETER_SELF_HOSTED === true) {
-    return (
-      email.trim().toLowerCase() === serverEnv.QUIETER_SELF_HOST_OWNER_EMAIL
-    );
+    return approvedEmails().includes(email.trim().toLowerCase());
   }
   if (!isDeploymentRestricted()) {
     return true;
@@ -61,7 +69,7 @@ export const isDeploymentEmailApproved = async (email: string) => {
 export const hasDeploymentAccess = async (
   userId: string,
   database: AccessDatabase = db,
-  options?: { lock?: boolean }
+  options?: { lock?: boolean; ownerOnly?: boolean }
 ) => {
   if (!isDeploymentRestricted()) {
     return true;
@@ -69,7 +77,12 @@ export const hasDeploymentAccess = async (
   const query = database
     .select({ id: user.id })
     .from(user)
-    .where(and(eq(user.id, userId), approvedVerifiedUser(database)))
+    .where(
+      and(
+        eq(user.id, userId),
+        approvedVerifiedUser(database, options?.ownerOnly)
+      )
+    )
     .limit(1);
   const [approved] = await (options?.lock === true
     ? query.for("share")

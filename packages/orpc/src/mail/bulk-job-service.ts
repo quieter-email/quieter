@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import { bulkMailJob } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import type {
   BulkMailControl,
   BulkMailJob,
@@ -87,6 +88,14 @@ const enqueueBulkMail = async (tx: DatabaseExecutor, mailboxId: string) =>
     task: "bulk-mail-jobs",
   });
 
+const assertBulkJobsEnabled = () => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Background bulk actions are unavailable on this installation.",
+    });
+  }
+};
+
 /** Jobs keep their selection, and Free accounts can start them too. */
 const DAILY_BULK_SELECTION_KILOBYTES = 20_000;
 
@@ -99,6 +108,7 @@ export const prepareBulkMailJob = async (
     userId: string;
   }
 ): Promise<BulkMailJob> => {
+  assertBulkJobsEnabled();
   const submittedAt = new Date();
   const { action, mailboxId, mcpClientId, requestId, selectedThreads, userId } =
     input;
@@ -275,6 +285,7 @@ export const controlBulkMailJob = async (
     userId: string;
   }
 ) => {
+  assertBulkJobsEnabled();
   if (input.mcpClientId !== undefined && input.operation !== "stop") {
     throw new ORPCError("FORBIDDEN", {
       message: "Open this bulk action in Quieter to continue.",

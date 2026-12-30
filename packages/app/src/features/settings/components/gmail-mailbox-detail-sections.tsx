@@ -1,5 +1,6 @@
 "use client";
 
+import { mailFeatures } from "@quieter/app/env";
 import { MailboxPreferenceOverrideRow } from "@quieter/app/features/settings/components/mailbox-preference-controls";
 import { MailboxRemovalSettings } from "@quieter/app/features/settings/components/mailbox-removal-settings";
 import {
@@ -247,23 +248,25 @@ export const GmailMailboxDetailSections = ({
   onDisconnect: () => void;
 }) => (
   <>
-    <SettingsSection
-      description="Organize new Inbox mail with your labels."
-      anchor="intelligence"
-      title="Intelligence"
-    >
-      <SettingsCard>
-        <SettingsInsetRows>
-          <GmailMailboxIntelligenceRows
-            connectionStatus={connectionStatus}
-            emailAddress={emailAddress}
-            hasAutomationAccess={hasAutomationAccess}
-            key={mailboxId}
-            mailboxId={mailboxId}
-          />
-        </SettingsInsetRows>
-      </SettingsCard>
-    </SettingsSection>
+    {mailFeatures.assistant && (
+      <SettingsSection
+        description="Organize new Inbox mail with your labels."
+        anchor="intelligence"
+        title="Intelligence"
+      >
+        <SettingsCard>
+          <SettingsInsetRows>
+            <GmailMailboxIntelligenceRows
+              connectionStatus={connectionStatus}
+              emailAddress={emailAddress}
+              hasAutomationAccess={hasAutomationAccess}
+              key={mailboxId}
+              mailboxId={mailboxId}
+            />
+          </SettingsInsetRows>
+        </SettingsCard>
+      </SettingsSection>
+    )}
     <MailboxRemovalSettings
       key={emailAddress}
       emailAddress={emailAddress}

@@ -18,6 +18,7 @@ import {
   UserSwitchIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
+import { mailFeatures } from "@quieter/app/env";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 
@@ -197,6 +198,7 @@ export const useMailboxCommands = ({
       );
       if (
         !destination ||
+        (!mailFeatures.deferredDelivery && destination.mailbox === "later") ||
         (!importantMailEnabled && destination.mailbox === "important")
       ) {
         return [];
@@ -324,7 +326,9 @@ export const useMailboxCommands = ({
     }),
   ];
   useRegisterCommands(
-    commands,
+    mailFeatures.assistant
+      ? commands
+      : commands.filter((command) => command.id !== "manage-actions"),
     JSON.stringify([
       selectedMailboxId ?? "none",
       isMailWorkspace ? "mail" : "calendar",

@@ -866,6 +866,13 @@ export const maintainGmailPubSubMailbox = async (input: {
   observedHistoryId?: string;
   topicName: string;
 }) => {
+  if (
+    serverEnv.QUIETER_SELF_HOSTED === true &&
+    (!serverEnv.GMAIL_PUBSUB_TOPIC ||
+      input.topicName !== serverEnv.GMAIL_PUBSUB_TOPIC)
+  ) {
+    return { status: "skipped" as const };
+  }
   const [gmailMailbox] = await db
     .select({
       id: mailbox.id,

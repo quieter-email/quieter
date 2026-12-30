@@ -5,6 +5,7 @@ import {
   ArrowRight02Icon,
   MailSetting01Icon,
 } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import {
   getMailboxDisplayTitle,
   getProviderLabel,
@@ -29,6 +30,7 @@ import {
 import { prefetchMailboxSettingsDetail } from "@quieter/app/features/settings/components/settings-prefetch";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { authClient } from "@quieter/app/lib/auth";
+import { gmailSetupHint } from "@quieter/app/lib/google-account-link";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
@@ -115,7 +117,9 @@ const MailboxesListContent = ({
         <div className={settingsSurfaceVariants({ variant: "body" })}>
           <p className="text-body text-fg">No mailboxes yet</p>
           <p className="mt-1 text-body/6 text-muted-fg">
-            Connect Gmail or create a mailbox to start using quieter.
+            {mailFeatures.managed
+              ? "Connect Gmail or create a mailbox to start using quieter."
+              : gmailSetupHint}
           </p>
         </div>
       </SettingsCard>
@@ -189,14 +193,15 @@ export const MailboxesListSettingsView = ({
   const viewerId = authClient.useSession().data?.user.id;
   const { data: fullTeam } = useQuery({
     ...fullOrganizationQueryOptions(teamId),
-    enabled: team !== undefined,
+    enabled: mailFeatures.managed && team !== undefined,
   });
   const viewer = fullTeam?.members.find(
     (membership) => membership.userId === viewerId
   );
   const canAdminister =
-    hasOrganizationRole(viewer?.role ?? "", "owner") ||
-    hasOrganizationRole(viewer?.role ?? "", "admin");
+    mailFeatures.managed &&
+    (hasOrganizationRole(viewer?.role ?? "", "owner") ||
+      hasOrganizationRole(viewer?.role ?? "", "admin"));
   const administration = useQuery({
     ...orpc.mail.listManagedMailboxAdministration.queryOptions({
       input: { organizationId: teamId },
@@ -253,18 +258,20 @@ export const MailboxesListSettingsView = ({
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader
         action={
-          <Button
-            onClick={() => {
-              void navigate(
-                mailboxLink({ mailboxView: "add", organizationId: teamId })
-              );
-            }}
-            size="sm"
-            type="button"
-          >
-            <Icon aria-hidden icon={Add01Icon} />
-            Add mailbox
-          </Button>
+          mailFeatures.gmail && (
+            <Button
+              onClick={() => {
+                void navigate(
+                  mailboxLink({ mailboxView: "add", organizationId: teamId })
+                );
+              }}
+              size="sm"
+              type="button"
+            >
+              <Icon aria-hidden icon={Add01Icon} />
+              Add mailbox
+            </Button>
+          )
         }
         title="Mailboxes"
       >
@@ -274,7 +281,7 @@ export const MailboxesListSettingsView = ({
       <SettingsSection title="Your mailboxes">
         {renderMailboxSection()}
       </SettingsSection>
-      {!inConsole && team !== undefined && (
+      {mailFeatures.managed && !inConsole && team !== undefined && (
         <SettingsRows>
           <SettingsRow
             title="Transactional email"
@@ -294,30 +301,32 @@ export const MailboxesListSettingsView = ({
           </SettingsRow>
         </SettingsRows>
       )}
-      <SettingsRows>
-        <SettingsNavigationRow
-          description="Preferences for team mailboxes that use the team default."
-          disabled={teamId === ""}
-          icon={<Icon aria-hidden icon={MailSetting01Icon} />}
-          onClick={() => {
-            void navigate(
-              mailboxLink({ mailboxView: "defaults", organizationId: teamId })
-            );
-          }}
-          onIntent={() => {
-            if (teamId !== "") {
-              void Promise.allSettled([
-                queryClient.query(
-                  orpc.organization.getMailboxPreferences.queryOptions({
-                    input: { organizationId: teamId },
-                  })
-                ),
-              ]);
-            }
-          }}
-          title="Mailbox defaults"
-        />
-      </SettingsRows>
+      {mailFeatures.managed && (
+        <SettingsRows>
+          <SettingsNavigationRow
+            description="Preferences for team mailboxes that use the team default."
+            disabled={teamId === ""}
+            icon={<Icon aria-hidden icon={MailSetting01Icon} />}
+            onClick={() => {
+              void navigate(
+                mailboxLink({ mailboxView: "defaults", organizationId: teamId })
+              );
+            }}
+            onIntent={() => {
+              if (teamId !== "") {
+                void Promise.allSettled([
+                  queryClient.query(
+                    orpc.organization.getMailboxPreferences.queryOptions({
+                      input: { organizationId: teamId },
+                    })
+                  ),
+                ]);
+              }
+            }}
+            title="Mailbox defaults"
+          />
+        </SettingsRows>
+      )}
 
       {canAdminister && (administration.isError || adminOnly.length > 0) && (
         <SettingsSection

@@ -12,7 +12,10 @@ export const hasPlatformOperationsAccess = async (
 ) => {
   // Rotating the owner secret must revoke admin access without leaving a grant.
   if (serverEnv.QUIETER_SELF_HOSTED === true) {
-    return await hasDeploymentAccess(userId, executor, options);
+    return await hasDeploymentAccess(userId, executor, {
+      ...options,
+      ownerOnly: true,
+    });
   }
   const query = executor
     .select({ userId: platformAdmin.userId })

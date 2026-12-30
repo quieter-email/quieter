@@ -236,7 +236,8 @@ export const AuthCredentials = ({
 
   return (
     <>
-      {clientEnv.VITE_QUIETER_SELF_HOSTED !== "true" && (
+      {(clientEnv.VITE_QUIETER_SELF_HOSTED !== "true" ||
+        clientEnv.VITE_QUIETER_SELF_HOST_AUTH_MAIL === "true") && (
         <>
           <form
             action={async () => {

@@ -6,13 +6,13 @@ import {
   SELF_HOST_PROFILES,
 } from "@quieter/env/self-host";
 import type { SelfHostPlan } from "@quieter/env/self-host";
-import { activeSstSecretNames } from "@quieter/env/sst-secrets";
+import { selfHostSecretNames } from "@quieter/env/sst-secrets";
 import { ZodError } from "zod";
 
 const usage = `Preview a self-hosted installation offline
 
   vp run self-host:plan --profile <${SELF_HOST_PROFILES.join("|")}> --domain mail.example.org
-      [--database <${SELF_HOST_DATABASES.join("|")}>] [--live]
+      [--database <${SELF_HOST_DATABASES.join("|")}>] [--live --live-domain live.example.org]
 
 PlanetScale is the default. Use --live to add push updates to Gmail.
 Business includes live Gmail. Managed uses custom domains without Gmail.
@@ -53,7 +53,7 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
     );
   } else {
     steps.push(
-      "Use direct Gmail sending. Provide independent auth email for invitations and recovery."
+      "Use direct Gmail sending. Optionally provide independent auth email for invitations and recovery."
     );
     omitted.push(
       "AWS mail",
@@ -72,7 +72,7 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
 
   return [
     `Quieter / ${plan.profile} / ${plan.origin}`,
-    "Planning only. For the private web deployment, see docs/self-hosting-deployment.md.",
+    "Planning only. See docs/self-hosting-deployment.md and docs/self-hosting-gmail.md.",
     "",
     "Operator checklist",
     ...steps.map((step) => `- ${step}`),
@@ -84,7 +84,7 @@ const formatSelfHostPlan = (plan: SelfHostPlan) => {
     "",
     "SST secrets and their app bindings",
     ...plan.secretNames.map(
-      (name) => `- ${activeSstSecretNames[name]}  (${name})`
+      (name) => `- ${selfHostSecretNames[name]}  (${name})`
     ),
     "",
     `Excluded by default\n${omitted.join(", ")}.`,
@@ -99,13 +99,16 @@ try {
       domain: { type: "string" },
       help: { short: "h", type: "boolean" },
       live: { type: "boolean" },
+      "live-domain": { type: "string" },
       profile: { type: "string" },
     },
   });
   process.stdout.write(
     values.help === true || process.argv.length === 2
       ? usage
-      : formatSelfHostPlan(createSelfHostPlan(values))
+      : formatSelfHostPlan(
+          createSelfHostPlan({ ...values, liveDomain: values["live-domain"] })
+        )
   );
 } catch (error) {
   const message =

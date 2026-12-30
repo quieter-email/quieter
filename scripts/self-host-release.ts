@@ -13,7 +13,7 @@ import { selfHostSecretNames } from "@quieter/env/sst-secrets";
 import { z } from "zod";
 
 const config = createSelfHostDeployment();
-const credentials = selfHostCredentials();
+const credentials = selfHostCredentials(config);
 parseSelfHostDatabaseUrl(credentials.DATABASE_URL, config, "runtime");
 const { accountId, domain, prefix, zoneId } = config;
 const worker = `${prefix}-web`;
@@ -68,6 +68,78 @@ const read = async (route: string) => {
   return result.data.result;
 };
 
+const checkWorker = async (
+  name: string,
+  hostname: string,
+  driveId: string | undefined
+) => {
+  const [scripts, domains, records] = await Promise.all([
+    read(`${account}/workers/scripts?script_name=${name}`),
+    read(`${account}/workers/domains?hostname=${hostname}`),
+    read(`zones/${zoneId}/dns_records?name=${hostname}`),
+  ]);
+  const script = z
+    .array(z.object({ id: z.string() }))
+    .parse(scripts)
+    .find((item) => item.id === name);
+  const binding = z
+    .array(
+      z.object({
+        hostname: z.literal(hostname),
+        service: z.literal(name),
+        zone_id: z.literal(zoneId),
+      })
+    )
+    .max(1)
+    .parse(domains)
+    .at(0);
+  const existingRecords = z.array(z.unknown()).parse(records);
+  if (
+    (!script && binding) ||
+    (!binding && existingRecords.length > 0) ||
+    (script && !driveId)
+  ) {
+    throw new Error(
+      "Worker, Hyperdrive, state or DNS ownership conflict. Inspect the installation before continuing."
+    );
+  }
+  if (script) {
+    const settings = z
+      .object({
+        bindings: z.array(
+          z.object({
+            id: z.string().optional(),
+            name: z.string(),
+            text: z.string().optional(),
+            type: z.string(),
+          })
+        ),
+      })
+      .safeParse(await read(`${account}/workers/scripts/${name}/settings`));
+    if (
+      !settings.success ||
+      !settings.data.bindings.some(
+        (item) =>
+          item.name === "QUIETER_SELF_HOST_INSTALLATION" &&
+          item.type === "plain_text" &&
+          item.text === prefix
+      ) ||
+      !settings.data.bindings.some(
+        (item) =>
+          item.name === "AppDatabaseV2" &&
+          item.type === "hyperdrive" &&
+          item.id === driveId
+      )
+    ) {
+      throw new Error(
+        "The existing Worker and Hyperdrive must belong to this installation."
+      );
+    }
+    return { binding, bindings: settings.data.bindings, exists: true };
+  }
+  return { binding, bindings: [], exists: false };
+};
+
 const checkTargets = async () => {
   const zone = z
     .object({
@@ -89,29 +161,10 @@ const checkTargets = async () => {
       "Select the database CA certificate in this Cloudflare account."
     );
   }
-  const [scripts, domains, records, drives, buckets] = await Promise.all([
-    read(`${account}/workers/scripts?script_name=${worker}`),
-    read(`${account}/workers/domains?hostname=${domain}`),
-    read(`zones/${zoneId}/dns_records?name=${domain}`),
+  const [drives, buckets] = await Promise.all([
     read(`${account}/hyperdrive/configs`),
     read(`${account}/r2/buckets?name=sst-state`),
   ]);
-  const script = z
-    .array(z.object({ id: z.string() }))
-    .parse(scripts)
-    .find((item) => item.id === worker);
-  const binding = z
-    .array(
-      z.object({
-        hostname: z.literal(domain),
-        service: z.literal(worker),
-        zone_id: z.literal(zoneId),
-      })
-    )
-    .max(1)
-    .parse(domains)
-    .at(0);
-  const existingRecords = z.array(z.unknown()).parse(records);
   const drive = z
     .array(z.object({ id: z.string(), name: z.string() }))
     .parse(drives)
@@ -120,45 +173,49 @@ const checkTargets = async () => {
     .object({ buckets: z.array(z.object({ name: z.string() })) })
     .parse(buckets)
     .buckets.some((item) => item.name === "sst-state");
-  if (
-    (!script && (binding || drive.length > 0)) ||
-    (!binding && existingRecords.length > 0) ||
-    (script && (!state || drive.length !== 1))
-  ) {
+  const driveId = state && drive.length === 1 ? drive[0]?.id : undefined;
+  const {
+    exists: script,
+    binding,
+    bindings,
+  } = await checkWorker(worker, domain, driveId);
+  if (!script && drive.length > 0) {
+    throw new Error("Hyperdrive name already in use.");
+  }
+  const hadGmail = bindings.some(
+    (item) => item.name === "GOOGLE_GMAIL_CLIENT_ID"
+  );
+  const hadLive = bindings.some(
+    (item) => item.name === "GMAIL_LIVE_SYNC_TOKEN_SECRET"
+  );
+  if ((hadGmail && !config.gmail) || (hadLive && !config.gmailLive)) {
     throw new Error(
-      "Worker, Hyperdrive, state or DNS ownership conflict. Inspect the installation before continuing."
+      "Removing Gmail or live resources requires a reviewed decommission. Restore the installed profile."
     );
   }
-  if (script) {
-    const settings = z
-      .object({
-        bindings: z.array(
-          z.object({
-            id: z.string().optional(),
-            name: z.string(),
-            text: z.string().optional(),
-            type: z.string(),
-          })
-        ),
-      })
-      .safeParse(await read(`${account}/workers/scripts/${worker}/settings`));
+  if (config.gmailLive) {
+    const live = config.gmailLive;
+    if (!live.domain.endsWith(`.${zone.name}`)) {
+      throw new Error("Use a live subdomain of the same active zone.");
+    }
+    const ingress = await checkWorker(live.workerName, live.domain, driveId);
+    const queues = z
+      .array(z.object({ queue_name: z.string() }))
+      .parse(
+        await read(
+          `${account}/queues?name=${live.queueName}&name=${live.deadLetterQueueName}`
+        )
+      );
     if (
-      !settings.success ||
-      !settings.data.bindings.some(
-        (item) =>
-          item.name === "QUIETER_SELF_HOST_INSTALLATION" &&
-          item.type === "plain_text" &&
-          item.text === prefix
-      ) ||
-      !settings.data.bindings.some(
-        (item) =>
-          item.name === "AppDatabaseV2" &&
-          item.type === "hyperdrive" &&
-          item.id === drive[0]?.id
-      )
+      ingress.exists !== hadLive ||
+      (ingress.exists
+        ? ![live.queueName, live.deadLetterQueueName].every((queue) =>
+            queues.some((item) => item.queue_name === queue)
+          )
+        : queues.length !== 0)
     ) {
       throw new Error(
-        "The existing Worker and Hyperdrive must belong to this installation."
+        "Gmail live Worker or queue ownership conflict. Inspect the installation before continuing."
       );
     }
   }
@@ -186,13 +243,25 @@ const checkTargets = async () => {
     `${[
       `Cloudflare account ${accountId}, zone ${zone.name} (${zoneId})`,
       `${script ? "Update" : "Create"} Worker ${worker} and Hyperdrive ${database}. Use private R2 bucket sst-state for ${prefix}.`,
-      `${binding ? "Keep" : "Add"} Worker custom domain ${domain}. No other DNS changes.`,
+      `${binding ? "Keep" : "Add"} Worker custom domain ${domain}. Review custom domain DNS changes before deploying.`,
       `PlanetScale ${config.databaseHost}/${config.databaseName}. Roles ${config.runtimeRole} (runtime) and ${config.migrationRole} (migrations).`,
       `Google sign-in redirect ${config.origin}/api/auth/callback/google`,
-      "Workers, Hyperdrive, R2 storage and database usage can incur recurring charges.",
+      ...(config.gmail
+        ? [`Gmail authorization redirect ${config.origin}/api/gmail/callback`]
+        : []),
+      ...(config.authMailDomain
+        ? [`Auth mail relay https://${config.authMailDomain}/api/send`]
+        : []),
+      ...(config.gmailLive
+        ? [
+            `Live Worker ${config.gmailLive.workerName}, custom domain ${config.gmailLive.domain}, Durable Objects, cron and queues ${config.gmailLive.queueName}, ${config.gmailLive.deadLetterQueueName}.`,
+            `Google Pub/Sub topic ${config.gmailLive.topic} and subscription ${config.gmailLive.subscription}. Set push endpoint and audience https://${config.gmailLive.domain}/gmail/pubsub.`,
+          ]
+        : []),
+      "Cloudflare, Google and PlanetScale usage can incur recurring charges.",
     ].join("\n")}\n`
   );
-  return state;
+  return { existing: state, hadGmail, hadLive };
 };
 
 const sst = (args: string[]) => {
@@ -220,7 +289,11 @@ const sst = (args: string[]) => {
   }
   return result.stdout;
 };
-const syncSecrets = (existing: boolean) => {
+const syncSecrets = ({
+  existing,
+  hadGmail,
+  hadLive,
+}: Awaited<ReturnType<typeof checkTargets>>) => {
   const current = new Map<string, string>();
   if (existing) {
     const lines = sst(["list"]).trim().split(/\r?\n/u);
@@ -241,20 +314,69 @@ const syncSecrets = (existing: boolean) => {
     }
   }
   const desired = new Map([["SelfHostTarget", target]]);
+  const previousGmail =
+    hadGmail ||
+    current.has("SelfHostGmail") ||
+    current.has("GoogleGmailClientId");
+  const liveTarget =
+    config.gmailLive &&
+    createHash("sha256").update(JSON.stringify(config.gmailLive)).digest("hex");
+  if (
+    (previousGmail && !config.gmail) ||
+    (current.has("SelfHostLiveTarget") &&
+      current.get("SelfHostLiveTarget") !== liveTarget)
+  ) {
+    throw new Error(
+      "Restore the previous Gmail configuration before deploying."
+    );
+  }
+  if (config.gmail) {
+    desired.set("SelfHostGmail", "enabled");
+  }
+  if (liveTarget) {
+    desired.set("SelfHostLiveTarget", liveTarget);
+  }
   for (const key of config.secretNames) {
     const name = selfHostSecretNames[key];
-    desired.set(
-      name,
-      key === "BETTER_AUTH_SECRET"
-        ? (current.get(name) ?? randomBytes(32).toString("base64url"))
-        : credentials[key]
-    );
+    const stored = current.get(name);
+    if (key === "BETTER_AUTH_SECRET") {
+      desired.set(name, stored ?? randomBytes(32).toString("base64url"));
+    } else if (
+      key === "GMAIL_TOKEN_ENCRYPTION_KEY" ||
+      key === "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT" ||
+      key === "GMAIL_LIVE_SYNC_TOKEN_SECRET"
+    ) {
+      const required =
+        key === "GMAIL_LIVE_SYNC_TOKEN_SECRET"
+          ? hadLive || current.has("SelfHostLiveTarget")
+          : previousGmail;
+      if (
+        (required || stored !== undefined) &&
+        !/^[a-f0-9]{64}$/u.test(stored ?? "")
+      ) {
+        throw new Error(
+          `Restore the original ${name} secret. It cannot be regenerated for this installation.`
+        );
+      }
+      desired.set(name, stored ?? randomBytes(32).toString("hex"));
+    } else {
+      const value = credentials[key];
+      if (!value) {
+        throw new Error(`Missing ${name}.`);
+      }
+      desired.set(name, value);
+    }
   }
   const changes = [...desired].filter(
     ([name, value]) => current.get(name) !== value
   );
   if (changes.length === 0) {
     return;
+  }
+  if (changes.some(([, value]) => /['\\\r\n]/u.test(value))) {
+    throw new Error(
+      "SST secret values must fit on one line without apostrophes or backslashes. URL-encode database passwords."
+    );
   }
   const directory = mkdtempSync(path.join(tmpdir(), "quieter-release-"));
   try {

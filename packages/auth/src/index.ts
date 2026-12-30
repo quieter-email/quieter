@@ -18,6 +18,7 @@ import {
   account,
   invitation,
   organization as organizationTable,
+  user as userTable,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { notifyMailboxAccess } from "@quieter/mail/publish-update";
@@ -40,7 +41,7 @@ import {
   memberAc,
   ownerAc,
 } from "better-auth/plugins/organization/access";
-import { and, eq, lte, ne } from "drizzle-orm";
+import { and, eq, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { createAuthDatabase } from "./auth-database";
@@ -426,12 +427,14 @@ export const auth = lazyAuth(
         before: createAuthMiddleware(async (ctx) => {
           if (
             serverEnv.QUIETER_SELF_HOSTED === true &&
-            (ctx.path === "/sign-in/magic-link" ||
-              ctx.path === "/magic-link/verify" ||
-              ctx.path === "/send-verification-email" ||
+            (ctx.path === "/send-verification-email" ||
               ctx.path === "/verify-email" ||
               ctx.path === "/change-email" ||
-              ctx.path === "/organization/invite-member")
+              ((!serverEnv.QUIETER_MAIL_API_URL ||
+                !serverEnv.QUIETER_MAIL_API_KEY) &&
+                (ctx.path === "/sign-in/magic-link" ||
+                  ctx.path === "/magic-link/verify" ||
+                  ctx.path === "/organization/invite-member")))
           ) {
             throw new APIError("FORBIDDEN", deploymentAccessError());
           }
@@ -540,6 +543,15 @@ export const auth = lazyAuth(
           }
 
           if (ctx.path === "/organization/invite-member") {
+            if (serverEnv.QUIETER_SELF_HOSTED === true) {
+              const invite = z.object({ email: z.email() }).safeParse(ctx.body);
+              if (
+                !invite.success ||
+                !(await isDeploymentEmailApproved(invite.data.email))
+              ) {
+                throw new APIError("FORBIDDEN", deploymentAccessError());
+              }
+            }
             const invitedOrganizationId =
               organizationId ??
               z
@@ -688,7 +700,26 @@ export const auth = lazyAuth(
         }),
         organizationApiKeyPlugin,
         magicLink({
+          disableSignUp: serverEnv.QUIETER_SELF_HOSTED === true,
           sendMagicLink: async ({ email, url }) => {
+            if (serverEnv.QUIETER_SELF_HOSTED === true) {
+              const [existing] = await db
+                .select({ id: userTable.id })
+                .from(userTable)
+                .where(
+                  and(
+                    eq(userTable.emailVerified, true),
+                    eq(
+                      sql`lower(${userTable.email})`,
+                      email.trim().toLowerCase()
+                    )
+                  )
+                )
+                .limit(1);
+              if (existing === undefined) {
+                return;
+              }
+            }
             const [{ sendMagicLinkEmail }, { createPreviewMagicLinkUrl }] =
               await Promise.all([import("./email"), import("./site-password")]);
             await sendMagicLinkEmail({

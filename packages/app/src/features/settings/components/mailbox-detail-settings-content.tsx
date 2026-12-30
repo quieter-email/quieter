@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import { GmailMailboxDetailSections } from "@quieter/app/features/settings/components/gmail-mailbox-detail-sections";
 import { GmailMailboxNameSettings } from "@quieter/app/features/settings/components/gmail-mailbox-name-settings";
 import { MailboxDetailGeneralSection } from "@quieter/app/features/settings/components/mailbox-detail-general-section";
@@ -145,12 +146,14 @@ export const MailboxDetailSettingsContent = ({
 
       {managedSettings}
 
-      {!isSandboxMailboxId(mailbox.id) && (isGmail || isManagedManager) && (
-        <MailboxWebhookSettings
-          key={`webhooks-${mailbox.id}`}
-          mailboxId={mailbox.id}
-        />
-      )}
+      {mailFeatures.managed &&
+        !isSandboxMailboxId(mailbox.id) &&
+        (isGmail || isManagedManager) && (
+          <MailboxWebhookSettings
+            key={`webhooks-${mailbox.id}`}
+            mailboxId={mailbox.id}
+          />
+        )}
 
       {canAccessMailboxSettingsSection(mailbox, "email-apps") && (
         <MailboxEmailAppsSettings
@@ -160,12 +163,14 @@ export const MailboxDetailSettingsContent = ({
         />
       )}
 
-      {!isApi && mailbox.connectionStatus === "connected" && (
-        <MailboxSearchSettings
-          mailboxId={mailbox.id}
-          shared={mailbox.hasOtherAccess}
-        />
-      )}
+      {mailFeatures.assistant &&
+        !isApi &&
+        mailbox.connectionStatus === "connected" && (
+          <MailboxSearchSettings
+            mailboxId={mailbox.id}
+            shared={mailbox.hasOtherAccess}
+          />
+        )}
 
       {isManagedManager && (
         <MailboxRemovalSettings

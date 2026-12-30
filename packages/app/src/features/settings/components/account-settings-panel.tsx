@@ -7,6 +7,7 @@ import {
   Key02Icon,
   Logout03Icon,
 } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import { setDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { setManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
 import {
@@ -966,7 +967,9 @@ export const AccountSettingsPanel = ({
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsSection title="Profile">
         <SettingsCard>
-          <PictureSettingsRow name={user.name} target={{ kind: "account" }} />
+          {mailFeatures.objectStorage && (
+            <PictureSettingsRow name={user.name} target={{ kind: "account" }} />
+          )}
           <SettingsFieldRow
             action={
               <AccountNameSettings
@@ -979,9 +982,13 @@ export const AccountSettingsPanel = ({
           />
 
           <SettingsFieldRow
-            action={<AccountEmailSettings currentEmail={user.email} />}
+            action={
+              mailFeatures.changeEmail ? (
+                <AccountEmailSettings currentEmail={user.email} />
+              ) : null
+            }
             label="Email"
-            value={null}
+            value={mailFeatures.changeEmail ? null : user.email}
           />
         </SettingsCard>
       </SettingsSection>

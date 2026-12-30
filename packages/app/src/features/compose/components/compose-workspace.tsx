@@ -12,6 +12,7 @@ import {
   File01Icon,
   MoreHorizontalIcon,
 } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import {
   ComposeEditor,
   ComposeEditorBody,
@@ -722,7 +723,9 @@ const ReadyComposeSurface = ({
         !!mailboxId)) &&
     !audioBusy;
   const holding =
-    state.draft.holdAttempt === true && state.draft.sendUncertain === true;
+    mailFeatures.deferredDelivery &&
+    state.draft.holdAttempt === true &&
+    state.draft.sendUncertain === true;
   const heldStatus = compose.heldSendQuery.data?.status;
   const heldQueryError = compose.heldSendQuery.isError;
   const canRestoreHeld =
@@ -1055,7 +1058,7 @@ const ReadyComposeSurface = ({
       {discardButton}
     </div>
   ) : null;
-  const followUp = (
+  const followUp = mailFeatures.deferredDelivery ? (
     <form.Subscribe selector={(formState) => formState.values.subject}>
       {(subject) => (
         <ComposeFollowUp
@@ -1066,8 +1069,11 @@ const ReadyComposeSurface = ({
         />
       )}
     </form.Subscribe>
-  );
-  const splitSend = showSendButton && state.draft.sendUncertain !== true;
+  ) : null;
+  const splitSend =
+    mailFeatures.deferredDelivery &&
+    showSendButton &&
+    state.draft.sendUncertain !== true;
 
   return (
     <>

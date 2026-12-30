@@ -144,6 +144,9 @@ export const recordGmailOwnerActivity = async (
   userId: string,
   now = new Date()
 ) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true && !serverEnv.GMAIL_PUBSUB_TOPIC) {
+    return;
+  }
   const owned = db
     .select({ id: mailbox.id })
     .from(mailbox)

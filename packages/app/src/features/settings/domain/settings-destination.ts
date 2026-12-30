@@ -1,3 +1,4 @@
+import { mailFeatures } from "@quieter/app/env";
 import type { OrganizationSettingsView } from "@quieter/app/features/settings/domain/organization-settings-view";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { appRuntime } from "@quieter/app/runtime";
@@ -63,14 +64,35 @@ export const TEAM_SETTINGS_NAV = [
   view: OrganizationSettingsView;
 }[];
 
+export const supportsSettingsTab = (tab: SettingsTab) => {
+  if (tab === "billing") {
+    return mailFeatures.billing;
+  }
+  if (tab === "connectors" || tab === "ai") {
+    return mailFeatures.assistant;
+  }
+  return true;
+};
+
+export const supportsTeamSettingsView = (
+  view: OrganizationSettingsView | undefined
+) =>
+  mailFeatures.managed ||
+  view === undefined ||
+  view === "overview" ||
+  view === "members" ||
+  view === "divisions" ||
+  view === "danger";
+
 export const canAccessTeamSettingsView = (
   view: OrganizationSettingsView | undefined,
   canUpdateOrganization: boolean
 ) =>
-  canUpdateOrganization ||
-  !TEAM_SETTINGS_NAV.some(
-    (item) => item.view === view && "requiresOrganizationUpdate" in item
-  );
+  supportsTeamSettingsView(view) &&
+  (canUpdateOrganization ||
+    !TEAM_SETTINGS_NAV.some(
+      (item) => item.view === view && "requiresOrganizationUpdate" in item
+    ));
 
 export const supportsBrowserSettings = () => appRuntime.platform !== "desktop";
 
@@ -79,11 +101,16 @@ export const canAccessMailboxSettingsSection = (
   section: MailboxSettingsSection
 ) => {
   if (section === "email-apps") {
-    return mailbox.provider === "managed" && supportsBrowserSettings();
+    return (
+      mailFeatures.managed &&
+      mailbox.provider === "managed" &&
+      supportsBrowserSettings()
+    );
   }
   return (
-    mailbox.provider === "gmail" ||
-    (mailbox.provider === "managed" && mailbox.grantRole === "manager")
+    mailFeatures.assistant &&
+    (mailbox.provider === "gmail" ||
+      (mailbox.provider === "managed" && mailbox.grantRole === "manager"))
   );
 };
 

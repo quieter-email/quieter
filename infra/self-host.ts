@@ -3,6 +3,8 @@ import { parseSelfHostDatabaseUrl } from "@quieter/env/self-host";
 import type { SelfHostDeployment } from "@quieter/env/self-host";
 import { selfHostSecretNames } from "@quieter/env/sst-secrets";
 
+import { createSelfHostGmail } from "./self-host-gmail";
+import type { SstLinkable } from "./types";
 import { webSitePath, WebTanStackStart } from "./web-tanstack";
 
 const workerBuild = {
@@ -42,25 +44,34 @@ const createSelfHostDatabase = (config: SelfHostDeployment) => {
   );
 };
 
-// oxlint-disable-next-line eslint/require-await -- Keeps the async SST entry contract shared with createInfrastructure.
-export const createSelfHostInfrastructure = async (
-  config: SelfHostDeployment
-) => {
+export const createSelfHostInfrastructure = (config: SelfHostDeployment) => {
   const appDatabase = createSelfHostDatabase(config);
-  const runtimeSecretLinks = config.secretNames
-    .filter((name) => name !== "DATABASE_URL")
-    .map((name) => {
-      const secret = new sst.Secret(selfHostSecretNames[name]);
-      return new sst.Linkable(name, {
-        include: [
-          sst.cloudflare.binding({
-            properties: { text: secret.value },
-            type: "secretTextBindings",
-          }),
-        ],
-        properties: {},
-      });
+  const bindings: Partial<
+    Record<keyof typeof selfHostSecretNames, SstLinkable>
+  > = {};
+  let liveSecret: sst.Secret | undefined;
+  for (const name of config.secretNames) {
+    if (name === "DATABASE_URL") {
+      continue;
+    }
+    const secret = new sst.Secret(selfHostSecretNames[name]);
+    if (name === "GMAIL_LIVE_SYNC_TOKEN_SECRET") {
+      liveSecret = secret;
+    }
+    bindings[name] = new sst.Linkable(name, {
+      include: [
+        sst.cloudflare.binding({
+          properties: { text: secret.value },
+          type: "secretTextBindings",
+        }),
+      ],
+      properties: {},
     });
+  }
+  const live =
+    config.gmailLive && liveSecret
+      ? createSelfHostGmail(config, appDatabase, bindings, liveSecret)
+      : undefined;
   const environment = {
     BETTER_AUTH_APP_NAME: "quieter",
     BETTER_AUTH_TRUSTED_ORIGINS: config.origin,
@@ -70,6 +81,9 @@ export const createSelfHostInfrastructure = async (
     NODE_ENV: "production",
     POLAR_AUTO_TOP_UP_ENABLED: "false",
     QUIETER_AGENT_INBOXES_ENABLED: "false",
+    ...(config.authMailDomain && {
+      QUIETER_MAIL_API_URL: `https://${config.authMailDomain}`,
+    }),
     QUIETER_AUTH_MAIL_MODE: "api",
     QUIETER_AUTH_MAIL_SENDER: `auth@${config.domain}`,
     QUIETER_BUILD_ID: config.buildId,
@@ -89,6 +103,10 @@ export const createSelfHostInfrastructure = async (
     VITE_QUIETER_LOCAL_TELEMETRY: "false",
     VITE_QUIETER_PREVIEW_PERSONAS_ENABLED: "false",
     VITE_QUIETER_SELF_HOSTED: "true",
+    VITE_QUIETER_SELF_HOST_AUTH_MAIL: String(Boolean(config.authMailDomain)),
+    VITE_QUIETER_SELF_HOST_GMAIL: String(config.gmail),
+    VITE_QUIETER_SELF_HOST_LIVE: String(Boolean(live)),
+    ...live,
     VITE_SENTRY_DSN: "",
   } as const;
 
@@ -129,7 +147,7 @@ export const createSelfHostInfrastructure = async (
     transform: {
       server(args) {
         // Site links are serialized into Wrangler config. Only the deployed Worker gets secrets.
-        args.link = [appDatabase, ...runtimeSecretLinks];
+        args.link = [appDatabase, ...Object.values(bindings)];
         args.build = workerBuild;
         args.compatibility = {
           date: COMPATIBILITY_DATE,

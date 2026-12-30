@@ -40,3 +40,12 @@ export const optionalBooleanString = z
 export const nodeEnvironment = z
   .enum(["development", "production", "test"])
   .default("development");
+
+export const selfHostAllowedEmails = z
+  .string()
+  .transform((value) =>
+    value.trim() === ""
+      ? []
+      : value.split(",").map((email) => email.trim().toLowerCase())
+  )
+  .pipe(z.array(z.email()).max(50));

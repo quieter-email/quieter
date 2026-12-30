@@ -43,11 +43,13 @@ The [private web release](self-hosting-deployment.md) implements these controls.
 
 ### 3. Ship a Gmail installation
 
-- [ ] Provision the web Worker, database connection and separate Google sign-in and Gmail OAuth flows. Retain PKCE, server-side token refresh, per-user encryption and mailbox ownership checks. Support first sign-in without requiring an existing mail API key. Offer independent transactional auth mail for invitations and recovery.
-- [ ] Gate features in the server, UI, public API and background consumers. When storage and delivery workers are absent, send immediately through Gmail. Disable Undo Send, scheduled sends and unsupported wakes before accepting work. See [mail dispatch](../packages/orpc/src/mail/dispatch.ts).
-- [ ] Offer live updates separately. Configure the operator's Pub/Sub topic, subscription, push identity, audience, queues and watch renewal. Keep watch ownership local to that installation. Explain Google verification requirements before public signup.
+- [x] Provision the web Worker, database connection and separate Google sign-in and Gmail OAuth flows. Retain PKCE, server-side token refresh, per-user encryption and mailbox ownership checks. Support first sign-in without requiring an existing mail API key. Offer independent transactional auth mail for invitations and recovery.
+- [x] Gate features in the server, UI, public API and background consumers. When storage and delivery workers are absent, send immediately through Gmail. Disable Undo Send, scheduled sends and unsupported wakes before accepting work. See [mail dispatch](../packages/orpc/src/mail/dispatch.ts).
+- [x] Offer live updates separately. Configure the operator's Pub/Sub topic, subscription, push identity, audience, queues and watch renewal. Keep watch ownership local to that installation. Explain Google verification requirements before public signup.
 
-**Acceptance.** With a dedicated test mailbox, connect, read, search, draft, send, reconnect and revoke access without AWS, Polar, AI keys or Quieter endpoints. Confirm a second user cannot read the mailbox. Enable live updates and verify delivery, missed notification recovery and watch renewal.
+See the [Gmail deployment guide](self-hosting-gmail.md). Local checks cover synthetic Gmail and deployment flows.
+
+**Live acceptance still pending.** With a dedicated test mailbox, connect, read, search, draft, send, reconnect and revoke access without AWS, Polar, AI keys or Quieter endpoints. Confirm a second user cannot read the mailbox. Enable live updates and verify delivery, missed notification recovery and watch renewal.
 
 ### 4. Add optional PostgreSQL compatibility
 

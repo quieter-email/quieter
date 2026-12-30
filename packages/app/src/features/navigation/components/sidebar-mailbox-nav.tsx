@@ -12,6 +12,7 @@ import {
   StarIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
+import { mailFeatures } from "@quieter/app/env";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import type { KeyboardShortcutId } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
 import { SidebarMode } from "@quieter/app/features/navigation/components/sidebar-nav-item";
@@ -62,7 +63,9 @@ export const getSidebarMailItems = (
   (mailboxProvider === "api"
     ? SIDEBAR_MAILBOX_ITEMS.filter((item) => item.id === "sent")
     : SIDEBAR_MAILBOX_ITEMS.filter(
-        (item) => importantMailEnabled || item.id !== "important"
+        (item) =>
+          (importantMailEnabled || item.id !== "important") &&
+          (mailFeatures.deferredDelivery || item.id !== "later")
       )
   ).map((item) => ({ ...item, countable: true as const }));
 
