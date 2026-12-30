@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
+import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
   mailbox,
   managedImapEntry,
@@ -172,6 +173,8 @@ export const storeImapFlags = async (
   return { messages: result.messages };
 };
 
+const DAILY_IMAP_COPY_LIMIT = 20_000;
+
 export const transferImapMessages = async (
   actor: ImapMailboxActor,
   input: {
@@ -204,6 +207,18 @@ export const transferImapMessages = async (
       .limit(1);
     if (copied !== undefined && copied.organizationId !== null) {
       await assertHostedStorageRoom(copied.organizationId);
+    }
+    const { allowed } = await consumeRateLimit({
+      cost: Math.max(1, input.uids.length),
+      key: `imap:copy:${actor.mailboxId}`,
+      limit: DAILY_IMAP_COPY_LIMIT,
+      windowMs: 86_400_000,
+    });
+    if (!allowed) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        message:
+          "This mailbox reached its daily limit for copied messages. Move them instead, or try again tomorrow.",
+      });
     }
   }
   await prepareImapMailbox(actor.mailboxId);

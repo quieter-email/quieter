@@ -824,6 +824,31 @@ const resolveInboundManagedTargets = async (
   };
 };
 
+const resolveAcceptedTargets = async (recipients: string[], acceptedAt: Date) =>
+  await db.transaction(
+    async (tx) =>
+      await resolveInboundManagedTargets(tx, recipients, acceptedAt),
+    { accessMode: "read only", isolationLevel: "repeatable read" }
+  );
+
+/** Whether mail that the provider accepted has a mailbox to go to. */
+export const hasInboundManagedTarget = async (
+  addresses: string[],
+  acceptedAt: Date
+) => {
+  const recipients = addresses
+    .map(normalizeEmailAddress)
+    .filter(isValidInboundRecipient);
+  if (recipients.length === 0) {
+    return true;
+  }
+  const { targets, unresolved } = await resolveAcceptedTargets(
+    [...new Set(recipients)],
+    acceptedAt
+  );
+  return unresolved || targets.size > 0;
+};
+
 export const recordInboundManagedMessage = async (input: {
   acceptedReceipt?: boolean;
   dmarcPassed?: boolean;
@@ -857,11 +882,7 @@ export const recordInboundManagedMessage = async (input: {
   const { targets, unresolved } =
     acceptedAt === undefined
       ? await resolveInboundManagedTargets(db, recipients)
-      : await db.transaction(
-          async (tx) =>
-            await resolveInboundManagedTargets(tx, recipients, acceptedAt),
-          { accessMode: "read only", isolationLevel: "repeatable read" }
-        );
+      : await resolveAcceptedTargets(recipients, acceptedAt);
   if (targets.size === 0) {
     if (unresolved) {
       throw new Error(

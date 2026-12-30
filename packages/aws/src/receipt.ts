@@ -83,6 +83,12 @@ const processReceiptRecord = async (message: string | undefined) => {
       "The inbound receipt is missing recipients or a valid timestamp."
     );
   }
+  const { hasInboundManagedTarget, recordInboundManagedMessage } =
+    await import("@quieter/orpc/managed-mail/ingestion");
+  // Storing a copy costs money. Mail that nobody receives stays where it landed.
+  if (!(await hasInboundManagedTarget(recipients, receivedAt))) {
+    return;
+  }
   const object = await getS3Client().send(
     new GetObjectCommand({
       Bucket: Resource.MailBucket.name,
@@ -111,8 +117,6 @@ const processReceiptRecord = async (message: string | undefined) => {
 
   let mailboxIds: string[];
   try {
-    const { recordInboundManagedMessage } =
-      await import("@quieter/orpc/managed-mail/ingestion");
     const acceptedReceipt = {
       acceptedReceipt: true as const,
       dmarcPassed: notification.receipt.dmarcVerdict?.status === "PASS",

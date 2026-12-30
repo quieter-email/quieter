@@ -43,6 +43,9 @@ import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
 
 const fixture = vi.hoisted(() => ({
+  UndeliverableAuthMailError: class UndeliverableAuthMailError extends Error {
+    override name = "UndeliverableAuthMailError";
+  },
   beforeSend: vi.fn<() => Promise<void>>(),
   database: vi.fn<() => PostgresJsDatabase>(),
   dispatch: vi.fn<(input: { mailboxId: string }) => void>(),
@@ -72,6 +75,7 @@ vi.mock(import("@quieter/env/server"), async (importActual) => {
 });
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- Only the notice is used here.
 vi.mock("@quieter/auth/email", () => ({
+  UndeliverableAuthMailError: fixture.UndeliverableAuthMailError,
   sendInboundMailNotice: async (notice: {
     reason: string;
     stopsAt: unknown;
@@ -262,6 +266,19 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     await expect(run(start)).rejects.toThrow("Incoming mail limits failed");
     await expect(run(days(60))).rejects.toThrow("Incoming mail limits failed");
     expect(fixture.routes.size).toBe(1);
+  });
+
+  test("an address that can never receive the warning does not prevent the stop", async () => {
+    await addTeam("team", "payer");
+    await addDomain("team", "a.example");
+    fixture.send.mockImplementation(() => {
+      throw new fixture.UndeliverableAuthMailError();
+    });
+    await receive("team", 12, start);
+    await run(start);
+    expect(fixture.routes.size).toBe(1);
+    await run(new Date(start.getTime() + 3_600_000));
+    expect(fixture.routes.size).toBe(0);
   });
 
   test("paid teams are left alone, and many endings at once need a person", async () => {
@@ -522,6 +539,30 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     expect(unsettled).toBe(first);
     expect(settled).toBeGreaterThan(first);
     expect(nextRenewal).toBe(settled);
+  });
+
+  test("a file shared by several messages counts once toward storage", async () => {
+    await addTeam("one", "payer");
+    await addDomain("one", "one.example");
+    await makePro("payer");
+    await database.client`
+      INSERT INTO "mailbox" ("id", "organizationId", "provider") VALUES ('one', 'one', 'managed')`;
+    await database.client`
+      INSERT INTO "managedMailMessage" ("id", "mailboxId", "rawObjectKey", "rawSizeBytes")
+      SELECT 'message-' || copy || '-' || file, 'one', 'file-' || file, 2000000000
+      FROM generate_series(1, 2) copy, generate_series(1, 15) file`;
+    await database.client`
+      INSERT INTO "organizationApiMailMessage" ("id", "organizationId", "rawObjectKey", "rawSizeBytes")
+      SELECT 'sent-' || file, 'one', 'file-' || file, 2000000000
+      FROM generate_series(1, 15) file`;
+    await run(start);
+    expect(fixture.send).not.toHaveBeenCalled();
+    await database.client`
+      UPDATE "organizationApiMailMessage" SET "rawObjectKey" = "id"`;
+    await run(days(1));
+    expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reason: "storage" })
+    );
   });
 
   test("a bill over its storage counts mail from every team but keeps receiving", async () => {

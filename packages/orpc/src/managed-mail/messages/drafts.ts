@@ -5,6 +5,7 @@ import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
 import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
+import { consumeRateLimit } from "@quieter/database/rate-limit";
 import {
   mailbox,
   managedMailAttachment,
@@ -166,7 +167,8 @@ const assertPrivateDraftContext = async (
 };
 
 /** Text drafts can always be saved. Larger ones carry attachments. */
-const FREE_DRAFT_BYTES = 1_000_000;
+const FREE_DRAFT_BYTES = 250_000;
+const DAILY_NEW_DRAFT_LIMIT = 1000;
 
 export const saveManagedDraft = async (input: {
   authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
@@ -269,6 +271,18 @@ export const saveManagedDraft = async (input: {
         data: { deliveryUncertain: true },
         message:
           "This draft already has a send attempt. Check Sent before changing it.",
+      });
+    }
+  }
+  if (existing === undefined && input.isRestoredSend !== true) {
+    const { allowed } = await consumeRateLimit({
+      key: `managed-draft:${input.userId}`,
+      limit: DAILY_NEW_DRAFT_LIMIT,
+      windowMs: 86_400_000,
+    });
+    if (!allowed) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        message: "You created many drafts today. Try again tomorrow.",
       });
     }
   }
