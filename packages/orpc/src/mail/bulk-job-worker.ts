@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
+import { consumeRateLimit } from "@quieter/database/rate-limit";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   bulkMailBatch,
@@ -44,6 +45,8 @@ const leaseTimeMs = 180_000;
 const maxRetries = 5;
 const terminal = ["completed", "failed", "stopped"] as const;
 const manifestRetentionMs = 30 * 24 * 60 * 60_000;
+/** Every selected message is stored, so the messages count and not the search. */
+const dailyTargetLimit = 2_000_000;
 const cleanupBatchLimit = 250;
 
 type JobLease = BulkMailJobRow & { leaseId: string; leasedUntil: Date };
@@ -63,6 +66,13 @@ const runnableJobs = () =>
   or(
     inArray(bulkMailJob.status, runnable),
     and(eq(bulkMailJob.status, "paused"), eq(bulkMailJob.inFlight, true))
+  );
+
+/** Finished, or left alone. Both lose their message list after a while. */
+const isRestingJob = () =>
+  or(
+    inArray(bulkMailJob.status, [...terminal, "ready"]),
+    and(eq(bulkMailJob.status, "paused"), eq(bulkMailJob.inFlight, false))
   );
 
 const ownedLease = (job: JobLease) =>
@@ -132,7 +142,7 @@ const getNextBulkMailWake = async (mailboxId: string) => {
           bulkMailJob.nextRunAt
         ),
         oldestRetained:
-          sql<Date | null>`min(${bulkMailJob.updatedAt}) filter (where ${inArray(bulkMailJob.status, terminal)} and ${bulkMailJob.batchCount} > 0)`.mapWith(
+          sql<Date | null>`min(${bulkMailJob.updatedAt}) filter (where ${isRestingJob()} and ${bulkMailJob.batchCount} > 0)`.mapWith(
             bulkMailJob.updatedAt
           ),
       })
@@ -164,7 +174,7 @@ const pruneBulkMailManifest = async (mailboxId: string) => {
       .where(
         and(
           eq(bulkMailJob.mailboxId, mailboxId),
-          inArray(bulkMailJob.status, terminal),
+          isRestingJob(),
           gt(bulkMailJob.batchCount, 0),
           lte(bulkMailJob.updatedAt, new Date(Date.now() - manifestRetentionMs))
         )
@@ -175,6 +185,16 @@ const pruneBulkMailManifest = async (mailboxId: string) => {
     if (expired === undefined) {
       return;
     }
+    // Nobody came back to it, and without its list it can no longer start.
+    await tx
+      .update(bulkMailJob)
+      .set({ status: "stopped" })
+      .where(
+        and(
+          eq(bulkMailJob.id, expired.id),
+          inArray(bulkMailJob.status, ["ready", "paused"])
+        )
+      );
     const sequences = tx
       .select({ sequence: bulkMailBatch.sequence })
       .from(bulkMailBatch)
@@ -374,6 +394,22 @@ const persistBulkMailPage = async (
             ? "This selection includes too much conversation history. Select fewer conversations."
             : "Too many messages match this action. Narrow your search.",
       });
+    }
+    if (candidates.size > 0) {
+      const { allowed } = await consumeRateLimit(
+        {
+          cost: candidates.size,
+          key: `bulk-mail-targets:${job.userId}`,
+          limit: dailyTargetLimit,
+          windowMs: 24 * 60 * 60_000,
+        },
+        tx
+      );
+      if (!allowed) {
+        throw new ORPCError("TOO_MANY_REQUESTS", {
+          message: "You selected very many messages today. Try again tomorrow.",
+        });
+      }
     }
     const batchSize = getBulkMailProviderBatchSize(input);
     let { batchCount } = job;

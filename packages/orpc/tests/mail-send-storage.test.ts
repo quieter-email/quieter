@@ -139,10 +139,23 @@ describe("mail send raw object ownership", () => {
     expect(fixtures.deleteCleanup).toHaveBeenCalledOnce();
   });
 
-  test("reports an SES rejection once without including the raw error", async () => {
-    fixtures.reserve.mockResolvedValueOnce({ ...input, status: "prepared" });
+  test("reports an SES rejection once and deletes the stored message", async () => {
+    const stored = {
+      rawObjectBucket: "raw-mail",
+      rawObjectKey: "messages/send-1.eml",
+      rawObjectProvider: "r2",
+    };
+    fixtures.reserve.mockResolvedValueOnce({
+      ...input,
+      ...stored,
+      status: "prepared",
+    });
     fixtures.read.mockResolvedValueOnce(Buffer.from(input.raw));
-    fixtures.claim.mockResolvedValueOnce({ ...input, status: "submitting" });
+    fixtures.claim.mockResolvedValueOnce({
+      ...input,
+      ...stored,
+      status: "submitting",
+    });
     fixtures.submit.mockRejectedValueOnce(
       new SESv2ServiceException({
         $fault: "client",
@@ -159,6 +172,31 @@ describe("mail send raw object ownership", () => {
       { operation: "mail:ses-rejected", status: 403 }
     );
     expect(fixtures.update).toHaveBeenCalledOnce();
+    expect(fixtures.deleteObject).toHaveBeenCalledOnce();
+  });
+
+  test("keeps the stored message while delivery is uncertain", async () => {
+    const stored = {
+      rawObjectBucket: "raw-mail",
+      rawObjectKey: "messages/send-1.eml",
+      rawObjectProvider: "r2",
+    };
+    fixtures.reserve.mockResolvedValueOnce({
+      ...input,
+      ...stored,
+      status: "prepared",
+    });
+    fixtures.read.mockResolvedValueOnce(Buffer.from(input.raw));
+    fixtures.claim.mockResolvedValueOnce({
+      ...input,
+      ...stored,
+      status: "submitting",
+    });
+    fixtures.submit.mockRejectedValueOnce(new Error("timed out"));
+    await expect(sendPreparedMail(input)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(fixtures.deleteObject).not.toHaveBeenCalled();
   });
 
   test("keeps the object after a valid reservation", async () => {

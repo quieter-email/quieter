@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { assertHostedStorageRoom } from "@quieter/billing/plan-capacity";
+import { db } from "@quieter/database/client";
 import type { scheduledMailSend } from "@quieter/database/schema";
 
 import { consumeRateLimit } from "../abuse-protection";
@@ -28,14 +29,20 @@ export const assertRoomForHeldSend = async (input: {
     ) {
       throw error;
     }
-    const { allowed } = await consumeRateLimit({
-      cost: Math.ceil(input.bytes / 1000),
-      key: `scheduled-send-without-room:${input.userId}`,
-      limit: DAILY_HELD_KILOBYTES,
-      windowMs: 86_400_000,
+    // A refused message rolls back, so a smaller one still fits today.
+    await db.transaction(async (transaction) => {
+      const { allowed } = await consumeRateLimit(
+        {
+          cost: Math.ceil(input.bytes / 1000),
+          key: `scheduled-send-without-room:${input.userId}`,
+          limit: DAILY_HELD_KILOBYTES,
+          windowMs: 86_400_000,
+        },
+        transaction
+      );
+      if (!allowed) {
+        throw error;
+      }
     });
-    if (!allowed) {
-      throw error;
-    }
   }
 };

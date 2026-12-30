@@ -640,6 +640,8 @@ describe.skipIf(!canRunTestPostgres())("usage limits", () => {
     await addTeam("one", "payer");
     await hold(60_000_000);
     await expect(hold(60_000_000)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // The refused message used nothing up.
+    await hold(30_000_000);
     await expect(hold(1_000_000, "scheduled")).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
