@@ -52,11 +52,19 @@ export const AccountIncomingMailSettings = ({
   return (
     <SettingsSection
       title="Incoming mail"
-      description="Your plan includes an allowance for the mail your teams receive. It does not use your credits."
+      description="Your plan includes an allowance for the mail your teams receive. When it is used up, new mail stops until your next billing period."
     >
       <Fieldset bare disabled={mutation.isPending}>
         <SettingsCard>
           <SettingsInsetRows>
+            {incomingMail.isStopped && (
+              <SettingsInsetRow>
+                <SettingsRowText title="New mail is stopped">
+                  Senders get an error. Raise the amount below or upgrade your
+                  plan to receive mail again within a few minutes.
+                </SettingsRowText>
+              </SettingsInsetRow>
+            )}
             <SettingsInsetRow className="justify-between">
               <SettingsRowText title="Allowance used">
                 Shared across every team you pay for. Starts again each billing
@@ -69,8 +77,8 @@ export const AccountIncomingMailSettings = ({
             <AmountRow>
               <SettingsRowText title="Credits for more incoming mail">
                 {incomingMail.creditsUsedCents > 0
-                  ? `The most it can use each billing period after the allowance. ${moneyFormatter.format(incomingMail.creditsUsedCents / 100)} used so far.`
-                  : "The most it can use each billing period after the allowance. At $0, incoming mail never uses your credits."}
+                  ? `Keep receiving mail after the allowance, up to this amount each billing period. ${moneyFormatter.format(incomingMail.creditsUsedCents / 100)} used so far.`
+                  : "Keep receiving mail after the allowance, up to this amount each billing period. At $0, incoming mail never uses your credits."}
               </SettingsRowText>
               <DollarField
                 label="Credits for more incoming mail"

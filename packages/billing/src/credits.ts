@@ -33,8 +33,12 @@ import {
   getBillingBudget,
   getBillingPeriodFilter,
 } from "./budget.ts";
+import { scheduleAccountDeadline } from "./deadlines.ts";
 import type { BillingAccount } from "./entitlements.ts";
-import { getIncomingMailBudget } from "./incoming-mail.ts";
+import {
+  getIncomingMailBudget,
+  needsIncomingMailCheck,
+} from "./incoming-mail.ts";
 import {
   getBillingExternalIdentity,
   getPolarApiOrganizationId,
@@ -696,8 +700,11 @@ export const recordBillingCreditUsage = async (
       usageDedupeKey: input.dedupeKey,
     });
     let defaultAuthorization = 0;
-    if (input.category === "mail" && input.metadata?.direction === "inbound") {
-      const incoming = await getIncomingMailBudget(account, transaction);
+    const incoming =
+      input.category === "mail" && input.metadata?.direction === "inbound"
+        ? await getIncomingMailBudget(account, transaction)
+        : null;
+    if (incoming !== null) {
       defaultAuthorization = Math.min(
         Math.max(
           0,
@@ -791,6 +798,19 @@ export const recordBillingCreditUsage = async (
       .returning({
         id: billingCreditUsageEvent.id,
       });
+    if (
+      incoming !== null &&
+      account.billingOwnerUserId !== undefined &&
+      needsIncomingMailCheck(incoming, {
+        chargedMicroCents: chargeableCostMicroCents,
+        costMicroCents: input.costMicroCents,
+      })
+    ) {
+      await scheduleAccountDeadline(transaction, {
+        kind: "incomingMail",
+        subjectId: account.billingOwnerUserId,
+      });
+    }
 
     return {
       billableCostMicroCents: 0,

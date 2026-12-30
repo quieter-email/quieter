@@ -13,6 +13,7 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { mailMaintenanceScopeKeySchema } from "@quieter/mail/dispatch";
 import { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
+import { runDueAccountDeadlines } from "@quieter/orpc/account-deadlines";
 import {
   deliverAgentWebhooks,
   removeExpiredAgentWebhooks,
@@ -80,6 +81,7 @@ import { retryDurableObject } from "./retry-durable-object";
 const globalTasks = [
   "send-recovery",
   "billing-recovery",
+  "account-deadlines",
   "raw-object-cleanup",
   "rate-limit-retention",
   "imap-session-retention",
@@ -323,6 +325,14 @@ export const runMailMaintenance = async (
         throw failed.reason;
       }
       return { nextWakeAt: Date.now() + 5 * 60_000 };
+    }
+    case "account-deadlines": {
+      if (local) {
+        return { nextWakeAt: null };
+      }
+      // One indexed read when nothing is due, however many accounts there are.
+      const hasMore = await runDueAccountDeadlines();
+      return { nextWakeAt: Date.now() + (hasMore ? 1000 : 60_000) };
     }
     case "send-recovery": {
       await recoverMailSends();
