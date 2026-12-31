@@ -102,7 +102,120 @@ const connectorOAuthRetry = connectorOAuthRetryTicketSchema
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid callback values are omitted from the parsed URL.
   .catch(undefined);
 
+const domainConnectResult = z
+  .enum(["canceled", "error", "needs_dns", "verified"])
+  .optional();
+
+const gmailConnectionResult = z
+  .enum([
+    "already_connected",
+    "calendar_connected",
+    "calendar_error",
+    "calendar_permission_required",
+    "connected",
+    "error",
+  ])
+  .optional()
+  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid callback values are omitted from the parsed URL.
+  .catch(undefined);
+
+const billingReturnFields = {
+  billing: z
+    .enum(["canceled", "simulated", "success"])
+    .optional()
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
+    .catch(undefined),
+  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
+  checkoutId: z.uuid().optional().catch(undefined),
+  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
+  topUp: z.uuid().optional().catch(undefined),
+};
+
+const SETTINGS_MENU = "menu";
+
+/** Reads `mailboxes?mailboxId=123`, the form the settings param has in the URL. */
+const readSettingsParam = (value: unknown): unknown => {
+  if (typeof value !== "string") {
+    return value;
+  }
+  const [tab = "", ...query] = value.trim().split("?");
+  if (tab === "") {
+    return undefined;
+  }
+  const fields = Object.fromEntries(new URLSearchParams(query.join("?")));
+  return tab === SETTINGS_MENU
+    ? { menu: true, organizationId: fields.organizationId }
+    : { ...fields, tab };
+};
+
+export const settingsLocationSchema = z.object({
+  agentKeyId: z.string().trim().catch("").default(""),
+  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid provider links open the connected apps overview.
+  connectorProvider: connectorProviderSchema.optional().catch(undefined),
+  divisionId: z.string().trim().catch("").default(""),
+  invitationId: optionalMinLengthSearchString(),
+  mailboxId: z.string().trim().catch("").default(""),
+  mailboxView: z.enum(["add", "list"]).catch("list").default("list"),
+  /** Settings opened without a page. Narrow screens show the list of pages. */
+  menu: z.boolean().catch(false).default(false),
+  organizationId: z.string().trim().catch("").default(""),
+  organizationView: z
+    .string()
+    .trim()
+    .pipe(z.enum(ORGANIZATION_SETTINGS_VIEWS))
+    .catch("overview")
+    .default("overview"),
+  section: z.string().trim().catch("").default(""),
+  tab: z
+    .string()
+    .trim()
+    .pipe(z.enum(SETTINGS_TABS))
+    .catch("overview")
+    .default("overview"),
+});
+
+export type SettingsLocation = z.infer<typeof settingsLocationSchema>;
+
+const settingsLocationDefaults = settingsLocationSchema.parse({});
+
+/** Writes a settings location as the short value used in the URL. */
+export const writeSettingsParam = (value: unknown): unknown => {
+  const parsed = settingsLocationSchema.safeParse(readSettingsParam(value));
+  if (value === undefined || value === null || !parsed.success) {
+    return undefined;
+  }
+  const { menu, tab, ...location } = parsed.data;
+  // The list of pages belongs to a team, but not to anything else.
+  const fields = menu ? { organizationId: location.organizationId } : location;
+  const page = menu ? SETTINGS_MENU : tab;
+  const query = new URLSearchParams();
+  for (const [key, field] of Object.entries(fields)) {
+    if (
+      typeof field === "string" &&
+      field !== Reflect.get(settingsLocationDefaults, key)
+    ) {
+      query.set(key, field);
+    }
+  }
+  return query.size === 0 ? page : `${page}?${query}`;
+};
+
+/** Search params shared by every page that settings can open over. */
+const workspaceSearchFields = {
+  ...billingReturnFields,
+  connector: connectorOAuthOutcome,
+  connectorRetry: connectorOAuthRetry,
+  settings: z.preprocess(
+    readSettingsParam,
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values leave settings closed.
+    settingsLocationSchema.optional().catch(undefined)
+  ),
+};
+
+export const workspaceSearchSchema = z.object(workspaceSearchFields);
+
 const mailboxSearchFields = z.object({
+  ...workspaceSearchFields,
   bulkJobId: optionalMinLengthSearchString(),
   calendarConnectionId: optionalMinLengthSearchString(),
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Zod requires an explicit fallback for invalid optional URL fields.
@@ -115,9 +228,7 @@ const mailboxSearchFields = z.object({
   calendarView: calendarViewSchema.optional().catch(undefined),
   chatId: optionalMinLengthSearchString(),
   compose: optionalLiteralSearchValue("mailto"),
-  connector: connectorOAuthOutcome,
-  connectorRetry: connectorOAuthRetry,
-  gmail: z.enum(["already_connected", "connected", "error"]).optional(),
+  gmail: gmailConnectionResult,
   gmailLink: optionalLiteralSearchValue("complete"),
   mailbox: mailboxSearchCategory().optional(),
   mailboxId: optionalMinLengthSearchString(),
@@ -159,6 +270,7 @@ export const isWorkspaceStart = (
   const params = new URLSearchParams(search);
   return [...params].every(
     ([key, value]) =>
+      key === "settings" ||
       (key === "mailbox" && value === "inbox") ||
       (includeMailSwitch && key === "open" && value === "mail") ||
       (key === "query" && value === "")
@@ -187,21 +299,6 @@ export const resolveWorkspace = ({
     : "mail";
 };
 
-const domainConnectResult = z
-  .enum(["canceled", "error", "needs_dns", "verified"])
-  .optional();
-
-const gmailConnectionResult = z
-  .enum([
-    "already_connected",
-    "calendar_connected",
-    "calendar_error",
-    "calendar_permission_required",
-    "connected",
-    "error",
-  ])
-  .optional();
-
 export const consoleSearchSchema = z.object({
   domainConnect: domainConnectResult,
   domainId: optionalMinLengthSearchString(),
@@ -229,53 +326,6 @@ export const consoleSearchSchema = z.object({
 export type ConsoleView = NonNullable<
   z.infer<typeof consoleSearchSchema>["view"]
 >;
-
-const billingReturnFields = {
-  billing: z
-    .enum(["canceled", "simulated", "success"])
-    .optional()
-    // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
-    .catch(undefined),
-  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
-  checkoutId: z.uuid().optional().catch(undefined),
-};
-
-export const settingsSearchSchema = z.object({
-  ...billingReturnFields,
-  agentKeyId: z.string().trim().catch("").default(""),
-  connector: connectorOAuthOutcome,
-  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid provider links open the connected apps overview.
-  connectorProvider: connectorProviderSchema.optional().catch(undefined),
-  connectorRetry: connectorOAuthRetry,
-  domainConnect: domainConnectResult,
-  domainId: z.string().trim().catch("").default(""),
-  from: z
-    .string()
-    .trim()
-    .transform((value) =>
-      value && value.startsWith("/") && !value.startsWith("//") ? value : "/"
-    )
-    .catch("/")
-    .default("/"),
-  gmail: gmailConnectionResult,
-  invitationId: optionalMinLengthSearchString(),
-  mailboxId: z.string().trim().catch("").default(""),
-  mailboxView: z.enum(["add", "list"]).catch("list").default("list"),
-  organizationId: z.string().trim().catch("").default(""),
-  organizationView: z
-    .string()
-    .trim()
-    .pipe(z.enum(ORGANIZATION_SETTINGS_VIEWS))
-    .catch("overview")
-    .default("overview"),
-  section: z.string().trim().catch("").default(""),
-  tab: z
-    .string()
-    .trim()
-    .pipe(z.enum(SETTINGS_TABS))
-    .catch("overview")
-    .default("overview"),
-});
 
 export const onboardingSearchSchema = z.object({
   ...billingReturnFields,

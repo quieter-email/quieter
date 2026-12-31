@@ -33,6 +33,11 @@ type session struct {
 	mu       sync.Mutex
 	selected *selection
 	pending  *messageIndex
+
+	// Download counting. What was sent comes from the connection itself.
+	readBytes    int64
+	countedBytes int64
+	mayDownload  bool
 }
 
 type selection struct {
@@ -68,8 +73,11 @@ func (s *session) Logout() error {
 		return nil
 	}
 	var result struct{ Revoked bool }
-	err := s.mail.call(context.WithoutCancel(s.ctx), request{Operation: "logout", SessionToken: s.token}, &result)
+	err := s.mail.call(context.WithoutCancel(s.ctx), request{Operation: "logout", SessionToken: s.token, Bytes: s.uncountedBytes()}, &result)
 	if err != nil || !result.Revoked {
+		if err == nil {
+			reportFailure("logout", "revocation-unconfirmed", 0)
+		}
 		log.Print("IMAP session revocation was not confirmed")
 		return unavailable
 	}
@@ -130,6 +138,7 @@ func (s *session) Login(username, password string) error {
 		return err
 	}
 	if result.SessionToken == "" || len(result.SessionToken) > 512 {
+		reportFailure("login", "invalid-session", 0)
 		return unavailable
 	}
 	s.token = result.SessionToken
@@ -139,6 +148,33 @@ func (s *session) Login(username, password string) error {
 func (s *session) call(ctx context.Context, input request, output any) error {
 	input.SessionToken = s.token
 	return s.commandError(s.mail.call(ctx, input, output))
+}
+
+const (
+	// One more megabyte at most is sent before the service is asked again.
+	countIntervalBytes = 1_000_000
+	// Reading stored mail costs something even when little of it is sent.
+	messageReadBytes = 16_000
+	headerReadBytes  = 4_000
+)
+
+func (s *session) uncountedBytes() int64 {
+	return s.peer.sent.Load() + s.readBytes - s.countedBytes
+}
+
+// The service limits downloads and has to allow the first one of a connection.
+// It counts what was sent already, so a refusal never loses anything.
+func (s *session) countDownloads(ctx context.Context) error {
+	bytes := s.uncountedBytes()
+	if s.mayDownload && bytes < countIntervalBytes {
+		return nil
+	}
+	err := s.call(ctx, request{Operation: "usage", Bytes: max(bytes, 1)}, nil)
+	s.mayDownload = err == nil
+	if err == nil || err == error(downloadLimit) {
+		s.countedBytes += bytes
+	}
+	return err
 }
 
 func (s *session) commandError(err error) error {

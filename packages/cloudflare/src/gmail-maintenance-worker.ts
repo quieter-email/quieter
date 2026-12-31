@@ -6,7 +6,11 @@ import { claimGmailSchedulerRepairs } from "@quieter/orpc/gmail-pubsub";
 import { gmailAutomationTasks } from "./gmail-mailbox-scheduler";
 import { sendGmailProcessingJob } from "./gmail-processing";
 import type { GmailJob } from "./gmail-processing-job";
-import { reportWorkerError, withSentryReporting } from "./worker-runtime";
+import {
+  reportWorkerError,
+  runScheduledJob,
+  withSentryReporting,
+} from "./worker-runtime";
 
 export const runGmailMaintenance = async (
   env: Pick<Env, "GmailProcessingWorker">,
@@ -19,11 +23,16 @@ export const runGmailMaintenance = async (
 ) => {
   const jobs = await withRequestDatabaseClient(async () => {
     const [repairs, ...automation] = await Promise.all([
-      (dependencies.claimRepairs ?? claimGmailSchedulerRepairs)(),
+      runScheduledJob(
+        "gmail-claim-repairs",
+        dependencies.claimRepairs ?? claimGmailSchedulerRepairs
+      ),
       ...gmailAutomationTasks.map(async (kind) => ({
-        due: await (
-          dependencies.listAutomation ?? listDueGmailMailboxAutomation
-        )({ kind }),
+        due: await runScheduledJob(
+          `gmail-list-${kind}`,
+          dependencies.listAutomation ?? listDueGmailMailboxAutomation,
+          { kind }
+        ),
         kind,
       })),
     ]);
@@ -58,6 +67,7 @@ export const runGmailMaintenance = async (
         } catch (error) {
           reportWorkerError(error, {
             category: "gmail_maintenance_mailbox_error",
+            operation: job.kind,
             route: "scheduled",
           });
           return false;

@@ -9,11 +9,13 @@ import {
 import type { BillingSubscriptionStatus } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
+import { scheduleAccountDeadline } from "./deadlines.ts";
 import { BILLING_PRODUCTS, billingProductIdSchema } from "./plans.ts";
+import type { BillingProductId } from "./plans.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 
 export const BILLING_METADATA_PRODUCT = "quieterProduct";
@@ -145,6 +147,65 @@ export const normalizeSubscriptionStatus = (
   }
 };
 
+/**
+ * Someone who changes plan during a period pays for the rest of it, so a higher
+ * balance also covers only the rest. A balance never shrinks within a period.
+ * An update that arrives late can show that an upgrade happened earlier.
+ */
+export const getPeriodCreditCents = (input: {
+  changedAt: Date;
+  periodEnd: Date;
+  periodStart: Date;
+  previous:
+    | Pick<
+        typeof billingSubscription.$inferSelect,
+        | "currentPeriodStart"
+        | "periodCreditAmountCents"
+        | "plan"
+        | "providerModifiedAt"
+      >
+    | undefined;
+  product: BillingProductId;
+}) => {
+  const { periodEnd, periodStart, previous, product } = input;
+  const full = BILLING_PRODUCTS[product].creditAmountCents;
+  if (
+    previous === undefined ||
+    previous.currentPeriodStart.getTime() !== periodStart.getTime()
+  ) {
+    return full;
+  }
+  const current = previous.periodCreditAmountCents;
+  const isEarlierUpdate =
+    previous.providerModifiedAt !== null &&
+    input.changedAt < previous.providerModifiedAt;
+  if (
+    previous.plan === product &&
+    !(isEarlierUpdate && current !== null && current < full)
+  ) {
+    return current ?? full;
+  }
+  const before =
+    previous.plan === product
+      ? BILLING_PRODUCTS.managed.creditAmountCents
+      : BILLING_PRODUCTS[previous.plan].creditAmountCents;
+  if (full <= before) {
+    return current ?? before;
+  }
+  const remaining = Math.min(
+    1,
+    Math.max(
+      0,
+      (periodEnd.getTime() - input.changedAt.getTime()) /
+        Math.max(1, periodEnd.getTime() - periodStart.getTime())
+    )
+  );
+  return Math.max(
+    current ?? 0,
+    before + Math.round((full - before) * remaining)
+  );
+};
+
 export const syncBillingSubscription = async (
   subscription: BillingPolarSubscription
 ) => {
@@ -267,7 +328,13 @@ export const syncBillingSubscription = async (
           : sql`(select ${organization.id} from ${organization} where ${organization.id} = ${organizationId})`,
       periodCreditAmountCents:
         scope === "account"
-          ? BILLING_PRODUCTS[product].creditAmountCents
+          ? getPeriodCreditCents({
+              changedAt: providerModifiedAt,
+              periodEnd: new Date(subscription.current_period_end),
+              periodStart: new Date(subscription.current_period_start),
+              previous: existing,
+              product,
+            })
           : null,
       plan: product,
       provider: BILLING_PROVIDER,
@@ -289,14 +356,7 @@ export const syncBillingSubscription = async (
         id: crypto.randomUUID(),
       })
       .onConflictDoUpdate({
-        set: {
-          ...values,
-          periodCreditAmountCents: sql`case
-            when ${excludedBillingSubscription.scope} <> 'account' then null
-            when ${billingSubscription.currentPeriodStart} = ${excludedBillingSubscription.currentPeriodStart}
-            then greatest(coalesce(${billingSubscription.periodCreditAmountCents}, 0), ${excludedBillingSubscription.periodCreditAmountCents})
-            else ${excludedBillingSubscription.periodCreditAmountCents} end`,
-        },
+        set: values,
         setWhere: and(
           eq(billingSubscription.userId, userId),
           eq(billingSubscription.providerCustomerId, subscription.customer_id),
@@ -315,7 +375,43 @@ export const syncBillingSubscription = async (
         ],
       });
 
+    if (
+      scope === "account" &&
+      payer !== undefined &&
+      (existing?.currentPeriodStart.getTime() !==
+        values.currentPeriodStart.getTime() ||
+        existing.plan !== product ||
+        existing.status !== values.status)
+    ) {
+      // A new period or another plan starts with another allowance.
+      for (const kind of ["incomingMail", "plan", "storage"] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- One transaction runs one query at a time.
+        await scheduleAccountDeadline(transaction, { kind, subjectId: userId });
+      }
+    }
+
     if (scope === "account") {
+      // An update older than the stored one changes nothing above, but it can
+      // still prove a larger balance for the same period.
+      await transaction
+        .update(billingSubscription)
+        .set({ periodCreditAmountCents: values.periodCreditAmountCents })
+        .where(
+          and(
+            eq(billingSubscription.providerSubscriptionId, subscription.id),
+            eq(billingSubscription.userId, userId),
+            eq(billingSubscription.scope, "account"),
+            eq(
+              billingSubscription.currentPeriodStart,
+              values.currentPeriodStart
+            ),
+            gt(billingSubscription.providerModifiedAt, providerModifiedAt),
+            lt(
+              billingSubscription.periodCreditAmountCents,
+              values.periodCreditAmountCents ?? 0
+            )
+          )
+        );
       const [synced] = await transaction
         .select({ id: billingSubscription.id })
         .from(billingSubscription)

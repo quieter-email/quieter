@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "05bda6ac-e753-45d3-93be-a7f1a7d5640a",
+  "prevIds": ["9c045842-220c-45ab-a626-a0463523cb73"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "inboundMailPause", "noticeOnly"],
+      "writes": [
+        "s|col|public.inboundMailPause.noticeOnly",
+        "n|col|public.inboundMailPause.noticeOnly",
+        "e|col|public.inboundMailPause.noticeOnly"
+      ],
+      "reads": ["n|tbl|public.inboundMailPause", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inboundMailPause",
+        "name": "noticeOnly",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

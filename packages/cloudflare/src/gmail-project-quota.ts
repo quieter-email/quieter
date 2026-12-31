@@ -1,12 +1,7 @@
 import { serverEnv } from "@quieter/env/server";
-import {
-  AiProviderDeferredError,
-  GmailBackgroundQuotaDeferredError,
-  withAiProviderAdmission,
-  withGmailBackgroundQuota,
-} from "@quieter/orpc/gmail-work";
 import { DurableObject } from "cloudflare:workers";
 
+import { withDurableObjectReporting } from "./durable-object";
 import { gmailDispatchUsesFreshQueue } from "./gmail-mailbox-scheduler";
 import type { GmailDispatch } from "./gmail-mailbox-scheduler";
 import { reportWorkerError } from "./worker-runtime";
@@ -135,7 +130,7 @@ const updateBulkQuotaCharge = (
   return units > 0 ? [...otherCharges, { expiresAt, units }] : otherCharges;
 };
 
-export class GmailProjectQuota extends DurableObject<Env> {
+class GmailProjectQuotaBase extends DurableObject<Env> {
   #acquire(input: {
     bucket: QuotaLane | "model";
     burst: number;
@@ -397,6 +392,13 @@ export class GmailProjectQuota extends DurableObject<Env> {
   }
 }
 
+const ReportedGmailProjectQuota = withDurableObjectReporting(
+  "GmailProjectQuota",
+  GmailProjectQuotaBase
+);
+export type GmailProjectQuota = GmailProjectQuotaBase;
+export { ReportedGmailProjectQuota as GmailProjectQuota };
+
 const workerCredits = new Map<string, Credit>();
 const observedPause = new Map<"gmail" | "model", number>();
 
@@ -414,7 +416,21 @@ const consumeQuota = async (input: {
     balance.units -= input.needed;
     return null;
   }
-  const result = await input.acquire();
+  let result: QuotaDecision;
+  try {
+    result = await input.acquire();
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      error.message !== "Network connection lost." ||
+      ("overloaded" in error && error.overloaded === true)
+    ) {
+      throw error;
+    }
+    // A lost grant still counts against the pool. Let it expire and use only confirmed credit.
+    await scheduler.wait(CREDIT_TTL_MS);
+    result = await input.acquire();
+  }
   if (result.kind === "deferred") {
     return result.retryAt;
   }
@@ -436,9 +452,18 @@ const consumeQuota = async (input: {
 
 export const withProjectGmailQuota = async <T>(
   env: Pick<Env, "GmailProjectQuota">,
-  dispatch: GmailDispatch | BulkQuotaContext,
+  dispatch:
+    | GmailDispatch
+    | BulkQuotaContext
+    | { task: "older-mail"; mailboxId: string },
   execute: () => Promise<T>
 ) => {
+  const {
+    AiProviderDeferredError,
+    GmailBackgroundQuotaDeferredError,
+    withAiProviderAdmission,
+    withGmailBackgroundQuota,
+  } = await import("@quieter/orpc/gmail-work");
   const bulk = dispatch.task === "bulk-mail-jobs";
   const digest = new Uint8Array(
     await crypto.subtle.digest(
@@ -537,9 +562,11 @@ export const withProjectGmailQuota = async <T>(
           throw new GmailBackgroundQuotaDeferredError(pausedUntil);
         }
         const shard = hash % gmailShardCount();
-        const preferred = gmailDispatchUsesFreshQueue(dispatch)
-          ? "fresh"
-          : "background";
+        const preferred =
+          dispatch.task !== "older-mail" &&
+          gmailDispatchUsesFreshQueue(dispatch)
+            ? "fresh"
+            : "background";
         const lane = purpose === "watch" ? "watch" : preferred;
         const choices: readonly QuotaLane[] =
           lane === "background" ? [lane] : [lane, "background"];
@@ -569,6 +596,7 @@ export const withProjectGmailQuota = async <T>(
           },
           reserve: async () => {
             if (
+              dispatch.task !== "older-mail" &&
               dispatch.task !== "catchup" &&
               dispatch.task !== "memory" &&
               dispatch.task !== "importance"

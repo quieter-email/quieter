@@ -96,7 +96,9 @@ export const orpcActions = {
   },
   billing: {
     assistantAccess: "internal",
+    confirmTopUp: "internal",
     createCheckout: ["write", "Create a checkout URL for the user to open."],
+    createCreditsCheckout: "internal",
     createPortal: [
       "write",
       "Create a billing portal URL for the user to open.",
@@ -106,7 +108,8 @@ export const orpcActions = {
     resumeAccountBilling: "internal",
     syncCheckout: ["write", "Refresh the status of a completed checkout."],
     takeOverBilling: "internal",
-    updateAccountUsageSettings: "internal",
+    updateAutoTopUp: "internal",
+    updateIncomingMailLimit: "internal",
   },
   calendar: {
     accounts: ["read", "List connected calendar accounts."],
@@ -176,7 +179,7 @@ export const orpcActions = {
   mail: {
     applyChanges: [
       "mail_change",
-      "Mark exact messages read or important, archive them as Done, change labels, or move them to Trash. Supports permanent deletion.",
+      "Mark exact messages read or important, archive them as Done, change labels, or move them to Trash. In hosted mailboxes, managers can also delete messages in Trash or Spam permanently, which cannot be undone.",
     ],
     applySnooze: [
       "write",
@@ -616,10 +619,15 @@ export const orpcActions = {
     reschedule: ["write", "Change the time of an already scheduled message."],
   },
   search: {
+    changeOlderMail: "internal",
     history: ["read", "Search available mail history across a mailbox."],
+    olderMail: "internal",
+    olderMailFunding: "internal",
     pause: ["write", "Pause mail history indexing."],
     payer: "internal",
     prepare: ["write", "Prepare a mailbox for history search."],
+    previewOlderMail: "internal",
+    startOlderMail: "internal",
     status: ["read", "Check readiness for mail history search."],
   },
   session: { operationsAccess: "internal", user: "internal" },

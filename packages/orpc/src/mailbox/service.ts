@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { filterMcpMailboxes } from "@quieter/auth/mcp";
 import type { McpAccess } from "@quieter/auth/mcp";
+import { assertPlanHasRoom } from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
@@ -23,6 +24,7 @@ import {
   mailboxDivisionGrant,
   mailboxGrant,
   mailDomain,
+  mailHistoryRun,
   managedMailMessage,
   member,
   organization,
@@ -83,10 +85,7 @@ import {
   DEFAULT_GMAIL_MAILBOX_NAME,
   getGmailMailboxDisplayName,
 } from "./display-name";
-import {
-  getGmailMailboxCapacity,
-  withGmailMailboxCapacity,
-} from "./gmail-capacity";
+import { withGmailMailboxCapacity } from "./gmail-capacity";
 import { signalGmailMailbox } from "./gmail-mailbox-signal";
 import {
   effectiveMailboxPreference,
@@ -132,6 +131,8 @@ const googleTokenResponseSchema = z.object({
 const normalizeEmailAddress = (emailAddress: string) =>
   emailAddress.trim().toLowerCase();
 
+const DEFAULT_RETURN_TO = "/?settings=mailboxes";
+
 const normalizeReturnTo = (returnTo: string | undefined) => {
   const normalized = returnTo?.trim();
   if (
@@ -141,12 +142,12 @@ const normalizeReturnTo = (returnTo: string | undefined) => {
     // oxlint-disable-next-line eslint/no-control-regex -- Reject control characters before URL normalization can discard them.
     /[\\\u0000-\u001F\u007F]/u.test(returnTo ?? "")
   ) {
-    return "/settings";
+    return DEFAULT_RETURN_TO;
   }
   const origin = "https://quieter.invalid";
   const returnUrl = new URL(normalized, origin);
   if (returnUrl.origin !== origin || returnUrl.pathname.startsWith("//")) {
-    return "/settings";
+    return DEFAULT_RETURN_TO;
   }
   return `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`;
 };
@@ -1086,12 +1087,7 @@ export const startGmailOAuth = async (input: {
       });
     }
     await assertOrganizationMembership(input.userId, organizationId);
-    const capacity = await getGmailMailboxCapacity(organizationId);
-    if (capacity.used >= capacity.limit) {
-      throw new ORPCError("FORBIDDEN", {
-        message: `This team has reached its limit of ${capacity.limit} Gmail accounts. Disconnect an account or upgrade your plan.`,
-      });
-    }
+    await assertPlanHasRoom(organizationId, "gmailAccounts", db);
   }
 
   const state = `${input.browserSessionId === undefined ? "" : "desktop_"}${randomBytes(32).toString("base64url")}`;
@@ -1110,7 +1106,7 @@ export const startGmailOAuth = async (input: {
       input.browserSessionId !== undefined ||
       !returnTo.startsWith("/desktop/setup?")
         ? returnTo
-        : "/settings",
+        : DEFAULT_RETURN_TO,
     userId: input.userId,
   });
 
@@ -1783,6 +1779,16 @@ export const moveGmailMailbox = async (input: {
     if (updatedMailbox === undefined) {
       throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
     }
+    await database
+      .update(mailHistoryRun)
+      .set({ items: [], state: "stopped" })
+      .where(
+        and(
+          eq(mailHistoryRun.mailboxId, input.mailboxId),
+          ne(mailHistoryRun.organizationId, input.organizationId),
+          notInArray(mailHistoryRun.state, ["stopped", "done"])
+        )
+      );
     return updatedMailbox;
   });
 };

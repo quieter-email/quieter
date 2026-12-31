@@ -2,17 +2,17 @@
 
 ## Account plans and shared usage
 
-Personal settings owns Billing, including the account plan, payments, shared usage balance, and account overage consent and cap. A team's Usage & limits page shows its own usage and stricter team spending limits. Only the account payer can manage the plan or view usage from sibling teams. Organization admins cannot open the payer's customer portal.
+Personal settings owns Billing, including the account plan, payments, shared usage balance, extra credits, and automatic top-ups. A team's Usage & limits page shows its own usage and limits on using extra credits. Only the account payer can manage the plan or view usage from sibling teams. Organization admins cannot open the payer's customer portal.
 
-`user.id` is the canonical account payer and production external customer identity. `organization.billingOwnerUserId` records explicit funding consent for that organization. Every admission verifies that the payer still has an owner membership. One allowance covers all organizations explicitly funded by that account. Admission and settlement lock the payer before the originating organization. Reservations and ledger events freeze the payer, source organization, destination, subscription, and admitted period.
+`user.id` is the canonical account payer and production external customer identity. `organization.billingOwnerUserId` records explicit funding consent for that organization. Every admission verifies that the payer still has an owner membership. One allowance covers all organizations explicitly funded by that account. Admission and settlement lock the payer before the originating organization. That lock does not block rows that only refer to the payer, such as a sign-in. Reservations and ledger events freeze the payer, source organization, destination, subscription, and admitted period.
 
-Live billing uses account subscriptions only. There is no team-plan fallback, legacy plan adoption action, or automatic choice of another owner. A new payer must personally accept funding through the account takeover flow. The current payer cannot leave, be removed, or lose their owner role before funding transfers. Account overage starts disabled. Both the account consent and cap and any stricter team consent and cap apply.
+Live billing uses account subscriptions only. There is no team-plan fallback, legacy plan adoption action, or automatic choice of another owner. A new payer must personally accept funding through the account takeover flow. The current payer cannot leave, be removed, or lose their owner role before funding transfers. Nothing is charged after use. Usage beyond the plan balance needs [top-up credits](#top-up-credits) bought in advance, and a team can be kept from using them or limited per month.
 
 Historical team subscriptions, snapshots, and reporting destinations remain accounting records. Read-only compatibility decoders preserve queued work and original reporting contracts. They do not activate a legacy plan, pool old team allowances, or redirect historical charges to a new payer. Keep the historical records after the account cutover.
 
 ### Configure the account catalog
 
-Use separate private account Managed and Pro products and an account-overage meter in production and sandbox. Fixed monthly prices are 1500 cents for Managed and 2500 cents for Pro. The meter matches `account-usage`, sums `metadata.billableMicroCents`, and charges a flat `0.000001` cents per microcent. Do not attach the old meter-credit benefits. The local ledger already applies the included allowance, so the meter receives only customer-billable overage. Historical credit events retain their original wire contract and destination.
+Use separate private account Managed and Pro products in production and sandbox. Fixed monthly prices are 1500 cents for Managed and 2500 cents for Pro. Neither product has a metered price, so a subscription never bills usage. New usage never reaches the old `account-usage` overage meter. Keep the meter until every event recorded before credits is reported or written off, and do not attach the old meter-credit benefits. Historical credit events retain their original wire contract and destination.
 
 Stripe merchant activation remains deferred until the user supplies the pending tax ID. Catalog configuration and entitlement grants do not establish payment or renewal capability. Do not invent tax details, enable capabilities by assumption, or manufacture renewal dates.
 
@@ -22,17 +22,100 @@ Use the protected deployment and account administration workflows below. Before 
 
 Drain or preserve outstanding provider calls, mail submissions, and reporting obligations. Reconcile ambiguous provider attempts separately. Retire old subscriptions through the explicitly authorized provider operation. Apply migrations and deploy every billing writer together, including web, background Workers, receipt processing, and mail sending. The bootstrap grants access only. It does not drain work or cancel subscriptions. Verify the deployed application and remove the temporary bootstrap variables afterward.
 
-Gmail connection slots remain per team and inherit the funding payer's plan. Monetary usage is pooled across the account.
+### How the balance is kept
+
+`billingCreditUsageEvent` is the ledger. Two tables hold its totals, so that no request adds up past usage:
+
+- `billingPeriodUsage` has one row per payer, billing period, team, and kind of usage.
+- `billingCreditBalance` has one row per payer: paid credits minus what was spent of them.
+
+Triggers on the ledger and on `billingTopUp` change the totals in the same transaction, whichever code or script writes the row. Never write the totals directly.
+
+A request holds the most it can cost before it starts, and settlement replaces that with the real cost. For AI, the maximum comes from the current model prices, the size of the input, and the output limit. Requests on one bill run side by side. Settlement never takes what another request holds, and never passes the team's limit. The last request on a balance may cost more than what is left. We bear that part.
+
+Plan limits are pooled in the same way. See [Plan limits](#plan-limits).
+
+### Incoming mail
+
+Other people decide how much mail arrives, so it does not use credits by default. Each plan includes an allowance per billing period, `incomingMailCostCents` in `packages/billing/src/plans.ts`. It is what receiving mail may cost us: $5 with Managed and $10 with Pro, about 5,000 ordinary emails per dollar. The billing page shows it at customer prices, which are twice as high.
+
+The payer can let incoming mail use credits after the allowance, up to an amount per billing period in `billingAccountSettings.incomingMailLimitCents`. It starts at $0. That mail then uses the plan balance first and added credits next, within the limit of the team. Every message is in the ledger with its full cost, and `chargeableCostMicroCents` is the part paid with credits.
+
+The payer gets an email when 60% of the allowance and the limit together are used. When both are used up, or no credits are left for the limit, incoming mail stops for the affected teams until the next billing period. It starts again within minutes when the payer raises the limit, adds credits, or changes the plan. We bear the cost of mail that arrives until the stop takes effect.
+
+### Due dates
+
+`accountDeadline` lists what has to be looked at again, and when. A row is written in the same transaction as its reason, for example by the message that uses up an allowance. The `account-deadlines` maintenance task claims due rows with `FOR UPDATE SKIP LOCKED` once a minute. With nothing due, that is one indexed read, however many accounts there are. The `billing-recovery` task starts it again every five minutes if it is not running. Each handler reads the stored state again and brings the account in line with it, so a repeated or interrupted run is harmless. A failed run is repeated after one minute, then after twice as long each time, up to six hours. Never add a job that visits every account. Write a due date instead.
+
+| Kind | Written by | What it does |
+| --- | --- | --- |
+| `plan` | A new period, plan, or payment status, a new payer, granted access, the first message that arrives without a plan | Confirms the plan about once a period, and warns and stops [incoming mail](#domains-and-mail-after-access-ends) after it ended |
+| `incomingMail` | The message that reaches a limit, and the changes above | Warns, stops, or starts [incoming mail](#incoming-mail) |
+| `autoTopUp` | Usage that takes the balance below the trigger, and new settings | Charges one [automatic top-up](#top-up-credits) |
+| `topUpCheck` | A checkout or a payment | Looks up one purchase at the provider |
+| `storage` | A mailbox that passes another 100 MB, a new period or plan, a new payer | Warns when [storage](#domains-and-mail-after-access-ends) is full, and stops incoming mail far above the limit |
+| `incomingMailNotice`, `planNotice`, `storageNotice`, `autoTopUpNotice` | The handlers above | Send one email that says what is true at that time |
+
+The subject is the payer. Teams that nobody pays for use `team:` and the team ID. A change made outside the app, for example a script that changes a plan, has to write the same rows.
+
+### Who can spend added credits
+
+Only the payer can raise what a team may use of the added credits. Other team admins can lower it or turn it off.
 
 Unlimited accounts retain the full usage overview for UTC calendar months. Their recorded costs have no usage cap or new usage charges. Settled, nonfinancial AI request records retain each actual cost once without creating a billing ledger event or reporting it to the payment provider. The overview combines recorded costs with historical source records and removes overlapping measurements. Historical chat and memory costs that were never persisted remain unavailable.
 
+## Plan limits
+
+Limits belong to the paying account and cover every team it funds, so creating another team never adds allowance. `PLAN_LIMITS` in `packages/billing/src/plans.ts` is the source for the app, the landing page, and enforcement.
+
+| Limit                         | Free | Managed | Pro    |
+| ----------------------------- | ---- | ------- | ------ |
+| Gmail accounts                | 3    | 15      | 50     |
+| Teams                         | 3    | 10      | 25     |
+| Custom domains                | 0    | 3       | 10     |
+| Hosted mailboxes              | 0    | 25      | 100    |
+| Hosted storage                | 0    | 10 GB   | 50 GB  |
+| Agent inboxes                 | 0    | 10      | 50     |
+| API keys                      | 0    | 10      | 50     |
+| Invitation emails a day       | 5    | 50      | 50     |
+| Mail app downloads in 30 days | 0    | 50 GB   | 100 GB |
+
+`packages/billing/src/plan-capacity.ts` counts and enforces them. Anything that adds a resource locks the payer, then the team, then mailbox access, and counts inside that transaction. Taking over billing for a team counts toward the new payer's limits. An account that is already over a limit keeps what it has and cannot add more.
+
+A plan change within a period raises the included balance only for the remaining part of that period, because the customer pays for that part only.
+
+### Top-up credits
+
+The monthly plan balance pays first and does not roll over. Top-up credits pay next, roll over, and need an active plan. When both are empty, sending and AI pause. `packages/billing/src/top-ups.ts` handles purchases, and `billingTopUp` holds one row for each.
+
+- **Buying:** a checkout for $10, $25, $50, or $100. The order's metadata names the purchase, and credits count once the order is paid. The return page and the `order.paid`, `order.updated`, and `order.refunded` webhooks all apply the same order, so repeats and reordering are safe.
+- **Limit per 30 days:** $100 for a new subscription, then $250, $500, and $1,000 as it renews. This limits the damage of a stolen card. Someone who needs more can ask support.
+- **Automatic top-ups:** off by default and only after one purchase at checkout. The customer picks the trigger, the amount, and a monthly maximum. The maximum counts credits before tax, and settings say so, because the provider can add tax to a charge. The trigger counts settled usage only, so a running request does not cause a charge. The charge for usage that takes the balance below the trigger writes the due date `autoTopUp`, so accounts that spend nothing are never looked at. [Incoming mail](#incoming-mail) never writes it. At most one charge runs at a time and three a day, and the settings, limits, and balance are checked again right before each. When a limit holds a top-up back, it is tried again a day later or at the next usage. A refused charge turns automatic top-ups off and emails the customer.
+- **Refunds and disputes:** a refund takes the matching credits back. If they were already spent, the next credits cover the gap first and automatic top-ups wait. A dispute removes the credits at once and blocks more purchases. Each dispute event reads the current state from the provider, so late events cannot undo newer ones. A repeated event changes nothing, so it cannot block an account again after support released it. Events can get lost, so the due date `topUpCheck` looks up each purchase at the provider: 15 minutes, 2 hours, and a day after an unpaid checkout, and 1, 7, 30, 60, and 120 days after a payment. Winning a dispute returns the credits, but the block stays.
+- **Held payments:** a payment that arrives past the limit or while purchases are blocked is held. Its credits do not count until it is released.
+- **Deleting an account:** held purchases, a running automatic top-up, or more than $10 of unused added credits stop the deletion. Refund the unused credits at the provider first. Smaller amounts are given up, and the dialog says that they cannot be refunded afterwards. Credits that come with the plan never count. Confirming the deletion cancels the plan at the provider right away, which needs the `subscriptions:write` scope. If a later step fails, the plan stays canceled and the deletion can be tried again.
+
+To turn purchases on, create a private one-time product for credits in the billing provider, set `POLAR_PRODUCT_CREDITS_ID`, and enable the order and `dispute.*` webhook events. The access token needs the `orders:read`, `orders:write`, and `disputes:read` scopes. Without that variable nothing about credits appears. The product needs a fixed price, because automatic charges refuse other price types. The app replaces the amount for each purchase.
+
+Automatic top-ups also need the provider's off-session charges. In the sandbox, turn on preview access under **Settings → Billing**. Production needs a paid Polar plan. Then set `POLAR_AUTO_TOP_UP_ENABLED=true`.
+
+The organization's tax behavior is `location`. In countries where prices include tax, such as Germany, a $10 purchase stays $10 for the customer and the tax comes out of it. The customer still receives $10 of credits. After 19% VAT and Polar's fees on its free plan, about $7.25 is left. AI usage is therefore billed at provider cost plus 50%, which roughly breaks even at the EU's highest VAT rate of 27%. Email usage is billed at twice its cost. Check both again if fees change.
+
+After reviewing an account, use the `release-top-ups` action in [the protected workflow](#administer-account-access-through-protected-prod) to lift the block and release held payments. Refund the payment at the provider instead if it looks fraudulent. `inspect` shows whether an account is blocked and how many payments are held or disputed. It also prints `topUpsReviewedAt`. Pass that time as `reviewed_at`, so that a payment held or disputed after the review is not released with the others.
+
+### Background limits
+
+- A Free account that nobody opens for 30 days stops syncing Gmail. Opening the app resumes it from the last position. Gmail history can expire in the meantime, in which case the normal recovery runs.
+- Free accounts keep stored copies of Gmail messages for about 90 days. Gmail keeps the originals. A plan that ended within the last 30 days still counts as paid here. Each mailbox removes its own old copies when it syncs, which happens at least once a day.
+- Incoming hosted mail stops after warnings, as described in [Domains and mail after access ends](#domains-and-mail-after-access-ends).
+
 ## Gmail connections and live updates
 
-All plans receive Gmail live updates. Free teams can connect 5 Gmail accounts, Managed teams 25, and Pro teams 100. The allowance is shared across team members; each Gmail mailbox remains private to its owner. Managed mailboxes do not consume Gmail slots. Limits are defined in `packages/billing/src/plans.ts` and enforced at OAuth start, transactionally at OAuth completion, and when moving a mailbox into a team.
+All plans receive Gmail live updates. The Gmail allowance is shared across team members; each Gmail mailbox remains private to its owner. Hosted mailboxes do not consume Gmail slots. The limit is checked at OAuth start, transactionally at OAuth completion, and when moving a mailbox into a team.
 
-Concurrent connections lock the destination team before counting and writing. Reconnecting an existing mailbox remains allowed after a downgrade; additions and incoming moves stop at the new limit without deleting existing mail. Paid Gmail AI assistance retains its separate entitlement. Watch renewal and notification ingestion do not require that entitlement.
+Reconnecting an existing mailbox remains allowed after a downgrade; additions and incoming moves stop at the new limit without deleting existing mail. Paid Gmail AI assistance retains its separate entitlement. Watch renewal and notification ingestion do not require that entitlement.
 
-Ordinary paid access requires a confirmed active or trialing subscription with a future period end. An active status alone does not extend an overdue period. Failed reconciliation and unconfirmed renewal deny paid access. Scheduled cancellation retains access only until the confirmed end. Existing Gmail connections and live updates remain subject to the separate rules above. A valid unlimited override is resolved before provider reconciliation.
+Ordinary paid access requires a confirmed active or trialing subscription with a future period end. An active status alone does not extend an overdue period. Webhooks report changes. A plan in use is also looked up at the provider once a day, to find a webhook that got lost. Late payments, late renewals and failed lookups are tried again after five minutes. Failed reconciliation and unconfirmed renewal deny paid access. Scheduled cancellation retains access only until the confirmed end. Existing Gmail connections and live updates remain subject to the separate rules above. A valid unlimited override is resolved before provider reconciliation.
 
 Persisted billing snapshots keep their original subscription and admitted period. Historical work does not acquire the current account's allowance or reporting destination. Closed or unconfirmed periods are deferred for reconciliation rather than replayed into a later invoice cycle.
 
@@ -54,6 +137,9 @@ In the production Polar organization, inspect the existing endpoint before creat
 - `subscription.past_due`
 - `subscription.revoked`
 - `subscription.paused` and `subscription.resumed`, when available
+- `subscription.cycled` and `subscription.migrated`
+- `order.paid`, `order.updated`, and `order.refunded`
+- `dispute.created` and `dispute.updated`
 
 If an endpoint is disabled, inspect its delivery responses before re-enabling it. A signature mismatch requires matching the existing endpoint secret to the deployed receiver; resetting only one side will not fix delivery. Subscribe only to events supported by the deployed receiver.
 
@@ -88,11 +174,11 @@ After Polar corrects the period, the webhook or the next billing reconciliation 
 
 ## Usage accounting and recovery
 
-Account usage is scoped to its frozen payer, provider subscription, and period start. A real renewal advances the start and begins a new allowance. Extending only the end retains usage and does not reset credit. For the same subscription and period start, synchronization retains the highest included allowance observed across plan changes. An upgrade can increase that period's allowance. A later downgrade does not claw it back or reset usage. A new period uses the current plan allowance.
+Account usage is scoped to its frozen payer, provider subscription, and period start. A real renewal advances the start and begins a new allowance. Extending only the end retains usage and does not reset credit. For the same subscription and period start, synchronization retains the highest included allowance observed across plan changes. An upgrade increases that period's allowance in proportion to the time left in it. A later downgrade does not claw it back or reset usage. A new period uses the current plan allowance.
 
-The ledger separates three amounts. `costMicroCents` preserves measured retail usage cost. `chargeableCostMicroCents` is the customer-authorized portion, including included usage. `billableCostMicroCents` is only the overage owed after the allowance. The merchant absorbs cost above authorization, consent, or hard caps. Historical null chargeable values decode to historical cost. New account records populate the amounts and frozen accounting fields explicitly.
+The ledger separates three amounts. `costMicroCents` preserves measured retail usage cost. `chargeableCostMicroCents` is the portion the customer pays, including included usage. `topUpCostMicroCents` is the part of it paid with top-up credits. `billableCostMicroCents` is the overage owed for usage from before credits existed and is zero for new usage. The merchant absorbs cost above the balance. A plan balance that rises later in the period stays available as plan balance. It does not return top-up credits that were already used. Historical null chargeable values decode to historical cost. New account records populate the amounts and frozen accounting fields explicitly.
 
-AI, outgoing mail, and unavoidable incoming settlement use the same budget policy under payer-first locks. Outstanding commitments consume allowance and cap headroom. A reservation freezes its maximum authorization. Settlement cannot increase that authorization and rechecks current account and team limits, so reducing a cap can reduce later customer liability. Only billable overage enters the account meter. Actual expense remains in the local ledger. Immediate reporting and retries share the same period eligibility checks.
+AI, outgoing mail, and unavoidable incoming settlement use the same budget policy under payer-first locks. Outstanding commitments use up the plan balance and then top-up credits. A team's limit decides whether a request may start. An admitted request then pays its actual cost from the plan balance and all added credits, so the last request can pass a team's limit slightly and lowering the limit cannot make a running request free. A team that may not use added credits only ever spends the plan balance. A request without a known maximum holds up to $10, and after 15 minutes without an answer it no longer blocks new requests. Its hold ends with the recovery procedure, or one period later at the latest. Search preparation in the background uses the plan balance only, and a request like that never holds added credits. A search someone runs can also use added credits. Incoming mail has [an allowance of its own](#incoming-mail). Actual expense remains in the local ledger. Immediate reporting and retries share the same period eligibility checks.
 
 PostgreSQL returns `sum(bigint)` as a numeric string. Aggregate expressions must use a runtime number decoder before arithmetic. A TypeScript `sql<number>` annotation alone does not convert the value. Without decoding, adding a new charge concatenates the previous sum and the charge, creating invalid overage amounts and potentially rejecting mail below the included balance.
 
@@ -111,13 +197,27 @@ The `Repair billing credit overage` workflow runs only from protected `prod` aft
 
 After that repair, reconcile the local ledger against Polar events by external ID. Polar events are immutable, and duplicate external IDs do not overwrite incorrect metadata. The retry path preserves original event timestamps, removes duplicate subscription joins, and excludes ended subscription periods. Polar bills late events in the cycle when they are received, regardless of the supplied timestamp. Automatic reporting stops in the final minute of the confirmed billing period. Treat the remaining events as an invoice-reconciliation queue. Do not automatically replay usage from closed cycles. See [event ingestion](https://polar.sh/docs/features/usage-based-billing/event-ingestion).
 
+## Older mail
+
+Search setup covers up to 200 messages from the previous seven days at Quieter’s expense. A mailbox manager can separately request related email search, importance detection, or automatic labeling for the past 7, 30, or 90 days, since a chosen date, for the newest number of emails they specify, or for all mail. The email count applies before skipping work already recorded. Search includes sent mail, importance checks incoming mail, and automatic labeling checks incoming mail in the inbox.
+
+Quieter works newest first in batches of up to 10,000 messages. The preview estimates the entire selection using the mailbox count or the requested number of emails. Gmail counts can be approximate. If the total is unknown, the preview shows the first batch estimate and explains that older batches also count toward the maximum. All batches share the same spending maximum and funding approval. The estimate uses planning rates per message and the number of enabled labels. Actual usage varies with message length and provider cost.
+
+On metered accounts the editable maximum defaults to $1. The included balance pays first. The team’s **Use added credits** setting and monthly spending limit apply to the rest. There is no separate monthly limit for older mail. Only the payer sees the available account balance. Managers see the amounts for this run and a warning if it could trigger an automatic purchase. The purchase is separate from the run maximum.
+
+A run records both the total maximum and how much of it may come from added credits. For a multi-batch run, the manager can approve extra use of added credits within that same maximum if other work uses the included balance first. This option starts off. Existing runs without an added-credit authorization default to zero. Each request reserves against both amounts. Settlement can use only the added credits reserved for that request, even if another task has since used the included balance. Calls with a known price bound use it. Other calls hold at most one cent at a time to leave room for live mail. Quieter absorbs costs above the reservation.
+
+Older mail retries wait for an outstanding request for the same work. If settlement succeeded before the result was saved, Quieter pays for the retry. Only for these older mail runs, an unanswered request with no recorded cost releases its hold after 15 minutes. A provider ID stays on file for reconciliation. Quieter bears any late cost and the user cannot be charged again.
+
+Pausing or stopping keeps completed work. Calls already underway can settle. A change in the available balance can pause a run before it reaches its maximum. The initiator can review the remaining funding and resume at the same maximum. Once the maximum is spent, continuing requires a new approval for the increase. A change of payer or billing period requires a fresh run.
+
 ## AI admission and interrupted requests
 
 Every metered AI provider call creates an `aiCreditReservation` before sending the request. The operation stores the authorizing account, organization, billing period, usage kind, and admission timestamp. Mailbox moves, deletion, membership changes, and later subscription changes do not change that charge. SDK retries and tool-loop turns each reserve separately, and a completed turn settles before the next turn or nested tool work starts.
 
-The provider endpoints do not all support a monetary request cap. AI reserves the available authorization under the payer and organization locks. Authorization includes enabled overage within the account and team caps. A null maximum means explicitly uncapped overage. Unbounded AI admission stays exclusive within the current billing period. Bounded AI and outbound mail can use capacity left after existing commitments. A hold from a previous period keeps its original liability and stays out of current-period admission. Existing mail holds reduce AI headroom. The provider may still incur more expense than authorized. Settlement records that expense, caps customer liability, and leaves the excess with the merchant.
+The provider endpoints do not all support a monetary request cap. AI reserves the available authorization under the payer and organization locks. Authorization is the plan balance plus the top-up credits that the team may use. Unbounded AI admission stays exclusive within the current billing period. Bounded AI and outbound mail can use capacity left after existing commitments. A hold from a previous period keeps its original liability. Only the part held against added credits still counts in the current period. Existing mail holds reduce AI headroom. The provider may still incur more expense than authorized. Settlement charges it while the account has balance or added credits, and leaves only the rest with the merchant.
 
-Known provider rejection releases its hold. Known zero-cost completion also restores admission. A timeout, cancellation without final usage, missing cost, or process crash retains its hold. Do not release those holds based on elapsed time. Confirm the provider outcome before using the single-reservation recovery procedure below, or obtain named merchant authorization to accept all provider liability for that operation. Production resolution requires the protected operational workflow and explicit authorization. Provider callbacks keep using the existing settlement and release functions.
+Known provider rejection releases its hold. Known zero-cost completion also restores admission. A timeout, cancellation without final usage, missing cost, or process crash retains its hold. Outside the older mail exception above, do not release those holds based on elapsed time. Confirm the provider outcome before using the single-reservation recovery procedure below, or obtain named merchant authorization to accept all provider liability for that operation. Production resolution requires the protected operational workflow and explicit authorization. Provider callbacks keep using the existing settlement and release functions.
 
 When a hold blocks a new AI request after one minute, admission tries to reconcile that reservation outside the billing lock. It then checks the budget again under the lock. This also works in local development. For an interrupted stream with a null finish reason, the matching generation must report positive completion tokens, a positive duration and identical positive usage and total cost. At least one minute must have passed since the generation's reported start plus duration. Missing or inconsistent evidence leaves the hold in place.
 
@@ -129,7 +229,7 @@ Apply the additive reservation-table migration before deploying the application.
 
 Deletion preflight checks billing blockers before the confirmation. The final request checks again and records closing under the payer and organization locks before destructive cleanup. A refused preflight keeps service available. Shared teams must transfer funding to an accepting owner before the payer deletes their account. Organization deletion and account deletion refuse unresolved AI holds, pending or ambiguous mail submissions, and positive unreported liability.
 
-Account deletion also confirms provider subscriptions and pending checkout state. Scheduled cancellation is not completed cancellation. Provider failure leaves deletion blocked. Personal Billing retains subscription management while the account is closing so the payer can complete cancellation. Resolve financial work, then retry deletion. Personal Billing can reopen an older blocked closure when a subscription remains open. Escalate closures that already reached cleanup to support. Financial payer IDs and immutable source attribution remain available after identity deletion.
+Account deletion also confirms provider subscriptions and pending checkout state. It closes the account before it ends the plan, so no new charge can refuse the deletion once the plan is gone. If the provider fails, the account opens again. Scheduled cancellation is not completed cancellation. Provider failure leaves deletion blocked. Personal Billing retains subscription management while the account is closing so the payer can complete cancellation. Resolve financial work, then retry deletion. Personal Billing can reopen an older blocked closure when a subscription remains open. Escalate closures that already reached cleanup to support. Financial payer IDs and immutable source attribution remain available after identity deletion.
 
 Use the single-reservation procedure below for interrupted AI work. Use the deferred-liability procedure for an authorized waiver of never-attempted charges. Attempted or ambiguous provider reporting requires provider reconciliation before deletion can complete.
 
@@ -253,7 +353,29 @@ For local manual verification, use the approved `quieter_dev` configuration or a
 
 Sending, API requests, domain setup changes, and new keys require active billing. Domains and existing keys remain registered, and they work again after billing recovers. Authorized users can still view and remove them. Removing a domain can require removing or migrating its managed inboxes first.
 
-Existing mail is retained and incoming delivery continues for configured inboxes. There is no automated domain deletion, inbound shutdown, or retention deadline. This protects accepted messages from being silently discarded, but receiving and storage can still incur costs. A future inbound suspension policy must address sender rejection and already accepted messages before removing receipt rules or filtering ingestion.
+Existing mail is retained and stays readable. Domains are never deleted automatically. Incoming mail stops in three cases, after an email to the payer, or to the team owners when nobody pays:
+
+| Reason | First notice | Final notice | Stops |
+| --- | --- | --- | --- |
+| No paid plan | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
+| Hosted mail over three times the storage limit | When detected | After 23 days | After 30 days, and at least 5 days after the final notice |
+| [Allowance for incoming mail](#incoming-mail) | At 60% of the allowance and limit | None | When both are used up |
+
+`inboundMailPause` records each reason. In `packages/orpc/src/mail-domain`, `ended-plan.ts` handles the plan, `full-storage.ts` the storage, and `incoming-mail-limit.ts` the allowance. The first two share the warnings and the stop in `stop-steps.ts`. All run from [due dates](#due-dates).
+
+A stop or a restart queues the team's domains in `mailDomainCleanup`. The `MailDomainCleanup` job then brings the provider in line with the stored state. Domains share receipt rules of up to 100 each, because the provider allows 200 rules in total. `mailReceiptRoute` stores which rule lists a domain. Adding, checking and removing a domain use the same queue and apply it right away, and the job repeats what failed. Never save a rule without domains, because it would accept mail for all of them. Domains that still have a rule of their own move to a shared one the next time they are checked or changed. Without a rule, the provider blocks the mail. Mail that was already accepted is still delivered. Hosted agent addresses share one domain, so the provider still accepts their mail after the stop. The receipt worker then returns it to the sender once, when SPF confirms the sender and the mail is not spam. Other mail to them is dropped. Checking a domain while it is paused does not restore the rule.
+
+A subscription event or the first message without a plan starts the check, so an event that got lost is found when it matters. The clock starts once the first notice is out, so teams whose plan ended before this shipped also get 30 days, and a failed email never shortens them. A plan the provider cannot confirm, a renewal that is not confirmed yet, and a payment that is being retried do not count as an ended plan. A new payer gets their own notice. The plan is read again under the payer's lock right before each step. When more than 50 bills would be warned or more than 20 stopped for the same reason within an hour, the rest waits and an error is reported, because a wrong setting is more likely than that many real endings.
+
+Without a plan there is no allowance, so `unpaidIncomingMail` counts what arrives for each bill at customer prices. The payer gets a warning at $5, and mail stops at $10, also while a renewal is not confirmed. The next plan removes the count. It stays with the payer it arrived under, so a new payer starts at zero. Mail received during unlimited access is never counted.
+
+`mailboxStorage` holds the size of all mail in each mailbox. A trigger on `managedMailMessage` changes it when the transaction commits, so it is always right and nothing adds up messages. Like at other mail providers, a message in several mailboxes counts in each, and a copy counts again. A bill adds up its mailboxes, at most 100 on Pro. Email sent through the API does not count, because nobody can delete it. Billing settings show the payer what is used and the limit of the plan.
+
+Over the storage limit, new mailboxes, agent inboxes, and drafts with large attachments are refused at once, and the payer gets one email. Text drafts still work, up to 100 new ones per person a day. Mail keeps arriving until three times the limit, because others decide how much that is. Then the payer gets the warnings above. Mailbox managers free space by deleting mail permanently from Trash or Spam.
+
+Mail in Trash and Spam of hosted mailboxes is deleted permanently after 30 days, like in Gmail. A trigger sets `managedMailMessage.discardedAt` whenever a message moves there and clears it when the message leaves, so no code path can forget it. The `mail-retention` maintenance task runs once an hour and deletes 100 due messages at a time until none are left. Its index holds only mail in those two folders. A mailbox that fails is reported and tried again an hour later.
+
+Mail to addresses that do not exist costs the provider fee and is billed to nobody. When those cost more than $5 for one domain in a day, `managed-mail:undelivered-flood` is reported so that a person can look.
 
 ## Resolve deferred customer liability
 

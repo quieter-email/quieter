@@ -19,6 +19,9 @@ export const MAILBOX_LABELS = {
 
 export const MAIL_UNREAD_LABEL = MAILBOX_LABELS.unread;
 
+/** Mail in Trash and Spam is deleted for good after this. Gmail does the same. */
+export const DISCARDED_MAIL_DAYS = 30;
+
 export const isInboxPlacementMessage = ({
   labelIds,
 }: {

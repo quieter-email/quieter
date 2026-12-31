@@ -7,7 +7,6 @@ import {
   SettingsRowText,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
-import { SettingsPanelLoading } from "@quieter/app/features/settings/components/settings-loading-page";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import {
@@ -29,6 +28,7 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -97,7 +97,7 @@ export const AiSettingsPanel = () => {
   };
 
   if (settings.isPending) {
-    return <SettingsPanelLoading label="Loading AI settings" />;
+    return <SettingsRowsLoading label="Loading AI settings" />;
   }
   if (settings.isError) {
     return (

@@ -69,15 +69,15 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 	batchSize := maxHeaderBatch
 	if needsMIME {
 		batchSize = 1
-		count := 0
-		for _, err := range matches {
-			if err != nil {
-				return err
-			}
-			count++
-			if count > maxContentFetchMessages {
-				return workLimit
-			}
+	}
+	var count int
+	for _, err := range matches {
+		if err != nil {
+			return err
+		}
+		count++
+		if needsMIME && count > maxContentFetchMessages {
+			return workLimit
 		}
 	}
 	hasSlot := false
@@ -86,6 +86,9 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 	budget := fetchBudget{sectionReads: io.LimitedReader{N: maxCommandMIMEBytes + 1}}
 	for batch, err := range fetchBatches(matches, batchSize) {
 		if err != nil {
+			return err
+		}
+		if err := s.countDownloads(ctx); err != nil {
 			return err
 		}
 		if !hasSlot && (needsMIME || needsHeader || (options.RFC822Size && slices.ContainsFunc(batch, func(msg selectedMessage) bool { return msg.Size == nil }))) {
@@ -215,12 +218,14 @@ func fetchBatches(messages iter.Seq2[selectedMessage, error], size int) iter.Seq
 }
 
 func (s *session) messageContent(ctx context.Context, uid imap.UID) ([]byte, error) {
+	s.readBytes += messageReadBytes
 	var raw []byte
 	err := s.call(ctx, request{Operation: "mime", Folder: s.selected.folder, UID: uid}, &raw)
 	return raw, err
 }
 
 func (s *session) messageHeaders(ctx context.Context, uids []imap.UID) ([]headerMetadata, error) {
+	s.readBytes += headerReadBytes * int64(len(uids))
 	var result struct{ Messages []headerMetadata }
 	if err := s.call(ctx, request{Operation: "headers", Folder: s.selected.folder, UIDs: uids}, &result); err != nil {
 		return nil, err

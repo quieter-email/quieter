@@ -5,6 +5,7 @@ import {
   billingAccountSettings,
   member,
   billingCreditUsageEvent,
+  billingPeriodUsage,
   billingSubscription,
   organization,
   user,
@@ -24,16 +25,20 @@ import {
   lte,
   or,
   sql,
-  sum,
 } from "drizzle-orm";
 
 import {
   assertBillingMoney,
   calculateBillingLiability,
   getBillingBudget,
-  getBillingLedgerPeriodFilter,
+  getBillingPeriodFilter,
 } from "./budget.ts";
+import { scheduleAccountDeadline } from "./deadlines.ts";
 import type { BillingAccount } from "./entitlements.ts";
+import {
+  getIncomingMailBudget,
+  needsIncomingMailCheck,
+} from "./incoming-mail.ts";
 import {
   getBillingExternalIdentity,
   getPolarApiOrganizationId,
@@ -67,7 +72,11 @@ const sanitizePolarEventMetadata = (
 ) =>
   Object.fromEntries(
     Object.entries(metadata).filter(
-      ([key, value]) => value !== "" && !key.startsWith("recovery")
+      ([key, value]) =>
+        value !== "" &&
+        !key.startsWith("recovery") &&
+        key !== "mailboxId" &&
+        key !== "mailHistoryRunId"
     )
   );
 
@@ -84,6 +93,10 @@ export const createPolarCreditUsageEvent = (input: {
   externalId: `credit-usage:${input.eventId}`,
   metadata: {
     ...sanitizePolarEventMetadata(input.metadata),
+    ...(typeof input.metadata.usageKind === "string" &&
+    input.metadata.usageKind.startsWith("olderMail/")
+      ? { usageKind: input.metadata.usageKind.slice("olderMail/".length) }
+      : {}),
     billableCostCents: input.billableCostMicroCents / MICROCENTS_PER_CENT,
     category: input.category,
     creditUsageEventId: input.eventId,
@@ -117,7 +130,8 @@ export const lockBillingAccount = async (
       .select({ id: user.id })
       .from(user)
       .where(eq(user.id, account.billingOwnerUserId))
-      .for("update");
+      // Rows that only refer to the payer, such as a sign-in, need not wait.
+      .for("no key update");
     if (payer === undefined) {
       throw new Error("The billing account payer is unavailable.");
     }
@@ -129,7 +143,7 @@ export const lockBillingAccount = async (
     })
     .from(organization)
     .where(eq(organization.id, account.organizationId))
-    .for("update");
+    .for("no key update");
   if (
     options.admission === true &&
     (team === undefined ||
@@ -207,23 +221,61 @@ export const lockBillingAccount = async (
   return team;
 };
 
+export const ledgerUsageKind = sql<string>`replace(${billingCreditUsageEvent.metadata}->>'usageKind', 'olderMail/', '')`;
+
 export const billingCreditUsageKind = sql<BillingUsageKind>`case
     when ${and(eq(billingCreditUsageEvent.category, "mail"), eq(sql`${billingCreditUsageEvent.metadata}->>'direction'`, "inbound"))} then 'inboundMail'
     when ${and(eq(billingCreditUsageEvent.category, "mail"), eq(sql`${billingCreditUsageEvent.metadata}->>'direction'`, "outbound"))} then 'outboundMail'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "importance"))} then 'importance'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "autoLabel"))} then 'autoLabel'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "aiMemory"))} then 'aiMemory'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "mailAction"))} then 'mailAction'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "usefulDetails"))} then 'usefulDetails'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "verificationCode"))} then 'verificationCode'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "reminderSuggestion"))} then 'reminderSuggestion'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "dictation"))} then 'dictation'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "replySuggestion"))} then 'replySuggestion'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "semanticSearch"))} then 'semanticSearch'
-    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "searchPreparation"))} then 'searchPreparation'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "importance"))} then 'importance'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "autoLabel"))} then 'autoLabel'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "aiMemory"))} then 'aiMemory'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "mailAction"))} then 'mailAction'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "usefulDetails"))} then 'usefulDetails'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "verificationCode"))} then 'verificationCode'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "reminderSuggestion"))} then 'reminderSuggestion'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "dictation"))} then 'dictation'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "replySuggestion"))} then 'replySuggestion'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "semanticSearch"))} then 'semanticSearch'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(ledgerUsageKind, "searchPreparation"))} then 'searchPreparation'
     when ${eq(billingCreditUsageEvent.category, "ai")} then 'aiChat'
     else 'other'
   end`;
+
+export const customerUsageTotal = sql`coalesce(sum(case
+  when ${billingCreditUsageEvent.metadata}->>'mailHistoryRunId' is not null
+    then ${billingCreditUsageEvent.chargeableCostMicroCents}
+  else ${billingCreditUsageEvent.costMicroCents}
+end), 0)`.mapWith(Number);
+
+/** Whether a new request can still be paid from the plan or from added credits. */
+export const hasUsageBalance = async (account: BillingAccount) => {
+  const budget = await getBillingBudget(account, db);
+  return (
+    budget.settledIncludedRemainingMicroCents +
+      budget.settledTopUpRemainingMicroCents >
+    0
+  );
+};
+
+const getUsageKind = (
+  category: BillingUsageCategory,
+  kind: string
+): BillingUsageKind => {
+  if (category === "ai") {
+    return BILLING_USAGE_KINDS.find((known) => known === kind) ?? "aiChat";
+  }
+  if (category === "mail" && kind === "inbound") {
+    return "inboundMail";
+  }
+  return category === "mail" && kind === "outbound" ? "outboundMail" : "other";
+};
+
+const createUsageTotal = () => ({
+  beyondPlanMicroCents: 0,
+  chargeableCostMicroCents: 0,
+  costMicroCents: 0,
+  kinds: new Map<BillingUsageKind, number>(),
+});
 
 export const getBillingCreditUsage = async (
   account: BillingAccount,
@@ -232,102 +284,63 @@ export const getBillingCreditUsage = async (
   if (account.scope === "account" && account.billingOwnerUserId === undefined) {
     throw new Error("The billing account payer is unavailable.");
   }
-  const periodFilter = getBillingLedgerPeriodFilter(account);
-  const [[usage], breakdown, organizationBreakdown] = await Promise.all([
-    client
-      .select({
-        billableCostMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.billableCostMicroCents)}, 0)`.mapWith(
-            Number
-          ),
-        chargeableCostMicroCents:
-          sql`coalesce(sum(coalesce(${billingCreditUsageEvent.chargeableCostMicroCents}, ${billingCreditUsageEvent.costMicroCents})), 0)`.mapWith(
-            Number
-          ),
-        costMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.costMicroCents)}, 0)`.mapWith(
-            Number
-          ),
-      })
-      .from(billingCreditUsageEvent)
-      .where(periodFilter)
-      .limit(1),
-    client
-      .select({
-        costMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.costMicroCents)}, 0)`.mapWith(
-            Number
-          ),
-        kind: billingCreditUsageKind.as("usage_kind"),
-      })
-      .from(billingCreditUsageEvent)
-      .where(periodFilter)
-      .groupBy((selection) => selection.kind),
-    client
-      .select({
-        billableCostMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.billableCostMicroCents)}, 0)`.mapWith(
-            Number
-          ),
-        costMicroCents:
-          sql`coalesce(${sum(billingCreditUsageEvent.costMicroCents)}, 0)`.mapWith(
-            Number
-          ),
-        kind: billingCreditUsageKind.as("usage_kind"),
-        organizationId: sql<
-          string | null
-        >`coalesce(${billingCreditUsageEvent.sourceOrganizationId}, ${billingCreditUsageEvent.organizationId})`,
-        organizationName: organization.name,
-      })
-      .from(billingCreditUsageEvent)
-      .leftJoin(
-        organization,
-        eq(organization.id, billingCreditUsageEvent.organizationId)
-      )
-      .where(periodFilter)
-      .groupBy((selection) => [
-        selection.organizationId,
-        selection.organizationName,
-        selection.kind,
-      ]),
-  ]);
-  const organizations = new Map<
-    string | null,
-    {
-      organizationId: string | null;
-      organizationName: string;
-      billableCostMicroCents: number;
-      costMicroCents: number;
-      breakdown: { kind: BillingUsageKind; costMicroCents: number }[];
-    }
-  >();
-  for (const item of organizationBreakdown) {
-    const entry = organizations.get(item.organizationId) ?? {
-      billableCostMicroCents: 0,
-      breakdown: [],
-      costMicroCents: 0,
-      organizationId: item.organizationId,
-      organizationName: item.organizationName ?? "Deleted team",
+  const rows = await client
+    .select({
+      beyondPlanMicroCents: billingPeriodUsage.beyondPlanMicroCents,
+      category: billingPeriodUsage.category,
+      chargeableCostMicroCents: billingPeriodUsage.chargeableCostMicroCents,
+      costMicroCents: billingPeriodUsage.costMicroCents,
+      kind: billingPeriodUsage.kind,
+      organizationId: billingPeriodUsage.organizationId,
+      organizationName: organization.name,
+    })
+    .from(billingPeriodUsage)
+    .leftJoin(
+      organization,
+      eq(organization.id, billingPeriodUsage.organizationId)
+    )
+    .where(getBillingPeriodFilter(account));
+  const total = createUsageTotal();
+  const teams = new Map<string, typeof total & { organizationName: string }>();
+  for (const row of rows) {
+    const team = teams.get(row.organizationId) ?? {
+      ...createUsageTotal(),
+      organizationName: row.organizationName ?? "Deleted team",
     };
-    entry.costMicroCents += item.costMicroCents;
-    entry.billableCostMicroCents += item.billableCostMicroCents;
-    entry.breakdown.push({
-      costMicroCents: item.costMicroCents,
-      kind: item.kind,
-    });
-    organizations.set(item.organizationId, entry);
+    teams.set(row.organizationId, team);
+    const olderMail = row.kind.startsWith("olderMail/");
+    const kind = getUsageKind(
+      row.category,
+      row.kind.replace(/^olderMail\//u, "")
+    );
+    // The plan covers incoming mail up to its own allowance, outside the balance.
+    const costMicroCents =
+      olderMail || kind === "inboundMail"
+        ? row.chargeableCostMicroCents
+        : row.costMicroCents;
+    for (const target of [total, team]) {
+      target.beyondPlanMicroCents += row.beyondPlanMicroCents;
+      target.chargeableCostMicroCents += row.chargeableCostMicroCents;
+      target.costMicroCents += costMicroCents;
+      target.kinds.set(kind, (target.kinds.get(kind) ?? 0) + costMicroCents);
+    }
   }
+  const getBreakdown = (kinds: typeof total.kinds) =>
+    [...kinds].map(([kind, costMicroCents]) => ({ costMicroCents, kind }));
 
   return {
-    billableCostMicroCents: usage?.billableCostMicroCents ?? 0,
-    breakdown: breakdown.map((item) => ({
-      costMicroCents: item.costMicroCents ?? 0,
-      kind: item.kind,
-    })),
-    chargeableCostMicroCents: usage?.chargeableCostMicroCents ?? 0,
-    costMicroCents: usage?.costMicroCents ?? 0,
+    beyondPlanMicroCents: total.beyondPlanMicroCents,
+    breakdown: getBreakdown(total.kinds),
+    chargeableCostMicroCents: total.chargeableCostMicroCents,
+    costMicroCents: total.costMicroCents,
     creditAmountMicroCents: account.creditAmountCents * MICROCENTS_PER_CENT,
-    organizations: [...organizations.values()],
+    organizations: [...teams].map(([organizationId, team]) => ({
+      beyondPlanMicroCents: team.beyondPlanMicroCents,
+      breakdown: getBreakdown(team.kinds),
+      costMicroCents: team.costMicroCents,
+      organizationId,
+      organizationName: team.organizationName,
+    })),
   };
 };
 
@@ -555,7 +568,10 @@ export const reportBillingCreditUsageEvent = async (eventId: string) => {
             account: { externalCustomerId },
             billableCostMicroCents: row.billableCostMicroCents,
             category: row.category,
-            costMicroCents: row.costMicroCents,
+            costMicroCents:
+              row.metadata?.mailHistoryRunId === undefined
+                ? row.costMicroCents
+                : (row.chargeableCostMicroCents ?? 0),
             createdAt: row.createdAt,
             eventId: row.id,
             metadata: row.metadata ?? {},
@@ -592,6 +608,9 @@ export const recordBillingCreditUsage = async (
   assertBillingMoney(input.costMicroCents);
   const persist = async (transaction: DatabaseTransaction) => {
     let { account } = input;
+    const metadata = { ...input.metadata };
+    let historyLimitMicroCents: number | undefined;
+    let historyTopUpMicroCents = 0;
     if (
       input.aiReservationId !== undefined &&
       account.billingOwnerUserId === undefined
@@ -612,11 +631,14 @@ export const recordBillingCreditUsage = async (
       };
     }
     const funding = await lockBillingAccount(account, transaction);
+    let isIncludedOnly = input.account.includedOnly === true;
     if (input.aiReservationId !== undefined) {
       const [reservation] = await transaction
         .select({
           account: aiCreditReservation.account,
           billingUserId: aiCreditReservation.billingUserId,
+          mailHistoryRunId: aiCreditReservation.mailHistoryRunId,
+          mailboxId: aiCreditReservation.mailboxId,
           reservedCostMicroCents: aiCreditReservation.reservedCostMicroCents,
           status: aiCreditReservation.status,
         })
@@ -637,7 +659,26 @@ export const recordBillingCreditUsage = async (
       ) {
         throw new Error("The AI billing reservation is unavailable.");
       }
+      if (reservation.mailboxId !== null) {
+        metadata.mailboxId = reservation.mailboxId;
+      }
+      if (reservation.mailHistoryRunId !== null) {
+        if (
+          reservation.account === null ||
+          input.dedupeKey !== `ai:reservation:${input.aiReservationId}`
+        ) {
+          throw new Error("The older mail reservation is unavailable.");
+        }
+        historyLimitMicroCents = reservation.reservedCostMicroCents;
+        historyTopUpMicroCents =
+          reservation.account.topUpReservedMicroCents ?? 0;
+        metadata.mailHistoryRunId = reservation.mailHistoryRunId;
+        // Keep history separate in the per-kind totals so customer usage
+        // excludes any cost above the approved amount.
+        metadata.usageKind = `olderMail/${metadata.usageKind}`;
+      }
       if (reservation.account !== null) {
+        isIncludedOnly = reservation.account.includedOnly === true;
         account = {
           ...reservation.account,
           authorizedCostMicroCents:
@@ -704,8 +745,22 @@ export const recordBillingCreditUsage = async (
     const budget = await getBillingBudget(account, transaction, {
       usageDedupeKey: input.dedupeKey,
     });
-    let defaultAuthorization =
-      input.category === "ai" ? 0 : input.costMicroCents;
+    let defaultAuthorization = 0;
+    const incoming =
+      input.category === "mail" && input.metadata?.direction === "inbound"
+        ? await getIncomingMailBudget(account, transaction)
+        : null;
+    if (incoming !== null) {
+      defaultAuthorization = Math.min(
+        Math.max(
+          0,
+          input.costMicroCents - incoming.allowanceRemainingMicroCents
+        ),
+        incoming.limitRemainingMicroCents
+      );
+    } else if (input.category !== "ai") {
+      defaultAuthorization = input.costMicroCents;
+    }
     if (
       account.scope === "account" &&
       account.authorizedCostMicroCents === undefined &&
@@ -743,21 +798,38 @@ export const recordBillingCreditUsage = async (
         defaultAuthorization = 0;
       }
     }
-    const { billableCostMicroCents, chargeableCostMicroCents } =
+    // What admission held stays payable, so lowering the team limit while a
+    // request runs cannot make it free. Holds of other requests stay untouched.
+    const isAdmitted = account.authorizedCostMicroCents !== undefined;
+    let topUpRemainingMicroCents = isIncludedOnly
+      ? 0
+      : Math.max(
+          budget.topUpRemainingMicroCents,
+          Math.min(
+            account.topUpReservedMicroCents ?? 0,
+            budget.unheldTopUpMicroCents
+          )
+        );
+    if (historyLimitMicroCents !== undefined) {
+      topUpRemainingMicroCents = Math.min(
+        historyTopUpMicroCents,
+        topUpRemainingMicroCents
+      );
+    }
+    const { chargeableCostMicroCents, topUpCostMicroCents } =
       calculateBillingLiability({
-        ...budget,
         authorizedCostMicroCents:
-          account.authorizedCostMicroCents === undefined
-            ? defaultAuthorization
-            : account.authorizedCostMicroCents,
+          historyLimitMicroCents ?? (isAdmitted ? null : defaultAuthorization),
         costMicroCents: input.costMicroCents,
-        includedRemainingMicroCents: budget.settledIncludedRemainingMicroCents,
+        includedRemainingMicroCents: budget.includedRemainingMicroCents,
+        topUpRemainingMicroCents,
       });
     const createdAt = input.createdAt ?? new Date();
     const [event] = await transaction
       .insert(billingCreditUsageEvent)
       .values({
-        billableCostMicroCents,
+        // Usage is never invoiced afterwards. Older events can still be billable.
+        billableCostMicroCents: 0,
         billingPeriodEnd: account.currentPeriodEnd,
         billingPeriodStart: account.currentPeriodStart,
         category: input.category,
@@ -767,27 +839,64 @@ export const recordBillingCreditUsage = async (
         dedupeKey: input.dedupeKey,
         externalCustomerId: account.externalCustomerId,
         id: crypto.randomUUID(),
-        metadata: input.metadata ?? {},
+        metadata,
         organizationId: input.account.organizationId,
         providerSubscriptionId: account.providerSubscriptionId ?? null,
         scope: account.scope ?? "team",
         sourceOrganizationId: account.organizationId,
+        topUpCostMicroCents,
         userId: account.billingOwnerUserId ?? null,
       })
       .onConflictDoNothing({ target: billingCreditUsageEvent.dedupeKey })
       .returning({
         id: billingCreditUsageEvent.id,
       });
+    if (
+      incoming !== null &&
+      account.billingOwnerUserId !== undefined &&
+      needsIncomingMailCheck(incoming, {
+        chargedMicroCents: chargeableCostMicroCents,
+        costMicroCents: input.costMicroCents,
+      })
+    ) {
+      await scheduleAccountDeadline(transaction, {
+        kind: "incomingMail",
+        subjectId: account.billingOwnerUserId,
+      });
+    }
+    // Mail from strangers never charges a card.
+    if (incoming === null && chargeableCostMicroCents > 0) {
+      const [low] = await transaction
+        .select({ userId: billingAccountSettings.userId })
+        .from(billingAccountSettings)
+        .where(
+          and(
+            eq(billingAccountSettings.userId, account.billingOwnerUserId ?? ""),
+            eq(billingAccountSettings.autoTopUpEnabled, true),
+            sql`least(${billingAccountSettings.autoTopUpThresholdCents}, ${billingAccountSettings.autoTopUpAmountCents}) * 1000000::bigint > ${
+              budget.settledIncludedRemainingMicroCents +
+              budget.unheldTopUpMicroCents -
+              chargeableCostMicroCents
+            }`
+          )
+        );
+      if (low !== undefined) {
+        await scheduleAccountDeadline(transaction, {
+          kind: "autoTopUp",
+          subjectId: low.userId,
+        });
+      }
+    }
 
     return {
-      billableCostMicroCents: event === undefined ? 0 : billableCostMicroCents,
+      billableCostMicroCents: 0,
       category: input.category,
       chargeableCostMicroCents,
       costMicroCents: input.costMicroCents,
       createdAt,
       eventId: event?.id ?? null,
       externalCustomerId: account.externalCustomerId,
-      metadata: input.metadata ?? {},
+      metadata,
       polarEventDeferredReason: null,
       polarEventReportedAt: null,
     };

@@ -15,13 +15,14 @@ import {
 } from "@quieter/app/features/mail-actions/domain/action-capabilities";
 import type { MailActionList } from "@quieter/app/features/mail-actions/domain/action-capabilities";
 import { describeActionRestrictions } from "@quieter/app/features/mail-actions/domain/action-restrictions";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { orpc } from "@quieter/app/lib/orpc";
 import { isManagedSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -53,7 +54,6 @@ export const MailActionsWorkspace = ({
   mailboxId: string;
 }) => {
   const queryClient = useQueryClient();
-  const returnTo = useLocation({ select: (location) => location.href });
   // Titles arrive shortly after a save; poll only for a bounded window.
   const titlePollUntil = useRef<number | null>(null);
   const [editor, setEditor] = useState<ActionEditorTarget | null>(null);
@@ -110,9 +110,7 @@ export const MailActionsWorkspace = ({
       action = (
         <Button
           nativeButton={false}
-          render={
-            <Link search={{ from: returnTo, tab: "billing" }} to="/settings" />
-          }
+          render={<Link search={openSettings({ tab: "billing" })} to="." />}
           size="sm"
           variant="secondary"
         >

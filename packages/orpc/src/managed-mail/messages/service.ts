@@ -72,6 +72,7 @@ import {
 } from "../search/compiler";
 import { parseManagedSearchQuery } from "../search/normalization";
 import { getManagedDeliveredTo } from "./delivery-address";
+import { deleteManagedMessages } from "./permanent-deletion";
 import {
   managedAllMailCondition,
   managedVisibleAttachment,
@@ -1173,8 +1174,123 @@ const updateManagedMessageState = async (input: {
   };
 };
 
+/**
+ * Deletes the chosen mail that is in Trash or Spam for good. Messages that are
+ * already gone count as deleted, so repeating a request is safe.
+ */
+export const deleteManagedMail = async (input: {
+  mailboxId: string;
+  targets: MailMutationTarget[];
+  userId: string;
+}) => {
+  const requestedIds = [
+    ...new Set(input.targets.flatMap(({ messageIds }) => messageIds)),
+  ];
+  const conversationIds = input.targets.flatMap(
+    ({ conversationFolder, threadId }) =>
+      conversationFolder === undefined ? [] : [threadId]
+  );
+  const result = await db.transaction(async (tx) => {
+    await getAuthorizedManagedMailbox(
+      {
+        mailboxId: input.mailboxId,
+        requiredRoles: ["manager"],
+        userId: input.userId,
+      },
+      tx
+    );
+    const records = await tx
+      .select({
+        direction: managedMailMessage.direction,
+        id: managedMailMessage.id,
+        isRead: managedMailMessage.isRead,
+        mailboxState: managedMailMessage.mailboxState,
+        threadId: managedMailMessage.threadId,
+      })
+      .from(managedMailMessage)
+      .where(
+        and(
+          eq(managedMailMessage.mailboxId, input.mailboxId),
+          or(
+            inArray(managedMailMessage.id, requestedIds),
+            inArray(managedMailMessage.threadId, conversationIds)
+          )
+        )
+      )
+      .orderBy(asc(managedMailMessage.id))
+      .for("update");
+    const existingIds = new Set(records.map(({ id }) => id));
+    const chosen = input.targets.map((target) => ({
+      ids: records.flatMap((record) =>
+        record.threadId === target.threadId &&
+        (target.conversationFolder === undefined
+          ? target.messageIds.includes(record.id)
+          : getMailConversationFolder({
+              labelIds: getManagedSystemLabelIds(record),
+            }) === target.conversationFolder)
+          ? [record.id]
+          : []
+      ),
+      target,
+    }));
+    const deleted = await deleteManagedMessages(tx, {
+      mailboxId: input.mailboxId,
+      messageIds: chosen.flatMap(({ ids }) => ids),
+    });
+    const deletedIds = new Set(deleted.map(({ id }) => id));
+    const committed =
+      deleted.length === 0
+        ? null
+        : await appendManagedMailboxContentChange(tx, {
+            changes: deleted.map(({ id, threadId }) => ({
+              kind: "message.deleted",
+              messageId: id,
+              threadId,
+            })),
+            mailboxId: input.mailboxId,
+          });
+    return {
+      committed,
+      targets: chosen.map(({ ids, target }): MailMutationTargetResult => {
+        const goneIds = target.messageIds.filter((id) => !existingIds.has(id));
+        // A conversation that left the folder still exists somewhere else.
+        const keptAny =
+          target.conversationFolder === undefined
+            ? target.messageIds.some(
+                (id) => existingIds.has(id) && !deletedIds.has(id)
+              )
+            : ids.some((id) => !deletedIds.has(id)) ||
+              (ids.length === 0 &&
+                records.some(({ threadId }) => threadId === target.threadId));
+        return {
+          appliedMessageIds: [
+            ...ids.filter((id) => deletedIds.has(id)),
+            ...goneIds,
+          ],
+          ...(keptAny
+            ? {
+                message:
+                  "Some messages are no longer in Trash or Spam, or are still being sent.",
+                status: "failed",
+              }
+            : { status: "applied" }),
+          threadId: target.threadId,
+        };
+      }),
+    };
+  });
+  await publishMailboxChange(result.committed);
+  return {
+    revision: result.committed?.contentRevision ?? null,
+    targets: result.targets,
+  };
+};
+
 export const applyManagedMessageChanges = async (input: {
-  command: Exclude<MailCommand, { kind: "set-importance" | "set-placement" }>;
+  command: Exclude<
+    MailCommand,
+    { kind: "delete-permanently" | "set-importance" | "set-placement" }
+  >;
   mailboxId: string;
   supersedePlacement: "retire-snoozes" | "defer-snoozes" | undefined;
   targets: MailMutationTarget[];
@@ -1265,11 +1381,6 @@ export const applyManagedMessageChanges = async (input: {
     const appliedMessageIds = [...appliedIds];
     if (appliedMessageIds.length === 0) {
       return { committed: null, targets, undoEffects: [] };
-    }
-    if (command.kind === "delete-permanently") {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "This bulk action is not supported for managed mailboxes.",
-      });
     }
     let patch: Parameters<typeof patchManagedMessageState>[1]["patch"];
     if (command.kind === "set-read") {

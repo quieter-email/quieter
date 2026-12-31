@@ -23,7 +23,7 @@ import { serverEnv } from "@quieter/env/server";
 import { signMailPayload } from "@quieter/mail/updates";
 import { reportError } from "@quieter/observability";
 import { APIError } from "better-auth/api";
-import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 type AuthUser = typeof user.$inferSelect;
 
@@ -225,6 +225,45 @@ export const assertCanChangeFundingMembership = async (input: {
     throw new APIError("BAD_REQUEST", {
       message:
         "Another team owner must accept taking over billing before the current payer can leave, be removed, or lose the owner role.",
+    });
+  }
+};
+
+/** Undoes a team whose creator could not become its payer. */
+export const deleteUnfundedOrganization = async (organizationId: string) => {
+  await db
+    .delete(organization)
+    .where(
+      and(
+        eq(organization.id, organizationId),
+        isNull(organization.billingOwnerUserId)
+      )
+    );
+};
+
+/** Keeps people outside the team from spending its daily invitation allowance. */
+export const assertCanInviteToOrganization = async (input: {
+  organizationId: string;
+  userId: string;
+}) => {
+  const [inviter] = await db
+    .select({ role: member.role })
+    .from(member)
+    .where(
+      and(
+        eq(member.organizationId, input.organizationId),
+        eq(member.userId, input.userId)
+      )
+    )
+    .limit(1);
+  if (
+    inviter === undefined ||
+    !inviter.role
+      .split(",")
+      .some((role) => role === "owner" || role === "admin")
+  ) {
+    throw new APIError("FORBIDDEN", {
+      message: "Only team owners and admins can invite people.",
     });
   }
 };
@@ -588,7 +627,7 @@ export const releaseDeletedGmailConnections = async (subjects: string[]) => {
             "x-mail-signature": await signMailPayload(body, secret),
           },
           method: "POST",
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.timeout(10_000),
         });
         if (

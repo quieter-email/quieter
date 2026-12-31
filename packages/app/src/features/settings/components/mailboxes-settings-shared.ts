@@ -1,17 +1,3 @@
-import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
-
-export const getSettingsReturnTo = (mailboxId = "", from?: string) => {
-  const search = new URLSearchParams({ tab: "mailboxes" });
-  if (mailboxId !== "") {
-    search.set("mailboxId", mailboxId);
-  }
-  const destination = getSafeAuthReturnTo(from);
-  if (destination !== undefined && destination !== "/") {
-    search.set("from", destination);
-  }
-  return `/settings?${search}`;
-};
-
 export const getProviderLabel = (provider: string) => {
   if (provider === "gmail") {
     return "Gmail";

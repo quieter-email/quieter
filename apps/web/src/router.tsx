@@ -1,20 +1,14 @@
-import { clientEnv } from "@quieter/app/env";
+import { setBrowserRouteReader } from "@quieter/app/lib/browser-error-reporting";
+import { stringifySearch } from "@quieter/app/lib/stringify-search";
 
 import "./lib/app-runtime";
 
-import * as Sentry from "@sentry/react";
-import { createRouter, defaultStringifySearch } from "@tanstack/react-router";
+import { createRouter } from "@tanstack/react-router";
 
 import { RootErrorComponent } from "./components/root/root-error-component";
 import { RootNotFoundComponent } from "./components/root/root-not-found-component";
-import { createBrowserErrorReporting } from "./lib/browser-error-reporting";
 import { handleDeploymentPreloadError } from "./lib/stale-deployment";
 import { routeTree } from "./routeTree.gen";
-
-const isSentryEnabled =
-  (!import.meta.env.DEV || clientEnv.VITE_QUIETER_LOCAL_TELEMETRY === "true") &&
-  clientEnv.VITE_SENTRY_DSN !== undefined &&
-  clientEnv.VITE_SENTRY_DSN !== "";
 
 export const getRouter = () => {
   const router = createRouter({
@@ -25,27 +19,12 @@ export const getRouter = () => {
     defaultPendingMinMs: 0,
     routeTree,
     scrollRestoration: true,
-    stringifySearch: (search) =>
-      defaultStringifySearch(
-        Object.fromEntries(
-          Object.entries(search).filter(
-            ([, value]) => value !== undefined && value !== null && value !== ""
-          )
-        )
-      ),
+    stringifySearch,
   });
 
   if (!router.isServer) {
     window.addEventListener("vite:preloadError", handleDeploymentPreloadError);
-  }
-
-  if (!router.isServer && isSentryEnabled) {
-    Sentry.init({
-      ...createBrowserErrorReporting(
-        () => router.state.matches.at(-1)?.routeId
-      ),
-      dsn: clientEnv.VITE_SENTRY_DSN,
-    });
+    setBrowserRouteReader(() => router.state.matches.at(-1)?.routeId);
   }
 
   return router;

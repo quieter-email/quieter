@@ -15,6 +15,7 @@ import { semanticGmailMessageTimeMs } from "./semantic-search-sources";
 export const normalizeCapturedMailMetadata = async (input: {
   mailCutoff: Date;
   mailboxId: string;
+  messageIds?: string[];
   preparationSources: SQL;
   userId: string;
   signal?: AbortSignal;
@@ -37,7 +38,9 @@ export const normalizeCapturedMailMetadata = async (input: {
           eq(gmailCapturedMessage.mailboxId, input.mailboxId),
           isNull(gmailCapturedMessage.deletedAt),
           sql`${semanticGmailMessageTimeMs} >= ${input.mailCutoff.getTime()}`,
-          sql`${gmailCapturedMessage.messageId} in (select id from (${input.preparationSources}) as sources)`,
+          input.messageIds === undefined
+            ? sql`${gmailCapturedMessage.messageId} in (select id from (${input.preparationSources}) as sources)`
+            : inArray(gmailCapturedMessage.messageId, input.messageIds),
           sql`not (coalesce(${gmailCapturedMessage.snapshot}->'labelIds', '[]'::jsonb) ?| array['DRAFT', 'SPAM', 'TRASH'])`,
           sql`${gmailCapturedMessage.analysis}->>'version' = '1'`
         )
@@ -96,7 +99,9 @@ export const normalizeCapturedMailMetadata = async (input: {
       and(
         eq(managedMailMessage.mailboxId, input.mailboxId),
         gte(managedMailMessage.sentAt, input.mailCutoff),
-        sql`${managedMailMessage.id} in (select id from (${input.preparationSources}) as sources)`,
+        input.messageIds === undefined
+          ? sql`${managedMailMessage.id} in (select id from (${input.preparationSources}) as sources)`
+          : inArray(managedMailMessage.id, input.messageIds),
         inArray(managedMailMessage.mailboxState, ["active", "done"]),
         or(
           isNull(managedMailMessage.analysis),

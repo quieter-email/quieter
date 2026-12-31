@@ -110,6 +110,7 @@ export const sendOrganizationMailMessage = async (input: {
       const codes: Record<number, string> = {
         400: "invalid_message",
         403: "send_forbidden",
+        429: "rate_limited",
         502: "send_rejected",
       };
       throw new OrganizationMailSendError(error.message, error.status, {

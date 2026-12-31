@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
+import { lockPlanCapacity } from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import {
@@ -100,6 +101,7 @@ const registerAgentKey = async (
 ) =>
   await db.transaction(async (tx) => {
     const { organizationId } = owner;
+    await lockPlanCapacity(tx, organizationId);
     await lockOrganizationMailboxAccess(tx, organizationId);
     const limit = await agentInboxLimit(organizationId, tx);
     if (!limit) {
@@ -141,7 +143,7 @@ const registerAgentKey = async (
     }
     if ((await activeAgentKeyCount(organizationId, tx)) >= limit) {
       throw new ORPCError("FORBIDDEN", {
-        message: "Your team has reached its active agent key limit.",
+        message: "This plan has reached its active agent key limit.",
       });
     }
     const { allowPlatform } = await resolveAgentKeyDomains(input, tx);

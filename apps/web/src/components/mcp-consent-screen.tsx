@@ -26,8 +26,8 @@ type Consent = NonNullable<
 
 const McpConsentForm = ({ consent }: { consent: Consent }) => {
   const { email, sessionId, userId } = routeApi.useLoaderData();
-  const search = routeApi.useSearch();
-  const loginHref = `/oauth/login?${new URLSearchParams(search)}`;
+  const { request } = routeApi.useSearch();
+  const loginHref = `/oauth/login?${new URLSearchParams({ request })}`;
   const permissions = useConnectionPermissions(
     consent.access,
     consent.mailboxes,

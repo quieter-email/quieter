@@ -1,10 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 
+import { withDurableObjectReporting } from "./durable-object";
 import { gmailMailboxScheduler } from "./gmail-mailbox-scheduler";
 
 type PendingWake = { mailboxId: string; notBefore: number };
 
-export class GmailFreshExecutor extends DurableObject<Env> {
+class GmailFreshExecutorBase extends DurableObject<Env> {
   async wake({ mailboxId, notBefore }: PendingWake & { count?: number }) {
     await gmailMailboxScheduler(this.env, mailboxId).wake(mailboxId, {
       fresh: notBefore,
@@ -47,3 +48,10 @@ export class GmailFreshExecutor extends DurableObject<Env> {
     }
   }
 }
+
+const ReportedGmailFreshExecutor = withDurableObjectReporting(
+  "GmailFreshExecutor",
+  GmailFreshExecutorBase
+);
+export type GmailFreshExecutor = GmailFreshExecutorBase;
+export { ReportedGmailFreshExecutor as GmailFreshExecutor };

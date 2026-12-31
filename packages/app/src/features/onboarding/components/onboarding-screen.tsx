@@ -589,6 +589,10 @@ export const OnboardingScreen = () => {
       if (canManageTeam) {
         params.set("view", "setup");
       }
+      const settings = returnUrl.searchParams.get("settings");
+      if (settings !== null) {
+        params.set("settings", settings);
+      }
       finishDestination.current = params.size
         ? `/console?${params}`
         : "/console";

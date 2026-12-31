@@ -36,6 +36,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import { mailListRowParts } from "@quieter/ui/mail-list-row";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { toast } from "@quieter/ui/toast";
 import {
   useInfiniteQuery,
@@ -270,7 +271,7 @@ export const PersonalizationMemories = ({
       ) : null}
       <div aria-busy={memories.isFetching}>
         {memories.isPending ? (
-          <SettingsLoadingState label="Loading memories" />
+          <SettingsRowsLoading label="Loading memories" />
         ) : null}
         {memories.isError && !memories.isFetchNextPageError ? (
           <SettingsErrorState

@@ -296,7 +296,7 @@ const AccountEmailSettings = ({ currentEmail }: { currentEmail: string }) => {
 
       try {
         await changeEmailMutation.mutateAsync({
-          callbackURL: "/settings?tab=account",
+          callbackURL: "/?settings=account",
           newEmail: value.email.trim().toLowerCase(),
         });
       } catch (mutationError) {
@@ -608,6 +608,11 @@ const PasskeySettings = () => {
   );
 };
 
+const creditFormatter = new Intl.NumberFormat("en-US", {
+  currency: "USD",
+  style: "currency",
+});
+
 const DeleteAccountDialog = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [requiresSignIn, setRequiresSignIn] = useState(false);
@@ -634,7 +639,7 @@ const DeleteAccountDialog = () => {
       toastError(error, { boundary: "account-deletion-sign-in" });
     },
     onSuccess: async (deviceCleanup) => {
-      const search = new URLSearchParams({ returnTo: "/settings?tab=account" });
+      const search = new URLSearchParams({ returnTo: "/?settings=account" });
       if (deviceCleanup === "unavailable") {
         search.set("deviceCleanup", deviceCleanup);
       }
@@ -798,6 +803,17 @@ const DeleteAccountDialog = () => {
               {preflight.data?.blocker && (
                 <Text tone="destructive">{preflight.data.blocker}</Text>
               )}
+              {readyToDelete && preflight.data.endsPlan && (
+                <Text tone="muted">
+                  Your plan is canceled right away. The rest of the period you
+                  paid for is lost.
+                </Text>
+              )}
+              {readyToDelete && preflight.data.unusedCreditCents > 0 && (
+                <Text tone="destructive">
+                  {`You still have ${creditFormatter.format(preflight.data.unusedCreditCents / 100)} of added credits. They are deleted with your account and cannot be refunded afterwards.`}
+                </Text>
+              )}
               {(preflight.isError || preflight.data?.blocker) && (
                 <Button
                   onClick={() => {
@@ -886,7 +902,7 @@ const DeleteAccountDialog = () => {
 
 const handleManagePasskeys = async () => {
   try {
-    await openExternalUrl("/settings?tab=account");
+    await openExternalUrl("/?settings=account");
   } catch (error) {
     toastError(error, { boundary: "account-passkeys" });
   }

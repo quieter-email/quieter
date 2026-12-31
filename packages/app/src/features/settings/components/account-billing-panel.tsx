@@ -1,19 +1,16 @@
 "use client";
 
+import { AccountCreditsSettings } from "@quieter/app/features/settings/components/account-credits-settings";
+import { AccountIncomingMailSettings } from "@quieter/app/features/settings/components/account-incoming-mail-settings";
+import { AccountMailStorage } from "@quieter/app/features/settings/components/account-mail-storage";
 import { BillingPlans } from "@quieter/app/features/settings/components/billing-product-card";
 import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
 import {
-  SettingsCard,
   SettingsErrorState,
-  SettingsInsetFieldRow,
-  SettingsInsetRow,
-  SettingsInsetRows,
   SettingsPageHeader,
-  SettingsRowText,
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
-import { SettingsPanelLoading } from "@quieter/app/features/settings/components/settings-loading-page";
 import {
   getBillingStatusMessage,
   normalizeBillingProduct,
@@ -24,213 +21,17 @@ import type { UserBillingOverview } from "@quieter/app/features/settings/domain/
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { openExternalUrl } from "@quieter/app/runtime";
-import {
-  BILLING_PRODUCTS,
-  MAX_OVERAGE_LIMIT_CENTS,
-} from "@quieter/billing/plans";
-import { ActionFooter } from "@quieter/ui/action-footer";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@quieter/ui/alert-dialog";
+import { BILLING_PRODUCTS } from "@quieter/billing/plans";
 import { Button } from "@quieter/ui/button";
-import { Fieldset } from "@quieter/ui/fieldset";
-import {
-  NumberField,
-  NumberFieldDecrement,
-  NumberFieldGroup,
-  NumberFieldIncrement,
-  NumberFieldInput,
-} from "@quieter/ui/number-field";
-import { Switch, SwitchThumb } from "@quieter/ui/switch";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 
 type AccountBilling = UserBillingOverview["account"];
 
 const periodFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
 });
-const AccountUsageSettings = ({
-  settings,
-}: {
-  settings: AccountBilling["settings"];
-}) => {
-  const queryClient = useQueryClient();
-  const [confirmUncapped, setConfirmUncapped] = useState(false);
-  const [overageEnabled, setOverageEnabled] = useState(settings.overageEnabled);
-  const savedLimitCents =
-    settings.monthlyOverageLimitMicroCents === null
-      ? null
-      : settings.monthlyOverageLimitMicroCents / 1_000_000;
-  const [limitDollars, setLimitDollars] = useState<number | null>(
-    savedLimitCents === null ? null : savedLimitCents / 100
-  );
-  const limitCents =
-    limitDollars === null ? null : Math.round(limitDollars * 100);
-  const hasChanges =
-    overageEnabled !== settings.overageEnabled ||
-    limitCents !== savedLimitCents;
-  const needsUncappedConfirmation =
-    overageEnabled &&
-    limitCents === null &&
-    (!settings.overageEnabled || savedLimitCents !== null);
-  const updateMutation = useMutation({
-    ...orpc.billing.updateAccountUsageSettings.mutationOptions(),
-    onError: (error) => {
-      toastError(error, {
-        boundary: "billing",
-        fallback: "Could not save usage settings.",
-      });
-    },
-    onSuccess: async () => {
-      setConfirmUncapped(false);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY }),
-        queryClient.invalidateQueries({
-          queryKey: ["organization-mail-usage"],
-        }),
-      ]);
-      toast.success("Usage settings saved.");
-    },
-  });
-
-  return (
-    <SettingsSection
-      title="Account spending limits"
-      description="These settings apply across every team you pay for. Team safety limits can stop usage sooner."
-    >
-      <Fieldset bare disabled={updateMutation.isPending}>
-        <SettingsCard>
-          <SettingsInsetRows>
-            <SettingsInsetRow className="justify-between">
-              <SettingsRowText
-                title={
-                  <label htmlFor="account-overage-toggle">Allow overage</label>
-                }
-              >
-                Continue paid usage after your shared monthly balance runs out.
-              </SettingsRowText>
-              <Switch
-                checked={overageEnabled}
-                className="shrink-0"
-                id="account-overage-toggle"
-                onCheckedChange={setOverageEnabled}
-              >
-                <SwitchThumb />
-              </Switch>
-            </SettingsInsetRow>
-            <SettingsInsetFieldRow>
-              <SettingsRowText title="Monthly overage limit">
-                Maximum extra spend across your teams each billing period.
-              </SettingsRowText>
-              <div className="flex items-center gap-2">
-                <NumberField
-                  disabled={!overageEnabled}
-                  format={{
-                    currency: "USD",
-                    maximumFractionDigits: 2,
-                    minimumFractionDigits: 2,
-                    style: "currency",
-                  }}
-                  max={MAX_OVERAGE_LIMIT_CENTS / 100}
-                  min={0}
-                  onValueChange={setLimitDollars}
-                  step={5}
-                  value={limitDollars}
-                >
-                  <NumberFieldGroup className="w-44">
-                    <NumberFieldDecrement />
-                    <NumberFieldInput
-                      aria-label="Account monthly overage limit"
-                      placeholder="No limit"
-                    />
-                    <NumberFieldIncrement />
-                  </NumberFieldGroup>
-                </NumberField>
-                <Button
-                  disabled={!overageEnabled || limitDollars === null}
-                  onClick={() => {
-                    setLimitDollars(null);
-                  }}
-                  size="sm"
-                  variant="ghost"
-                >
-                  Clear
-                </Button>
-              </div>
-            </SettingsInsetFieldRow>
-            <SettingsInsetRow>
-              <ActionFooter>
-                <Button
-                  disabled={!hasChanges || updateMutation.isPending}
-                  onClick={() => {
-                    if (needsUncappedConfirmation) {
-                      setConfirmUncapped(true);
-                      return;
-                    }
-                    updateMutation.mutate({
-                      monthlyOverageLimitCents: limitCents,
-                      overageEnabled,
-                    });
-                  }}
-                  pending={updateMutation.isPending}
-                  pendingLabel="Saving…"
-                  size="sm"
-                >
-                  Save changes
-                </Button>
-              </ActionFooter>
-            </SettingsInsetRow>
-          </SettingsInsetRows>
-        </SettingsCard>
-      </Fieldset>
-      <AlertDialog open={confirmUncapped} onOpenChange={setConfirmUncapped}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Allow overage without a monthly limit?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Paid usage across the teams you fund can continue after your
-              shared credits run out. Your account will have no monthly limit on
-              these extra charges. Team limits still apply.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <Button
-              disabled={updateMutation.isPending}
-              onClick={() => {
-                setConfirmUncapped(false);
-              }}
-              variant="secondary"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                updateMutation.mutate({
-                  confirmUncapped: true,
-                  monthlyOverageLimitCents: null,
-                  overageEnabled: true,
-                });
-              }}
-              pending={updateMutation.isPending}
-              pendingLabel="Saving…"
-            >
-              Allow uncapped overage
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </SettingsSection>
-  );
-};
 
 const getAccountBillingDescription = (account: AccountBilling) => {
   if (account.hasUnlimitedAccess) {
@@ -367,7 +168,7 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
           <p className="text-caption/5 text-muted-fg">
             {account.hasAccess
               ? "Switching affects every team you pay for. Review the price and timing in Manage billing."
-              : "Usage is shared across your teams. When it runs out, sending and AI pause unless you allow overage."}
+              : "Usage is shared across your teams. When your credits run out, sending and AI pause."}
           </p>
         </section>
       )}
@@ -407,10 +208,19 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
           />
         </SettingsSection>
       )}
-      {!account.hasUnlimitedAccess && account.hasAccess && (
-        <AccountUsageSettings
-          key={`${account.settings.overageEnabled}-${account.settings.monthlyOverageLimitMicroCents}`}
-          settings={account.settings}
+      {account.incomingMail !== null && !account.isClosing && (
+        <AccountIncomingMailSettings
+          incomingMail={account.incomingMail}
+          key={account.incomingMail.creditLimitCents}
+        />
+      )}
+      {account.mailStorage !== null && !account.isClosing && (
+        <AccountMailStorage mailStorage={account.mailStorage} />
+      )}
+      {!account.hasUnlimitedAccess && !account.isClosing && (
+        <AccountCreditsSettings
+          hasPlan={account.hasAccess}
+          topUps={account.topUps}
         />
       )}
     </div>
@@ -426,7 +236,7 @@ export const AccountBillingPanel = () => {
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader title="Billing" />
       {billingQuery.isPending ? (
-        <SettingsPanelLoading label="Loading billing" />
+        <SettingsRowsLoading label="Loading billing" />
       ) : (
         <SettingsErrorState
           message="Could not load billing."

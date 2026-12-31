@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { estimateInboundOrganizationMailUsage } from "@quieter/billing/organization-mail-usage";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import { activeMailDomainReceiptRoute } from "@quieter/database/mail-domain-state";
 import {
   agentInbox,
+  inboundMailPause,
   mailbox,
   mailDomain,
   managedMailAttachment,
@@ -19,6 +21,7 @@ import {
 import { getReplyReferenceIds } from "@quieter/mail/message-id";
 import { parseRawMailMessage } from "@quieter/mail/raw-message";
 import type { ParsedRawMailMessage } from "@quieter/mail/raw-message";
+import { reportError } from "@quieter/observability";
 import {
   and,
   eq,
@@ -32,6 +35,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { consumeRateLimit } from "../../abuse-protection";
 import { activeInbox } from "../../agent-inboxes/access";
 import { enqueueAgentWebhook } from "../../agent-inboxes/enqueue";
 import { captureManagedMessageMemory } from "../../ai-memory-capture";
@@ -640,6 +644,15 @@ const resolveInboundManagedTargets = async (
       emailAddress: agentInbox.emailAddress,
       id: agentInbox.id,
       mailboxId: mailbox.id,
+      paused: sql<boolean>`exists (
+        select 1 from ${inboundMailPause}
+        where ${inboundMailPause.organizationId} = ${agentInbox.organizationId}
+          and ${
+            acceptedAt === undefined
+              ? isNotNull(inboundMailPause.pausedAt)
+              : lte(inboundMailPause.pausedAt, acceptedAt)
+          }
+      )`,
       routeId: mailDomain.id,
     })
     .from(agentInbox)
@@ -691,12 +704,19 @@ const resolveInboundManagedTargets = async (
     string,
     { agentInboxId?: string; recipients: string[] }
   >();
+  const stopped: string[] = [];
   let unresolved = false;
   for (const entry of reservations) {
     if (entry.mailboxId === null || entry.emailAddress === null) {
       continue;
     }
     const hosted = entry.emailAddress.endsWith(`@${AGENT_INBOX_DOMAIN}`);
+    // Hosted addresses share one receiving route, so a paused team is skipped
+    // here. Mail accepted before the pause still arrives.
+    if (hosted && entry.paused) {
+      stopped.push(entry.emailAddress);
+      continue;
+    }
     if (hosted ? entry.domainId !== null : entry.routeId === null) {
       unresolved = acceptedAt !== undefined;
       continue;
@@ -707,7 +727,7 @@ const resolveInboundManagedTargets = async (
     });
   }
   if (recipients.length === 0) {
-    return { targets, unresolved };
+    return { stopped, targets, unresolved };
   }
   const exactTargets = await database
     .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
@@ -752,7 +772,7 @@ const resolveInboundManagedTargets = async (
     ),
   ];
   if (catchAllDomains.length === 0) {
-    return { targets, unresolved };
+    return { stopped, targets, unresolved };
   }
 
   const catchAllTargets = await database
@@ -800,7 +820,7 @@ const resolveInboundManagedTargets = async (
     (domain) => !catchAllMailboxIdByDomain.has(domain)
   );
   if (unresolved || acceptedAt === undefined || unmatchedDomains.length === 0) {
-    return { targets, unresolved };
+    return { stopped, targets, unresolved };
   }
   const stableRoutes = await database
     .select({ domain: mailDomain.domain })
@@ -817,9 +837,137 @@ const resolveInboundManagedTargets = async (
       )
     );
   return {
+    stopped,
     targets,
     unresolved: stableRoutes.length !== unmatchedDomains.length,
   };
+};
+
+const resolveAcceptedTargets = async (recipients: string[], acceptedAt: Date) =>
+  await db.transaction(
+    async (tx) =>
+      await resolveInboundManagedTargets(tx, recipients, acceptedAt),
+    { accessMode: "read only", isolationLevel: "repeatable read" }
+  );
+
+/**
+ * Whether mail that the provider accepted has a mailbox to go to, and which
+ * agent inboxes it was meant for that do not accept mail at the moment.
+ */
+export const checkInboundManagedTargets = async (
+  addresses: string[],
+  acceptedAt: Date
+) => {
+  const recipients = addresses
+    .map(normalizeEmailAddress)
+    .filter(isValidInboundRecipient);
+  if (recipients.length === 0) {
+    return { hasTarget: true, stopped: [] };
+  }
+  const { stopped, targets, unresolved } = await resolveAcceptedTargets(
+    [...new Set(recipients)],
+    acceptedAt
+  );
+  return { hasTarget: unresolved || targets.size > 0, stopped };
+};
+
+/** Nobody pays for mail to unknown addresses, so a flood of it needs a person. */
+const DAILY_UNDELIVERED_ALERT_MICRO_CENTS = 500_000_000;
+
+export const countUndeliveredInboundMail = async (
+  addresses: string[],
+  messageSizeBytes: number
+) => {
+  const { sesCostMicroCents } = estimateInboundOrganizationMailUsage({
+    messageSizeBytes,
+    recipientCount: 1,
+  });
+  const domains = new Set(
+    addresses
+      .map(normalizeEmailAddress)
+      .filter(isValidInboundRecipient)
+      .map((address) => address.slice(address.lastIndexOf("@") + 1))
+  );
+  for (const domain of domains) {
+    // oxlint-disable-next-line no-await-in-loop -- Mail rarely names several domains.
+    const { allowed } = await consumeRateLimit({
+      cost: sesCostMicroCents,
+      key: `inbound:undelivered:${domain}`,
+      limit: DAILY_UNDELIVERED_ALERT_MICRO_CENTS,
+      windowMs: 86_400_000,
+    });
+    if (allowed) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- Mail rarely names several domains.
+    const alert = await consumeRateLimit({
+      key: `inbound:undelivered-alert:${domain}`,
+      limit: 1,
+      windowMs: 86_400_000,
+    });
+    if (alert.allowed) {
+      reportError(
+        new Error("A domain receives a flood of mail for unknown addresses."),
+        { operation: "managed-mail:undelivered-flood" }
+      );
+    }
+  }
+};
+
+const DAILY_RETURNS_PER_INBOX = 100;
+
+/**
+ * Tells the sender that an agent inbox does not accept mail at the moment.
+ * These inboxes share one domain, so the provider cannot refuse the mail
+ * itself. The caller checks that the sender's address is genuine, because a
+ * reply to a forged address would reach someone who never wrote.
+ */
+export const returnStoppedMail = async (input: {
+  providerMessageId: string;
+  receivedAt: Date;
+  recipients: string[];
+}) => {
+  // The provider only returns mail of the last day.
+  if (Date.now() - input.receivedAt.getTime() > 86_400_000) {
+    return;
+  }
+  try {
+    const recipients: string[] = [];
+    for (const recipient of input.recipients) {
+      // A repeated delivery of the same message must not be returned twice.
+      // oxlint-disable-next-line no-await-in-loop -- Mail rarely names several inboxes.
+      const first = await consumeRateLimit({
+        key: `inbound:returned:${input.providerMessageId}:${recipient}`,
+        limit: 1,
+        windowMs: 2 * 86_400_000,
+      });
+      if (!first.allowed) {
+        continue;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- Mail rarely names several inboxes.
+      const inbox = await consumeRateLimit({
+        key: `inbound:returned-inbox:${recipient}`,
+        limit: DAILY_RETURNS_PER_INBOX,
+        windowMs: 86_400_000,
+      });
+      if (inbox.allowed) {
+        recipients.push(recipient);
+      }
+    }
+    if (recipients.length === 0) {
+      return;
+    }
+    const { returnReceivedMail } = await import("../../mail-domain/service");
+    await returnReceivedMail({
+      explanation:
+        "This address does not accept mail at the moment. Your message was not delivered.",
+      providerMessageId: input.providerMessageId,
+      recipients,
+    });
+  } catch (error) {
+    // Mail for other people in the same message must still arrive.
+    reportError(error, { operation: "managed-mail:return-stopped" });
+  }
 };
 
 export const recordInboundManagedMessage = async (input: {
@@ -855,11 +1003,7 @@ export const recordInboundManagedMessage = async (input: {
   const { targets, unresolved } =
     acceptedAt === undefined
       ? await resolveInboundManagedTargets(db, recipients)
-      : await db.transaction(
-          async (tx) =>
-            await resolveInboundManagedTargets(tx, recipients, acceptedAt),
-          { accessMode: "read only", isolationLevel: "repeatable read" }
-        );
+      : await resolveAcceptedTargets(recipients, acceptedAt);
   if (targets.size === 0) {
     if (unresolved) {
       throw new Error(

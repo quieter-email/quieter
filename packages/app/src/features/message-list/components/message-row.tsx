@@ -1,10 +1,12 @@
 "use client";
 
 import {
+  ArrowTurnForwardIcon,
   Attachment01Icon,
   CheckmarkCircle02Icon,
   Clock01Icon,
   InboxIcon,
+  ReplyIcon,
 } from "@hugeicons/core-free-icons";
 import {
   DELIVERY_PILL_TONES,
@@ -21,14 +23,10 @@ import type { useMessageListSelection } from "@quieter/app/features/message-list
 import { createMailboxThreadMessageActionHandlers } from "@quieter/app/features/message-thread/components/message-action-handlers";
 import type { MessageActionsContextMenuTarget } from "@quieter/app/features/message-thread/components/message-actions";
 import { CopyVerificationCode } from "@quieter/app/features/verification-codes/components/copy-verification-code";
-import {
-  formatMessageListDate,
-  parseSender,
-} from "@quieter/app/lib/gmail/message-utils";
+import { formatMessageListDate } from "@quieter/app/lib/gmail/message-utils";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
 import { describeMailAttachments } from "@quieter/app/lib/mail/attachments";
-import { splitMailAddressList } from "@quieter/mail/compose/schema";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import {
   getConversationPlacementCategory,
@@ -64,6 +62,8 @@ import {
   getMailSnoozeAction,
   getMailSnoozeStatusText,
 } from "../../mailbox/domain/mail-snooze";
+import { getMessageRowSummary } from "../domain/message-row-summary";
+import type { MessageRowSummary } from "../domain/message-row-summary";
 import { MailSearchHighlight } from "./mail-search-highlight";
 import { createMessageRowHandlers } from "./message-row-handlers";
 import { useMessageRowSwipe } from "./use-message-row-swipe";
@@ -86,42 +86,19 @@ const getSelectionGesture = (
   range: event.shiftKey,
 });
 
-const getMessageRowSubject = (message: ThreadListEntry["anchorMessage"]) => {
-  const subjectValue = message.subject?.trim() ?? "";
-  return subjectValue.length > 0 ? subjectValue : "(No subject)";
-};
-
-const getMessageRowSender = (
-  message: ThreadListEntry["anchorMessage"],
-  isDraftMailbox: boolean
-) => {
-  const draftRecipient =
-    splitMailAddressList(message.to)[0] ?? message.to ?? "";
-  const sender = parseSender(isDraftMailbox ? draftRecipient : message.from);
-  const senderLabel = isDraftMailbox
-    ? sender.name || sender.email || sender.display || "No recipients"
-    : sender.name || sender.email || sender.display;
-
-  return {
-    senderEmail: sender.name ? sender.email : "",
-    senderInitial: getSenderInitials(senderLabel),
-    senderLabel,
-  };
-};
-
 const scheduledSendFormatters = new Map<string, Intl.DateTimeFormat>();
 
 const getMessageRowOpenAriaLabel = (
   isActive: boolean,
   isDraftMailbox: boolean,
-  subject: string,
+  description: string,
   mailboxEmailAddress?: string
 ) => {
   const sourceLabel = mailboxEmailAddress ? `, in ${mailboxEmailAddress}` : "";
   if (isDraftMailbox) {
-    return `Open draft: ${subject}${sourceLabel}`;
+    return `Open draft: ${description}${sourceLabel}`;
   }
-  return `${isActive ? "Close" : "Open"} conversation: ${subject}${sourceLabel}`;
+  return `${isActive ? "Close" : "Open"} conversation: ${description}${sourceLabel}`;
 };
 
 const rowTimes = {
@@ -274,7 +251,7 @@ export const getMessageRowContextMenuTarget = ({
   mailboxProvider,
   keepOpenOnPlacement,
   onCloseExcluded,
-  onDeleteDrafts,
+  onDelete,
   onOpenDraft,
   onThreadSnooze,
   pendingActions,
@@ -288,7 +265,7 @@ export const getMessageRowContextMenuTarget = ({
   mailboxProvider: MessageListProps["mailboxProvider"];
   keepOpenOnPlacement?: boolean;
   onCloseExcluded?: () => void;
-  onDeleteDrafts: (threads: ThreadListEntry[]) => void;
+  onDelete: (threads: ThreadListEntry[]) => void;
   onOpenDraft: MessageListProps["onOpenDraft"];
   onThreadSnooze: (thread: ThreadListEntry) => void;
   pendingActions: MessageListProps["pendingActions"];
@@ -311,7 +288,15 @@ export const getMessageRowContextMenuTarget = ({
   });
   if (threadActions.onDeleteDraft) {
     threadActions.onDeleteDraft = () => {
-      onDeleteDrafts([thread]);
+      onDelete([thread]);
+    };
+  }
+  if (
+    mailboxProvider === "managed" &&
+    (mailboxContext?.mailboxActions ?? mailboxActions).canDeletePermanently
+  ) {
+    threadActions.onDeletePermanently = () => {
+      onDelete([thread]);
     };
   }
   return {
@@ -344,7 +329,7 @@ const MessageRowAvatar = ({
   layout,
   onThreadSelectionPress,
   selectionAriaLabel,
-  senderInitial,
+  summary,
   showCheckbox,
   thread,
 }: {
@@ -352,17 +337,17 @@ const MessageRowAvatar = ({
   layout: "adaptive" | "stacked";
   onThreadSelectionPress: MessageRowProps["onThreadSelectionPress"];
   selectionAriaLabel: string;
-  senderInitial: string;
+  summary: MessageRowSummary;
   showCheckbox: boolean;
   thread: ThreadListEntry;
 }) => {
   const avatar = (
     <MailSenderAvatar
-      pictureId={thread.anchorMessage.senderAvatarUrls?.pictureId}
-      avatarUrlDark={thread.anchorMessage.senderAvatarUrls?.dark}
-      avatarUrlLight={thread.anchorMessage.senderAvatarUrls?.light}
+      pictureId={summary.avatar?.pictureId}
+      avatarUrlDark={summary.avatar?.dark}
+      avatarUrlLight={summary.avatar?.light}
       size="xs"
-      fallbackLabel={senderInitial}
+      fallbackLabel={getSenderInitials(summary.avatarLabel)}
     />
   );
   if (!onThreadSelectionPress) {
@@ -458,10 +443,8 @@ const MessageRowDetails = ({
   isDraftMailbox,
   labels,
   searchQuery,
-  senderEmail,
-  senderLabel,
   mailboxName,
-  subject,
+  summary,
   thread,
   touchActions,
   trailing,
@@ -474,10 +457,8 @@ const MessageRowDetails = ({
   isDraftMailbox: boolean;
   labels?: ReactNode;
   searchQuery: string;
-  senderEmail: string;
   mailboxName?: string;
-  senderLabel: string;
-  subject: string;
+  summary: MessageRowSummary;
   thread: ThreadListEntry;
   touchActions?: ReactNode;
   trailing?: ReactNode;
@@ -503,6 +484,7 @@ const MessageRowDetails = ({
     thread.attachmentCount === 1
       ? attachmentNames[0] || "1 attachment"
       : `${thread.attachmentCount} attachments`;
+  const wideFilename = wideCompactRows === true && !summary.action;
   const attachment = thread.attachmentCount > 0 && (
     <span
       className="flex min-w-0 items-center gap-1.5 text-micro text-muted-fg"
@@ -511,9 +493,9 @@ const MessageRowDetails = ({
       <Icon aria-hidden icon={Attachment01Icon} size={12} />
       <span
         className={cn("min-w-0 truncate", {
-          "hidden @3xl:inline": wideCompactRows,
+          "hidden @3xl:inline": wideFilename,
           "hidden lg:inline": search,
-          "sr-only": wideCompactRows !== true && !search,
+          "sr-only": !search && !wideFilename,
         })}
       >
         <MailSearchHighlight field="filename" text={attachmentName} />
@@ -521,7 +503,7 @@ const MessageRowDetails = ({
     </span>
   );
   const preview = <MailSearchHighlight field="content" text={thread.preview} />;
-  const title = <MailSearchHighlight field="subject" text={subject} />;
+  const title = <MailSearchHighlight field="subject" text={summary.subject} />;
   return (
     <MailListRowDetails
       important={thread.isImportant}
@@ -564,11 +546,34 @@ const MessageRowDetails = ({
           ) : (
             attachment
           )}
+          {summary.action && (
+            <span
+              className={cn(
+                "flex shrink-0 items-center gap-1 text-caption whitespace-nowrap text-muted-fg",
+                {
+                  "@3xl:ms-5":
+                    wideCompactRows === true &&
+                    thread.attachmentCount === 0 &&
+                    !deliveryStatus,
+                }
+              )}
+            >
+              <Icon
+                aria-hidden
+                icon={
+                  summary.action === "reply" ? ReplyIcon : ArrowTurnForwardIcon
+                }
+                size={14}
+              />
+              {!deliveryStatus && (
+                <span className="hidden @xs:inline">{summary.actionLabel}</span>
+              )}
+            </span>
+          )}
         </>
       }
-      sender={senderLabel}
-      senderEmail={senderEmail}
-      senderPrefix={isDraftMailbox ? "To " : undefined}
+      sender={summary.label}
+      senderEmail={summary.email}
       subject={
         isDraftMailbox ? (
           <>
@@ -655,11 +660,8 @@ type MessageRowSurfaceProps = {
   onThreadSelectionPress: MessageRowProps["onThreadSelectionPress"];
   openAriaLabel: string;
   selectionAriaLabel: string;
-  senderInitial: string;
-  senderEmail: string;
-  senderLabel: string;
+  summary: MessageRowSummary;
   showSelectionControl: boolean;
-  subject: string;
   thread: ThreadListEntry;
   unread: boolean;
   verificationCode?: MessageRowProps["verificationCode"];
@@ -692,11 +694,8 @@ const MessageRowSurface = ({
   onThreadSelectionPress,
   openAriaLabel,
   selectionAriaLabel,
-  senderInitial,
-  senderEmail,
-  senderLabel,
+  summary,
   showSelectionControl,
-  subject,
   thread,
   unread,
   verificationCode,
@@ -882,7 +881,7 @@ const MessageRowSurface = ({
         layout={wideCompactRows === true ? "adaptive" : "stacked"}
         onThreadSelectionPress={onThreadSelectionPress}
         selectionAriaLabel={selectionAriaLabel}
-        senderInitial={senderInitial}
+        summary={summary}
         showCheckbox={showSelectionControl}
         thread={thread}
       />
@@ -988,9 +987,7 @@ const MessageRowSurface = ({
             }
             isActive={isActive}
             isDraftMailbox={isDraftMailbox}
-            senderEmail={senderEmail}
-            senderLabel={senderLabel}
-            subject={subject}
+            summary={summary}
             thread={thread}
             unread={unread}
             verificationCode={verificationCode}
@@ -1043,15 +1040,18 @@ const MessageRowContent = ({
   const { anchorMessage } = thread;
   const isDraftMailbox =
     activeMailbox === "drafts" || Boolean(anchorMessage.draftId);
-  const subject = getMessageRowSubject(anchorMessage);
-  const { senderEmail, senderInitial, senderLabel } = getMessageRowSender(
-    anchorMessage,
-    isDraftMailbox
-  );
+  const mailbox = isDraftMailbox ? "drafts" : activeMailbox;
+  const summary = getMessageRowSummary(anchorMessage, mailbox);
+  const description =
+    mailbox === "sent" || isDraftMailbox
+      ? [summary.actionLabel, summary.label, summary.subject]
+          .filter(Boolean)
+          .join(", ")
+      : summary.subject;
   const openAriaLabel = getMessageRowOpenAriaLabel(
     isActive,
     isDraftMailbox,
-    subject,
+    description,
     mailboxDisplayName?.trim() && mailboxEmailAddress
       ? `${mailboxDisplayName.trim()} <${mailboxEmailAddress}>`
       : mailboxEmailAddress
@@ -1060,18 +1060,15 @@ const MessageRowContent = ({
     <MessageRowSurface
       {...props}
       key={props.mobileDoneAction}
-      activeMailbox={isDraftMailbox ? "drafts" : activeMailbox}
+      activeMailbox={mailbox}
       anchorMessage={anchorMessage}
       isActive={isActive}
       isDraftMailbox={isDraftMailbox}
       isSelected={isSelected}
       openAriaLabel={openAriaLabel}
-      selectionAriaLabel={`${isDraftMailbox ? "Select draft" : "Select conversation"}, ${senderLabel}, ${subject}`}
-      senderEmail={senderEmail}
-      senderInitial={senderInitial}
-      senderLabel={senderLabel}
+      selectionAriaLabel={`${isDraftMailbox ? "Select draft" : "Select conversation"}, ${summary.label}, ${summary.subject}`}
+      summary={summary}
       showSelectionControl={isSelectionMode}
-      subject={subject}
       thread={thread}
       unread={!isDraftMailbox && thread.unreadCount > 0}
     />

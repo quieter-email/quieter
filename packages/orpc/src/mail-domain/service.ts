@@ -13,6 +13,7 @@ import { db } from "@quieter/database/client";
 import { member } from "@quieter/database/schema";
 import type { MailDomainDnsRecord } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import {
   isMailDomainAllowed,
   isMailRegionAllowed,
@@ -78,7 +79,12 @@ export const getAwsRegion = () => {
 
 const getSesClient = async (): Promise<SESClient> => {
   const { SESClient } = await import("@aws-sdk/client-ses");
-  sesClient ??= new SESClient({ region: getAwsRegion() });
+  // The provider allows one change per second for the whole account.
+  sesClient ??= new SESClient({
+    maxAttempts: 6,
+    region: getAwsRegion(),
+    retryMode: "adaptive",
+  });
   return sesClient;
 };
 
@@ -141,11 +147,11 @@ const isAwsAlreadyExistsError = (error: unknown) =>
 const isAwsNotFoundError = (error: unknown) =>
   typeof error === "object" &&
   error !== null &&
-  error !== undefined &&
   "name" in error &&
   (error.name === "NotFoundException" ||
     error.name === "NotFound" ||
-    error.name === "RuleDoesNotExist");
+    error.name === "RuleDoesNotExistException" ||
+    error.name === "RuleSetDoesNotExistException");
 
 export const assertUserOrganizationMember = async (
   input: {
@@ -364,129 +370,160 @@ const getReceiptRuleConfig = async (): Promise<ReceiptRuleConfig> => {
   };
 };
 
-const createReceiptRuleName = (domain: string) => {
+const getSharedRuleName = (rule: number) => `quieter-domains-${rule}`;
+
+/** Domains used to have a rule of their own. */
+const getSingleDomainRuleName = (domain: string) => {
   const slug = domain.replaceAll(/[^a-z0-9-]/gu, "-").replaceAll(/-+/gu, "-");
   const hash = createHash("sha256").update(domain).digest("hex").slice(0, 12);
 
   return `quieter-${slug.slice(0, 40)}-${hash}`;
 };
 
-export const ensureReceiptRule = async (domain: string) => {
-  assertProviderMailDomain(domain);
-  const config = await getReceiptRuleConfig();
-  const rule = {
-    Actions: [
-      {
-        S3Action: {
-          BucketName: config.bucketName,
-          IamRoleArn: config.roleArn,
-          ObjectKeyPrefix: MAIL_OBJECT_KEY_PREFIX,
-          TopicArn: config.topicArn,
-        },
-      },
-    ],
-    Enabled: true,
-    Name: createReceiptRuleName(domain),
-    Recipients: [domain],
-    ScanEnabled: true,
-    TlsPolicy: "Optional",
-  } satisfies ReceiptRule;
-
+/** Staging shares an account with production and never replaces the active set. */
+const activateReceiptRuleSet = async (ruleSetName: string) => {
   const {
     CreateReceiptRuleSetCommand,
     DescribeActiveReceiptRuleSetCommand,
     SetActiveReceiptRuleSetCommand,
-    CreateReceiptRuleCommand,
-    UpdateReceiptRuleCommand,
   } = await import("@aws-sdk/client-ses");
   const client = await getSesClient();
-
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "staging") {
     const active = await client.send(
       new DescribeActiveReceiptRuleSetCommand({})
     );
-    if (active.Metadata?.Name !== config.ruleSetName) {
+    if (active.Metadata?.Name !== ruleSetName) {
       throw new ORPCError("INTERNAL_SERVER_ERROR", {
         message: "The staging mail receipt rule set is not active.",
       });
     }
-  } else {
-    try {
-      await client.send(
-        new CreateReceiptRuleSetCommand({ RuleSetName: config.ruleSetName })
-      );
-    } catch (error) {
-      if (!isAwsAlreadyExistsError(error)) {
-        throw error;
-      }
-    }
-
-    await client.send(
-      new SetActiveReceiptRuleSetCommand({ RuleSetName: config.ruleSetName })
-    );
+    return;
   }
-
   try {
     await client.send(
-      new CreateReceiptRuleCommand({
-        Rule: rule,
-        RuleSetName: config.ruleSetName,
-      })
+      new CreateReceiptRuleSetCommand({ RuleSetName: ruleSetName })
     );
   } catch (error) {
     if (!isAwsAlreadyExistsError(error)) {
       throw error;
     }
-
-    await client.send(
-      new UpdateReceiptRuleCommand({
-        Rule: rule,
-        RuleSetName: config.ruleSetName,
-      })
-    );
   }
+  await client.send(
+    new SetActiveReceiptRuleSetCommand({ RuleSetName: ruleSetName })
+  );
 };
 
-export const deleteMailDomainReceiptRule = async (domain: string) => {
-  assertProviderMailDomain(domain);
+const deleteReceiptRule = async (name: string) => {
+  assertLocalMailDomain();
+  const outputs =
+    serverEnv.MAIL_RECEIPT_RULE_SET_NAME === undefined
+      ? await loadSstOutputs()
+      : null;
+  const { DeleteReceiptRuleCommand } = await import("@aws-sdk/client-ses");
+  const client = await getSesClient();
   try {
-    const outputs =
-      serverEnv.MAIL_RECEIPT_RULE_SET_NAME === undefined
-        ? await loadSstOutputs()
-        : null;
-    const ruleSetName = resolveReceiptRuleSetName(outputs);
-    const { DeleteReceiptRuleCommand } = await import("@aws-sdk/client-ses");
-    const client = await getSesClient();
     await client.send(
       new DeleteReceiptRuleCommand({
-        RuleName: createReceiptRuleName(domain),
-        RuleSetName: ruleSetName,
+        RuleName: name,
+        RuleSetName: resolveReceiptRuleSetName(outputs),
       })
     );
-    return true;
   } catch (error) {
-    return isAwsNotFoundError(error);
+    if (!isAwsNotFoundError(error)) {
+      throw error;
+    }
   }
 };
 
-export const deleteMailDomainAwsResources = async (domain: string) => {
+export const deleteSingleDomainReceiptRule = async (domain: string) => {
   assertProviderMailDomain(domain);
-  if (!(await deleteMailDomainReceiptRule(domain))) {
-    return false;
-  }
+  await deleteReceiptRule(getSingleDomainRuleName(domain));
+};
 
+/** Makes a shared rule accept mail for exactly these domains. */
+export const writeSharedReceiptRule = async (
+  rule: number,
+  domains: string[]
+) => {
+  // A rule without recipients would accept mail for every domain.
+  if (domains.length === 0) {
+    await deleteReceiptRule(getSharedRuleName(rule));
+    return;
+  }
+  for (const domain of domains) {
+    assertProviderMailDomain(domain);
+  }
+  const config = await getReceiptRuleConfig();
+  const request = {
+    Rule: {
+      Actions: [
+        {
+          S3Action: {
+            BucketName: config.bucketName,
+            IamRoleArn: config.roleArn,
+            ObjectKeyPrefix: MAIL_OBJECT_KEY_PREFIX,
+            TopicArn: config.topicArn,
+          },
+        },
+      ],
+      Enabled: true,
+      Name: getSharedRuleName(rule),
+      Recipients: domains,
+      ScanEnabled: true,
+      TlsPolicy: "Optional",
+    } satisfies ReceiptRule,
+    RuleSetName: config.ruleSetName,
+  };
+  const { CreateReceiptRuleCommand, UpdateReceiptRuleCommand } =
+    await import("@aws-sdk/client-ses");
+  const client = await getSesClient();
   try {
-    const { DeleteEmailIdentityCommand } =
-      await import("@aws-sdk/client-sesv2");
-    const client = await getSesv2Client();
+    await client.send(new UpdateReceiptRuleCommand(request));
+  } catch (error) {
+    if (!isAwsNotFoundError(error)) {
+      throw error;
+    }
+    await activateReceiptRuleSet(config.ruleSetName);
+    await client.send(new CreateReceiptRuleCommand(request));
+  }
+};
+
+/** Sends received mail back. The provider allows this for one day. */
+export const returnReceivedMail = async (input: {
+  explanation: string;
+  providerMessageId: string;
+  recipients: string[];
+}) => {
+  assertLocalMailDomain();
+  const { SendBounceCommand } = await import("@aws-sdk/client-ses");
+  const client = await getSesClient();
+  await client.send(
+    new SendBounceCommand({
+      BounceSender: `mailer-daemon@${AGENT_INBOX_DOMAIN}`,
+      BouncedRecipientInfoList: input.recipients.map((recipient) => ({
+        Recipient: recipient,
+        // 5.2.1 means that the mailbox exists but does not accept mail.
+        RecipientDsnFields: { Action: "failed", Status: "5.2.1" },
+      })),
+      Explanation: input.explanation,
+      OriginalMessageId: input.providerMessageId,
+    })
+  );
+};
+
+export const deleteEmailIdentity = async (domain: string) => {
+  assertProviderMailDomain(domain);
+  const { DeleteEmailIdentityCommand } = await import("@aws-sdk/client-sesv2");
+  const client = await getSesv2Client();
+  try {
     await client.send(
       new DeleteEmailIdentityCommand({ EmailIdentity: domain })
     );
   } catch (error) {
-    return isAwsNotFoundError(error);
+    if (!isAwsNotFoundError(error)) {
+      throw error;
+    }
   }
-
-  return true;
 };
 
 const checkCnameRecord = async (

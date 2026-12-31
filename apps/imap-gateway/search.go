@@ -83,6 +83,9 @@ func (s *session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria,
 		if ctx.Err() != nil {
 			return nil, unavailable
 		}
+		if err := s.countDownloads(ctx); err != nil {
+			return nil, err
+		}
 		candidate := searchMessage{selectedMessage: msg, work: &work}
 		matched, err := candidate.matches(criteria)
 		if err != nil {

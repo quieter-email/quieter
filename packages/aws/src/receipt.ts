@@ -1,6 +1,11 @@
-import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { withRequestDatabaseClient } from "@quieter/database/client";
 import { serverEnv } from "@quieter/env/server";
+import { reportError } from "@quieter/observability";
 import { Resource } from "sst";
 import { z } from "zod";
 
@@ -25,6 +30,7 @@ const receiptNotification = z.object({
   mail: z.object({
     destination: z.array(z.string()).optional(),
     messageId: z.string().trim().min(1),
+    source: z.string().nullish(),
     timestamp: z.string().optional(),
   }),
   receipt: z.object({
@@ -38,9 +44,22 @@ const receiptNotification = z.object({
     }),
     dmarcVerdict: z.object({ status: z.string() }).optional(),
     recipients: z.array(z.string()).optional(),
+    spamVerdict: z.object({ status: z.string() }).optional(),
+    spfVerdict: z.object({ status: z.string() }).optional(),
     timestamp: z.string().optional(),
+    virusVerdict: z.object({ status: z.string() }).optional(),
   }),
 });
+
+/** Returned mail has no sender, so it is never returned again. */
+const canReturnMail = ({
+  mail,
+  receipt,
+}: z.infer<typeof receiptNotification>) =>
+  mail.source?.includes("@") === true &&
+  receipt.spfVerdict?.status === "PASS" &&
+  receipt.spamVerdict?.status !== "FAIL" &&
+  receipt.virusVerdict?.status !== "FAIL";
 
 let s3Client: S3Client | null = null;
 
@@ -83,6 +102,31 @@ const processReceiptRecord = async (message: string | undefined) => {
       "The inbound receipt is missing recipients or a valid timestamp."
     );
   }
+  const {
+    checkInboundManagedTargets,
+    countUndeliveredInboundMail,
+    recordInboundManagedMessage,
+    returnStoppedMail,
+  } = await import("@quieter/orpc/managed-mail/ingestion");
+  const { hasTarget, stopped } = await checkInboundManagedTargets(
+    recipients,
+    receivedAt
+  );
+  if (stopped.length > 0 && canReturnMail(notification)) {
+    await returnStoppedMail({
+      providerMessageId,
+      receivedAt,
+      recipients: stopped,
+    });
+  }
+  // Storing a copy costs money. Mail that nobody receives stays where it landed.
+  if (!hasTarget) {
+    const { ContentLength } = await getS3Client().send(
+      new HeadObjectCommand({ Bucket: Resource.MailBucket.name, Key: s3Key })
+    );
+    await countUndeliveredInboundMail(recipients, ContentLength ?? 0);
+    return;
+  }
   const object = await getS3Client().send(
     new GetObjectCommand({
       Bucket: Resource.MailBucket.name,
@@ -111,8 +155,6 @@ const processReceiptRecord = async (message: string | undefined) => {
 
   let mailboxIds: string[];
   try {
-    const { recordInboundManagedMessage } =
-      await import("@quieter/orpc/managed-mail/ingestion");
     const acceptedReceipt = {
       acceptedReceipt: true as const,
       dmarcPassed: notification.receipt.dmarcVerdict?.status === "PASS",
@@ -130,7 +172,12 @@ const processReceiptRecord = async (message: string | undefined) => {
     };
     mailboxIds = await recordInboundManagedMessage(acceptedReceipt);
   } catch (error) {
-    await deleteMailObjectUnlessTracked(canonical);
+    try {
+      await deleteMailObjectUnlessTracked(canonical);
+    } catch (cleanupError) {
+      reportError(error, { handler: "MailReceiptProcessor" });
+      throw cleanupError;
+    }
     throw error;
   }
 

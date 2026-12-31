@@ -1,60 +1,22 @@
 import { withRequestDatabaseClient } from "@quieter/database/client";
 import { serverEnv } from "@quieter/env/server";
-import { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
-import { purgeExpiredAiGeneratedMailBodies } from "@quieter/orpc/ai-mail-authorship";
-import { processPendingAiMemoryEvents } from "@quieter/orpc/ai-memory";
-import {
-  listMissingMailMemoryMailboxes,
-  processPendingMailMemoryBootstrap,
-  seedMissingMailMemoryBootstrap,
-} from "@quieter/orpc/ai-memory-capture";
-import { backfillGmailCapturedBodies } from "@quieter/orpc/gmail-body-backfill";
-import { cleanupGmailComposeOperations } from "@quieter/orpc/gmail-compose-retention";
-import { withGmailLive } from "@quieter/orpc/gmail-live";
-import {
-  drainMailAgentRuns,
-  reportPendingMailAgentUsage,
-} from "@quieter/orpc/mail-agent";
-import { listDueBulkMailboxes } from "@quieter/orpc/mail-bulk-jobs";
-import { cleanupMailCommandReceipts } from "@quieter/orpc/mail-command-retention";
-import {
-  backfillMissingMailImportanceWork,
-  listMissingMailImportanceMailboxes,
-  processPendingMailImportance,
-  reportPendingMailImportanceUsage,
-} from "@quieter/orpc/mail-importance";
-import { recoverMailSends } from "@quieter/orpc/mail-send";
-import { cleanupExpiredImapSessions } from "@quieter/orpc/managed-mail/imap/retention";
-import {
-  retryPendingManagedAutoLabels,
-  retryPendingManagedVerificationCodes,
-} from "@quieter/orpc/managed-mail/ingestion";
-import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
-import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
-import { reconcileReminderSchedules } from "@quieter/orpc/reminders/clock";
-import {
-  processReminderJobs,
-  reportPendingReminderUsage,
-  reportPendingReminderSuggestionUsage,
-} from "@quieter/orpc/reminders/runtime";
-import { reconcileScheduledSends } from "@quieter/orpc/scheduled-send/repair";
-import { processPendingSemanticIndexes } from "@quieter/orpc/semantic-index";
-import { reconcileMailSnoozes } from "@quieter/orpc/snooze/repair";
-import { cleanupMailboxVerificationCodes } from "@quieter/orpc/verification-codes";
 import { DurableObject } from "cloudflare:workers";
 
 import { readBoundedJson } from "./bounded-json";
+import { withDurableObjectReporting } from "./durable-object";
 import {
   mailMaintenanceBootstrap,
   mailMaintenanceDispatchSchema,
-  runMailMaintenance,
-  searchEnrollmentIntervalMs,
+  wakeDueBulkMailboxes,
   wakeMaintenance,
-} from "./mail-maintenance-tasks";
-import type { MailMaintenanceDispatch } from "./mail-maintenance-tasks";
+  wakeRecurringTasks,
+} from "./mail-maintenance-dispatch";
+import type { MailMaintenanceDispatch } from "./mail-maintenance-dispatch";
 import { requestErrorResponse } from "./request-error";
 import { reportWorkerError, withSentryReporting } from "./worker-runtime";
 
+// Cloudflare refuses a worker that takes too long to start. Only load here what
+// every request needs, and import the code of a task when it runs.
 export { GmailProjectQuota } from "./gmail-project-quota";
 
 type Pending = {
@@ -65,97 +27,7 @@ type Pending = {
   task: MailMaintenanceDispatch["task"];
 };
 
-const wakeSearchEnrollment = async (env: Env) => {
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "local") {
-    await wakeMaintenance(env, {
-      dueAt: Date.now() + searchEnrollmentIntervalMs,
-      scopeKey: "global",
-      task: "semantic-index-enroll",
-    });
-  }
-};
-
-const seedGmailMemory = async () => {
-  const pageSize = 10;
-  let after: { createdAt: Date; id: string } | undefined;
-  let seeded = 0;
-  for (let page = 0; page < 10 && seeded < 2; page += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- Paginate past inactive mailboxes sequentially.
-    const boxes = await listMissingMailMemoryMailboxes({
-      after,
-      limit: pageSize,
-      provider: "gmail",
-    });
-    for (const box of boxes) {
-      if (seeded >= 2) {
-        break;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- Respect the per-run enrollment cap.
-      const outcome = await withGmailLive(box.id, async () => {
-        await seedMissingMailMemoryBootstrap({
-          mailboxId: box.id,
-          provider: "gmail",
-        });
-      });
-      if (outcome.kind === "ran") {
-        seeded += 1;
-      }
-    }
-    const last = boxes.at(-1);
-    if (!last || boxes.length < pageSize) {
-      break;
-    }
-    after = { createdAt: last.createdAt, id: last.id };
-  }
-};
-
-const backfillGmailImportance = async () => {
-  const pageSize = 20;
-  let afterMailboxId: string | undefined;
-  let backfilled = 0;
-  for (let page = 0; page < 10 && backfilled < 4; page += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- Paginate past inactive mailboxes sequentially.
-    const boxes = await listMissingMailImportanceMailboxes({
-      afterMailboxId,
-      limit: pageSize,
-      provider: "gmail",
-    });
-    for (const { id } of boxes) {
-      if (backfilled >= 4) {
-        break;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- Respect the per-run backfill cap.
-      const outcome = await withGmailLive(
-        id,
-        async () =>
-          await backfillMissingMailImportanceWork({
-            mailboxId: id,
-            provider: "gmail",
-          })
-      );
-      if (outcome.kind === "ran") {
-        backfilled += 1;
-      }
-    }
-    const last = boxes.at(-1);
-    if (!last || boxes.length < pageSize) {
-      break;
-    }
-    afterMailboxId = last.id;
-  }
-};
-
-const wakeDueBulkMailboxes = async (env: Env) => {
-  const mailboxIds = await listDueBulkMailboxes();
-  await Promise.all(
-    mailboxIds.map(async (scopeKey) => {
-      await wakeMaintenance(env, { scopeKey, task: "bulk-mail-jobs" });
-    })
-  );
-  return { mailboxesScheduled: mailboxIds.length };
-};
-
-export class MailMaintenanceScheduler extends DurableObject<Env> {
+class MailMaintenanceSchedulerBase extends DurableObject<Env> {
   async wake(dispatch: MailMaintenanceDispatch) {
     await this.ctx.storage.transaction(async (storage) => {
       const pending = await storage.get<Pending>("pending");
@@ -200,6 +72,7 @@ export class MailMaintenanceScheduler extends DurableObject<Env> {
     let { cursor } = pending;
     let retries = 0;
     try {
+      const { runMailMaintenance } = await import("./mail-maintenance-tasks");
       const result = await withRequestDatabaseClient(
         async () =>
           await runMailMaintenance(
@@ -215,7 +88,7 @@ export class MailMaintenanceScheduler extends DurableObject<Env> {
         cursor = null;
       }
       if (pending.task === "billing-recovery") {
-        await wakeSearchEnrollment(this.env);
+        await wakeRecurringTasks(this.env);
       }
     } catch (error) {
       reportWorkerError(error, {
@@ -244,6 +117,13 @@ export class MailMaintenanceScheduler extends DurableObject<Env> {
   }
 }
 
+const ReportedMailMaintenanceScheduler = withDurableObjectReporting(
+  "MailMaintenanceScheduler",
+  MailMaintenanceSchedulerBase
+);
+export type MailMaintenanceScheduler = MailMaintenanceSchedulerBase;
+export { ReportedMailMaintenanceScheduler as MailMaintenanceScheduler };
+
 export default withSentryReporting({
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
@@ -252,16 +132,34 @@ export default withSentryReporting({
     }
     if (pathname === "/internal/maintenance/managed-auto-labels") {
       if (serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true) {
+        const { retryPendingManagedAutoLabels } =
+          await import("@quieter/orpc/managed-mail/ingestion");
         await withRequestDatabaseClient(retryPendingManagedAutoLabels);
       }
       return new Response(null, { status: 204 });
     }
     if (pathname === "/internal/maintenance/snoozes") {
       if (serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true) {
+        const { reconcileMailSnoozes } =
+          await import("@quieter/orpc/snooze/repair");
         await withRequestDatabaseClient(
           async () => await reconcileMailSnoozes({ limit: 20 })
         );
       }
+      return new Response(null, { status: 204 });
+    }
+    if (pathname === "/internal/maintenance/older-mail") {
+      const { listDueOlderMail } =
+        await import("@quieter/orpc/mail-history-worker");
+      const due = await withRequestDatabaseClient(listDueOlderMail);
+      await Promise.all(
+        due.map(async ({ mailboxId }) => {
+          await wakeMaintenance(env, {
+            scopeKey: mailboxId,
+            task: "older-mail",
+          });
+        })
+      );
       return new Response(null, { status: 204 });
     }
     if (pathname === "/internal/maintenance/bulk-mail-jobs") {
@@ -300,74 +198,8 @@ export default withSentryReporting({
     if (serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true) {
       return;
     }
-    try {
-      await withRequestDatabaseClient(async () => {
-        const mailboxLanes =
-          serverEnv.QUIETER_DEPLOYMENT_ENV !== "local" ||
-          serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
-        const globalScope = mailboxLanes
-          ? ({ provider: "managed" } as const)
-          : {};
-        const results = await Promise.allSettled([
-          wakeSearchEnrollment(env),
-          runMailMaintenance(
-            { scopeKey: "global", task: "billing-recovery" },
-            null,
-            env
-          ),
-          wakeDueBulkMailboxes(env),
-          recoverMailSends(),
-          processPendingAiMemoryEvents(globalScope),
-          mailboxLanes
-            ? processPendingAiMemoryEvents({ unscopedOnly: true })
-            : undefined,
-          processPendingSemanticIndexes(globalScope),
-          processPendingMailMemoryBootstrap(globalScope),
-          mailboxLanes ? seedGmailMemory() : undefined,
-          purgeExpiredAiGeneratedMailBodies(),
-          cleanupGmailComposeOperations(),
-          cleanupMailCommandReceipts(),
-          backfillGmailCapturedBodies(),
-          cleanupMailObjects(),
-          cleanupRateLimitBuckets(),
-          cleanupExpiredImapSessions(),
-          processManagedRuleBackfills(),
-          retryPendingManagedAutoLabels(),
-          retryPendingManagedVerificationCodes(),
-          cleanupMailboxVerificationCodes(),
-          wakeMaintenance(env, { scopeKey: "global", task: "agent-webhooks" }),
-          wakeMaintenance(env, { scopeKey: "global", task: "mcp-events" }),
-          drainMailAgentRuns({ concurrency: 4, limit: 8, ...globalScope }),
-          mailboxLanes
-            ? reportPendingMailAgentUsage({ provider: "gmail" })
-            : undefined,
-          processPendingMailImportance({ limit: 20, ...globalScope }),
-          mailboxLanes ? backfillGmailImportance() : undefined,
-          mailboxLanes
-            ? reportPendingMailImportanceUsage(undefined, "gmail")
-            : undefined,
-          reconcileReminderSchedules({ limit: 20 }),
-          processReminderJobs({ limit: 4, ...globalScope }),
-          mailboxLanes
-            ? reportPendingReminderUsage({ provider: "gmail" })
-            : undefined,
-          mailboxLanes
-            ? reportPendingReminderSuggestionUsage({ provider: "gmail" })
-            : undefined,
-          reconcileScheduledSends({ limit: 20 }),
-          reconcileMailSnoozes({ limit: 20 }),
-        ]);
-        const failed = results.find((result) => result.status === "rejected");
-        if (failed !== undefined) {
-          throw failed.reason;
-        }
-      });
-    } catch (error) {
-      reportWorkerError(error, {
-        category: "mail_maintenance_error",
-        route: "scheduled",
-      });
-      throw error;
-    }
+    const { runFallbackMaintenance } =
+      await import("./mail-maintenance-fallback");
+    await runFallbackMaintenance(env);
   },
 } satisfies ExportedHandler<Env>);

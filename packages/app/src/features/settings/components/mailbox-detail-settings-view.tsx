@@ -9,10 +9,10 @@ import {
 import { ManagedMailboxManagerSettingsSection } from "@quieter/app/features/settings/components/managed-mailbox-manager-settings-section";
 import {
   SettingsCard,
-  SettingsLoadingState,
   SettingsPageHeader,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { SettingsPageLoading } from "@quieter/app/features/settings/components/settings-page-loading";
 import { useMailboxDetailViewState } from "@quieter/app/features/settings/components/use-mailbox-detail-view-state";
 import { Button } from "@quieter/ui/button";
 import { Navigate } from "@tanstack/react-router";
@@ -41,9 +41,7 @@ export const MailboxDetailSettingsView = ({
   } = useMailboxDetailViewState(mailboxId);
 
   if (isDetailPending) {
-    return (
-      <SettingsLoadingState className="min-h-64" label="Loading mailbox" />
-    );
+    return <SettingsPageLoading label="Loading mailbox" />;
   }
 
   const managedDetails = managedMailboxQuery.isError
@@ -68,6 +66,7 @@ export const MailboxDetailSettingsView = ({
         changeManagedMailboxAccessMutation={asSettingsMutation(
           mutations.changeManagedMailboxAccessMutation
         )}
+        connected={selectedMailbox?.connectionStatus === "connected"}
         detailManagedDivisions={detailManagedDivisions}
         detailManagedMembers={detailManagedMembers}
         emailAddress={
@@ -86,6 +85,7 @@ export const MailboxDetailSettingsView = ({
         setManagedMailboxPreferenceMutation={asSettingsMutation(
           mutations.setManagedMailboxPreferenceMutation
         )}
+        shared={selectedMailbox?.hasOtherAccess ?? false}
         updateManagedMailboxMutation={asSettingsMutation(
           mutations.updateManagedMailboxMutation
         )}

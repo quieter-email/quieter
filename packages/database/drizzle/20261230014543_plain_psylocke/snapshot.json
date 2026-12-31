@@ -1,0 +1,231 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7786142d-4239-4045-9e44-d254b402e937",
+  "prevIds": ["982a2cc7-9e15-4bbb-a726-dce25c05c6ab"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "inboundMailPause"],
+      "writes": [
+        "s|tbl|public.inboundMailPause",
+        "n|tbl|public.inboundMailPause",
+        "e|tbl|public.inboundMailPause",
+        "n|rel|public.inboundMailPause",
+        "n|type|public.inboundMailPause",
+        "n|rel|public.inboundMailPause_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "gmailWatchState",
+        "ownerActiveAt"
+      ],
+      "writes": [
+        "s|col|public.gmailWatchState.ownerActiveAt",
+        "n|col|public.gmailWatchState.ownerActiveAt",
+        "e|col|public.gmailWatchState.ownerActiveAt"
+      ],
+      "reads": ["n|tbl|public.gmailWatchState", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "gmailWatchState",
+        "syncPausedAt"
+      ],
+      "writes": [
+        "s|col|public.gmailWatchState.syncPausedAt",
+        "n|col|public.gmailWatchState.syncPausedAt",
+        "e|col|public.gmailWatchState.syncPausedAt"
+      ],
+      "reads": ["n|tbl|public.gmailWatchState", "n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "inboundMailPause"],
+      "writes": [
+        "s|fk|public.inboundMailPause.inboundMailPause_organizationId_organization_id_fkey",
+        "n|fk|public.inboundMailPause.inboundMailPause_organizationId_organization_id_fkey",
+        "e|fk|public.inboundMailPause.inboundMailPause_organizationId_organization_id_fkey",
+        "n|con|public.inboundMailPause.inboundMailPause_organizationId_organization_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.inboundMailPause",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.inboundMailPause.organizationId",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "inboundMailPause",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailWatchState",
+        "name": "ownerActiveAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailWatchState",
+        "name": "syncPausedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inboundMailPause",
+        "name": "finalNoticeSentAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inboundMailPause",
+        "name": "noticeSentAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inboundMailPause",
+        "name": "organizationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inboundMailPause",
+        "name": "pausedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inboundMailPause",
+        "name": "reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inboundMailPause",
+        "name": "inboundMailPause_organizationId_organization_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organizationId"],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inboundMailPause",
+        "name": "inboundMailPause_pkey",
+        "columns": ["organizationId", "reason"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inboundMailPause",
+        "name": "inbound_mail_pause_reason_check",
+        "value": "\"reason\" in ('plan', 'storage', 'usage')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

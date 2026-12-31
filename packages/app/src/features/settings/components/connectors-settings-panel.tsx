@@ -14,8 +14,9 @@ import {
   SettingsRows,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
-import { SettingsPanelLoading } from "@quieter/app/features/settings/components/settings-loading-page";
-import { settingsDestinationSearch } from "@quieter/app/features/settings/domain/settings-destination";
+import { useSettingsLocation } from "@quieter/app/features/settings/components/settings-location-context";
+import { settingsDestination } from "@quieter/app/features/settings/domain/settings-destination";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { getConnectorIcon } from "@quieter/app/lib/connector-icons";
 import {
   CONNECTORS_QUERY_KEY,
@@ -25,7 +26,6 @@ import {
 import type { ConnectorProvider } from "@quieter/app/lib/connectors-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import type { RouterOutputs } from "@quieter/orpc";
 import {
   AlertDialog,
@@ -49,10 +49,12 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
+import { SettingsRowsLoading } from "@quieter/ui/settings-layout";
 import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 type Connector = RouterOutputs["connectors"]["list"]["connectors"][number];
@@ -108,7 +110,8 @@ const ConnectorIcon = ({ provider }: { provider: ConnectorProvider }) => {
 
 const ConnectorDetail = ({ connector }: { connector: Connector }) => {
   const queryClient = useQueryClient();
-  const { from, organizationId } = settingsRouteApi.useSearch();
+  const { organizationId } = useSettingsLocation();
+  const router = useRouter();
   const [pendingConnection, setPendingConnection] =
     useState<PendingConnection>(null);
   const [disconnectTarget, setDisconnectTarget] =
@@ -154,17 +157,18 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
     setPendingConnection(
       connectionId ? { connectionId, kind: "reconnect" } : { kind: "add" }
     );
-    const search = new URLSearchParams({
-      connectorProvider: connector.provider,
-      from,
-      organizationId,
-      tab: "connectors",
-    });
     try {
       await openConnectorLink({
         connectionId,
         provider: connector.provider,
-        returnTo: `/settings?${search.toString()}`,
+        returnTo: router.buildLocation({
+          search: openSettings({
+            connectorProvider: connector.provider,
+            organizationId,
+            tab: "connectors",
+          }),
+          to: ".",
+        }).href,
       });
     } catch (error) {
       toastError(error, {
@@ -519,8 +523,8 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
 };
 
 export const ConnectorsSettingsPanel = () => {
-  const navigate = settingsRouteApi.useNavigate();
-  const { connectorProvider, organizationId } = settingsRouteApi.useSearch();
+  const navigate = useNavigate();
+  const { connectorProvider, organizationId } = useSettingsLocation();
   const { data, error, isError, isLoading, refetch } = useQuery(
     connectorsQueryOptions()
   );
@@ -588,7 +592,7 @@ export const ConnectorsSettingsPanel = () => {
         />
       )}
       {isLoading && connectors.length === 0 && (
-        <SettingsPanelLoading label="Loading connected apps" />
+        <SettingsRowsLoading label="Loading connected apps" />
       )}
       {selectedConnector ? (
         <ConnectorDetail
@@ -623,9 +627,8 @@ export const ConnectorsSettingsPanel = () => {
                         key={connector.provider}
                         onClick={() => {
                           void navigate({
-                            search: (previous) => ({
-                              ...previous,
-                              ...settingsDestinationSearch(
+                            search: openSettings({
+                              ...settingsDestination(
                                 { tab: "connectors" },
                                 organizationId
                               ),

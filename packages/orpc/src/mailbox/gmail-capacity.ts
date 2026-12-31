@@ -1,37 +1,17 @@
 import { ORPCError } from "@orpc/server";
-import { getOrganizationBillingEntitlement } from "@quieter/billing/entitlements";
-import { GMAIL_MAILBOX_LIMITS } from "@quieter/billing/plans";
+import {
+  assertDetachedGmailAllowance,
+  assertPlanCapacity,
+  assertPlanHasRoom,
+  isGmailOnSameBill,
+  lockPlanCapacity,
+} from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { mailbox, member, organization } from "@quieter/database/schema";
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { assertTeamActive } from "../gmail-live/team";
-
-export const getGmailMailboxCapacity = async (organizationId: string) => {
-  const entitlement = await getOrganizationBillingEntitlement({
-    feature: "organizationMail",
-    organizationId,
-  });
-  const plan = entitlement.product ?? "free";
-  const [usage] = await db
-    .select({ count: count() })
-    .from(mailbox)
-    .innerJoin(
-      member,
-      and(
-        eq(member.organizationId, mailbox.organizationId),
-        eq(member.userId, mailbox.ownerUserId)
-      )
-    )
-    .where(
-      and(
-        eq(mailbox.organizationId, organizationId),
-        eq(mailbox.provider, "gmail")
-      )
-    );
-  return { limit: GMAIL_MAILBOX_LIMITS[plan], used: usage?.count ?? 0 };
-};
 
 export const withGmailMailboxCapacity = async <Result>(
   input: {
@@ -58,15 +38,18 @@ export const withGmailMailboxCapacity = async <Result>(
   if (input.mailboxId !== null && mailboxToReconnect === undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
   }
-  const capacity =
-    mailboxToReconnect?.organizationId === input.organizationId
-      ? null
-      : await getGmailMailboxCapacity(input.organizationId);
-  const limit = capacity?.limit ?? null;
+  const staysInTeam =
+    mailboxToReconnect?.organizationId === input.organizationId;
+  if (!staysInTeam && input.mailboxId === null) {
+    await assertPlanHasRoom(input.organizationId, "gmailAccounts", db);
+  }
   return await db.transaction(async (database) => {
     await database.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
     );
+    const capacity = staysInTeam
+      ? null
+      : await lockPlanCapacity(database, input.organizationId);
     const [team] = await database
       .select({ closingAt: organization.billingDeletionRequestedAt })
       .from(organization)
@@ -116,32 +99,21 @@ export const withGmailMailboxCapacity = async <Result>(
       if (existing !== undefined) {
         await assertTeamActive(existing.organizationId, database);
       }
-      if (limit === null) {
+      if (capacity === null) {
         throw new ORPCError("CONFLICT", {
           message:
             "This mailbox moved to another team. Reconnect it from Settings.",
         });
       }
-      const [usage] = await database
-        .select({ count: count() })
-        .from(mailbox)
-        .innerJoin(
-          member,
-          and(
-            eq(member.organizationId, mailbox.organizationId),
-            eq(member.userId, mailbox.ownerUserId)
-          )
-        )
-        .where(
-          and(
-            eq(mailbox.organizationId, input.organizationId),
-            eq(mailbox.provider, "gmail")
-          )
-        );
-      if ((usage?.count ?? 0) >= limit) {
-        throw new ORPCError("FORBIDDEN", {
-          message: `This team has reached its limit of ${limit} Gmail accounts. Disconnect an account or upgrade your plan.`,
-        });
+      // Moving a mailbox between teams on one bill uses no extra slot.
+      if (
+        existing === undefined ||
+        !(await isGmailOnSameBill(database, capacity, existing))
+      ) {
+        if (existing === undefined && capacity.payerUserId !== input.userId) {
+          await assertDetachedGmailAllowance(database, input.userId);
+        }
+        await assertPlanCapacity(database, capacity, "gmailAccounts");
       }
     }
     return await run(database);

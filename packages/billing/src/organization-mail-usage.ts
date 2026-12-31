@@ -22,13 +22,14 @@ import {
 } from "./credits.ts";
 import { getOrganizationBillingEntitlement } from "./entitlements.ts";
 import type { BillingAccount } from "./entitlements.ts";
+import { getBillSubjectId, recordUnpaidIncomingMail } from "./incoming-mail.ts";
 import {
   applyManagedUsageMarkup,
   getManagedUsageRates,
   SES_INBOUND_CHUNK_BYTES,
   SES_INBOUND_CHUNK_MICROCENTS,
   SES_INBOUND_MESSAGE_MICROCENTS,
-  SES_OUTBOUND_ATTACHMENT_DATA_MICROCENTS_PER_GB,
+  SES_OUTBOUND_DATA_MICROCENTS_PER_GB,
   SES_OUTBOUND_MESSAGE_MICROCENTS,
 } from "./ses-pricing.ts";
 import {
@@ -48,6 +49,8 @@ type OrganizationMailUsageEstimate = {
 
 type OrganizationMailUsageInput = OrganizationMailUsageEstimate & {
   billingAccount?: BillingAccount | null;
+  /** Known together with `billingAccount`. */
+  hasUnlimitedAccess?: boolean;
   metadata?: Record<string, string | number | boolean>;
   organizationId: string;
   occurredAt?: Date;
@@ -126,7 +129,14 @@ export const getOrganizationMailUsageSettings = async (
   };
 };
 
+/** What a team may use of the added credits. */
+const getTeamCap = (settings: OrganizationMailUsageSettings) =>
+  settings.overageEnabled
+    ? (settings.monthlyOverageLimitMicroCents ?? Infinity)
+    : 0;
+
 export const updateOrganizationMailUsageSettings = async (input: {
+  actorUserId: string;
   alertMilestonePercents?: number[];
   organizationId: string;
   spending?: {
@@ -136,8 +146,8 @@ export const updateOrganizationMailUsageSettings = async (input: {
   };
 }) => {
   await db.transaction(async (transaction) => {
-    await transaction
-      .select({ id: organization.id })
+    const [team] = await transaction
+      .select({ billingOwnerUserId: organization.billingOwnerUserId })
       .from(organization)
       .where(eq(organization.id, input.organizationId))
       .for("update");
@@ -174,6 +184,15 @@ export const updateOrganizationMailUsageSettings = async (input: {
       overageEnabled: input.spending?.overageEnabled ?? current.overageEnabled,
       updatedAt: now,
     };
+    if (
+      getTeamCap(settings) > getTeamCap(current) &&
+      team?.billingOwnerUserId !== input.actorUserId
+    ) {
+      throw new ORPCError("FORBIDDEN", {
+        message:
+          "Only the billing owner can let a team use more of the added credits.",
+      });
+    }
     await transaction
       .insert(organizationMailUsageSettings)
       .values({
@@ -189,12 +208,11 @@ export const updateOrganizationMailUsageSettings = async (input: {
 };
 
 export const estimateOutboundOrganizationMailUsage = (input: {
-  attachmentSizeBytes?: number;
+  attachmentSizeBytes: number;
   bcc?: string[];
   cc?: string[];
-  html?: string;
-  subject: string;
-  text?: string;
+  /** The whole message as it is sent, with headers and attachments. */
+  messageSizeBytes: number;
   to: string[];
 }): OrganizationMailUsageEstimate => {
   const recipientCount = new Set([
@@ -202,25 +220,20 @@ export const estimateOutboundOrganizationMailUsage = (input: {
     ...(input.cc ?? []),
     ...(input.bcc ?? []),
   ]).size;
-  const messageSizeBytes = Buffer.byteLength(
-    `${input.subject}\n${input.text ?? ""}\n${input.html ?? ""}`,
-    "utf-8"
-  );
-  const attachmentSizeBytes = input.attachmentSizeBytes ?? 0;
-  const attachmentDataCostMicroCents =
-    (attachmentSizeBytes / 1_073_741_824) *
-    SES_OUTBOUND_ATTACHMENT_DATA_MICROCENTS_PER_GB;
+  // SES bills one message per recipient, and the size of each of them.
+  const dataCostMicroCents =
+    ((input.messageSizeBytes * recipientCount) / 1_073_741_824) *
+    SES_OUTBOUND_DATA_MICROCENTS_PER_GB;
 
   return {
-    attachmentSizeBytes,
+    attachmentSizeBytes: input.attachmentSizeBytes,
     direction: "outbound",
     incomingChunkCount: 0,
     messageCount: recipientCount,
-    messageSizeBytes,
+    messageSizeBytes: input.messageSizeBytes,
     recipientCount,
     sesCostMicroCents: Math.ceil(
-      recipientCount * SES_OUTBOUND_MESSAGE_MICROCENTS +
-        attachmentDataCostMicroCents
+      recipientCount * SES_OUTBOUND_MESSAGE_MICROCENTS + dataCostMicroCents
     ),
   };
 };
@@ -282,6 +295,9 @@ const getPeriodUsageMicroCents = async (input: {
   };
 };
 
+/** Marks mail received while the payer had unlimited access. Nobody owes it. */
+export const UNLIMITED_ACCESS_METADATA = "unlimitedAccess";
+
 export const recordOrganizationMailUsage = async (
   input: OrganizationMailUsageInput,
   transaction?: DatabaseTransaction
@@ -295,6 +311,7 @@ export const recordOrganizationMailUsage = async (
         })
       : {
           account: input.billingAccount,
+          hasUnlimitedAccess: input.hasUnlimitedAccess === true,
         };
   const now = input.occurredAt ?? new Date();
   const dedupeKey = `${input.direction}:${input.organizationId}:${input.providerMessageId}`;
@@ -314,7 +331,9 @@ export const recordOrganizationMailUsage = async (
       incomingChunkCount: input.incomingChunkCount,
       messageCount: input.messageCount,
       messageSizeBytes: input.messageSizeBytes,
-      metadata: input.metadata ?? {},
+      metadata: entitlement.hasUnlimitedAccess
+        ? { ...input.metadata, [UNLIMITED_ACCESS_METADATA]: true }
+        : (input.metadata ?? {}),
       organizationId: input.organizationId,
       provider: "ses",
       providerMessageId: input.providerMessageId,
@@ -425,6 +444,7 @@ export const getOrganizationMailUsageOverview = async (
   );
 
   return {
+    canRaiseLimits: entitlement.account?.billingOwnerUserId === requesterUserId,
     hasAccess: entitlement.hasAccess,
     hasUnlimitedAccess: entitlement.hasUnlimitedAccess,
     includedSesUsageMicroCents: creditAmountMicroCents,
@@ -434,7 +454,7 @@ export const getOrganizationMailUsageOverview = async (
       budget?.includedRemainingMicroCents ?? null,
     settings,
     usage: {
-      billableCostMicroCents: organizationUsage?.billableCostMicroCents ?? 0,
+      beyondPlanMicroCents: organizationUsage?.beyondPlanMicroCents ?? 0,
       breakdown: organizationUsage?.breakdown ?? [],
       sesCostMicroCents:
         organizationUsage?.costMicroCents ??
@@ -450,21 +470,26 @@ export const recordInboundOrganizationMailUsage = async (input: {
   receivedAt: Date;
   hasVerifiedReceiptTime: boolean;
 }) => {
-  const [existing] = await db
-    .select({ id: organizationMailUsageEvent.id })
-    .from(organizationMailUsageEvent)
-    .where(
-      and(
-        eq(organizationMailUsageEvent.direction, "inbound"),
-        eq(
-          organizationMailUsageEvent.providerMessageId,
-          input.providerMessageId
+  const recordedTeams = async (database: Pick<typeof db, "select">) => {
+    const events = await database
+      .select({ organizationId: organizationMailUsageEvent.organizationId })
+      .from(organizationMailUsageEvent)
+      .where(
+        and(
+          eq(organizationMailUsageEvent.direction, "inbound"),
+          eq(
+            organizationMailUsageEvent.providerMessageId,
+            input.providerMessageId
+          )
         )
-      )
-    )
-    .limit(1);
+      );
+    return new Set(events.map(({ organizationId }) => organizationId));
+  };
+  // One email can arrive once for each group of domains, so another team may
+  // have been charged for it already.
+  const alreadyRecorded = await recordedTeams(db);
   const deliveries =
-    existing !== undefined || input.mailboxIds.length === 0
+    input.mailboxIds.length === 0
       ? []
       : await db
           .select({
@@ -482,7 +507,10 @@ export const recordInboundOrganizationMailUsage = async (input: {
           );
   const recipients = new Map<string, Set<string>>();
   for (const delivery of deliveries) {
-    if (delivery.organizationId === null) {
+    if (
+      delivery.organizationId === null ||
+      alreadyRecorded.has(delivery.organizationId)
+    ) {
       continue;
     }
     const addresses =
@@ -496,15 +524,16 @@ export const recordInboundOrganizationMailUsage = async (input: {
   }
   const organizations = await Promise.all(
     [...recipients].map(async ([organizationId, addresses]) => {
-      const entitlement = input.hasVerifiedReceiptTime
-        ? await getOrganizationBillingEntitlement({
-            feature: "organizationMail",
-            organizationId,
-          })
-        : null;
+      const entitlement = await getOrganizationBillingEntitlement({
+        feature: "organizationMail",
+        organizationId,
+      });
       return {
-        account: entitlement?.account ?? null,
+        account: input.hasVerifiedReceiptTime ? entitlement.account : null,
         addresses,
+        hasUnlimitedAccess: entitlement.hasUnlimitedAccess,
+        isUnpaid:
+          entitlement.account === null && !entitlement.hasUnlimitedAccess,
         organizationId,
       };
     })
@@ -522,27 +551,18 @@ export const recordInboundOrganizationMailUsage = async (input: {
     await transaction.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["inbound-mail-usage", input.providerMessageId])}, 0))`
     );
-    const recorded = await transaction
-      .select({ id: organizationMailUsageEvent.id })
-      .from(organizationMailUsageEvent)
-      .where(
-        and(
-          eq(organizationMailUsageEvent.direction, "inbound"),
-          eq(
-            organizationMailUsageEvent.providerMessageId,
-            input.providerMessageId
-          )
-        )
-      )
-      .limit(1);
-    if (recorded.length === 0 && organizations.length > 0) {
+    const recorded = await recordedTeams(transaction);
+    const unrecorded = organizations.filter(
+      ({ organizationId }) => !recorded.has(organizationId)
+    );
+    if (unrecorded.length > 0) {
       if (payerIds.length > 0) {
         await transaction
           .select({ id: user.id })
           .from(user)
           .where(inArray(user.id, payerIds))
           .orderBy(asc(user.id))
-          .for("update");
+          .for("no key update");
       }
       const teams = await transaction
         .select({
@@ -555,20 +575,20 @@ export const recordInboundOrganizationMailUsage = async (input: {
         .where(
           inArray(
             organization.id,
-            organizations.map(({ organizationId }) => organizationId)
+            unrecorded.map(({ organizationId }) => organizationId)
           )
         )
         .orderBy(asc(organization.id))
-        .for("update");
+        .for("no key update");
       const targets = new Map(
-        organizations.map((target) => [target.organizationId, target])
+        unrecorded.map((target) => [target.organizationId, target])
       );
       for (const team of teams) {
         const target = targets.get(team.id);
         if (target === undefined) {
           continue;
         }
-        const { account, addresses } = target;
+        const { account, addresses, hasUnlimitedAccess, isUnpaid } = target;
         const recordedOwnerSince = team.billingOwnerChangedAt ?? team.updatedAt;
         const originalAccount =
           account !== null &&
@@ -579,13 +599,15 @@ export const recordInboundOrganizationMailUsage = async (input: {
           account.currentPeriodEnd > input.receivedAt
             ? account
             : null;
+        const usage = estimateInboundOrganizationMailUsage({
+          messageSizeBytes: input.messageSizeBytes,
+          recipientCount: addresses.size,
+        });
         await recordOrganizationMailUsage(
           {
-            ...estimateInboundOrganizationMailUsage({
-              messageSizeBytes: input.messageSizeBytes,
-              recipientCount: addresses.size,
-            }),
+            ...usage,
             billingAccount: originalAccount,
+            hasUnlimitedAccess,
             metadata: { recipients: [...addresses].join(",") },
             occurredAt: input.receivedAt,
             organizationId: team.id,
@@ -593,6 +615,13 @@ export const recordInboundOrganizationMailUsage = async (input: {
           },
           transaction
         );
+        if (isUnpaid) {
+          // oxlint-disable-next-line no-await-in-loop -- One transaction runs one query at a time.
+          await recordUnpaidIncomingMail(transaction, {
+            sesCostMicroCents: usage.sesCostMicroCents,
+            subjectId: getBillSubjectId(team),
+          });
+        }
       }
     }
     return await transaction

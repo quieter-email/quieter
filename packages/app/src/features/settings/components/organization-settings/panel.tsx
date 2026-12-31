@@ -3,14 +3,15 @@
 import { OrganizationDetailView } from "@quieter/app/features/settings/components/organization-settings/organization-detail-view";
 import { OrganizationsListView } from "@quieter/app/features/settings/components/organization-settings/organizations-list-view";
 import {
-  SettingsLoadingState,
   SettingsPageHeader,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { useSettingsLocation } from "@quieter/app/features/settings/components/settings-location-context";
+import { SettingsPageLoading } from "@quieter/app/features/settings/components/settings-page-loading";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import { Button } from "@quieter/ui/button";
 import { Text } from "@quieter/ui/text";
@@ -22,11 +23,9 @@ import type { ReactNode } from "react";
 import { LockedTeamSettings, lockedTeamEnvironment } from "./team-environment";
 
 export const OrganizationSettingsPanel = () => {
-  const navigate = useNavigate({
-    from: "/settings",
-  });
-  const { domainId, invitationId, organizationId, organizationView } =
-    settingsRouteApi.useSearch();
+  const navigate = useNavigate();
+  const { invitationId, organizationId, organizationView } =
+    useSettingsLocation();
   const sessionState = authClient.useSession();
   const organizationsState = useOrderedOrganizations();
   const organizations = organizationsState.data ?? [];
@@ -50,31 +49,18 @@ export const OrganizationSettingsPanel = () => {
   const environment = group ? group.environment : environmentQuery.data;
   const locked = lockedTeamEnvironment(environment);
 
-  const navigateToOrganizationsList = () => {
+  const navigateToOrganization = (nextOrganizationId: string) => {
     void navigate({
-      search: (previous) => ({
-        ...previous,
-        domainId: "",
-        invitationId: undefined,
-        organizationId: "",
-        organizationView: "overview",
+      search: openSettings({
+        organizationId: nextOrganizationId,
+        tab: "organization",
       }),
       to: ".",
     });
   };
 
-  const navigateToOrganization = (nextOrganizationId: string) => {
-    void navigate({
-      search: (previous) => ({
-        ...previous,
-        domainId: "",
-        invitationId: undefined,
-        organizationId: nextOrganizationId,
-        organizationView: "overview",
-        tab: "organization",
-      }),
-      to: ".",
-    });
+  const navigateToOrganizationsList = () => {
+    navigateToOrganization("");
   };
 
   const navigateToDomain = (nextDomainId?: string) => {
@@ -85,18 +71,11 @@ export const OrganizationSettingsPanel = () => {
   };
 
   const navigateToOrganizationOverview = () => {
-    void navigate({
-      search: (previous) => ({
-        ...previous,
-        domainId: "",
-        organizationView: "overview",
-      }),
-      to: ".",
-    });
+    navigateToOrganization(organizationId);
   };
 
   let panelContent: ReactNode = null;
-  if (organizationId === undefined || organizationId === "") {
+  if (organizationId === "") {
     panelContent = (
       <OrganizationsListView
         error={
@@ -110,9 +89,7 @@ export const OrganizationSettingsPanel = () => {
       />
     );
   } else if (organizationsState.isPending || sessionState.isPending) {
-    panelContent = (
-      <SettingsLoadingState className="min-h-48" label="Loading teams" />
-    );
+    panelContent = <SettingsPageLoading label="Loading teams" />;
   } else if (loadError) {
     panelContent = (
       <Text tone="destructive">
@@ -123,9 +100,7 @@ export const OrganizationSettingsPanel = () => {
     selectedOrganization &&
     (mailboxes.isPending || (checkEnvironment && environmentQuery.isPending))
   ) {
-    panelContent = (
-      <SettingsLoadingState className="min-h-48" label="Loading team" />
-    );
+    panelContent = <SettingsPageLoading label="Loading team" />;
   } else if (
     selectedOrganization &&
     (locked || (checkEnvironment && environmentQuery.isError))
@@ -140,7 +115,7 @@ export const OrganizationSettingsPanel = () => {
     panelContent = (
       <OrganizationDetailView
         key={`${selectedOrganization.id}:${organizationView}`}
-        domainId={domainId}
+        domainId=""
         environment={environment ?? undefined}
         onBackToList={navigateToOrganizationsList}
         onBackToOrganization={navigateToOrganizationOverview}

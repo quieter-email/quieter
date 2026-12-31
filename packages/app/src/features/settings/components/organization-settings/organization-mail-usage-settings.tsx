@@ -18,7 +18,7 @@ import type { UserBillingOverview } from "@quieter/app/features/settings/domain/
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { rpc } from "@quieter/app/lib/orpc";
 import { orpc } from "@quieter/app/lib/orpc";
-import { MAX_OVERAGE_LIMIT_CENTS } from "@quieter/billing/plans";
+import { MAX_TOP_UP_LIMIT_CENTS } from "@quieter/billing/plans";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -432,7 +432,7 @@ export const ManagedUsageSummary = ({
             <p className="text-caption text-muted-fg @md:text-right">
               {formatMoney(includedUsageCents)} monthly usage balance
               <br />
-              {formatMoney(usage.billableCostCents)} recorded overage
+              {formatMoney(usage.billableCostCents)} beyond the balance
             </p>
           )}
         </div>
@@ -441,9 +441,11 @@ export const ManagedUsageSummary = ({
       {balance !== undefined && (
         <Surface chrome="inset" variant="detail">
           <div className="flex flex-wrap gap-x-5 gap-y-1 text-body-sm">
-            <span>{formatMoney(balance.coveredCents)} paid from credits</span>
-            <span>{formatMoney(balance.heldCreditCents)} credits held</span>
-            <span>{formatMoney(balance.availableCents)} credits available</span>
+            <span>{formatMoney(balance.coveredCents)} plan credits used</span>
+            <span>
+              {formatMoney(balance.heldCreditCents)} plan credits held
+            </span>
+            <span>{formatMoney(balance.availableCents)} plan credits left</span>
             {balance.heldUsageCents > balance.heldCreditCents && (
               <span>{formatMoney(balance.heldUsageCents)} in total holds</span>
             )}
@@ -538,9 +540,9 @@ export const ManagedUsageSummary = ({
               value={rates.messagesPerThousandUsd}
             />
             <Price
-              label="Attachment data"
+              label="Outgoing message data"
               suffix="/ GB"
-              value={rates.attachmentDataPerGbUsd}
+              value={rates.outgoingDataPerGbUsd}
             />
             <Price
               label="Incoming message data"
@@ -556,10 +558,12 @@ export const ManagedUsageSummary = ({
 
 const TeamSpendingSettings = ({
   canManageOrganizationMailUsage,
+  canRaiseLimits,
   organizationId,
   settings,
 }: {
   canManageOrganizationMailUsage: boolean;
+  canRaiseLimits: boolean;
   organizationId: string;
   settings: Awaited<
     ReturnType<typeof rpc.organizationMailUsage.overview>
@@ -608,19 +612,22 @@ const TeamSpendingSettings = ({
               className="max-w-xl"
               title={
                 <label htmlFor="managed-overage-toggle">
-                  Allow team overage
+                  Use added credits
                 </label>
               }
             >
               <span>
-                Let this team use paid overage when the billing account allows
-                it.
+                Let this team use credits added by the billing owner after the
+                monthly balance runs out.
               </span>
             </SettingsRowText>
             <Switch
               checked={overageEnabled}
               className="shrink-0"
-              disabled={!canManageOrganizationMailUsage}
+              disabled={
+                !canManageOrganizationMailUsage ||
+                (!canRaiseLimits && !settings.overageEnabled)
+              }
               id="managed-overage-toggle"
               onCheckedChange={setOverageEnabled}
             >
@@ -631,11 +638,10 @@ const TeamSpendingSettings = ({
           <SettingsInsetFieldRow>
             <SettingsRowText
               className="max-w-xl"
-              title="Team monthly overage limit"
+              title="Monthly limit for added credits"
             >
               <span>
-                An additional safety limit for this team. The account limit
-                still applies.
+                The most this team can use from added credits each month.
               </span>
             </SettingsRowText>
 
@@ -648,7 +654,12 @@ const TeamSpendingSettings = ({
                   minimumFractionDigits: 2,
                   style: "currency",
                 }}
-                max={MAX_OVERAGE_LIMIT_CENTS / centsPerDollar}
+                max={
+                  (canRaiseLimits
+                    ? MAX_TOP_UP_LIMIT_CENTS
+                    : (settings.monthlyOverageLimitCents ??
+                      MAX_TOP_UP_LIMIT_CENTS)) / centsPerDollar
+                }
                 min={0}
                 onValueChange={setLimitDollars}
                 step={5}
@@ -657,7 +668,7 @@ const TeamSpendingSettings = ({
                 <NumberFieldGroup className="w-44">
                   <NumberFieldDecrement />
                   <NumberFieldInput
-                    aria-label="Monthly overage limit"
+                    aria-label="Monthly limit for added credits"
                     // oxlint-disable-next-line shadcn/no-restyle -- Limit reads as a numeral.
                     className="font-mono"
                     placeholder="No limit"
@@ -669,7 +680,9 @@ const TeamSpendingSettings = ({
                 disabled={
                   !canManageOrganizationMailUsage ||
                   !overageEnabled ||
-                  limitDollars === null
+                  limitDollars === null ||
+                  (!canRaiseLimits &&
+                    settings.monthlyOverageLimitCents !== null)
                 }
                 onClick={() => {
                   setLimitDollars(null);
@@ -754,6 +767,7 @@ const ManagedUsageSettingsForm = ({
       {!overview.hasUnlimitedAccess && (
         <TeamSpendingSettings
           canManageOrganizationMailUsage={canManageOrganizationMailUsage}
+          canRaiseLimits={overview.canRaiseLimits}
           key={overview.settings.revision ?? "initial"}
           organizationId={organizationId}
           settings={overview.settings}
@@ -765,6 +779,13 @@ const ManagedUsageSettingsForm = ({
           Only admins and owners can change team credit settings.
         </p>
       )}
+      {!overview.hasUnlimitedAccess &&
+        canManageOrganizationMailUsage &&
+        !overview.canRaiseLimits && (
+          <p className="px-4 pt-1 pb-3 text-caption text-muted-fg @md:px-6">
+            You can lower these limits. Only the billing owner can raise them.
+          </p>
+        )}
     </SettingsSection>
   );
 };

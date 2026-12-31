@@ -531,6 +531,38 @@ describe("organization subscription reconciliation", () => {
     expect(billingMocks.getPolarSubscription).toHaveBeenCalledOnce();
   });
 
+  test.each([
+    { asks: false, changes: {}, state: "a confirmed plan" },
+    { asks: false, changes: { status: "canceled" }, state: "an ended plan" },
+    { asks: true, changes: { status: "past_due" }, state: "a late payment" },
+    {
+      asks: true,
+      changes: { currentPeriodEnd: new Date("2026-08-01T00:00:00.000Z") },
+      state: "a late renewal",
+    },
+  ])(
+    "asks the provider about $state again after ten minutes: $asks",
+    async ({ asks, changes }) => {
+      billingMocks.loadRows.mockResolvedValue([
+        {
+          ...refreshedRow,
+          updatedAt: new Date(Date.now() - 10 * 60_000),
+          ...changes,
+        },
+      ]);
+      billingMocks.getPolarSubscription.mockResolvedValue(
+        polarSubscription("polar-subscription-1")
+      );
+      billingMocks.syncBillingSubscription.mockResolvedValue({ synced: true });
+
+      await getOrganizationSubscription("organization-a");
+
+      expect(billingMocks.getPolarSubscription).toHaveBeenCalledTimes(
+        asks ? 1 : 0
+      );
+    }
+  );
+
   test("ignores subscriptions belonging to another organization", async () => {
     billingMocks.loadRows.mockResolvedValue([staleRow]);
     await expect(

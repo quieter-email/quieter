@@ -11,7 +11,11 @@ codex mcp login quieter
 
 Quieter uses resource-bound OAuth tokens, PKCE, and dynamic client registration. The connected client acts with your current Quieter access. Gmail stays private to its owner, and managed mailboxes use the same grants as the web app. Team settings and transactional sending require the relevant team permissions.
 
-The app’s OAuth request sets the initial selection. Review it when connecting or choose **Edit permissions** beside the app in **Settings → Connected apps**. Saving changes what the app can do with its existing tokens. Older connections keep their original limits until you edit them.
+Quieter asks you to review permissions each time you authorize an app. If the app reuses its OAuth client ID, Quieter shows your saved permissions. If the app registers a new client ID, Quieter adds a separate connection, even if the name and callback match.
+
+Approving different scopes or permissions for the same client ID replaces that connection. Quieter revokes the old tokens and removes the connection's event subscriptions. Unfinished bulk mail jobs can stop partway through. Check what finished before you restart them. Canceling leaves the connection unchanged.
+
+To change what the app can do with its existing tokens, choose **Edit permissions** beside the app in **Settings → Connected apps**.
 
 **Full account access** grants all present and future connected-app permissions across all current and future mailboxes, even if the app initially requested only mail. Choose it only for apps you trust. To limit access, change individual checkboxes. Team-wide transactional tools require account access and all current and future mailboxes.
 
@@ -64,7 +68,7 @@ With `ttlMs: null`, a successful response has `refreshBefore: null`. The subscri
 
 Each new message triggers an event with an `eventId`, timestamp, name, null cursor and a `data` object containing `mailboxId`, `messageId` and `threadId`. Use `mail.getThread` to read the conversation with a current OAuth token. Clients still need to renew tokens for tool calls. Quieter checks the connected app and mailbox permissions before every delivery. Disconnecting the app in Quieter removes its subscriptions and pending notifications.
 
-Delivery is best effort. Deduplicate by `eventId` and reconcile with `mail.listThreads` after interruptions. There is no replay. Quieter retries temporary failures with increasing delays and drops queued events 24 hours after enqueue. HTTP 410 cancels the subscription. Each subscription queues up to 100 pending messages, dropping additional notifications while full. Each connection supports 32 subscriptions. An account can start or refresh 12 per minute.
+Delivery is best effort. Deduplicate by `eventId` and reconcile with `mail.listThreads` after interruptions. There is no replay. Quieter retries temporary failures with increasing delays and drops queued events 24 hours after enqueue. HTTP 410 cancels the subscription. Each subscription queues up to 100 pending messages, dropping additional notifications while full. Each connection supports 32 subscriptions, and each person 128. A person receives up to 5,000 events a day across all apps, and new mail adds none after that. An account can start or refresh 12 per minute.
 
 ### Verify locally
 

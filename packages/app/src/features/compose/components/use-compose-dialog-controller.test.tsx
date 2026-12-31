@@ -175,7 +175,7 @@ vi.mock(
             search: {},
           },
           next: {
-            pathname: "/settings",
+            pathname: "/console",
             search: {},
           },
         });

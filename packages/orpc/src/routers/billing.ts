@@ -1,12 +1,13 @@
 import {
   createBillingCheckout,
   createBillingPortal,
+  createCreditsCheckout,
   getBillingOverview,
   syncBillingCheckout,
-  updateAccountUsageSettings,
   takeOverOrganizationBilling,
 } from "@quieter/billing";
 import { hasUserBillingFeature } from "@quieter/billing/entitlements";
+import { updateIncomingMailLimit } from "@quieter/billing/incoming-mail";
 import {
   preflightAccountDeletion,
   preflightOrganizationDeletion,
@@ -14,10 +15,16 @@ import {
 } from "@quieter/billing/lifecycle";
 import {
   billingProductIdSchema,
-  MAX_OVERAGE_LIMIT_CENTS,
+  MAX_TOP_UP_LIMIT_CENTS,
 } from "@quieter/billing/plans";
+import {
+  confirmTopUp,
+  topUpAmountSchema,
+  updateAutoTopUp,
+} from "@quieter/billing/top-ups";
 import { z } from "zod";
 
+import { assertRateLimit } from "../abuse-protection";
 import { getRequestHeaders } from "../context";
 import { assertTeamActive } from "../gmail-live/team";
 import { assertUserOrganizationMember } from "../mail-domain/service";
@@ -26,6 +33,25 @@ import {
   protectedProcedure,
   setupProcedure,
 } from "./base";
+
+/** These calls reach the payment provider, which limits all of us together. */
+const assertPaymentRateLimit = async (userId: string) => {
+  await assertRateLimit({
+    key: `billing:payment:${userId}`,
+    limit: 20,
+    windowMs: 60_000,
+  });
+};
+const paymentProcedure = setupProcedure.use(async ({ context, next }) => {
+  await assertPaymentRateLimit(context.userId);
+  return await next();
+});
+const creditsProcedure = browserSessionProcedure.use(
+  async ({ context, next }) => {
+    await assertPaymentRateLimit(context.userId);
+    return await next();
+  }
+);
 
 export const billingRouter = {
   assistantAccess: protectedProcedure
@@ -41,7 +67,14 @@ export const billingRouter = {
       return { hasAccess: entitlement.hasAccess };
     }),
 
-  createCheckout: setupProcedure
+  confirmTopUp: creditsProcedure
+    .input(z.object({ id: z.uuid() }))
+    .handler(
+      async ({ context, input }) =>
+        await confirmTopUp({ id: input.id, userId: context.userId })
+    ),
+
+  createCheckout: paymentProcedure
     .input(
       z.object({
         organizationId: z.string().trim().min(1).optional(),
@@ -60,7 +93,19 @@ export const billingRouter = {
       });
     }),
 
-  createPortal: setupProcedure
+  createCreditsCheckout: creditsProcedure
+    .input(z.object({ amountCents: topUpAmountSchema }))
+    .handler(
+      async ({ context, input }) =>
+        await createCreditsCheckout({
+          amountCents: input.amountCents,
+          customerEmail: context.user.email,
+          headers: getRequestHeaders(context),
+          userId: context.userId,
+        })
+    ),
+
+  createPortal: paymentProcedure
     .input(
       z.object({
         organizationId: z.string().trim().min(1).optional(),
@@ -78,8 +123,13 @@ export const billingRouter = {
   deletionPreflight: browserSessionProcedure
     .input(z.object({ organizationId: z.string().trim().min(1).optional() }))
     .handler(async ({ context, errors, input }) => {
+      await assertRateLimit({
+        key: `billing:payment:${context.userId}`,
+        limit: 20,
+        windowMs: 60_000,
+      });
       if (input.organizationId === undefined) {
-        return { blocker: await preflightAccountDeletion(context.userId) };
+        return await preflightAccountDeletion(context.userId);
       }
       const membership = await assertUserOrganizationMember({
         organizationId: input.organizationId,
@@ -92,6 +142,8 @@ export const billingRouter = {
       }
       return {
         blocker: await preflightOrganizationDeletion(input.organizationId),
+        endsPlan: false,
+        unusedCreditCents: 0,
       };
     }),
 
@@ -106,7 +158,7 @@ export const billingRouter = {
     async ({ context }) => await resumeAccountBilling(context.userId)
   ),
 
-  syncCheckout: setupProcedure
+  syncCheckout: paymentProcedure
     .input(
       z.object({
         checkoutId: z.uuid(),
@@ -130,29 +182,28 @@ export const billingRouter = {
       });
     }),
 
-  updateAccountUsageSettings: browserSessionProcedure
+  updateAutoTopUp: browserSessionProcedure
     .input(
       z.object({
-        confirmUncapped: z.literal(true).optional(),
-        monthlyOverageLimitCents: z
-          .number()
-          .int()
-          .min(0)
-          .max(MAX_OVERAGE_LIMIT_CENTS)
-          .nullable(),
-        overageEnabled: z.boolean(),
+        amountCents: topUpAmountSchema,
+        enabled: z.boolean(),
+        monthlyLimitCents: z.number().int().min(0).max(MAX_TOP_UP_LIMIT_CENTS),
+        thresholdCents: z.number().int().min(100).max(10_000),
       })
     )
     .handler(async ({ context, input }) => {
-      await updateAccountUsageSettings({
-        confirmUncapped: input.confirmUncapped,
-        monthlyOverageLimitMicroCents:
-          input.monthlyOverageLimitCents === null
-            ? null
-            : input.monthlyOverageLimitCents * 1_000_000,
-        overageEnabled: input.overageEnabled,
-        userId: context.userId,
-      });
+      await updateAutoTopUp({ ...input, userId: context.userId });
+      return { saved: true };
+    }),
+
+  updateIncomingMailLimit: browserSessionProcedure
+    .input(
+      z.object({
+        limitCents: z.number().int().min(0).max(MAX_TOP_UP_LIMIT_CENTS),
+      })
+    )
+    .handler(async ({ context, input }) => {
+      await updateIncomingMailLimit({ ...input, userId: context.userId });
       return { saved: true };
     }),
 };

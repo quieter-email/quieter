@@ -11,9 +11,10 @@ import {
   USER_BILLING_QUERY_KEY,
 } from "@quieter/app/features/settings/domain/billing";
 import type { UserBillingOverview } from "@quieter/app/features/settings/domain/billing";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
-import { GMAIL_MAILBOX_LIMITS } from "@quieter/billing/plans";
+import { PLAN_LIMITS } from "@quieter/billing/plans";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -28,8 +29,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { useTeamSettingsOrigin } from "./use-team-settings-origin";
-
 export const OrganizationBillingSettings = ({
   billing,
   billingAccessUnknown,
@@ -39,7 +38,6 @@ export const OrganizationBillingSettings = ({
   billingAccessUnknown: boolean;
   billingPending: boolean;
 }) => {
-  const from = useTeamSettingsOrigin();
   const queryClient = useQueryClient();
   const [confirmTakeover, setConfirmTakeover] = useState(false);
   const takeover = useMutation({
@@ -77,7 +75,7 @@ export const OrganizationBillingSettings = ({
   }
 
   const currentProduct = normalizeBillingProduct(billing.product);
-  const gmailSlots = GMAIL_MAILBOX_LIMITS[currentProduct ?? "free"];
+  const limits = PLAN_LIMITS[currentProduct ?? "free"];
 
   return (
     <SettingsCard>
@@ -92,7 +90,7 @@ export const OrganizationBillingSettings = ({
             nativeButton={false}
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
             role="link"
-            render={<Link to="/settings" search={{ from, tab: "billing" }} />}
+            render={<Link to="." search={openSettings({ tab: "billing" })} />}
             size="sm"
             variant="subtle-link"
           >
@@ -129,7 +127,7 @@ export const OrganizationBillingSettings = ({
             <AlertDialogTitle>Take over billing?</AlertDialogTitle>
             <AlertDialogDescription>
               Your account plan and balance will fund new usage for this team.
-              Overage follows your account and team spending limits. Previously
+              Credits you added are used once that balance runs out. Previously
               authorized usage stays with the previous payer. If your account
               has no active plan, paid features will be unavailable until you
               choose one in Personal billing.
@@ -165,7 +163,9 @@ export const OrganizationBillingSettings = ({
             usage={billing.usage}
           />
           <p className="mt-2">
-            {gmailSlots} Gmail accounts per team. Gmail slots are not pooled.
+            {limits.hostedMailboxes === 0
+              ? `Includes ${limits.gmailAccounts} Gmail accounts and ${limits.teams} teams, shared by every team on the same bill.`
+              : `Includes ${limits.gmailAccounts} Gmail accounts, ${limits.hostedMailboxes} mailboxes, ${limits.customDomains} domains and ${limits.teams} teams, shared by every team on the same bill.`}
           </p>
           {!billing.hasAccess && (
             <p className="mt-2">

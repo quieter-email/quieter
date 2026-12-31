@@ -1,3 +1,6 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+
+import { getClientNetwork } from "@quieter/database/rate-limit";
 import { serverEnv } from "@quieter/env/server";
 import {
   ACCOUNT_API_PATH,
@@ -18,6 +21,21 @@ import {
 
 import { isAuthenticatedImapGateway } from "./managed-mail/imap/config";
 
+/** Our own sign-in and billing emails share one sender, so they get more room. */
+export const SYSTEM_MAIL_RATE_LIMIT = { limit: 1200, windowMs: 60_000 };
+
+const digest = (value: string) => createHash("sha256").update(value).digest();
+
+export const isSystemMailRequest = (headers: Headers) => {
+  const expected = serverEnv.QUIETER_MAIL_API_KEY ?? "";
+  const token = readApiBearerToken(headers) ?? "";
+  return expected !== "" && timingSafeEqual(digest(token), digest(expected));
+};
+
+const readRateLimitBuckets = new Map<
+  string,
+  { count: number; expiresAt: number }
+>();
 const fallbackRateLimitBuckets = new Map<
   string,
   { count: number; expiresAt: number }
@@ -69,7 +87,9 @@ const getRateLimitPolicy = (
     pathname === SEND_API_PATH ||
     (pathname === MCP_API_PATH && headers.has(API_VERSION_HEADER))
   ) {
-    return { group: "send", limit: 60, windowMs: 60_000 };
+    return isSystemMailRequest(headers)
+      ? { group: "system-send", ...SYSTEM_MAIL_RATE_LIMIT }
+      : { group: "send", limit: 60, windowMs: 60_000 };
   }
   if (pathname === MCP_API_PATH) {
     return { group: "mcp", limit: 1200, windowMs: 60_000 };
@@ -81,29 +101,31 @@ const getRateLimitPolicy = (
 };
 
 export const getRequestClientAddress = (headers: Headers) =>
-  headers.get("cf-connecting-ip")?.trim() ||
-  (serverEnv.NODE_ENV === "development"
-    ? headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-    : undefined) ||
-  "unknown";
+  getClientNetwork(
+    headers.get("cf-connecting-ip")?.trim() ||
+      (serverEnv.NODE_ENV === "development"
+        ? headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+        : undefined) ||
+      "unknown"
+  );
 
-const consumeFallbackRateLimit = (input: {
-  cost: number;
-  key: string;
-  limit: number;
-  windowMs: number;
-}) => {
+const consumeMemoryRateLimit = (
+  buckets: typeof fallbackRateLimitBuckets,
+  input: {
+    cost: number;
+    key: string;
+    limit: number;
+    windowMs: number;
+  }
+) => {
   const now = Date.now();
-  if (fallbackRateLimitBuckets.size >= 1000) {
-    for (const [key, candidate] of fallbackRateLimitBuckets) {
+  if (buckets.size >= 1000) {
+    for (const [key, candidate] of buckets) {
       if (candidate.expiresAt <= now) {
-        fallbackRateLimitBuckets.delete(key);
+        buckets.delete(key);
       }
     }
-    if (
-      !fallbackRateLimitBuckets.has(input.key) &&
-      fallbackRateLimitBuckets.size >= 1000
-    ) {
+    if (!buckets.has(input.key) && buckets.size >= 1000) {
       return {
         allowed: false,
         remaining: 0,
@@ -111,7 +133,7 @@ const consumeFallbackRateLimit = (input: {
       };
     }
   }
-  const existing = fallbackRateLimitBuckets.get(input.key);
+  const existing = buckets.get(input.key);
   const bucket =
     !existing || existing.expiresAt <= now
       ? { count: input.cost, expiresAt: now + input.windowMs }
@@ -120,7 +142,7 @@ const consumeFallbackRateLimit = (input: {
           expiresAt: existing.expiresAt,
         };
 
-  fallbackRateLimitBuckets.set(input.key, bucket);
+  buckets.set(input.key, bucket);
 
   return {
     allowed: bucket.count <= input.limit,
@@ -145,7 +167,10 @@ const consumeRequestRateLimit = async (
     return { policy, result: await consumeRateLimit(input) };
   } catch (error) {
     reportError(error, { boundary: "rate-limit" });
-    return { policy, result: consumeFallbackRateLimit(input) };
+    return {
+      policy,
+      result: consumeMemoryRateLimit(fallbackRateLimitBuckets, input),
+    };
   }
 };
 
@@ -156,6 +181,33 @@ export const getWaitlistSubmissionRateLimit = async (request: Request) =>
     1
   );
 
+/**
+ * App reads are counted in memory. A database write for every read would cost
+ * more than most of the reads it protects.
+ */
+const consumeReadRateLimit = (headers: Headers) => {
+  const policy = { group: "read", limit: 1200, windowMs: 60_000 };
+  const key = getRequestClientAddress(headers);
+  if (readRateLimitBuckets.size >= 1000 && !readRateLimitBuckets.has(key)) {
+    const now = Date.now();
+    for (const [other, { expiresAt }] of readRateLimitBuckets) {
+      if (expiresAt <= now) {
+        readRateLimitBuckets.delete(other);
+      }
+    }
+    // Many people at once must not lock out the next one.
+    if (readRateLimitBuckets.size >= 1000) {
+      readRateLimitBuckets.clear();
+    }
+  }
+  const result = consumeMemoryRateLimit(readRateLimitBuckets, {
+    ...policy,
+    cost: 1,
+    key,
+  });
+  return result.allowed ? null : { policy, result };
+};
+
 export const getRequestRateLimit = async (request: Request) => {
   const pathname = new URL(request.url).pathname.replace(/\/+$/u, "");
   const isRead = request.method === "GET" || request.method === "HEAD";
@@ -163,6 +215,9 @@ export const getRequestRateLimit = async (request: Request) => {
     pathname === MCP_API_PATH ||
     pathname === "/api/desktop/session" ||
     pathname.startsWith("/api/auth/");
+  if (isRead && pathname.startsWith("/api/orpc/")) {
+    return consumeReadRateLimit(request.headers);
+  }
   if (
     (isRead && !requiresPreAuthReadLimit) ||
     request.method === "OPTIONS" ||

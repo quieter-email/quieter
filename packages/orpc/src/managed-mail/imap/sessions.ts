@@ -37,6 +37,7 @@ import {
   verifyImapPassword,
   verifyImapSessionToken,
 } from "./crypto";
+import { countImapDownload } from "./downloads";
 import {
   evaluateManagedImapEligibility,
   normalizeImapUsername,
@@ -45,6 +46,7 @@ import {
 import type { ManagedImapIneligibleReason } from "./eligibility";
 
 export type ManagedImapSessionAuthorization = {
+  canDeletePermanently: boolean;
   canWrite: boolean;
   credentialId: string;
   emailAddress: string;
@@ -825,6 +827,7 @@ export const authorizeManagedImapSession = async (
 
   await assertNotExpired();
   return {
+    canDeletePermanently: canWrite && authorized.role === "manager",
     canWrite,
     credentialId: credential.id,
     emailAddress: authorized.emailAddress,
@@ -835,7 +838,11 @@ export const authorizeManagedImapSession = async (
 };
 
 export const revokeManagedImapSession = async (
-  input: { sessionToken: string },
+  input: {
+    /** What the app received since the last count. */
+    bytes?: number;
+    sessionToken: string;
+  },
   tx?: DatabaseExecutor
 ): Promise<{ revoked: boolean }> => {
   const runtime = getManagedImapRuntimeConfig();
@@ -904,6 +911,9 @@ export const revokeManagedImapSession = async (
       .returning({ id: managedImapSession.id });
     if (revoked === undefined) {
       return;
+    }
+    if (input.bytes !== undefined && input.bytes > 0) {
+      await countImapDownload(session.mailboxId, input.bytes, transaction);
     }
 
     await recordManagedImapAuditEvent(

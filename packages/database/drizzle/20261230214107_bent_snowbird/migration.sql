@@ -1,0 +1,1 @@
+ALTER TABLE "billingAccountSettings" ADD COLUMN "incomingMailLimitCents" integer;

@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "194a15d5-7532-4282-8b82-23458fbfb449",
+  "prevIds": ["d3f45799-ade9-4f2a-986d-0c6c073b6d0a"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "mailHistoryRun", "page"],
+      "writes": [
+        "s|col|public.mailHistoryRun.page",
+        "n|col|public.mailHistoryRun.page",
+        "e|col|public.mailHistoryRun.page"
+      ],
+      "reads": ["n|tbl|public.mailHistoryRun", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailHistoryRun",
+        "name": "page",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

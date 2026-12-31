@@ -27,6 +27,8 @@ export const reserveOrganizationMailSend = async (input: {
     key: string;
     provider: ManagedMailRawObjectProvider;
   };
+  /** Set when the message was already stored for an earlier attempt. */
+  isReusedObject?: boolean;
   requestHash: string;
   snapshot: MailSendSnapshot;
 }) => {
@@ -41,9 +43,7 @@ export const reserveOrganizationMailSend = async (input: {
     ),
     bcc: input.snapshot.bcc,
     cc: input.snapshot.cc,
-    html: input.snapshot.bodyHtml,
-    subject: input.snapshot.subject,
-    text: input.snapshot.bodyText,
+    messageSizeBytes: input.snapshot.rawSizeBytes,
     to: input.snapshot.to,
   });
   const estimatedCostMicroCents = applyManagedUsageMarkup({
@@ -121,6 +121,8 @@ export const reserveOrganizationMailSend = async (input: {
       });
     }
     const { account } = entitlement;
+    let isPlanOnly = false;
+    let topUpReservedMicroCents = 0;
     if (!entitlement.hasUnlimitedAccess) {
       if (account === null) {
         throw new ORPCError("INTERNAL_SERVER_ERROR", {
@@ -130,11 +132,13 @@ export const reserveOrganizationMailSend = async (input: {
       const budget = await getBillingBudget(account, tx, {
         mailSendId: existing?.id,
       });
+      ({ isPlanOnly } = budget);
+      topUpReservedMicroCents = Math.max(
+        0,
+        estimatedCostMicroCents - budget.includedRemainingMicroCents
+      );
       const liability = calculateBillingLiability({
         ...budget,
-        authorizedCostMicroCents:
-          budget.authorizedCostMicroCents ??
-          Number.MAX_SAFE_INTEGER - budget.pendingMicroCents,
         costMicroCents: estimatedCostMicroCents,
       });
       if (
@@ -147,13 +151,17 @@ export const reserveOrganizationMailSend = async (input: {
           costMicroCents: estimatedCostMicroCents,
           includedRemainingMicroCents:
             budget.settledIncludedRemainingMicroCents,
-          overageRemainingMicroCents: budget.settledOverageRemainingMicroCents,
+          topUpRemainingMicroCents: budget.settledTopUpRemainingMicroCents,
         });
         if (
           settledLiability.chargeableCostMicroCents >= estimatedCostMicroCents
         ) {
           throw new ORPCError("CONFLICT", {
-            data: { reason: "billing_contention" },
+            data: {
+              reason: "billing_contention",
+              retryableSendAdmission: true,
+              sendNotStarted: true,
+            },
             message:
               "Pending usage is holding the credits needed for this send. Retry with the same idempotency key.",
           });
@@ -163,14 +171,26 @@ export const reserveOrganizationMailSend = async (input: {
         throw new ORPCError("FORBIDDEN", {
           data: { reason: "insufficient_credit" },
           message:
-            "The usage balance or spending limit has been reached for this billing period.",
+            "The usage balance is used up. The billing owner can add credits in Settings.",
         });
       }
     }
 
     const now = new Date();
+    // A refused send gave up its stored message. The new one has its own details.
+    const isStoredAgain =
+      existing === undefined || existing.rawObjectKey === null;
+    if (isStoredAgain && input.isReusedObject === true) {
+      // Another attempt was refused in the meantime and deletes that object.
+      throw new ORPCError("CONFLICT", {
+        message:
+          "This send is already being processed. Retry with the same request.",
+      });
+    }
     const snapshot = {
-      ...(existing?.snapshot ?? input.snapshot),
+      ...(isStoredAgain
+        ? input.snapshot
+        : (existing.snapshot ?? input.snapshot)),
       billingAccount:
         entitlement.hasUnlimitedAccess || account === null
           ? null
@@ -179,6 +199,8 @@ export const reserveOrganizationMailSend = async (input: {
               authorizedCostMicroCents: estimatedCostMicroCents,
               currentPeriodEnd: account.currentPeriodEnd.toISOString(),
               currentPeriodStart: account.currentPeriodStart.toISOString(),
+              includedOnly: isPlanOnly ? true : undefined,
+              topUpReservedMicroCents,
             },
     };
     if (existing !== undefined) {
@@ -190,6 +212,18 @@ export const reserveOrganizationMailSend = async (input: {
           createdAt: now,
           estimatedCostMicroCents,
           failureMessage: null,
+          messageHeaderId: isStoredAgain
+            ? input.messageHeaderId
+            : existing.messageHeaderId,
+          rawObjectBucket: isStoredAgain
+            ? input.rawObject.bucket
+            : existing.rawObjectBucket,
+          rawObjectKey: isStoredAgain
+            ? input.rawObject.key
+            : existing.rawObjectKey,
+          rawObjectProvider: isStoredAgain
+            ? input.rawObject.provider
+            : existing.rawObjectProvider,
           snapshot,
           status: "prepared",
           updatedAt: now,
@@ -197,7 +231,12 @@ export const reserveOrganizationMailSend = async (input: {
         .where(
           and(
             eq(organizationMailSendIdempotency.id, existing.id),
-            eq(organizationMailSendIdempotency.status, existing.status)
+            eq(organizationMailSendIdempotency.status, existing.status),
+            eq(
+              organizationMailSendIdempotency.requestHash,
+              existing.requestHash
+            ),
+            sql`${organizationMailSendIdempotency.rawObjectKey} is not distinct from ${existing.rawObjectKey}`
           )
         )
         .returning();

@@ -1,0 +1,45 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9c045842-220c-45ab-a626-a0463523cb73",
+  "prevIds": [
+    "1af5bdca-251c-4077-8823-8083103de33d",
+    "56a8fac6-5ac8-4c1a-9da5-40a42e7a518b"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billingTopUp",
+        "failureNoticeDueAt"
+      ],
+      "writes": [
+        "s|col|public.billingTopUp.failureNoticeDueAt",
+        "n|col|public.billingTopUp.failureNoticeDueAt",
+        "e|col|public.billingTopUp.failureNoticeDueAt"
+      ],
+      "reads": ["n|tbl|public.billingTopUp", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingTopUp",
+        "name": "failureNoticeDueAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -13,6 +13,7 @@ const createReadOnlyMailboxActions = (): MailboxActions =>
   ({
     applyThreadSnooze: noopMailboxAction,
     applyThreadsSnooze: noopMailboxAction,
+    canDeletePermanently: false,
     canMarkRead: false,
     canMoveToInbox: false,
     canMoveToSpam: false,
@@ -21,6 +22,7 @@ const createReadOnlyMailboxActions = (): MailboxActions =>
     canSetPlacement: false,
     deleteDraft: noopMailboxAction,
     deleteDrafts: noopMailboxAction,
+    deleteThreadsPermanently: noopMailboxAction,
     markMessageAsRead: noopMailboxAction,
     markMessageAsSpam: noopMailboxAction,
     markMessageAsUnread: noopMailboxAction,

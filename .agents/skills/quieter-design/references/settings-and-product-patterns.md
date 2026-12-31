@@ -4,9 +4,9 @@
 
 Account, preferences, teams, members, labels, snippets, connectors, keys, domains, billing, usage, and delivery must share the same grouping logic. A settings page should not look older because its data is different.
 
-Use the app's `settings-layout` adapter for anchored sections and searchable rows. The desktop sidebar sits on Canvas with compact navigation, selection fill and a clear search field. Put the page title and actions on the panel without an extra header strip.
+Use the app's `settings-layout` adapter for anchored sections and searchable rows. Settings opens in `SettingsDialog`, a frame whose size depends only on the window. The sidebar sits on Canvas with compact navigation, selection fill and a clear search field. The page sits in an inset Panel with a fixed title, its action and the close button. Never let a page, loading state or search change the frame or move the title. The dialog and every page in it open instantly: no entry animation, no lazy imports, and data fetched ahead in `settings-prefetch.ts`. Only closing animates, with a short scale and fade.
 
-Use `SettingsPageHeader` for a 20px title and `SettingsSectionLayout` for 14px group headings. Use the regular 13px row title and 12px supporting text from shared settings components. Let headings and help wrap in narrow containers. Keep actions stable at the trailing edge.
+Use `SettingsPageHeader` for the page title (16px in the settings dialog, 20px on full pages) and `SettingsSectionLayout` for 14px group headings. Use the regular 13px row title and 12px supporting text from shared settings components. Let headings and help wrap in narrow containers. Keep actions stable at the trailing edge.
 
 Use `SettingsCard` for a related form group, with transparent rows inside it. Avoid a separate card or line around each preference. Keep the labels manager's grouped rows, and give mailbox-like lists such as snippets an open panel with a selected state.
 

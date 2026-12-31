@@ -222,10 +222,30 @@ const runGmailMailboxTask = async (
   };
 };
 
+const INACTIVE_RECHECK_MS = 24 * 60 * 60_000;
+
 const runAdmittedTask = async (
   dispatch: GmailDispatch,
   env: Env
 ): Promise<ExecutionOutcome> => {
+  const { pauseIdleGmailMailbox, pruneFreeGmailCopies } =
+    await import("@quieter/orpc/gmail-free-usage");
+  if (dispatch.task === "sync" && dispatch.notification === undefined) {
+    try {
+      await pruneFreeGmailCopies(dispatch.mailboxId);
+    } catch (error) {
+      // New mail matters more than removing old copies on time.
+      reportWorkerError(error, {
+        category: "gmail_copy_pruning_failed",
+        route: "queue",
+      });
+    }
+  }
+  if (await pauseIdleGmailMailbox(dispatch.mailboxId)) {
+    return dispatch.task === "sync"
+      ? { nextAt: Date.now() + INACTIVE_RECHECK_MS, wakes: {} }
+      : { nextAt: null };
+  }
   const { withGmailLive } = await import("@quieter/orpc/gmail-live");
   const result = await withGmailLive(
     dispatch.mailboxId,
@@ -257,6 +277,10 @@ export const executeGmailMailboxDispatch = async (
     batch.messages.map(async (message) => {
       const parsed = gmailDispatchSchema.safeParse(message.body);
       if (!parsed.success) {
+        reportWorkerError(new Error("Invalid Gmail dispatch job"), {
+          category: "gmail_mailbox_dispatch_invalid",
+          route: "queue",
+        });
         message.retry();
         return;
       }
@@ -293,6 +317,7 @@ export const executeGmailMailboxDispatch = async (
           } else {
             reportWorkerError(error, {
               category: "gmail_mailbox_execution_failed",
+              operation: dispatch.task,
               route: "queue",
             });
             const retryAt =
@@ -328,6 +353,7 @@ export const executeGmailMailboxDispatch = async (
       } catch (error) {
         reportWorkerError(error, {
           category: "gmail_mailbox_completion_failed",
+          operation: dispatch.task,
           route: "queue",
         });
         message.retry();

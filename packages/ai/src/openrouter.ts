@@ -1,5 +1,6 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
+import { reportError } from "@quieter/observability";
 import { wrapLanguageModel } from "ai";
 import type { LanguageModelMiddleware } from "ai";
 import { z } from "zod";
@@ -23,24 +24,41 @@ const memoryLearningMaxPrice: MaxPrice = {
   request: 0,
 };
 
-const getMaximumCostUsd = (
+const filePartSchema = z.looseObject({
+  mediaType: z.string(),
+  type: z.string().regex(/^(?:file|image)/u),
+});
+/** Roughly what a long document costs. A larger file only raises the bill. */
+const TOKENS_PER_FILE = 100_000;
+
+/** The most a request can cost at these prices, or unknown without an output limit. */
+export const getMaximumCostUsd = (
   params: Parameters<
     NonNullable<LanguageModelMiddleware["wrapGenerate"]>
   >[0]["params"],
-  maxPrice: MaxPrice
-) => {
-  // File tokens cannot be bounded by the serialized size. Quotes inside message
-  // text are escaped, so only structured parts match.
-  const hasFiles = /"type":"(?:file|image)/u.test(
-    JSON.stringify(params.prompt)
+  prices: MaxPrice[]
+): number | undefined => {
+  if (params.maxOutputTokens === undefined || prices.length === 0) {
+    return undefined;
+  }
+  let files = 0;
+  // The serialized input includes the prompt, tools and output schema. A token
+  // is at least one byte of it.
+  const text = JSON.stringify(params, (_key, value: unknown) => {
+    if (filePartSchema.safeParse(value).success) {
+      files += 1;
+      return null;
+    }
+    return value;
+  });
+  const inputTokens =
+    new TextEncoder().encode(text).length + 4096 + files * TOKENS_PER_FILE;
+  return (
+    (inputTokens * Math.max(...prices.map(({ prompt }) => prompt)) +
+      params.maxOutputTokens *
+        Math.max(...prices.map(({ completion }) => completion))) /
+    1_000_000
   );
-  // The serialized input includes the prompt, tools and output schema.
-  const bytes = new TextEncoder().encode(JSON.stringify(params)).length;
-  return hasFiles || params.maxOutputTokens === undefined
-    ? undefined
-    : ((bytes * 2 + 4096) * maxPrice.prompt +
-        params.maxOutputTokens * maxPrice.completion) /
-        1_000_000;
 };
 
 const catalogTokenPriceSchema = z
@@ -49,9 +67,14 @@ const catalogTokenPriceSchema = z
   .min(1)
   .transform(Number)
   .pipe(z.number().nonnegative());
-const catalogPricingSchema = z.object({
+const catalogRatesSchema = z.object({
   completion: catalogTokenPriceSchema,
+  input_cache_write: catalogTokenPriceSchema.optional(),
   prompt: catalogTokenPriceSchema,
+});
+const catalogPricingSchema = catalogRatesSchema.extend({
+  // Some models cost more once a prompt gets long.
+  overrides: z.array(catalogRatesSchema).optional(),
 });
 const modelCatalogSchema = z.object({
   data: z.array(
@@ -62,7 +85,20 @@ const modelCatalogSchema = z.object({
   ),
 });
 
-export const getChatModelTokenRates = async () => {
+const CATALOG_CACHE_MS = 60 * 60_000;
+type ModelPrice = {
+  /** Per million tokens, at the highest rate that can apply. */
+  maximum: MaxPrice;
+  tokenPairRate: number;
+};
+let cachedPrices:
+  | { expiresAt: number; prices: Map<string, ModelPrice> }
+  | undefined;
+
+const getModelPrices = async () => {
+  if (cachedPrices !== undefined && cachedPrices.expiresAt > Date.now()) {
+    return cachedPrices.prices;
+  }
   const response = await fetch("https://openrouter.ai/api/v1/models", {
     signal: AbortSignal.timeout(3000),
   });
@@ -70,13 +106,53 @@ export const getChatModelTokenRates = async () => {
     throw new Error("Could not load chat model rates.");
   }
   const { data } = modelCatalogSchema.parse(await response.json());
-  const prices = new Map(data.map(({ id, pricing }) => [id, pricing]));
+  const prices = new Map<string, ModelPrice>();
+  for (const { id, pricing } of data) {
+    const price = catalogPricingSchema.safeParse(pricing).data;
+    if (price !== undefined) {
+      const rates = [price, ...(price.overrides ?? [])];
+      prices.set(id, {
+        maximum: {
+          completion:
+            Math.max(...rates.map(({ completion }) => completion)) * 1_000_000,
+          prompt:
+            Math.max(
+              ...rates.map(({ input_cache_write, prompt }) =>
+                Math.max(prompt, input_cache_write ?? 0)
+              )
+            ) * 1_000_000,
+          request: 0,
+        },
+        tokenPairRate: price.prompt + price.completion,
+      });
+    }
+  }
+  cachedPrices = { expiresAt: Date.now() + CATALOG_CACHE_MS, prices };
+  return prices;
+};
+
+export const getChatModelTokenRates = async () => {
+  const prices = await getModelPrices();
   return chatModels.flatMap(({ value }) => {
-    const price = catalogPricingSchema.safeParse(prices.get(value)).data;
+    const price = prices.get(value);
     return price === undefined
       ? []
-      : [{ model: value, tokenPairRate: price.prompt + price.completion }];
+      : [{ model: value, tokenPairRate: price.tokenPairRate }];
   });
+};
+
+/** Prices of every model that may answer, or none when one is unknown. */
+const getMaximumPrices = async (models: string[]) => {
+  try {
+    const prices = await getModelPrices();
+    const known = models.flatMap((model) => prices.get(model)?.maximum ?? []);
+    return known.length === models.length ? known : [];
+  } catch (error) {
+    // The request then holds a flat amount instead.
+    const stale = cachedPrices?.prices;
+    reportError(error, { operation: "ai:load-model-prices" });
+    return models.flatMap((model) => stale?.get(model)?.maximum ?? []);
+  }
 };
 
 const openRouterUsageMetadataSchema = z.looseObject({
@@ -163,9 +239,13 @@ export const createChatModel = (
         options.billing,
         readChatUsageCostUsd,
         options.onProviderStart,
-        maxPrice === undefined
-          ? undefined
-          : (params) => getMaximumCostUsd(params, maxPrice)
+        async (params) =>
+          getMaximumCostUsd(
+            params,
+            maxPrice === undefined
+              ? await getMaximumPrices([parsedModel, ...fallbacks])
+              : [maxPrice]
+          )
       ),
     ],
     model: provider.chat(parsedModel, {

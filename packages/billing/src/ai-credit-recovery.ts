@@ -9,7 +9,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { getAiUsageCostMicroCents } from "./ai-pricing.ts";
+import { getReservedAiCostMicroCents } from "./ai-pricing.ts";
 import { lockBillingAccount, recordBillingCreditUsage } from "./credits.ts";
 
 const identity = {
@@ -116,15 +116,6 @@ export const runAiCreditRecovery = async (raw: unknown) => {
       "Explicit reservation and snapshot confirmation is required."
     );
   }
-  const costMicroCents =
-    input.resolution.kind === "actual-cost" && input.resolution.costUsd > 0
-      ? getAiUsageCostMicroCents(input.resolution.costUsd)
-      : 0;
-  if (!Number.isSafeInteger(costMicroCents)) {
-    throw new TypeError(
-      "The resolved cost is outside the supported monetary range."
-    );
-  }
   return await db.transaction(async (tx) => {
     const [reservationIdentity] = await tx
       .select()
@@ -151,6 +142,15 @@ export const runAiCreditRecovery = async (raw: unknown) => {
       tx
     );
     const row = await readReservation(input, tx);
+    const costMicroCents =
+      input.resolution.kind === "actual-cost"
+        ? getReservedAiCostMicroCents(row.account, input.resolution.costUsd)
+        : 0;
+    if (!Number.isSafeInteger(costMicroCents)) {
+      throw new TypeError(
+        "The resolved cost is outside the supported monetary range."
+      );
+    }
     if (
       (row.account?.billingOwnerUserId ?? row.billingUserId) !==
       (reservationIdentity.account?.billingOwnerUserId ??

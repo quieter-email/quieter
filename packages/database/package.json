@@ -8,6 +8,7 @@
     "./mail-domain-state": "./src/mail-domain-state.ts",
     "./mailbox-access-lock": "./src/mailbox-access-lock.ts",
     "./mailbox-ownership": "./src/mailbox-ownership.ts",
+    "./rate-limit": "./src/rate-limit.ts",
     "./retry": "./src/retry.ts",
     "./schema": "./src/schema.ts"
   },

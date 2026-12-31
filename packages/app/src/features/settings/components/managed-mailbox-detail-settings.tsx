@@ -17,6 +17,7 @@ import {
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { INTELLIGENCE_PREFERENCES } from "@quieter/app/features/settings/domain/mailbox-preferences";
 import type {
   MailboxPreferenceKey,
   MailboxPreferenceState,
@@ -26,6 +27,11 @@ import { cn } from "@quieter/ui/cn";
 import { Pill } from "@quieter/ui/pill";
 import { TextFieldInput } from "@quieter/ui/text-field";
 import { useState } from "react";
+
+import {
+  MailboxIntelligenceSection,
+  useFeatureCoverageLabel,
+} from "./mailbox-intelligence-section";
 
 type ManagedMailboxDetails = RouterOutputs["mail"]["getManagedMailboxDetails"];
 
@@ -40,52 +46,45 @@ type Division = {
   name: string;
 };
 
-const ManagedMailboxIntelligenceSection = ({
+const ManagedMailboxIntelligenceRows = ({
+  connected,
   emailAddress,
   hasAutomationAccess,
+  mailboxId,
   onPreferenceChange,
   pending,
   preferences,
 }: {
+  connected: boolean;
   emailAddress: string;
   hasAutomationAccess: boolean;
+  mailboxId: string;
   onPreferenceChange: (
     key: MailboxPreferenceKey,
     enabled: boolean | null
   ) => void;
   pending: boolean;
   preferences: MailboxPreferenceState;
-}) => (
-  <SettingsSection
-    description="Organize new messages for everyone using this inbox."
-    anchor="intelligence"
-    title="Intelligence"
-  >
-    <SettingsCard>
-      <SettingsInsetRows>
-        {(
-          [
-            "importantMailEnabled",
-            "autoLabelEnabled",
-            "verificationCodeExtraction",
-          ] as const
-        ).map((key) => (
-          <MailboxPreferenceOverrideRow
-            emailAddress={emailAddress}
-            hasAutomationAccess={hasAutomationAccess}
-            key={key}
-            onChange={(enabled) => {
-              onPreferenceChange(key, enabled);
-            }}
-            pending={pending}
-            preferenceKey={key}
-            preferences={preferences}
-          />
-        ))}
-      </SettingsInsetRows>
-    </SettingsCard>
-  </SettingsSection>
-);
+}) => {
+  const getCoverageLabel = useFeatureCoverageLabel(
+    mailboxId,
+    connected && hasAutomationAccess
+  );
+  return INTELLIGENCE_PREFERENCES.map(({ feature, key }) => (
+    <MailboxPreferenceOverrideRow
+      coverage={feature && getCoverageLabel(feature)}
+      emailAddress={emailAddress}
+      hasAutomationAccess={hasAutomationAccess}
+      key={key}
+      onChange={(enabled) => {
+        onPreferenceChange(key, enabled);
+      }}
+      pending={pending}
+      preferenceKey={key}
+      preferences={preferences}
+    />
+  ));
+};
 
 export const ManagedMailboxAccessSection = ({
   details,
@@ -215,6 +214,7 @@ export const ManagedMailboxAccessSection = ({
 };
 
 export const ManagedMailboxDetailSettings = ({
+  connected,
   detailManagedDivisions,
   detailManagedMembers,
   details,
@@ -229,7 +229,9 @@ export const ManagedMailboxDetailSettings = ({
   onAccessChange,
   onPreferenceChange,
   onUpdateMailbox,
+  shared,
 }: {
+  connected: boolean;
   detailManagedDivisions: Division[];
   detailManagedMembers: OrganizationMember[];
   details: ManagedMailboxDetails;
@@ -250,6 +252,7 @@ export const ManagedMailboxDetailSettings = ({
     input: { displayName?: string },
     onSettled?: () => void
   ) => void;
+  shared: boolean;
 }) => {
   const [displayNameDraft, setDisplayNameDraft] = useState<string | null>(null);
   const { catchAllDomain } = details.mailbox;
@@ -344,13 +347,22 @@ export const ManagedMailboxDetailSettings = ({
       />
 
       {isContentManager && (
-        <ManagedMailboxIntelligenceSection
-          emailAddress={emailAddress}
+        <MailboxIntelligenceSection
+          connected={connected}
           hasAutomationAccess={hasAutomationAccess}
-          onPreferenceChange={onPreferenceChange}
-          pending={isPreferencePending}
-          preferences={details.mailboxPreferences}
-        />
+          mailboxId={mailboxId}
+          shared={shared}
+        >
+          <ManagedMailboxIntelligenceRows
+            connected={connected}
+            emailAddress={emailAddress}
+            hasAutomationAccess={hasAutomationAccess}
+            mailboxId={mailboxId}
+            onPreferenceChange={onPreferenceChange}
+            pending={isPreferencePending}
+            preferences={details.mailboxPreferences}
+          />
+        </MailboxIntelligenceSection>
       )}
     </>
   );

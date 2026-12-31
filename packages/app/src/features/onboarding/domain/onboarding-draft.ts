@@ -9,7 +9,6 @@ const onboardingDestinations = new Set([
   "/oauth/consent",
   "/oauth/login",
   "/operations",
-  "/settings",
 ]);
 
 export const getOnboardingReturnTo = (value: string | null | undefined) => {

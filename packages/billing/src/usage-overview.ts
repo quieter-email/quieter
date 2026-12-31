@@ -18,14 +18,22 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   not,
   notExists,
   sql,
 } from "drizzle-orm";
 
-import { getAiUsageCostMicroCents } from "./ai-pricing.ts";
-import { BILLING_USAGE_KINDS, billingCreditUsageKind } from "./credits.ts";
+import {
+  getAiUsageCostMicroCents,
+  PREVIOUS_AI_COST_RECOVERY_BASIS_POINTS,
+} from "./ai-pricing.ts";
+import {
+  BILLING_USAGE_KINDS,
+  billingCreditUsageKind,
+  customerUsageTotal,
+} from "./credits.ts";
 import type { BillingUsageKind, getBillingCreditUsage } from "./credits.ts";
 import { isPersonalGmailUsage } from "./personal-gmail.ts";
 
@@ -58,7 +66,7 @@ export const getRecordedUsageOverview = async (
           )
     );
   const result: RecordedUsage = {
-    billableCostMicroCents: 0,
+    beyondPlanMicroCents: 0,
     breakdown: [],
     chargeableCostMicroCents: 0,
     costMicroCents: 0,
@@ -79,14 +87,11 @@ export const getRecordedUsageOverview = async (
   const [ledger, mailUsage, aiUsage, historicalAiUsage] = await Promise.all([
     client
       .select({
-        billableCostMicroCents:
-          sql`coalesce(sum(${billingCreditUsageEvent.billableCostMicroCents}), 0)`.mapWith(
+        beyondPlanMicroCents:
+          sql`coalesce(sum(${billingCreditUsageEvent.billableCostMicroCents} + coalesce(${billingCreditUsageEvent.topUpCostMicroCents}, 0)), 0)`.mapWith(
             Number
           ),
-        costMicroCents:
-          sql`coalesce(sum(${billingCreditUsageEvent.costMicroCents}), 0)`.mapWith(
-            Number
-          ),
+        costMicroCents: customerUsageTotal,
         kind: billingCreditUsageKind.as("usage_kind"),
         organizationId: sourceOrganizationId,
       })
@@ -149,6 +154,8 @@ export const getRecordedUsageOverview = async (
           inArray(aiCreditReservation.organizationId, organizationIds),
           eq(aiCreditReservation.status, "settled"),
           not(isPersonalGmailUsage),
+          isNull(aiCreditReservation.mailHistoryRunId),
+          sql`not starts_with(${aiCreditReservation.id}, 'mail-starter:')`,
           isNotNull(aiCreditReservation.actualCostMicroCents),
           "billingOwnerUserId" in target
             ? sql`(${aiCreditReservation.billingUserId} is null or ${aiCreditReservation.billingUserId} = ${target.billingOwnerUserId})`
@@ -224,16 +231,19 @@ export const getRecordedUsageOverview = async (
     ...ledger,
     ...mailUsage.map((item) => ({
       ...item,
-      billableCostMicroCents: 0,
+      beyondPlanMicroCents: 0,
       kind: item.direction === "inbound" ? "inboundMail" : "outboundMail",
     })),
-    ...aiUsage.map((item) => ({ ...item, billableCostMicroCents: 0 })),
+    ...aiUsage.map((item) => ({ ...item, beyondPlanMicroCents: 0 })),
     ...historicalAiUsage.map((item) => ({
       ...item,
-      billableCostMicroCents: 0,
+      beyondPlanMicroCents: 0,
       costMicroCents: Math.max(
         0,
-        getAiUsageCostMicroCents(item.costUsd) - item.recordedCostMicroCents
+        getAiUsageCostMicroCents(
+          item.costUsd,
+          PREVIOUS_AI_COST_RECOVERY_BASIS_POINTS
+        ) - item.recordedCostMicroCents
       ),
     })),
   ];
@@ -241,7 +251,7 @@ export const getRecordedUsageOverview = async (
     teams.map((team) => [
       team.id,
       {
-        billableCostMicroCents: 0,
+        beyondPlanMicroCents: 0,
         breakdown: [],
         costMicroCents: 0,
         organizationId: team.id,
@@ -258,9 +268,9 @@ export const getRecordedUsageOverview = async (
       BILLING_USAGE_KINDS.find((candidate) => candidate === item.kind) ??
       "other";
     entry.costMicroCents += item.costMicroCents;
-    entry.billableCostMicroCents += item.billableCostMicroCents;
+    entry.beyondPlanMicroCents += item.beyondPlanMicroCents;
     result.costMicroCents += item.costMicroCents;
-    result.billableCostMicroCents += item.billableCostMicroCents;
+    result.beyondPlanMicroCents += item.beyondPlanMicroCents;
     for (const breakdown of [entry.breakdown, result.breakdown]) {
       const existing = breakdown.find((usage) => usage.kind === kind);
       if (existing === undefined) {

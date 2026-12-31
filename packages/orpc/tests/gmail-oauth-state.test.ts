@@ -1,7 +1,7 @@
+import type { assertPlanHasRoom } from "@quieter/billing/plan-capacity";
 import type * as DatabaseClientModule from "@quieter/database/client";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
-import type { getGmailMailboxCapacity } from "../src/mailbox/gmail-capacity";
 import {
   completeGmailOAuth,
   getGmailOAuthCallbackContext,
@@ -9,7 +9,7 @@ import {
 } from "../src/mailbox/service";
 
 const mocks = vi.hoisted(() => ({
-  capacity: vi.fn<typeof getGmailMailboxCapacity>(),
+  capacity: vi.fn<typeof assertPlanHasRoom>(),
   query:
     vi.fn<
       (query: string, params: unknown[]) => Promise<{ rows: unknown[][] }>
@@ -22,9 +22,9 @@ vi.mock(import("@quieter/env/server"), async (importOriginal) => ({
   requireServerEnv: (name) =>
     name === "BETTER_AUTH_URL" ? "https://quieter.example" : "oauth-fixture",
 }));
-vi.mock(import("../src/mailbox/gmail-capacity"), async (importOriginal) => ({
+vi.mock(import("@quieter/billing/plan-capacity"), async (importOriginal) => ({
   ...(await importOriginal()),
-  getGmailMailboxCapacity: mocks.capacity,
+  assertPlanHasRoom: mocks.capacity,
 }));
 
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- The pg proxy exercises the generated atomic delete condition.
@@ -40,7 +40,7 @@ vi.mock("@quieter/auth/session", () => ({
 
 describe("Gmail OAuth state consumption", () => {
   beforeEach(() => {
-    mocks.capacity.mockReset().mockResolvedValue({ limit: 5, used: 0 });
+    mocks.capacity.mockReset().mockResolvedValue();
     mocks.query.mockReset().mockResolvedValue({ rows: [] });
     mocks.session.mockReset().mockResolvedValue({
       session: { id: "session-id" },
@@ -112,7 +112,7 @@ describe("Gmail OAuth state consumption", () => {
           headers: new Headers(),
           state: "opaque-state",
         })
-      ).resolves.toMatchObject({ returnTo: "/settings" });
+      ).resolves.toMatchObject({ returnTo: "/?settings=mailboxes" });
     }
   );
 

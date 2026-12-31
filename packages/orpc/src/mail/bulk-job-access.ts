@@ -15,6 +15,7 @@ import { assertAccessibleMailbox } from "../mailbox/service";
 
 export const bulkMailActionCapability = {
   "add-labels": "canManageLabels",
+  "delete-permanently": "canDeletePermanently",
   done: "canSetPlacement",
   "mark-important": "canSetImportance",
   "mark-read": "canMarkRead",
@@ -27,7 +28,9 @@ export const bulkMailActionCapability = {
 } satisfies Record<BulkMailAction["kind"], keyof MailboxCapabilities>;
 
 export const isBulkMailQuarantine = (action: BulkMailAction) =>
-  action.kind === "move-spam" || action.kind === "move-trash";
+  action.kind === "delete-permanently" ||
+  action.kind === "move-spam" ||
+  action.kind === "move-trash";
 
 export const authorizeBulkMailMcpGrant = async (input: {
   action?: BulkMailAction;

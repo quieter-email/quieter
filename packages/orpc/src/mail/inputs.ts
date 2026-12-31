@@ -123,6 +123,20 @@ export const mailInputSchemas = {
         });
       }
       if (
+        input.command.kind === "delete-permanently" &&
+        input.requestId === undefined &&
+        input.targets.some((target) => target.conversationFolder !== undefined)
+      ) {
+        // Mail can move to Trash between a request and its retry. Only the
+        // receipt keeps the retry from deleting that mail as well.
+        context.addIssue({
+          code: "custom",
+          message:
+            "This action needs a request identity. Refresh and try again.",
+          path: ["requestId"],
+        });
+      }
+      if (
         new Set(input.targets.map((target) => target.threadId)).size !==
         input.targets.length
       ) {
@@ -137,7 +151,10 @@ export const mailInputSchemas = {
           (target) =>
             target.conversationFolder !== undefined &&
             (target.messageIds.length > 0 ||
-              (input.command.kind !== "set-read" &&
+              (input.command.kind === "delete-permanently" &&
+                target.conversationFolder === "active") ||
+              (input.command.kind !== "delete-permanently" &&
+                input.command.kind !== "set-read" &&
                 input.command.kind !== "move"))
         )
       ) {

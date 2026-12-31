@@ -190,3 +190,34 @@ describe(composeMailOperations.getClientComposeSendStatus, () => {
     expect(fixture.query).not.toHaveBeenCalled();
   });
 });
+
+describe(composeMailOperations.sendMessage, () => {
+  test("only a scheduled send that fails early may run again", async () => {
+    vi.resetAllMocks();
+    fixture.access.mockRejectedValue(new Error("connection lost"));
+    const send = {
+      context: request.context,
+      input: {
+        mailboxId: request.input.mailboxId,
+        message: {
+          attachments: [],
+          bodyHtml: "",
+          bodyText: "Hello",
+          inlineImages: [],
+          localId: "draft",
+          recipients: { bcc: "", cc: "", to: "person@example.test" },
+          saveStatus: "saved" as const,
+          subject: "Hello",
+          updatedAt: 0,
+        },
+      },
+    };
+    await expect(
+      composeMailOperations.sendMessage({ ...send, scheduledSendId: "held" })
+    ).rejects.toMatchObject({ data: { sendNotStarted: true }, status: 500 });
+    // A direct send may repeat one that already went out.
+    await expect(composeMailOperations.sendMessage(send)).rejects.toThrow(
+      "connection lost"
+    );
+  });
+});

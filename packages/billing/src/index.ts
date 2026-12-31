@@ -14,7 +14,6 @@ import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { and, count, eq, inArray, isNotNull } from "drizzle-orm";
 
-import { getAccountUsageSettings } from "./account-settings.ts";
 import { getAiUsageCostMicroCents } from "./ai-pricing.ts";
 import { hasAiCreditReservationGroup } from "./ai-reservation.ts";
 import { getBillingBudget } from "./budget.ts";
@@ -34,7 +33,14 @@ import {
   hasUserBillingFeature,
   isActiveBillingSubscription,
   isLocalDevelopmentBillingEntitlementEnabled,
+  getStoredAccountPlan,
 } from "./entitlements.ts";
+import {
+  getIncomingMailBudget,
+  isIncomingMailStopped,
+} from "./incoming-mail.ts";
+import { getStoredMailBytes } from "./plan-capacity.ts";
+import { PLAN_LIMITS } from "./plans.ts";
 import type { BillingProductId } from "./plans.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 import { getPolarClient } from "./polar.ts";
@@ -44,6 +50,7 @@ import {
   BILLING_METADATA_SCOPE,
   BILLING_METADATA_USER_ID,
 } from "./subscription-sync.ts";
+import { createTopUpCheckout, getTopUpOverview } from "./top-ups.ts";
 import {
   getCalendarUsagePeriod,
   getRecordedUsageOverview,
@@ -57,10 +64,7 @@ export {
 
 export { recoverBillingCheckout } from "./checkout-recovery.ts";
 export { syncBillingSubscription } from "./subscription-sync.ts";
-export {
-  updateAccountUsageSettings,
-  takeOverOrganizationBilling,
-} from "./account-settings.ts";
+export { takeOverOrganizationBilling } from "./account-settings.ts";
 
 export const createBillingCheckoutMetadata = (input: {
   organizationId?: string;
@@ -136,8 +140,8 @@ const getSettingsUrl = (
     organizationId?: string;
   }
 ) => {
-  const url = new URL("/settings", getBaseUrl(headers));
-  url.searchParams.set("tab", "billing");
+  const url = new URL("/", getBaseUrl(headers));
+  url.searchParams.set("settings", "billing");
 
   if (input.billing) {
     url.searchParams.set("billing", input.billing);
@@ -427,6 +431,19 @@ export const createBillingCheckout = async (input: {
   return { checkoutUrl: checkout.url };
 };
 
+export const createCreditsCheckout = async (input: {
+  amountCents: number;
+  customerEmail: string;
+  headers: Headers;
+  userId: string;
+}) =>
+  await createTopUpCheckout({
+    amountCents: input.amountCents,
+    customerEmail: input.customerEmail,
+    returnUrl: getSettingsUrl(input.headers, {}),
+    userId: input.userId,
+  });
+
 export const createBillingPortal = async (input: {
   headers: Headers;
   organizationId?: string;
@@ -472,6 +489,20 @@ const serializeSubscription = (
         status: subscription.status,
       };
 
+/** Null without a plan, which has no storage to show. */
+const getMailStorage = async (payerUserId: string) => {
+  const plan = await getStoredAccountPlan(payerUserId);
+  const limitBytes = PLAN_LIMITS[plan].hostedStorageBytes;
+  if (limitBytes === 0) {
+    return null;
+  }
+  const [isStopped, usedBytes] = await Promise.all([
+    isIncomingMailStopped(payerUserId, "storage"),
+    getStoredMailBytes(payerUserId, db),
+  ]);
+  return { isStopped, limitBytes, usedBytes };
+};
+
 const serializeEntitlement = async (
   entitlement: Awaited<ReturnType<typeof getOrganizationBillingEntitlement>>,
   requesterUserId: string,
@@ -513,9 +544,9 @@ const serializeEntitlement = async (
     entitlement.account?.billingOwnerUserId === requesterUserId
       ? entitlement.account
       : null;
-  const [budget, [unresolvedAi]] =
+  const [budget, [unresolvedAi], incomingMail, isStopped] =
     payerAccount === null
-      ? [null, []]
+      ? [null, [], null, false]
       : await Promise.all([
           getBillingBudget(payerAccount, db),
           db
@@ -527,6 +558,8 @@ const serializeEntitlement = async (
                 eq(aiCreditReservation.status, "reserved")
               )
             ),
+          getIncomingMailBudget(payerAccount, db),
+          isIncomingMailStopped(requesterUserId, "usage"),
         ]);
   return {
     creditAmountCents: entitlement.account?.creditAmountCents ?? null,
@@ -534,13 +567,26 @@ const serializeEntitlement = async (
     currentPeriodStart: period?.start ?? null,
     hasAccess: entitlement.hasAccess,
     hasUnlimitedAccess: entitlement.hasUnlimitedAccess,
+    incomingMail:
+      incomingMail === null || incomingMail.allowanceMicroCents === 0
+        ? null
+        : {
+            allowanceCents: incomingMail.allowanceMicroCents / 1_000_000,
+            allowanceUsedCents:
+              (incomingMail.allowanceMicroCents -
+                incomingMail.allowanceRemainingMicroCents) /
+              1_000_000,
+            creditLimitCents: incomingMail.limitMicroCents / 1_000_000,
+            creditsUsedCents: incomingMail.chargedMicroCents / 1_000_000,
+            isStopped,
+          },
     product: entitlement.product,
     usage: usage
       ? {
           billableCostCents:
             (organizationId === undefined
-              ? usage.billableCostMicroCents
-              : (organizations[0]?.billableCostMicroCents ?? 0)) / 1_000_000,
+              ? usage.beyondPlanMicroCents
+              : (organizations[0]?.beyondPlanMicroCents ?? 0)) / 1_000_000,
           breakdown: breakdown.map((item) => ({
             costCents: item.costMicroCents / 1_000_000,
             kind: item.kind,
@@ -550,7 +596,7 @@ const serializeEntitlement = async (
             organizationId === undefined && budget !== null
               ? Math.max(
                   0,
-                  usage.chargeableCostMicroCents - usage.billableCostMicroCents
+                  usage.chargeableCostMicroCents - usage.beyondPlanMicroCents
                 ) / 1_000_000
               : null,
           heldCreditCents:
@@ -691,6 +737,7 @@ export const getBillingOverview = async (input: { userId: string }) => {
           getCreditUsage
         )),
         isAvailable: true,
+        mailStorage: await getMailStorage(input.userId),
         subscription: serializeSubscription(subscription),
       };
     } catch (error) {
@@ -703,13 +750,13 @@ export const getBillingOverview = async (input: { userId: string }) => {
           getCreditUsage
         )),
         isAvailable: false,
+        mailStorage: null,
         subscription: null,
       };
     }
   };
   const accountPromise = loadAccount();
 
-  const settings = await getAccountUsageSettings(input.userId);
   const [management] = await db
     .select({
       checkoutId: billingAccountSettings.checkoutId,
@@ -744,7 +791,7 @@ export const getBillingOverview = async (input: { userId: string }) => {
       customer !== undefined || Boolean(management?.checkoutId),
     isClosing: Boolean(management?.deletionRequestedAt),
     managedUsageRates: getManagedUsageRates(),
-    settings,
+    topUps: await getTopUpOverview(input.userId),
   };
 
   return { account, teams };

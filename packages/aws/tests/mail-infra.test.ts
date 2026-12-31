@@ -8,9 +8,12 @@ const mail = readFileSync(
 );
 
 describe("mail-infra", () => {
-  test.each(["receipt", "inbound"])(
-    "%s has only send permissions and outbound feedback enabled",
-    (handler) => {
+  test.each([
+    { handler: "receipt", returnsMail: true },
+    { handler: "inbound", returnsMail: false },
+  ])(
+    "$handler has only send permissions and outbound feedback enabled",
+    ({ handler, returnsMail }) => {
       const config = mail.split(
         `handler: "packages/aws/src/${handler}.handler"`
       );
@@ -19,7 +22,16 @@ describe("mail-infra", () => {
         /environment: mailProcessingEnvironment,$/u
       );
       const options = config[1]?.split("timeout:")[0];
-      expect(options).toContain("permissions: [sendPermission]");
+      expect(
+        options
+          ?.replaceAll(/\/\/.*$/gmu, "")
+          .split("permissions: [")[1]
+          ?.replaceAll(/\s/gu, "")
+      ).toMatch(
+        returnsMail
+          ? /^sendPermission,\{actions:\["ses:SendBounce"\],resources:mailSendResources\},\],$/u
+          : /^sendPermission\],$/u
+      );
       expect(options).not.toContain("webAwsPermissions");
       expect(mail).toMatch(
         /const sendPermission = \{\s*actions: \["ses:SendEmail", "ses:SendRawEmail"\],\s*resources: mailSendResources,\s*\}/u

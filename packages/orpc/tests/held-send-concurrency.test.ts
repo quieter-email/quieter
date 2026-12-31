@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
@@ -270,6 +271,64 @@ describe.skipIf(!canRunTestPostgres())("held-send concurrency", () => {
         status: "cancelled",
       });
       expect(fixture.send).not.toHaveBeenCalled();
+    });
+
+    test("undo works while a retry prepares, until it starts sending", async () => {
+      const held = await createHeldSend({ ...scope, message });
+      await database.client`
+        UPDATE "scheduledMailSend"
+        SET "sendAt" = date_trunc('milliseconds', clock_timestamp()) - interval '1 second',
+          "errorMessage" = 'Sending could not start.'
+        WHERE id = ${held.id}`;
+      const reading = Promise.withResolvers<"paused">();
+      const resume = Promise.withResolvers<boolean>();
+      const read = fixture.readObject.getMockImplementation();
+      if (read === undefined) {
+        throw new Error("The test storage must be initialized.");
+      }
+      fixture.readObject.mockImplementationOnce(async (...input) => {
+        reading.resolve("paused");
+        await resume.promise;
+        return await read(...input);
+      });
+      const dispatch = dispatchScheduledSend({ ...scope, id: held.id });
+      try {
+        await reading.promise;
+        await expect(
+          undoHeldSend({ ...scope, sendOperationId: held.sendOperationId })
+        ).resolves.toMatchObject({ status: "canceled" });
+      } finally {
+        resume.resolve(true);
+        await dispatch;
+      }
+      expect(fixture.send).not.toHaveBeenCalled();
+    });
+
+    test("undo while a send waits to try again frees its held credits", async () => {
+      const held = await createHeldSend({ ...scope, message });
+      await database.client`
+        UPDATE "scheduledMailSend"
+        SET "sendAt" = date_trunc('milliseconds', clock_timestamp()) - interval '1 second'
+        WHERE id = ${held.id}`;
+      fixture.send.mockRejectedValueOnce(
+        new ORPCError("INTERNAL_SERVER_ERROR", {
+          data: { sendNotStarted: true },
+        })
+      );
+      await dispatchScheduledSend({ ...scope, id: held.id });
+      await database.client`
+        INSERT INTO "organizationMailSendIdempotency" ("id", "organizationId", "idempotencyKey", "status")
+        VALUES ('held', 'organization', ${`compose:mailbox:${held.sendOperationId}`}, 'prepared'),
+          ('other', 'organization', 'compose:mailbox:other', 'prepared')`;
+      await expect(
+        undoHeldSend({ ...scope, sendOperationId: held.sendOperationId })
+      ).resolves.toMatchObject({ status: "canceled" });
+      const sends = await database.client`
+        SELECT "id", "status" FROM "organizationMailSendIdempotency" ORDER BY "id"`;
+      expect(sends).toMatchObject([
+        { id: "held", status: "rejected" },
+        { id: "other", status: "prepared" },
+      ]);
     });
 
     test("an expired lease does not allow cancellation once provider submission starts", async () => {

@@ -145,7 +145,7 @@ describe("connector OAuth state ownership", () => {
     const insert = mocks.query.mock.calls.find(([query]) =>
       query.includes('insert into "connectorOAuthState"')
     );
-    expect(insert?.[1]).toContain("/settings");
+    expect(insert?.[1]).toContain("/?settings=connectors");
     expect(insert?.[1]).not.toContain(returnTo);
   });
 
@@ -172,7 +172,7 @@ describe("connector OAuth state ownership", () => {
       expiresAt: new Date(now.getTime() + 60_000),
       id: "previous-state",
       provider: "linear",
-      returnTo: "/settings?tab=connections",
+      returnTo: "/?settings=connectors",
       sessionHash,
       userId: "owner-1",
     });
@@ -204,7 +204,7 @@ describe("connector OAuth state ownership", () => {
               JSON.stringify({
                 connectionId: null,
                 provider: "linear",
-                returnTo: "/settings?tab=connections",
+                returnTo: "/?settings=connectors",
               }),
             ],
           ],
@@ -282,7 +282,10 @@ describe("connector OAuth state ownership", () => {
         attempt,
         code: "code",
       })
-    ).resolves.toMatchObject({ provider: "linear", returnTo: "/settings" });
+    ).resolves.toMatchObject({
+      provider: "linear",
+      returnTo: "/?settings=connectors",
+    });
     const insert = mocks.query.mock.calls.find(([query]) =>
       query.includes('insert into "connectorCredential"')
     );

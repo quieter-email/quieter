@@ -29,7 +29,7 @@ import {
   productHasAi,
   productHasManagedMail,
 } from "./plans.ts";
-import type { BillingFeature, BillingProductId } from "./plans.ts";
+import type { BillingFeature, BillingPlan, BillingProductId } from "./plans.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 
 const ACTIVE_BILLING_STATUSES = new Set<BillingSubscriptionStatus>([
@@ -57,7 +57,11 @@ export type BillingAccount = {
   currentPeriodEnd: Date;
   currentPeriodStart: Date;
   externalCustomerId: string;
+  /** Set for admitted work that may not use added credits. */
+  includedOnly?: boolean;
   organizationId: string;
+  /** The part of admitted work that was held against added credits. */
+  topUpReservedMicroCents?: number;
   product: BillingProductId;
   providerSubscriptionId?: string;
   scope?: BillingScope;
@@ -127,22 +131,31 @@ type SubscriptionRow = {
   userId: string;
 };
 
-const BILLING_RECONCILIATION_INTERVAL_MS = 5 * 60 * 1000;
+/** Webhooks report every change. This only finds one that got lost. */
+const CONFIRMED_PLAN_CHECK_MS = 24 * 60 * 60_000;
+/** Someone may be waiting for access that a payment or a retry gives back. */
+const UNCONFIRMED_PLAN_CHECK_MS = 5 * 60_000;
 const BILLING_RECONCILIATION_TIMEOUT_MS = 5000;
 
 const shouldReconcileBillingSubscription = (
   row: Pick<
     SubscriptionRow,
-    "currentPeriodEnd" | "lastReconciliationFailureAt" | "updatedAt"
+    "currentPeriodEnd" | "lastReconciliationFailureAt" | "status" | "updatedAt"
   >,
   now = new Date()
 ) => {
   const lastAttemptAt = row.lastReconciliationFailureAt ?? row.updatedAt;
-
+  if (row.currentPeriodEnd <= now && lastAttemptAt < row.currentPeriodEnd) {
+    return true;
+  }
+  const isConfirmed =
+    row.lastReconciliationFailureAt === null &&
+    (row.status === "canceled" ||
+      row.status === "expired" ||
+      (isActiveBillingStatus(row.status) && row.currentPeriodEnd > now));
   return (
-    (row.currentPeriodEnd <= now && lastAttemptAt < row.currentPeriodEnd) ||
     now.getTime() - lastAttemptAt.getTime() >=
-      BILLING_RECONCILIATION_INTERVAL_MS
+    (isConfirmed ? CONFIRMED_PLAN_CHECK_MS : UNCONFIRMED_PLAN_CHECK_MS)
   );
 };
 
@@ -179,7 +192,10 @@ export const getActiveOverride = async (
   now = new Date()
 ) => {
   const [override] = await database
-    .select({ plan: billingEntitlementOverride.plan })
+    .select({
+      expiresAt: billingEntitlementOverride.expiresAt,
+      plan: billingEntitlementOverride.plan,
+    })
     .from(billingEntitlementOverride)
     .innerJoin(user, eq(user.id, billingEntitlementOverride.userId))
     .leftJoin(
@@ -524,6 +540,28 @@ export const getAccountBillingEntitlement = async (
     hasUnlimitedAccess: false,
     product: account?.product ?? null,
   } satisfies BillingEntitlement;
+};
+
+/** The plan a payer holds according to stored state. Safe inside a transaction. */
+export const getStoredAccountPlan = async (
+  userId: string,
+  database: BillingReadDatabase = db,
+  now = new Date()
+): Promise<BillingPlan> => {
+  if (
+    isLocalDevelopmentBillingEntitlementEnabled() ||
+    (await getActiveOverride(userId, database, now)) !== null
+  ) {
+    return "pro";
+  }
+  const subscription = await getAccountSubscriptionRecord(userId, {
+    database,
+    now,
+    storedOnly: true,
+  });
+  return subscription !== null && isActiveBillingSubscription(subscription, now)
+    ? billingProductIdSchema.parse(subscription.plan)
+    : "free";
 };
 
 export const getOrganizationSubscription = async (organizationId: string) => {

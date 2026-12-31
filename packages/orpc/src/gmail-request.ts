@@ -12,6 +12,25 @@ export type MailRequestContext = Pick<
   userId: string;
 };
 
+/** Says that nothing was submitted yet, so the same send can safely run again. */
+export const createSendNotStartedError = (
+  failure: unknown,
+  message = "The message could not be prepared for sending."
+) => {
+  const previous = failure instanceof ORPCError ? failure : undefined;
+  const data: unknown = previous?.data;
+  return new ORPCError(previous?.code ?? "INTERNAL_SERVER_ERROR", {
+    cause: failure,
+    data: {
+      ...(typeof data === "object" && data !== null ? data : {}),
+      sendNotStarted: true,
+    },
+    defined: previous?.defined,
+    message: previous?.message ?? message,
+    status: previous?.status ?? 500,
+  });
+};
+
 export const callGmail = async <T>(
   context: MailRequestContext,
   mailboxId: string,
@@ -51,21 +70,10 @@ export const callGmail = async <T>(
       classifyGmailRequestError(error, { headers: context.resHeaders }) ??
       error;
     if (options?.kind === "send" && !operationStarted) {
-      const previous = failure instanceof ORPCError ? failure : undefined;
-      const data: unknown = previous?.data;
-      throw new ORPCError(previous?.code ?? "INTERNAL_SERVER_ERROR", {
-        cause: failure,
-        data: {
-          ...(typeof data === "object" && data !== null ? data : {}),
-          sendNotStarted: true,
-        },
-        defined: previous?.defined,
-        message:
-          failure instanceof Error
-            ? failure.message
-            : "The message could not be prepared for sending.",
-        status: previous?.status ?? 500,
-      });
+      throw createSendNotStartedError(
+        failure,
+        failure instanceof Error ? failure.message : undefined
+      );
     }
     throw failure;
   }

@@ -9,7 +9,6 @@ import {
   Settings01Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
-import { loadCombinedMailPanels } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import {
   appEaseOut,
   appMotionDuration,
@@ -17,8 +16,7 @@ import {
 import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { TeamEnvironmentRow } from "@quieter/app/features/settings/components/organization-settings/team-environment";
 import type { TeamEnvironment } from "@quieter/app/features/settings/components/organization-settings/team-environment";
-import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
-import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import {
   moveItem,
   ReorderProvider,
@@ -39,8 +37,7 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
 import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
-import { useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { use, useRef, useState } from "react";
 import type {
@@ -257,7 +254,6 @@ const MailboxTeam = ({
   onRestored: () => void;
 }) => {
   const closed = collapsed || sortingTeams;
-  const from = useLocation({ select: (location) => location.href });
   return (
     <SwitcherTeamSection
       collapsed={collapsed}
@@ -298,14 +294,12 @@ const MailboxTeam = ({
                 aria-label={`Open ${group.name} settings`}
                 className="mr-0.5"
                 data-mailbox-switcher-navigation-action
-                search={{
-                  from,
+                search={openSettings({
                   organizationId: group.id,
-                  organizationView: "overview",
                   tab: "organization",
-                }}
+                })}
                 size="icon-sm"
-                to="/settings"
+                to="."
                 variant="ghost"
               >
                 <Icon aria-hidden icon={Settings01Icon} />
@@ -357,9 +351,6 @@ export const MailboxSwitcherDropdown = ({
 }: MailboxSwitcherDropdownProps) => {
   const mode = use(SidebarMode);
   const rail = mode === "rail";
-  const queryClient = useQueryClient();
-  const router = useRouter();
-  const returnTo = useLocation({ select: (location) => location.href });
   const mailGroups = allGroups.flatMap((group) => {
     const mailboxes = group.mailboxes.filter(
       (mailbox) => mailbox.provider !== "api"
@@ -396,15 +387,6 @@ export const MailboxSwitcherDropdown = ({
   const currentSecondaryLabel = loadingEmpty
     ? "Loading mailboxes…"
     : selectionDescription;
-  const preview = usePreviewPersona();
-  const warmMailboxSettings = () => {
-    void warmSettingsDestination({
-      isSandboxMode: preview !== null,
-      queryClient,
-      router,
-      tab: "mailboxes",
-    });
-  };
   const hasOtherUnread = mailboxes.some(
     (mailbox) =>
       hasUnreadMail(mailbox) &&
@@ -780,9 +762,6 @@ export const MailboxSwitcherDropdown = ({
                       aria-current={allInboxesActive ? "page" : undefined}
                       data-mailbox-switcher-navigation-item
                       onSelect={onSelectAllInboxes}
-                      onFocus={() => void loadCombinedMailPanels()}
-                      onMouseEnter={() => void loadCombinedMailPanels()}
-                      onPointerDown={() => void loadCombinedMailPanels()}
                     >
                       <Icon
                         aria-hidden
@@ -933,18 +912,14 @@ export const MailboxSwitcherDropdown = ({
               >
                 <DropdownMenuItem
                   nativeButton={false}
-                  onFocus={warmMailboxSettings}
-                  onMouseEnter={warmMailboxSettings}
-                  onPointerDown={warmMailboxSettings}
                   render={
                     <Link
-                      search={{
-                        from: returnTo,
+                      search={openSettings({
                         mailboxView: "add",
                         organizationId,
                         tab: "mailboxes",
-                      }}
-                      to="/settings"
+                      })}
+                      to="."
                     />
                   }
                   data-mailbox-switcher-navigation-item

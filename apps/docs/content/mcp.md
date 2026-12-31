@@ -13,7 +13,11 @@ codex mcp login quieter
 
 Sign in and approve only the mailboxes and permissions you need. **Full account access** includes all current and future permissions available to connected apps and all current and future mailboxes.
 
-In [Settings](https://quieter.email/settings), open **Connected apps** and choose **Edit permissions** beside the app. Saving changes access without reconnecting. To revoke access, choose **Disconnect**. Saved Actions continue running until you pause or remove them in **Actions**.
+Quieter asks you to review permissions each time you authorize an app. If the app reuses its OAuth client ID, Quieter shows your saved permissions. If the app registers a new client ID, Quieter adds a separate connection, even if the name and callback match.
+
+Approving different scopes or permissions for the same client ID replaces that connection. Quieter revokes the old tokens and removes the connection's event subscriptions. Unfinished bulk mail jobs can stop partway through. Check what finished before you restart them. Canceling leaves the connection unchanged.
+
+In [Settings](https://quieter.email/?settings=connectors), open **Connected apps** and choose **Edit permissions** beside the app. Saving changes access without reconnecting. To revoke access, choose **Disconnect**. Saved Actions continue running until you pause or remove them in **Actions**.
 
 ## Ask your agent
 

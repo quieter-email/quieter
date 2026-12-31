@@ -12,6 +12,7 @@ import {
   SidebarMode,
   SidebarNavItem,
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import type { CalendarAccount, CalendarSummary } from "@quieter/calendar";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
@@ -38,7 +39,7 @@ import {
   WorkspaceSidebar,
   WorkspaceSidebarButton,
 } from "@quieter/ui/workspace-sidebar";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -171,35 +172,26 @@ const CalendarMailboxSettingsItem = ({
 }: {
   account: CalendarAccount;
   close?: () => void;
-}) => {
-  const returnTo = useLocation({ select: (location) => location.href });
-  return (
-    <DropdownMenuItem
-      render={
-        <Link
-          onClick={close}
-          search={{
-            from: returnTo,
-            mailboxId:
-              account.provider === "microsoft_calendar"
-                ? undefined
-                : (account.mailboxId ?? ""),
-            tab:
-              account.provider === "microsoft_calendar"
-                ? "connectors"
-                : "mailboxes",
-          }}
-          to="/settings"
-        />
-      }
-      variant="subtle-link"
-    >
-      {account.provider === "microsoft_calendar"
-        ? "Manage connection"
-        : "Manage mailbox"}
-    </DropdownMenuItem>
-  );
-};
+}) => (
+  <DropdownMenuItem
+    render={
+      <Link
+        onClick={close}
+        search={openSettings(
+          account.provider === "microsoft_calendar"
+            ? { tab: "connectors" }
+            : { mailboxId: account.mailboxId ?? "", tab: "mailboxes" }
+        )}
+        to="."
+      />
+    }
+    variant="subtle-link"
+  >
+    {account.provider === "microsoft_calendar"
+      ? "Manage connection"
+      : "Manage mailbox"}
+  </DropdownMenuItem>
+);
 
 const CalendarSidebarContent = ({
   accounts,

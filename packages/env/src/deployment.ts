@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const WEB_API_VERSION = "1";
+export const WEB_API_VERSION = "2";
 export const WEB_API_VERSION_HEADER = "x-quieter-api-version";
 export const DEPLOYMENT_BUILD_HEADER = "x-quieter-build-id";
 export const DEPLOYMENT_RELOAD_HEADER = "x-quieter-reload";
