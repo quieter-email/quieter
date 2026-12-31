@@ -45,7 +45,7 @@ export const autonomousMailCapabilities = {
   },
   move_to_trash: {
     description:
-      "Move only the incoming message to Trash. This never permanently deletes mail.",
+      "Move only the incoming message to Trash. It can be restored for 30 days, then it is deleted permanently.",
     effect: "trash",
   },
   read_thread: {

@@ -26,6 +26,7 @@ import {
   retryPendingManagedAutoLabels,
   retryPendingManagedVerificationCodes,
 } from "@quieter/orpc/managed-mail/ingestion";
+import { deleteExpiredDiscardedMail } from "@quieter/orpc/managed-mail/retention";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
 import { reconcileReminderSchedules } from "@quieter/orpc/reminders/clock";
@@ -146,6 +147,7 @@ export const runFallbackMaintenance = async (env: Env) => {
           runScheduledJob("command-retention", cleanupMailCommandReceipts),
           runScheduledJob("gmail-body-backfill", backfillGmailCapturedBodies),
           runScheduledJob("raw-object-cleanup", cleanupMailObjects),
+          runScheduledJob("mail-retention", deleteExpiredDiscardedMail, null),
           runScheduledJob("rate-limit-retention", cleanupRateLimitBuckets),
           runScheduledJob("imap-session-retention", cleanupExpiredImapSessions),
           runScheduledJob("managed-rules", processManagedRuleBackfills),

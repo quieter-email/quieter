@@ -6,7 +6,7 @@ Routine actions prepare the target set and start automatically. Open **Bulk acti
 
 Done and Return to Inbox use a background job when the selected Gmail conversations without live snoozes contain more than 25 distinct loaded messages. The threshold applies separately to each mailbox in All inboxes. Conversations with live snoozes use the foreground action so the existing snooze rules apply. The job resolves each conversation through its latest selected message and leaves later replies alone.
 
-Bulk jobs support Done, Return to Inbox, Mark as important, read state, adding and removing labels, Spam, Trash, and restore where applicable. In Trash and Spam of hosted mailboxes, managers can also delete permanently. Select loaded conversations to use Snooze. Assistant and connected apps can prepare, inspect, and stop jobs through the same service. Connected apps use the consent that authorized the request. External connected apps can run supported jobs on Quieter-hosted mail. Gmail jobs from those apps open the owning mailbox in Quieter.
+Bulk jobs support Done, Return to Inbox, Mark as important, read state, adding and removing labels, Spam, Trash, and restore where applicable. In Trash and Spam of hosted mailboxes, managers can also delete permanently. Mail left there is deleted after [30 days](billing.md#domains-and-mail-after-access-ends). Select loaded conversations to use Snooze. Assistant and connected apps can prepare, inspect, and stop jobs through the same service. Connected apps use the consent that authorized the request. External connected apps can run supported jobs on Quieter-hosted mail. Gmail jobs from those apps open the owning mailbox in Quieter.
 
 ## Execution
 

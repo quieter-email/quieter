@@ -6,7 +6,16 @@ import {
   managedMailMessage,
   organizationMailSendIdempotency,
 } from "@quieter/database/schema";
-import { and, eq, inArray, isNotNull, ne, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  lte,
+  ne,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 const RELEASE_DELAY_MS = 24 * 60 * 60_000;
@@ -88,12 +97,12 @@ export const releaseManagedMailObjects = async (
  * Deletes messages for good, with their files and everything derived from them.
  * Only mail in Trash or Spam qualifies, so a message that someone restored in
  * the meantime stays. So does sent mail that is not fully recorded yet, because
- * finishing it would bring the message back. The caller checks access and
- * publishes the change.
+ * finishing it would bring the message back. With `discardedBefore`, so does
+ * mail that moved there later. The caller checks access and publishes the change.
  */
 export const deleteManagedMessages = async (
   tx: DatabaseTransaction,
-  input: { mailboxId: string; messageIds: string[] }
+  input: { discardedBefore?: Date; mailboxId: string; messageIds: string[] }
 ) => {
   const deletable = await tx
     .select({
@@ -106,6 +115,9 @@ export const deleteManagedMessages = async (
         eq(managedMailMessage.mailboxId, input.mailboxId),
         inArray(managedMailMessage.id, input.messageIds),
         inArray(managedMailMessage.mailboxState, ["spam", "trash"]),
+        input.discardedBefore === undefined
+          ? undefined
+          : lte(managedMailMessage.discardedAt, input.discardedBefore),
         notExists(
           tx
             .select({ id: organizationMailSendIdempotency.id })

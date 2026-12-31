@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4420d7ae-1b1b-45ea-bad3-2676a0eb6beb",
+  "prevIds": ["277a8c48-3a50-43d8-b009-795a1c725edd"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "managedMailMessage",
+        "discardedAt"
+      ],
+      "writes": [
+        "s|col|public.managedMailMessage.discardedAt",
+        "n|col|public.managedMailMessage.discardedAt",
+        "e|col|public.managedMailMessage.discardedAt"
+      ],
+      "reads": ["n|tbl|public.managedMailMessage", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailMessage",
+        "name": "discardedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

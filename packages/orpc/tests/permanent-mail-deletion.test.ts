@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { lockPlanCapacity } from "@quieter/billing/plan-capacity";
 import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import {
@@ -43,6 +45,7 @@ import {
   expungeImapMessages,
   storeImapFlags,
 } from "../src/managed-mail/imap/mutations";
+import { deleteExpiredDiscardedMail } from "../src/managed-mail/messages/retention";
 import { deleteManagedMail } from "../src/managed-mail/messages/service";
 import { createTableStatements } from "./table-fixtures";
 import { canRunTestPostgres, createTestPostgres } from "./test-postgres";
@@ -92,6 +95,11 @@ const addMessage = async (
   await database.client`
     INSERT INTO "managedMailMessage" ("id", "mailboxId", "threadId", "mailboxState", "direction", "isRead", "rawObjectProvider", "rawObjectBucket", "rawObjectKey", "s3Bucket", "s3Key", "createdAt", "updatedAt")
     VALUES (${id}, ${mailboxId}, 'thread', ${state}, 'inbound', true, 'r2', 'mail', ${file}, '', '', now(), now())`;
+};
+const age = async (ids: string[], days: number) => {
+  await database.client`
+    UPDATE "managedMailMessage" SET "discardedAt" = "discardedAt" - make_interval(days => ${days})
+    WHERE "id" = ANY(${ids})`;
 };
 const remaining = async () => {
   const rows = await database.client<{ id: string }[]>`
@@ -146,12 +154,21 @@ const markAndExpunge = async (canDeletePermanently: boolean) => {
 
 describe.skipIf(!canRunTestPostgres())("permanent mail deletion", () => {
   beforeAll(async () => {
+    const discardedAt = await readFile(
+      new URL(
+        "../../database/drizzle/20261231000445_blushing_firebird/migration.sql",
+        import.meta.url
+      ),
+      "utf8"
+    );
     database = await createTestPostgres(
       "held_send_test",
       `${createTableStatements(tables)}
       CREATE UNIQUE INDEX ON "mailObjectCleanup" ("provider", "bucket", "key");
       CREATE FUNCTION prepare_managed_imap_mailbox(text) RETURNS void LANGUAGE sql AS '';
-      CREATE FUNCTION enqueue_mail_dispatch_event(jsonb) RETURNS boolean LANGUAGE sql AS 'SELECT true';`
+      CREATE FUNCTION enqueue_mail_dispatch_event(jsonb) RETURNS boolean LANGUAGE sql AS 'SELECT true';
+      ALTER TABLE "managedMailMessage" DROP COLUMN "discardedAt";
+      ${discardedAt}`
     );
   }, 60_000);
 
@@ -307,6 +324,50 @@ describe.skipIf(!canRunTestPostgres())("permanent mail deletion", () => {
       code: "NOT_FOUND",
     });
     await expect(remaining()).resolves.toStrictEqual(["trash"]);
+  });
+
+  test("mail leaves Trash and Spam for good after 30 days", async () => {
+    await addMessage("old spam", "spam");
+    await addMessage("old trash", "trash", { mailboxId: "other" });
+    await addMessage("recent", "trash");
+    await age(["old spam", "old trash"], 30);
+    await age(["recent"], 29);
+    await expect(deleteExpiredDiscardedMail(null)).resolves.toBeNull();
+    await expect(remaining()).resolves.toStrictEqual(["recent"]);
+    await expect(releasedFiles()).resolves.toStrictEqual([
+      "old spam",
+      "old trash",
+    ]);
+  });
+
+  test("the 30 days start again after a message was restored", async () => {
+    await addMessage("kept", "trash");
+    await addMessage("returned", "trash");
+    await age(["kept", "returned"], 40);
+    await database.client`
+      UPDATE "managedMailMessage" SET "mailboxState" = 'active'`;
+    await database.client`
+      UPDATE "managedMailMessage" SET "mailboxState" = 'trash' WHERE "id" = 'returned'`;
+    await deleteExpiredDiscardedMail(null);
+    await expect(remaining()).resolves.toStrictEqual(["kept", "returned"]);
+  });
+
+  test("a mailbox that fails does not hold up expired mail elsewhere", async () => {
+    // Without its mailbox, recording the deletion fails.
+    await database.client`
+      INSERT INTO "managedMailMessage" ("id", "mailboxId", "threadId", "mailboxState", "direction", "createdAt", "updatedAt")
+      SELECT 'broken-' || lpad(n::text, 3, '0'), 'missing', 'thread', 'trash', 'inbound', now(), now()
+      FROM generate_series(1, 100) AS n`;
+    await database.client`
+      UPDATE "managedMailMessage" SET "discardedAt" = "discardedAt" - interval '50 days'`;
+    await addMessage("due", "trash");
+    await age(["due"], 40);
+    const cursor = await deleteExpiredDiscardedMail(null);
+    expect(cursor).not.toBeNull();
+    await expect(deleteExpiredDiscardedMail(cursor)).resolves.toBeNull();
+    const left = await remaining();
+    expect(left).toHaveLength(100);
+    expect(left).not.toContain("due");
   });
 
   test("never reaches another mailbox", async () => {

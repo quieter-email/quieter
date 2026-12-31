@@ -3033,6 +3033,8 @@ export const managedMailMessage = pgTable(
     ccNormalized: text("ccNormalized").notNull().default(""),
     createdAt: timestamp("createdAt").notNull(),
     direction: text("direction").$type<ManagedMailDirection>().notNull(),
+    /** When it moved to Trash or Spam. The database sets it. */
+    discardedAt: timestamp("discardedAt"),
     from: text("from").notNull(),
     fromNormalized: text("fromNormalized").notNull().default(""),
     headers: jsonb("headers")
@@ -3119,6 +3121,9 @@ export const managedMailMessage = pgTable(
       table.sentAt,
       table.id
     ),
+    index("managed_mail_message_discarded_idx")
+      .on(table.discardedAt, table.id)
+      .where(sql`${table.discardedAt} is not null`),
     index("managed_mail_message_outbound_header_idx")
       .on(table.messageHeaderId)
       .where(sql`${table.direction} = 'outbound'`),
