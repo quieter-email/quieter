@@ -40,6 +40,7 @@ import { reconcileMailSnoozes } from "@quieter/orpc/snooze/repair";
 import { cleanupMailboxVerificationCodes } from "@quieter/orpc/verification-codes";
 
 import {
+  mailRetentionIntervalMs,
   wakeDueBulkMailboxes,
   wakeMaintenance,
   wakeSearchEnrollment,
@@ -146,6 +147,12 @@ export const runFallbackMaintenance = async (env: Env) => {
           runScheduledJob("command-retention", cleanupMailCommandReceipts),
           runScheduledJob("gmail-body-backfill", backfillGmailCapturedBodies),
           runScheduledJob("raw-object-cleanup", cleanupMailObjects),
+          // The scheduler remembers the page, so mail that fails holds up no other mail.
+          runScheduledJob("mail-retention", wakeMaintenance, env, {
+            dueAt: Date.now() + mailRetentionIntervalMs,
+            scopeKey: "global",
+            task: "mail-retention",
+          }),
           runScheduledJob("rate-limit-retention", cleanupRateLimitBuckets),
           runScheduledJob("imap-session-retention", cleanupExpiredImapSessions),
           runScheduledJob("managed-rules", processManagedRuleBackfills),

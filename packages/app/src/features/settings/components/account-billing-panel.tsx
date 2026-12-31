@@ -3,6 +3,7 @@
 import { mailFeatures } from "@quieter/app/env";
 import { AccountCreditsSettings } from "@quieter/app/features/settings/components/account-credits-settings";
 import { AccountIncomingMailSettings } from "@quieter/app/features/settings/components/account-incoming-mail-settings";
+import { AccountMailStorage } from "@quieter/app/features/settings/components/account-mail-storage";
 import { BillingPlans } from "@quieter/app/features/settings/components/billing-product-card";
 import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
 import {
@@ -217,6 +218,9 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
           incomingMail={account.incomingMail}
           key={account.incomingMail.creditLimitCents}
         />
+      )}
+      {account.mailStorage !== null && !account.isClosing && (
+        <AccountMailStorage mailStorage={account.mailStorage} />
       )}
       {!account.hasUnlimitedAccess && !account.isClosing && (
         <AccountCreditsSettings

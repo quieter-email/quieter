@@ -24,6 +24,7 @@
     "./ai-memory-capture": "./src/ai-memory-capture.ts",
     "./managed-mail/imap/credentials": "./src/managed-mail/imap/credentials.ts",
     "./managed-mail/imap/retention": "./src/managed-mail/imap/retention.ts",
+    "./managed-mail/retention": "./src/managed-mail/messages/retention.ts",
     "./managed-mail/rule-backfills": "./src/managed-mail/rules/backfill.ts",
     "./managed-mail/search-backfill": "./src/managed-mail/search/backfill.ts",
     "./mail-history-worker": "./src/mail-history-worker.ts",

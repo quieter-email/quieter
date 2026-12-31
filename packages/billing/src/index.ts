@@ -33,11 +33,14 @@ import {
   hasUserBillingFeature,
   isActiveBillingSubscription,
   isLocalDevelopmentBillingEntitlementEnabled,
+  getStoredAccountPlan,
 } from "./entitlements.ts";
 import {
   getIncomingMailBudget,
   isIncomingMailStopped,
 } from "./incoming-mail.ts";
+import { getStoredMailBytes } from "./plan-capacity.ts";
+import { PLAN_LIMITS } from "./plans.ts";
 import type { BillingProductId } from "./plans.ts";
 import {
   getBillingExternalIdentity,
@@ -489,6 +492,20 @@ const serializeSubscription = (
         status: subscription.status,
       };
 
+/** Null without a plan, which has no storage to show. */
+const getMailStorage = async (payerUserId: string) => {
+  const plan = await getStoredAccountPlan(payerUserId);
+  const limitBytes = PLAN_LIMITS[plan].hostedStorageBytes;
+  if (limitBytes === 0) {
+    return null;
+  }
+  const [isStopped, usedBytes] = await Promise.all([
+    isIncomingMailStopped(payerUserId, "storage"),
+    getStoredMailBytes(payerUserId, db),
+  ]);
+  return { isStopped, limitBytes, usedBytes };
+};
+
 const serializeEntitlement = async (
   entitlement: Awaited<ReturnType<typeof getOrganizationBillingEntitlement>>,
   requesterUserId: string,
@@ -545,7 +562,7 @@ const serializeEntitlement = async (
               )
             ),
           getIncomingMailBudget(payerAccount, db),
-          isIncomingMailStopped(requesterUserId),
+          isIncomingMailStopped(requesterUserId, "usage"),
         ]);
   return {
     creditAmountCents: entitlement.account?.creditAmountCents ?? null,
@@ -723,6 +740,7 @@ export const getBillingOverview = async (input: { userId: string }) => {
           getCreditUsage
         )),
         isAvailable: true,
+        mailStorage: await getMailStorage(input.userId),
         subscription: serializeSubscription(subscription),
       };
     } catch (error) {
@@ -735,6 +753,7 @@ export const getBillingOverview = async (input: { userId: string }) => {
           getCreditUsage
         )),
         isAvailable: false,
+        mailStorage: null,
         subscription: null,
       };
     }

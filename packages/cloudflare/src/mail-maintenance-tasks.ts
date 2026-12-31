@@ -47,6 +47,7 @@ import {
   readNextImapSessionRetentionWake,
 } from "@quieter/orpc/managed-mail/imap/retention";
 import { retryPendingManagedVerificationCodes } from "@quieter/orpc/managed-mail/ingestion";
+import { deleteExpiredDiscardedMail } from "@quieter/orpc/managed-mail/retention";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { backfillManagedSearchProjection } from "@quieter/orpc/managed-mail/search-backfill";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
@@ -73,6 +74,7 @@ import { and, eq, gt, isNotNull, isNull, min, sql } from "drizzle-orm";
 
 import { withProjectGmailQuota } from "./gmail-project-quota";
 import {
+  mailRetentionIntervalMs,
   searchEnrollmentIntervalMs,
   wakeMaintenance,
 } from "./mail-maintenance-dispatch";
@@ -269,6 +271,14 @@ export const runMailMaintenance = async (
     case "raw-object-cleanup": {
       await cleanupMailObjects(new Date(), { parkReferenced: true });
       break;
+    }
+    case "mail-retention": {
+      const nextCursor = await deleteExpiredDiscardedMail(cursor);
+      return {
+        cursor: nextCursor,
+        nextWakeAt:
+          Date.now() + (nextCursor === null ? mailRetentionIntervalMs : 1000),
+      };
     }
     case "rate-limit-retention": {
       await cleanupRateLimitBuckets();

@@ -369,9 +369,11 @@ A subscription event or the first message without a plan starts the check, so an
 
 Without a plan there is no allowance, so `unpaidIncomingMail` counts what arrives for each bill at customer prices. The payer gets a warning at $5, and mail stops at $10, also while a renewal is not confirmed. The next plan removes the count. It stays with the payer it arrived under, so a new payer starts at zero. Mail received during unlimited access is never counted.
 
-`mailboxStorage` holds the size of all mail in each mailbox. A trigger on `managedMailMessage` changes it when the transaction commits, so it is always right and nothing adds up messages. Like at other mail providers, a message in several mailboxes counts in each, and a copy counts again. A bill adds up its mailboxes, at most 100 on Pro. Email sent through the API does not count, because nobody can delete it.
+`mailboxStorage` holds the size of all mail in each mailbox. A trigger on `managedMailMessage` changes it when the transaction commits, so it is always right and nothing adds up messages. Like at other mail providers, a message in several mailboxes counts in each, and a copy counts again. A bill adds up its mailboxes, at most 100 on Pro. Email sent through the API does not count, because nobody can delete it. Billing settings show the payer what is used and the limit of the plan.
 
 Over the storage limit, new mailboxes, agent inboxes, and drafts with large attachments are refused at once, and the payer gets one email. Text drafts still work, up to 100 new ones per person a day. Mail keeps arriving until three times the limit, because others decide how much that is. Then the payer gets the warnings above. Mailbox managers free space by deleting mail permanently from Trash or Spam.
+
+Mail in Trash and Spam of hosted mailboxes is deleted permanently after 30 days, like in Gmail. A trigger sets `managedMailMessage.discardedAt` whenever a message moves there and clears it when the message leaves, so no code path can forget it. The `mail-retention` maintenance task runs once an hour and deletes 100 due messages at a time until none are left. Its index holds only mail in those two folders. A mailbox that fails is reported and tried again an hour later.
 
 Mail to addresses that do not exist costs the provider fee and is billed to nobody. When those cost more than $5 for one domain in a day, `managed-mail:undelivered-flood` is reported so that a person can look.
 
