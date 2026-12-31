@@ -7,6 +7,7 @@ import {
   organization,
   unpaidIncomingMail,
 } from "@quieter/database/schema";
+import type { InboundMailPauseReason } from "@quieter/database/schema";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 
 import { getBillingPeriodFilter } from "./budget.ts";
@@ -176,7 +177,10 @@ export const getUnpaidIncomingMailState = async (
     : ("ok" as const);
 };
 
-export const isIncomingMailStopped = async (payerUserId: string) => {
+export const isIncomingMailStopped = async (
+  payerUserId: string,
+  reason: InboundMailPauseReason
+) => {
   const [stopped] = await db
     .select({ organizationId: inboundMailPause.organizationId })
     .from(inboundMailPause)
@@ -187,7 +191,7 @@ export const isIncomingMailStopped = async (payerUserId: string) => {
     .where(
       and(
         eq(organization.billingOwnerUserId, payerUserId),
-        eq(inboundMailPause.reason, "usage"),
+        eq(inboundMailPause.reason, reason),
         isNotNull(inboundMailPause.pausedAt)
       )
     )

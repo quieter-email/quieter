@@ -369,7 +369,7 @@ A subscription event or the first message without a plan starts the check, so an
 
 Without a plan there is no allowance, so `unpaidIncomingMail` counts what arrives for each bill at customer prices. The payer gets a warning at $5, and mail stops at $10, also while a renewal is not confirmed. The next plan removes the count. It stays with the payer it arrived under, so a new payer starts at zero. Mail received during unlimited access is never counted.
 
-`mailboxStorage` holds the size of all mail in each mailbox. A trigger on `managedMailMessage` changes it when the transaction commits, so it is always right and nothing adds up messages. Like at other mail providers, a message in several mailboxes counts in each, and a copy counts again. A bill adds up its mailboxes, at most 100 on Pro. Email sent through the API does not count, because nobody can delete it.
+`mailboxStorage` holds the size of all mail in each mailbox. A trigger on `managedMailMessage` changes it when the transaction commits, so it is always right and nothing adds up messages. Like at other mail providers, a message in several mailboxes counts in each, and a copy counts again. A bill adds up its mailboxes, at most 100 on Pro. Email sent through the API does not count, because nobody can delete it. Billing settings show the payer what is used and the limit of the plan.
 
 Over the storage limit, new mailboxes, agent inboxes, and drafts with large attachments are refused at once, and the payer gets one email. Text drafts still work, up to 100 new ones per person a day. Mail keeps arriving until three times the limit, because others decide how much that is. Then the payer gets the warnings above. Mailbox managers free space by deleting mail permanently from Trash or Spam.
 
