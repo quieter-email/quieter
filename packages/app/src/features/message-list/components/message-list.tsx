@@ -2127,8 +2127,8 @@ export const MessageList = (props: MessageListProps) => {
       )}
       {(props.activeMailbox === "trash" || props.activeMailbox === "spam") &&
         props.mailboxProvider !== "api" && (
-          <p className="px-4 pb-2 text-caption text-muted-fg">
-            {`Mail in ${bulkMailFolderNames[props.activeMailbox]} is deleted permanently after ${DISCARDED_MAIL_DAYS} days.`}
+          <p className="px-6 pb-2 text-caption text-muted-fg">
+            {`Deleted permanently after ${DISCARDED_MAIL_DAYS} days.`}
           </p>
         )}
 
