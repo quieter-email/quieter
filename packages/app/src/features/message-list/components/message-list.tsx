@@ -70,6 +70,7 @@ import {
   getMailConversationFolder,
   getConversationPlacementCategory,
   isIncomingConversationMessage,
+  DISCARDED_MAIL_DAYS,
 } from "@quieter/mail/messages";
 import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
@@ -2110,7 +2111,6 @@ export const MessageList = (props: MessageListProps) => {
             jobs={activityJobs}
             labelNames={bulkJobs.labelNames}
             mailboxLabel={mailboxLabel}
-            mailboxProvider={bulkJobsProvider}
             onActivityOpenChange={setActivityOpen}
             onClearFocusedJob={props.onClearFocusedBulkJob}
             onRetryFocusedJob={bulkJobs.handleRetryFocusedJob}
@@ -2125,6 +2125,12 @@ export const MessageList = (props: MessageListProps) => {
           {props.listNotices}
         </div>
       )}
+      {(props.activeMailbox === "trash" || props.activeMailbox === "spam") &&
+        props.mailboxProvider !== "api" && (
+          <p className="px-6 pb-2 text-caption text-muted-fg">
+            {`Deleted permanently after ${DISCARDED_MAIL_DAYS} days.`}
+          </p>
+        )}
 
       {activeRelatedSearch === null ? (
         <div className="flex min-h-0 flex-1 flex-col" key={selectionScopeKey}>

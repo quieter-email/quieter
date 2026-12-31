@@ -9,6 +9,7 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import type { BulkMailJob } from "@quieter/mail/bulk-jobs";
+import { DISCARDED_MAIL_DAYS } from "@quieter/mail/messages";
 import {
   AlertDialog,
   AlertDialogBody,
@@ -149,7 +150,6 @@ const BulkMailReviewDialog = ({
   job,
   labelNames,
   mailboxLabel,
-  mailboxProvider,
   onOpenChange,
   pendingControl,
 }: {
@@ -157,7 +157,6 @@ const BulkMailReviewDialog = ({
   job: BulkMailJob | null;
   labelNames: ReadonlyMap<string, string>;
   mailboxLabel: string | null;
-  mailboxProvider: "gmail" | "managed";
   onOpenChange: (open: boolean) => void;
   pendingControl: BulkMailJobs["pendingControl"];
 }) => {
@@ -235,25 +234,24 @@ const BulkMailReviewDialog = ({
                   </dd>
                 </dl>
               </Surface>
-              {job.action.kind === "move-trash" &&
-                mailboxProvider === "gmail" && (
-                  <div className="flex items-start gap-2.5 rounded-md bg-destructive/10 p-3 text-body-sm text-destructive">
-                    <Icon
-                      aria-hidden
-                      className="mt-0.5 shrink-0"
-                      icon={Alert02Icon}
-                      size={16}
-                    />
-                    <div className="min-w-0 space-y-1">
-                      <p className="font-medium">
-                        Gmail keeps each message in Trash for up to 30 days
-                      </p>
-                      <p className="text-caption">
-                        The time starts when each message moves to Trash.
-                      </p>
-                    </div>
+              {job.action.kind === "move-trash" && (
+                <div className="flex items-start gap-2.5 rounded-md bg-destructive/10 p-3 text-body-sm text-destructive">
+                  <Icon
+                    aria-hidden
+                    className="mt-0.5 shrink-0"
+                    icon={Alert02Icon}
+                    size={16}
+                  />
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-medium">
+                      {`Mail in Trash is deleted permanently after ${DISCARDED_MAIL_DAYS} days`}
+                    </p>
+                    <p className="text-caption">
+                      The time starts when each message moves to Trash.
+                    </p>
                   </div>
-                )}
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Text size="caption" tone="muted" weight="medium">
                   How this job handles changes
@@ -622,7 +620,6 @@ export const BulkMailActivity = ({
   jobs,
   labelNames,
   mailboxLabel,
-  mailboxProvider,
   onActivityOpenChange,
   onClearFocusedJob,
   onRetryFocusedJob,
@@ -643,7 +640,6 @@ export const BulkMailActivity = ({
   focusedJobId?: string | null;
   isRetryingFocusedJob?: boolean;
   mailboxLabel: string | null;
-  mailboxProvider: "gmail" | "managed";
   onActivityOpenChange: (open: boolean) => void;
   onClearFocusedJob?: () => void;
   onRetryFocusedJob?: BulkMailJobs["handleRetryFocusedJob"];
@@ -778,7 +774,6 @@ export const BulkMailActivity = ({
         job={reviewJob}
         labelNames={labelNames}
         mailboxLabel={mailboxLabel}
-        mailboxProvider={mailboxProvider}
         onOpenChange={(open) => {
           if (!open) {
             if (

@@ -9,6 +9,7 @@ const globalTasks = [
   "billing-recovery",
   "account-deadlines",
   "raw-object-cleanup",
+  "mail-retention",
   "rate-limit-retention",
   "imap-session-retention",
   "generated-body-retention",
@@ -73,6 +74,7 @@ export const mailMaintenanceBootstrap: MailMaintenanceDispatch[] =
   globalTasks.map((task) => ({ scopeKey: "global", task }));
 
 export const searchEnrollmentIntervalMs = 5 * 60_000;
+export const mailRetentionIntervalMs = 60 * 60_000;
 
 export const wakeMaintenance = async (
   env: Pick<Env, "MailMaintenanceScheduler">,
@@ -105,6 +107,11 @@ export const wakeRecurringTasks = async (env: Env) => {
       dueAt: Date.now() + 60_000,
       scopeKey: "global",
       task: "account-deadlines",
+    });
+    await wakeMaintenance(env, {
+      dueAt: Date.now() + mailRetentionIntervalMs,
+      scopeKey: "global",
+      task: "mail-retention",
     });
   }
 };

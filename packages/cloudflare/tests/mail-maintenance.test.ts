@@ -15,7 +15,7 @@ const scheduler = (task: string) =>
   env.MailMaintenanceScheduler.getByName(JSON.stringify([task, "global"]));
 
 describe("recurring mail maintenance", () => {
-  test("starts the check for due account dates when enrollment never registered it", async () => {
+  test("starts recurring tasks that enrollment never registered", async () => {
     const recovery = scheduler("billing-recovery");
     await runInDurableObject(recovery, async (_instance, state) => {
       configureServerEnv({ QUIETER_DEPLOYMENT_ENV: "production" });
@@ -31,11 +31,18 @@ describe("recurring mail maintenance", () => {
 
     await expect(runDurableObjectAlarm(recovery)).resolves.toBeTruthy();
 
-    const alarmAt = await runInDurableObject(
-      scheduler("account-deadlines"),
-      async (_instance, state) => await state.storage.getAlarm()
+    const [deadlinesAt, retentionAt] = await Promise.all(
+      ["account-deadlines", "mail-retention"].map(
+        async (task) =>
+          await runInDurableObject(
+            scheduler(task),
+            async (_instance, state) => await state.storage.getAlarm()
+          )
+      )
     );
-    expect(alarmAt).not.toBeNull();
-    expect(alarmAt).toBeLessThanOrEqual(Date.now() + 60_000);
+    expect(deadlinesAt).not.toBeNull();
+    expect(deadlinesAt).toBeLessThanOrEqual(Date.now() + 60_000);
+    expect(retentionAt).not.toBeNull();
+    expect(retentionAt).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
   });
 });
