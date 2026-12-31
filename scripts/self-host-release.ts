@@ -187,6 +187,32 @@ const checkTargets = async () => {
   if (!script && drive.length > 0) {
     throw new Error("Hyperdrive name already in use.");
   }
+  const installed = bindings.find(
+    (item) => item.name === "QUIETER_BUILD_ID" && item.type === "plain_text"
+  )?.text;
+  if (script && !/^[0-9a-f]{40}$/u.test(installed ?? "")) {
+    throw new Error(
+      "Cannot identify the installed web build. Inspect the Worker before upgrading."
+    );
+  }
+  process.stdout.write(
+    `Installed build: ${installed ?? "none"}. Candidate: ${config.buildId} (${config.profile}).\n`
+  );
+  if (config.previousBuild && config.previousBuild !== installed) {
+    throw new Error(
+      "The installed build differs from previous_build. Preview the current installation again."
+    );
+  }
+  if (
+    script &&
+    installed !== config.buildId &&
+    config.action === "deploy" &&
+    !config.previousBuild
+  ) {
+    throw new Error(
+      "Preview this upgrade, verify your recovery copy and enter the installed commit as previous_build."
+    );
+  }
   const hadBusiness = bindings.some(
     (item) => item.name === "QUIETER_SELF_HOST_BUSINESS" && item.text === "true"
   );
@@ -380,7 +406,6 @@ const checkTargets = async () => {
     process.stdout.write(
       `Monthly estimated SES limit ${config.monthlyMailCents} USD cents.\n`
     );
-    checkManagedMail(config, config.managed, credentials, hadManaged);
   }
   return { existing: state, hadGmail, hadImap, hadLive, hadManaged };
 };
@@ -410,7 +435,7 @@ const sst = (args: string[]) => {
   }
   return result.stdout;
 };
-const syncSecrets = ({
+const prepareRelease = ({
   existing,
   hadGmail,
   hadLive,
@@ -544,13 +569,19 @@ const syncSecrets = ({
   const changes = [...desired].filter(
     ([name, value]) => current.get(name) !== value
   );
-  if (changes.length === 0) {
-    return;
-  }
   if (changes.some(([, value]) => /['\\\r\n]/u.test(value))) {
     throw new Error(
       "SST secret values must fit on one line without apostrophes or backslashes. URL-encode database passwords."
     );
+  }
+  if (managed) {
+    checkManagedMail(config, managed, credentials, hadManaged);
+  }
+  process.stdout.write(
+    `SST secrets to initialize or update: ${changes.length}.\n`
+  );
+  if (config.action !== "deploy" || changes.length === 0) {
+    return;
   }
   const directory = mkdtempSync(path.join(tmpdir(), "quieter-release-"));
   try {
@@ -566,7 +597,4 @@ const syncSecrets = ({
   }
 };
 
-const existing = await checkTargets();
-if (config.action === "deploy") {
-  syncSecrets(existing);
-}
+prepareRelease(await checkTargets());

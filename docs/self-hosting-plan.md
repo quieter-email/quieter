@@ -4,6 +4,10 @@ A fork should be able to run a private Gmail client, a mail service for a team, 
 
 Keep one product and one release line. Quieter keeps PlanetScale with TIN, pgvector and pg_trgm, Cloudflare Workers, Durable Objects, Queues, Hyperdrive and R2, SST, AWS and Google. Preserve current production defaults, search ranking and protected deployment workflows. Add support for other PostgreSQL hosts separately, behind an explicit choice.
 
+[Release 1 operator guide](self-hosting-operations.md) / [Local setup](self-hosting.md) / [Deployment](self-hosting-deployment.md)
+
+All seven phases have a repository implementation. Hosted profiles are experimental. A checked implementation item means the code or runbook exists. Live acceptance requires an operator-owned fork and test accounts.
+
 ## Define the installation
 
 Use one typed configuration in `@quieter/env` for the installer, infrastructure and server. Keep the operator's identity separate from the deployment stage. A private instance can run in production. It must never inherit development permissions. Ship presets as starting points that resolve to capabilities.
@@ -85,11 +89,26 @@ Local verification used example accounts, disposable PostgreSQL and simulated pr
 
 ### 7. Make upgrades and recovery repeatable
 
-- [ ] Publish versioned installation guides, provider permissions, cost drivers and diagnostics. Distinguish resources the installer creates from operator-owned resources. Explain provider approvals and service limits.
-- [ ] Add preflight checks for upgrades, compatible schema expansion, release smoke checks and application rollback. Document forward recovery for data changes. Back up the database, raw mail, keys and deployment state together. Rehearse restoration in isolation with delivery disabled.
-- [ ] Verify on a fresh fork and on the previous release before advertising each profile. Include explicit opt-in for destructive cleanup and retain mail by default.
+- [x] Publish versioned installation guides, provider permissions, cost drivers and diagnostics. Distinguish resources the installer creates from operator-owned resources. Explain provider approvals and service limits.
+- [x] Add preflight checks for upgrades, compatible schema expansion, release smoke checks and application rollback. Document forward recovery for data changes. Back up the database, raw mail, keys and deployment state together. Rehearse restoration in isolation with delivery disabled.
+- [x] Retain mail by default on suspension. Require explicit approval and a recovery record before destructive cleanup.
+- [ ] Verify each hosted profile on a new operator fork and on an upgrade from the previous release before advertising production support.
 
 **Acceptance.** An operator can install, upgrade, restore, rotate credentials and stop an instance using the public repository alone. No step needs access to a Quieter account. The official service continues to run the same application packages.
+
+## Release 1 verification
+
+| Phase | Local evidence | Outstanding operator check |
+| --- | --- | --- |
+| 1. Local setup | Clean checkout, local sign-in and repeated setup with retained keys and database | Repeat on the operator's own machine |
+| 2. Deployment | Simulated provider ownership, stale build rejection and secret preservation | Deploy twice from protected main on a new fork |
+| 3. Gmail | Local Workers, access isolation and simulated Gmail flows | Separate OAuth clients, send and revoke with a dedicated mailbox, renew a real watch |
+| 4. Search | Local TIN-compatible and GIN databases, migration replay, recovery and [mailbox-scoped search](self-hosting-postgres.md) | Rerun against the chosen hosted engine and direct roles |
+| 5. Managed mail | Local API and live Workers, mail flow and permission checks | Test domain, duplicate receipts, attachments, feedback, IMAP and access revocation |
+| 6. Business | Local signup, sandbox-shaped Polar responses, webhook replay, cancellation and spend limits | Operator sandbox checkout, webhook delivery, relay and quota enforcement |
+| 7. Operations | [Endpoint checks](self-hosting-diagnostics.md) for all five profiles, [rollback patch](self-hosting-rollback.md), encrypted [restore rehearsal](self-hosting-recovery.md) on both engines and detection of a missing mail object | Rehearse a hosted upgrade, credential rotation, provider recovery, suspension and resumption |
+
+Record the source and destination commits, profile, engine and results for each hosted drill. Check that the same users, mailbox grants and mail remain accessible and no deliveries or charges are duplicated. Preserve redacted evidence separately from keys and backups.
 
 ## Evidence and limits
 

@@ -19,6 +19,7 @@ import { bigint, pgSchema, serial, text } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
+import { parsePostgresUrl } from "./database-target-guard.ts";
 import { assertMigrationExecutionAllowed } from "./database-url.ts";
 import { runKitMigrate } from "./drizzle-kit.ts";
 import { LOOPBACK_HOSTS, getHostname } from "./local-development.ts";
@@ -32,7 +33,13 @@ import {
   checkSearchDatabase,
   withPostgresBaseline,
 } from "./search-database.ts";
+import type { SearchEngine } from "./search-database.ts";
 import { checkSelfHostDatabase } from "./self-host-target.ts";
+import {
+  assertUpgradeReady,
+  inspectSelfHostUpgradeReadiness,
+} from "./self-host-upgrade.ts";
+import type { UpgradePreflightReport } from "./self-host-upgrade.ts";
 
 const NON_TRANSACTIONAL_MARKER = /^-- quieter:no-transaction(?:\r?\n|$)/u;
 const STATEMENT_BREAKPOINT = "--> statement-breakpoint";
@@ -70,11 +77,7 @@ const applyNonTransactionalMigration = async ({
   migrations,
   sql,
 }: {
-  input: {
-    databaseUrl: string;
-    migrationsDirectory: string;
-    packageDirectory: string;
-  };
+  input: MigrationInput;
   migration: { name: string; path: string; sql: string };
   migrations: { name: string; path: string }[];
   sql: postgres.Sql;
@@ -105,7 +108,7 @@ const applyNonTransactionalMigration = async ({
       temporaryConfigPath,
       `export default { out: ${JSON.stringify(prefixDirectory)}, dialect: "postgresql", dbCredentials: { url: ${JSON.stringify(input.databaseUrl)} } };\n`
     );
-    runKitMigrate(temporaryConfigPath);
+    runKitMigrate(temporaryConfigPath, { quietStdout: input.quietStdout });
   } finally {
     rmSync(temporaryDirectory, { force: true, maxRetries: 3, recursive: true });
   }
@@ -159,6 +162,7 @@ type MigrationInput = {
   databaseUrl: string;
   migrationsDirectory: string;
   packageDirectory: string;
+  quietStdout?: boolean;
 };
 
 const applyMigrations = async (
@@ -185,7 +189,16 @@ const applyMigrations = async (
     NON_TRANSACTIONAL_MARKER.test(migration.sql)
   );
 
-  const sql = postgres(input.databaseUrl, { max: 1 });
+  const sql = postgres(input.databaseUrl, {
+    max: 1,
+    ...(input.quietStdout === true
+      ? {
+          onnotice: () => {
+            /* Keep PostgreSQL notices out of the report. */
+          },
+        }
+      : {}),
+  });
   const database = drizzle({ client: sql });
   await sql`select pg_advisory_lock(hashtext('quieter-forward-migrations'))`;
 
@@ -276,7 +289,7 @@ const applyMigrations = async (
             config,
             `export default { out: ${JSON.stringify(prefixMigrations)}, dialect: "postgresql", dbCredentials: { url: ${JSON.stringify(input.databaseUrl)} } };\n`
           );
-          runKitMigrate(config);
+          runKitMigrate(config, { quietStdout: input.quietStdout });
         } finally {
           rmSync(prefixDirectory, {
             force: true,
@@ -319,7 +332,7 @@ const applyMigrations = async (
         config,
         `export default { out: ${JSON.stringify(input.migrationsDirectory)}, dialect: "postgresql", dbCredentials: { url: ${JSON.stringify(input.databaseUrl)} } };\n`
       );
-      runKitMigrate(config);
+      runKitMigrate(config, { quietStdout: input.quietStdout });
     } finally {
       rmSync(finalDirectory, { force: true, maxRetries: 3, recursive: true });
     }
@@ -338,12 +351,14 @@ const applyMigrations = async (
 const migrate = async (
   input: MigrationInput,
   environment: Record<string, string | undefined>,
-  target: ReturnType<typeof assertMigrationExecutionAllowed> | "self-host"
+  target: ReturnType<typeof assertMigrationExecutionAllowed> | "self-host",
+  explicitEngine?: SearchEngine
 ) => {
   const engine =
-    target === "self-host"
+    explicitEngine ??
+    (target === "self-host"
       ? createSelfHostDeployment(environment).searchEngine
-      : serverEnv.QUIETER_SEARCH_ENGINE;
+      : serverEnv.QUIETER_SEARCH_ENGINE);
   if (engine === "tin") {
     await applyMigrations(input, environment, target, engine);
     return;
@@ -381,21 +396,128 @@ export const runForwardMigrations = async (
   await migrate(input, environment, target);
 };
 
-export const runSelfHostMigrations = async () => {
-  if (createSelfHostDeployment().action !== "deploy") {
+const inspectMigrationsConnection = async (
+  databaseUrl: string,
+  options: {
+    allowContract?: boolean;
+    engine: SearchEngine;
+    includeRowCounts?: boolean;
+    migrationsDirectory: string;
+    requireDeliveryDisabled?: boolean;
+  }
+) => {
+  const sql = postgres(databaseUrl, { connect_timeout: 10, max: 1 });
+  try {
+    return await inspectSelfHostUpgradeReadiness(sql, options);
+  } finally {
+    await sql.end();
+  }
+};
+
+export const runSelfHostMigrations = async (
+  options: { quietStdout?: boolean } = {}
+): Promise<{
+  after: UpgradePreflightReport;
+  before: UpgradePreflightReport;
+}> => {
+  const config = createSelfHostDeployment();
+  if (config.action !== "deploy") {
     throw new Error("Self-host migrations require an approved deployment.");
   }
-  const { assertMigrationFilesAreDeploySafe } =
-    await import("./migration-safety.ts");
-  assertMigrationFilesAreDeploySafe();
   const packageDirectory = fileURLToPath(new URL("..", import.meta.url));
-  await migrate(
-    {
-      databaseUrl: await checkSelfHostDatabase(),
-      migrationsDirectory: path.join(packageDirectory, "drizzle"),
-      packageDirectory,
-    },
-    process.env,
-    "self-host"
+  const migrationsDirectory = path.join(packageDirectory, "drizzle");
+  const databaseUrl = await checkSelfHostDatabase();
+  const before = await inspectMigrationsConnection(databaseUrl, {
+    allowContract: config.reviewedContract,
+    engine: config.searchEngine,
+    migrationsDirectory,
+  });
+  assertUpgradeReady(before);
+  if (before.mode !== "up-to-date") {
+    const { assertMigrationFilesAreDeploySafe } =
+      await import("./migration-safety.ts");
+    assertMigrationFilesAreDeploySafe();
+    await migrate(
+      {
+        databaseUrl,
+        migrationsDirectory,
+        packageDirectory,
+        quietStdout: options.quietStdout,
+      },
+      process.env,
+      "self-host",
+      config.searchEngine
+    );
+  }
+  const after = await inspectMigrationsConnection(databaseUrl, {
+    allowContract: config.reviewedContract,
+    engine: config.searchEngine,
+    migrationsDirectory,
+  });
+  assertUpgradeReady(after);
+  if (after.mode !== "up-to-date") {
+    throw new Error(
+      `Self-host database is still in ${after.mode} state after migration.`
+    );
+  }
+  return { after, before };
+};
+
+export const runIsolatedSelfHostMigrations = async (options: {
+  allowContract?: boolean;
+  databaseUrl: string;
+  engine: SearchEngine;
+  migrationsDirectory?: string;
+  quietStdout?: boolean;
+  requireDeliveryDisabled?: boolean;
+}): Promise<{
+  after: UpgradePreflightReport;
+  before: UpgradePreflightReport;
+}> => {
+  const parsed = parsePostgresUrl(options.databaseUrl, "databaseUrl");
+  if (!LOOPBACK_HOSTS.has(getHostname(parsed))) {
+    throw new Error(
+      "Isolated self-host migrations require loopback PostgreSQL."
+    );
+  }
+  const packageDirectory = fileURLToPath(new URL("..", import.meta.url));
+  const migrationsDirectory = path.resolve(
+    options.migrationsDirectory ?? path.join(packageDirectory, "drizzle")
   );
+  const checkOptions = {
+    allowContract: options.allowContract,
+    engine: options.engine,
+    includeRowCounts: true,
+    migrationsDirectory,
+    requireDeliveryDisabled: options.requireDeliveryDisabled,
+  };
+  const before = await inspectMigrationsConnection(
+    options.databaseUrl,
+    checkOptions
+  );
+  assertUpgradeReady(before);
+  if (before.mode !== "up-to-date") {
+    await migrate(
+      {
+        databaseUrl: options.databaseUrl,
+        migrationsDirectory,
+        packageDirectory,
+        quietStdout: options.quietStdout,
+      },
+      process.env,
+      "self-host",
+      options.engine
+    );
+  }
+  const after = await inspectMigrationsConnection(
+    options.databaseUrl,
+    checkOptions
+  );
+  assertUpgradeReady(after);
+  if (after.mode !== "up-to-date") {
+    throw new Error(
+      `Isolated self-host database is still in ${after.mode} state after migration.`
+    );
+  }
+  return { after, before };
 };

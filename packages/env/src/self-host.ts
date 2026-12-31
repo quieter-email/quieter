@@ -7,6 +7,55 @@ import type { selfHostSecretNames } from "./sst-secrets";
 export const SELF_HOST_PROFILES = ["gmail", "managed", "business"] as const;
 export const SELF_HOST_DATABASES = ["planetscale", "postgres"] as const;
 
+export const requiredSelfHostSecrets = ({
+  authMail,
+  business,
+  gmail,
+  gmailLive,
+  imap,
+  managed,
+}: {
+  authMail: boolean;
+  business: boolean;
+  gmail: boolean;
+  gmailLive: boolean;
+  imap: boolean;
+  managed: boolean;
+}) =>
+  [
+    "BETTER_AUTH_SECRET",
+    "DATABASE_URL",
+    "GOOGLE_AUTH_CLIENT_ID",
+    "GOOGLE_AUTH_CLIENT_SECRET",
+    "QUIETER_SELF_HOST_OWNER_EMAIL",
+    "QUIETER_SELF_HOST_ALLOWED_EMAILS",
+    ...(gmail
+      ? ([
+          "GOOGLE_GMAIL_CLIENT_ID",
+          "GOOGLE_GMAIL_CLIENT_SECRET",
+          "GMAIL_TOKEN_ENCRYPTION_KEY",
+          "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
+        ] as const)
+      : []),
+    ...(gmailLive || managed
+      ? (["GMAIL_LIVE_SYNC_TOKEN_SECRET"] as const)
+      : []),
+    ...(managed
+      ? ([
+          "R2_ACCESS_KEY_ID",
+          "R2_SECRET_ACCESS_KEY",
+          "MAIL_INGEST_TOKEN",
+        ] as const)
+      : []),
+    ...(imap
+      ? (["IMAP_GATEWAY_TOKEN", "IMAP_CREDENTIAL_SECRET"] as const)
+      : []),
+    ...(business
+      ? (["POLAR_ACCESS_TOKEN", "POLAR_WEBHOOK_SECRET"] as const)
+      : []),
+    ...(authMail ? (["QUIETER_MAIL_API_KEY"] as const) : []),
+  ] as const satisfies readonly (keyof typeof selfHostSecretNames)[];
+
 export const operatorDomain = z
   .string()
   .trim()
@@ -127,43 +176,14 @@ export const createSelfHostPlan = (input: unknown) => {
       "Polar webhook": `${origin}/api/auth/polar/webhooks`,
     }),
   };
-  const secretNames: (keyof typeof selfHostSecretNames)[] = [
-    "BETTER_AUTH_SECRET",
-    "DATABASE_URL",
-    "GOOGLE_AUTH_CLIENT_ID",
-    "GOOGLE_AUTH_CLIENT_SECRET",
-    "QUIETER_SELF_HOST_OWNER_EMAIL",
-    "QUIETER_SELF_HOST_ALLOWED_EMAILS",
-  ];
-  if (capabilities.gmailInteractive) {
-    secretNames.push(
-      "GOOGLE_GMAIL_CLIENT_ID",
-      "GOOGLE_GMAIL_CLIENT_SECRET",
-      "GMAIL_TOKEN_ENCRYPTION_KEY",
-      "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT"
-    );
-  }
-  if (capabilities.gmailLive || capabilities.managedMail) {
-    secretNames.push("GMAIL_LIVE_SYNC_TOKEN_SECRET");
-  }
-  if (capabilities.managedMail) {
-    secretNames.push(
-      "R2_ACCESS_KEY_ID",
-      "R2_SECRET_ACCESS_KEY",
-      "MAIL_INGEST_TOKEN"
-    );
-  }
-  if (imapDomain) {
-    secretNames.push("IMAP_CREDENTIAL_SECRET", "IMAP_GATEWAY_TOKEN");
-  }
-  if (capabilities.billing) {
-    secretNames.push(
-      "POLAR_ACCESS_TOKEN",
-      "POLAR_WEBHOOK_SECRET",
-      "QUIETER_MAIL_API_KEY"
-    );
-  }
-
+  const secretNames = requiredSelfHostSecrets({
+    authMail: capabilities.billing,
+    business: capabilities.billing,
+    gmail: capabilities.gmailInteractive,
+    gmailLive: capabilities.gmailLive,
+    imap: capabilities.imap,
+    managed: capabilities.managedMail,
+  });
   return { callbacks, capabilities, database, origin, profile, secretNames };
 };
 
@@ -173,6 +193,9 @@ const cloudflareId = z.string().regex(/^[a-f0-9]{32}$/u);
 const roleName = z
   .string()
   .regex(/^[a-zA-Z0-9_-]{1,63}(?:\.[a-zA-Z0-9_-]+)?$/u);
+const optionalBuild = z
+  .union([z.literal(""), z.string().regex(/^[0-9a-f]{40}$/u)])
+  .optional();
 const releaseEnvironment = z.object({
   CI: z.literal("true"),
   CLOUDFLARE_DEFAULT_ACCOUNT_ID: cloudflareId,
@@ -195,10 +218,12 @@ const releaseEnvironment = z.object({
   SELF_HOST_DATABASE_NAME: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/u),
   SELF_HOST_DOMAIN: operatorDomain,
   SELF_HOST_MIGRATION_ROLE: roleName,
+  SELF_HOST_PREVIOUS_BUILD: optionalBuild,
   SELF_HOST_PROFILE: z
     .enum(["web", "gmail", "gmail-live", "managed", "business"])
     .default("web"),
   SELF_HOST_REPOSITORY: z.string(),
+  SELF_HOST_REVIEWED_CONTRACT_BUILD: optionalBuild,
   SELF_HOST_RUNTIME_ROLE: roleName,
   SELF_HOST_ZONE_ID: cloudflareId,
 });
@@ -416,6 +441,14 @@ export const createSelfHostDeployment = (
     );
   }
   const env = result.data;
+  if (
+    env.SELF_HOST_REVIEWED_CONTRACT_BUILD &&
+    env.SELF_HOST_REVIEWED_CONTRACT_BUILD !== env.GITHUB_SHA
+  ) {
+    throw new Error(
+      "The reviewed contract build differs from the candidate. Review pending migrations again."
+    );
+  }
   const repository = env.GITHUB_REPOSITORY;
   if (
     repository.toLowerCase() === "quieter-email/quieter" ||
@@ -524,39 +557,14 @@ export const createSelfHostDeployment = (
   ) {
     throw new Error("Use a separate hostname for your transactional mail API.");
   }
-  const secretNames = [
-    "BETTER_AUTH_SECRET",
-    "DATABASE_URL",
-    "GOOGLE_AUTH_CLIENT_ID",
-    "GOOGLE_AUTH_CLIENT_SECRET",
-    "QUIETER_SELF_HOST_OWNER_EMAIL",
-    "QUIETER_SELF_HOST_ALLOWED_EMAILS",
-    ...(gmail
-      ? ([
-          "GOOGLE_GMAIL_CLIENT_ID",
-          "GOOGLE_GMAIL_CLIENT_SECRET",
-          "GMAIL_TOKEN_ENCRYPTION_KEY",
-          "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT",
-        ] as const)
-      : []),
-    ...(gmailLive || managed
-      ? (["GMAIL_LIVE_SYNC_TOKEN_SECRET"] as const)
-      : []),
-    ...(managed
-      ? ([
-          "R2_ACCESS_KEY_ID",
-          "R2_SECRET_ACCESS_KEY",
-          "MAIL_INGEST_TOKEN",
-        ] as const)
-      : []),
-    ...(managed?.imapDomain
-      ? (["IMAP_GATEWAY_TOKEN", "IMAP_CREDENTIAL_SECRET"] as const)
-      : []),
-    ...(business
-      ? (["POLAR_ACCESS_TOKEN", "POLAR_WEBHOOK_SECRET"] as const)
-      : []),
-    ...(authMailDomain ? (["QUIETER_MAIL_API_KEY"] as const) : []),
-  ] as const;
+  const secretNames = requiredSelfHostSecrets({
+    authMail: Boolean(authMailDomain),
+    business: Boolean(business),
+    gmail,
+    gmailLive: Boolean(gmailLive),
+    imap: Boolean(managed?.imapDomain),
+    managed: Boolean(managed),
+  });
   return {
     accountId: env.CLOUDFLARE_DEFAULT_ACCOUNT_ID,
     action: env.SELF_HOST_ACTION,
@@ -576,6 +584,9 @@ export const createSelfHostDeployment = (
     monthlyMailCents,
     origin: `https://${env.SELF_HOST_DOMAIN}`,
     prefix,
+    previousBuild: env.SELF_HOST_PREVIOUS_BUILD || undefined,
+    profile: env.SELF_HOST_PROFILE,
+    reviewedContract: env.SELF_HOST_REVIEWED_CONTRACT_BUILD === env.GITHUB_SHA,
     runtimeRole,
     runtimeUsername: env.SELF_HOST_RUNTIME_ROLE,
     searchEngine: portable ? ("postgres" as const) : ("tin" as const),

@@ -1,22 +1,67 @@
-import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 import { createSelfHostDeployment } from "@quieter/env/self-host";
 import postgres from "postgres";
 
 import { runSelfHostMigrations } from "./run-forward-migrations.ts";
-import { withPostgresBaseline } from "./search-database.ts";
 import { checkSelfHostDatabase } from "./self-host-target.ts";
+import {
+  assertUpgradeReady,
+  formatUpgradeReport,
+  inspectSelfHostUpgradeReadiness,
+} from "./self-host-upgrade.ts";
 
-if (process.argv[2] === "check") {
-  if (createSelfHostDeployment().database === "postgres") {
-    await withPostgresBaseline(
-      fileURLToPath(new URL("../drizzle", import.meta.url))
+const command = process.argv.at(2);
+const { values } = parseArgs({
+  allowPositionals: false,
+  args: process.argv.slice(3),
+  options: {
+    apply: { default: false, type: "boolean" },
+    json: { default: false, type: "boolean" },
+  },
+});
+
+const format = values.json ? "json" : "text";
+const allowContract = createSelfHostDeployment().reviewedContract;
+
+if (values.apply && command !== "upgrade") {
+  throw new Error("Use --apply only with the upgrade command.");
+}
+if (command === "enable-dispatch" && (values.apply || values.json)) {
+  throw new Error("enable-dispatch does not accept upgrade flags.");
+}
+
+const inspectTarget = async () => {
+  const config = createSelfHostDeployment();
+  const migrationUrl = await checkSelfHostDatabase();
+  const sql = postgres(migrationUrl, { connect_timeout: 10, max: 1 });
+  try {
+    return await inspectSelfHostUpgradeReadiness(sql, {
+      allowContract,
+      engine: config.searchEngine,
+    });
+  } finally {
+    await sql.end();
+  }
+};
+
+if (command === "check" || (command === "upgrade" && !values.apply)) {
+  const report = await inspectTarget();
+  process.stdout.write(formatUpgradeReport(report, format));
+  assertUpgradeReady(report);
+} else if (command === "migrate" || (command === "upgrade" && values.apply)) {
+  const result = await runSelfHostMigrations({
+    quietStdout: values.json,
+  });
+  await checkSelfHostDatabase();
+  if (format === "json") {
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  } else {
+    process.stdout.write(
+      `Before:\n${formatUpgradeReport(result.before, "text")}After:\n${formatUpgradeReport(result.after, "text")}`
     );
   }
-  await checkSelfHostDatabase();
-} else if (process.argv[2] === "migrate") {
-  await runSelfHostMigrations();
-} else if (process.argv[2] === "enable-dispatch") {
+} else if (command === "enable-dispatch") {
   const config = createSelfHostDeployment();
   if (!config.managed || config.action !== "deploy") {
     throw new Error("Mail dispatch requires a managed deployment.");
@@ -42,5 +87,5 @@ if (process.argv[2] === "check") {
     await sql.end();
   }
 } else {
-  throw new Error("Choose check, migrate or enable-dispatch.");
+  throw new Error("Choose check, upgrade, migrate or enable-dispatch.");
 }

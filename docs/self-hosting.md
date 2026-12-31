@@ -4,6 +4,8 @@ Use a clean checkout, [Vite+](https://viteplus.dev/) and a local Docker Engine w
 
 The local app logs sign-in links to your terminal. Keep it on loopback and use synthetic data. The default test image uses Lead for TIN compatibility. To use [PostgreSQL without TIN](self-hosting-postgres.md), run `vp run self-host:local --database postgres` on first setup. Never use it for production mail.
 
+For a hosted installation, start with the [Release 1 operator guide](self-hosting-operations.md). It covers provider ownership, costs, approvals, upgrades, [diagnostics](self-hosting-diagnostics.md), [backups](self-hosting-recovery.md), [rollback](self-hosting-rollback.md) and shutdown. Hosted profiles are experimental.
+
 ## Start the app
 
 Run these commands from the repository root in a shell without exported database or provider credentials. Leave `.env.local` absent on the first run.

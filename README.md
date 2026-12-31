@@ -10,6 +10,8 @@ quieter is an experimental email client for Gmail accounts and organization-mana
 
 [Try Quieter locally](docs/self-hosting.md) with Docker, or [deploy a private web app](docs/self-hosting-deployment.md) on Cloudflare with PlanetScale or [PostgreSQL without TIN](docs/self-hosting-postgres.md). [Add Gmail](docs/self-hosting-gmail.md) with your own Google clients and optional live updates. [Host managed mail](docs/self-hosting-managed.md) on your own AWS and Cloudflare accounts, including the transactional API and optional IMAP. The experimental [business profile](docs/self-hosting-business.md) combines both mail providers with public signup, your branding and Polar billing.
 
+Use the [Release 1 operator guide](docs/self-hosting-operations.md) to plan costs and permissions, check an upgrade, rehearse recovery or suspend service while keeping mail.
+
 ## Repository Policy
 
 The source is available under the [MIT license](LICENSE), but this is not a community-maintained project. General feature contributions, support requests, and public bug reports are not accepted.

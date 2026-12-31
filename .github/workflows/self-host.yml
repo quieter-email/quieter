@@ -10,6 +10,14 @@ on:
         options: [preview, prepare-storage, deploy]
         default: preview
         required: true
+      previous_build:
+        description: For an upgrade, paste the installed commit from preview. Leave empty for a new installation or a same-build retry.
+        type: string
+        required: false
+      reviewed_contract_build:
+        description: Only after reviewing blocked migrations and rehearsing recovery, enter the full candidate commit. Otherwise leave empty.
+        required: false
+        type: string
       hostname:
         description: Type the configured hostname to confirm the target
         type: string
@@ -32,6 +40,8 @@ jobs:
     environment: self-host
     env:
       CLOUDFLARE_DEFAULT_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
+      SELF_HOST_PREVIOUS_BUILD: ${{ inputs.previous_build }}
+      SELF_HOST_REVIEWED_CONTRACT_BUILD: ${{ inputs.reviewed_contract_build }}
       SELF_HOST_PROFILE: ${{ vars.SELF_HOST_PROFILE || 'web' }}
       SELF_HOST_AUTH_MAIL_SENDER: ${{ vars.SELF_HOST_AUTH_MAIL_SENDER }}
       SELF_HOST_BRAND: ${{ vars.SELF_HOST_BRAND }}
@@ -143,17 +153,11 @@ jobs:
         env: *cloudflare
         run: vp exec sst deploy --config sst.self-host.config.ts --stage "$SST_STAGE"
 
-      - name: Check the published build and database
+      - name: Check the build, database and enabled public endpoints
         if: inputs.action == 'deploy'
-        run: |
-          curl --silent --show-error --fail --retry 12 --retry-all-errors --retry-delay 10 --max-time 15 \
-            "https://$SELF_HOST_DOMAIN/api/health" |
-            jq -e --arg build "$QUIETER_BUILD_ID" '.healthy == true and .buildId == $build'
+        run: vp exec node scripts/self-host-smoke.ts --release
 
-      - name: Check the transactional API and enable managed mail dispatch
+      - name: Enable managed mail dispatch after smoke checks
         if: inputs.action == 'deploy' && (env.SELF_HOST_PROFILE == 'managed' || env.SELF_HOST_PROFILE == 'business')
         env: *database
-        run: |
-          curl --silent --show-error --fail --retry 12 --retry-all-errors --retry-delay 10 --max-time 15 \
-            "https://$SELF_HOST_API_DOMAIN/openapi.json" | jq -e '.openapi and .paths'
-          vp exec node packages/database/scripts/self-host.ts enable-dispatch
+        run: vp exec node packages/database/scripts/self-host.ts enable-dispatch

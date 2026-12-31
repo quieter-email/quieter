@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -13,7 +14,19 @@ import path from "node:path";
 import { loadModule, parseSync } from "libpg-query";
 import type postgres from "postgres";
 
-type Engine = "tin" | "postgres";
+export type SearchEngine = "tin" | "postgres";
+type Engine = SearchEngine;
+
+export type EngineMigration = {
+  hash: string;
+  name: string;
+  nonTransactional: boolean;
+  path: string;
+  portableError?: string;
+  sql: string;
+};
+
+const nonTransactionalMarker = /^-- quieter:no-transaction(?:\r?\n|$)/u;
 
 const portableIndexMethods = new Set([
   "btree",
@@ -66,36 +79,95 @@ const portableSql = (name: string, source: string) => {
   return source;
 };
 
+export type EngineMigrationInventory = {
+  baselineCheckpoint: string;
+  baselineValid: boolean;
+  migrations: EngineMigration[];
+};
+
+export const inspectEngineMigrations = async (
+  directory: string,
+  engine: Engine
+): Promise<EngineMigrationInventory> => {
+  if (engine === "postgres") {
+    await loadModule();
+  }
+  const baselineDigest = createHash("sha256");
+  let sawCheckpoint = false;
+  const migrations: EngineMigration[] = [];
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })
+    .filter((item) => item.isDirectory())
+    .toSorted((a, b) => a.name.localeCompare(b.name))) {
+    const { name } = entry;
+    const migrationPath = path.join(directory, name, "migration.sql");
+    if (!existsSync(migrationPath)) {
+      continue;
+    }
+    const raw = readFileSync(migrationPath, "utf-8");
+    let sql = raw;
+    let portableError: string | undefined;
+    if (engine === "postgres") {
+      const normalized = raw.replaceAll("\r\n", "\n");
+      try {
+        sql = portableSql(name, normalized);
+      } catch (error) {
+        sql = normalized;
+        portableError = error instanceof Error ? error.message : String(error);
+      }
+      if (name <= checkpoint) {
+        if (name === checkpoint) {
+          sawCheckpoint = true;
+        }
+        baselineDigest.update(
+          `${name}:${createHash("sha256").update(sql).digest("hex")}\n`
+        );
+      }
+    }
+    migrations.push({
+      hash: createHash("sha256").update(sql).digest("hex"),
+      name,
+      nonTransactional: nonTransactionalMarker.test(sql),
+      path: migrationPath,
+      ...(portableError === undefined ? {} : { portableError }),
+      sql,
+    });
+  }
+
+  return {
+    baselineCheckpoint: checkpoint,
+    baselineValid:
+      engine === "tin" ||
+      (sawCheckpoint && baselineDigest.digest("hex") === baselineHash),
+    migrations,
+  };
+};
+
 // Materialize the reviewed baseline outside drizzle. Drizzle records the hash
 // of the SQL actually executed, including the one different index definition.
 export const withPostgresBaseline = async (
   directory: string,
   run?: (directory: string) => Promise<void>
 ) => {
-  await loadModule();
+  const inventory = await inspectEngineMigrations(directory, "postgres");
+  const incompatible = inventory.migrations.find(
+    (migration) => migration.portableError !== undefined
+  );
+  if (incompatible?.portableError !== undefined) {
+    throw new Error(incompatible.portableError);
+  }
+  if (!inventory.baselineValid) {
+    throw new Error(
+      `PostgreSQL baseline through ${checkpoint} changed. Review migration history before continuing.`
+    );
+  }
   const generated = mkdtempSync(path.join(tmpdir(), "quieter-postgres-"));
   try {
-    const hash = createHash("sha256");
-    for (const entry of readdirSync(directory, { withFileTypes: true })
-      .filter((item) => item.isDirectory())
-      .toSorted((a, b) => a.name.localeCompare(b.name))) {
-      const { name } = entry;
-      const source = readFileSync(
-        path.join(directory, name, "migration.sql"),
-        "utf-8"
-      ).replaceAll("\r\n", "\n");
-      const sql = portableSql(name, source);
-      if (name <= checkpoint) {
-        hash.update(
-          `${name}:${createHash("sha256").update(sql).digest("hex")}\n`
-        );
-      }
-      mkdirSync(path.join(generated, name));
-      writeFileSync(path.join(generated, name, "migration.sql"), sql);
-    }
-    if (hash.digest("hex") !== baselineHash) {
-      throw new Error(
-        `PostgreSQL baseline through ${checkpoint} changed. Review migration history before continuing.`
+    for (const migration of inventory.migrations) {
+      mkdirSync(path.join(generated, migration.name));
+      writeFileSync(
+        path.join(generated, migration.name, "migration.sql"),
+        migration.sql
       );
     }
     await run?.(generated);
