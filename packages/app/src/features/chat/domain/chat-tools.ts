@@ -83,6 +83,23 @@ const actionEffects: Record<
 
 export const getActionEffect = (review: QuieterActionReview) => {
   switch (review.action) {
+    case "mail.createGmailSenderRule": {
+      return {
+        confirm: "Create rule",
+        consequence:
+          "Only new mail from this address will move. You can remove the rule in Automations.",
+        destructive: false,
+        title: "Move future mail from this sender?",
+      };
+    }
+    case "mail.deleteGmailSenderRule": {
+      return {
+        confirm: "Remove rule",
+        consequence: "Messages already moved will stay where they are.",
+        destructive: false,
+        title: "Stop moving mail from this sender?",
+      };
+    }
     case "agentInboxes.revoke": {
       return {
         confirm: "Revoke",

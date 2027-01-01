@@ -23,7 +23,6 @@ import {
   createForegroundClientTools,
   createForegroundServerTools,
   resolveConnectorWriteReview,
-  mutatingChatToolNames,
   requiresChatToolApproval,
   resolveLinearToolReview,
   editComposeInputSchema,
@@ -114,6 +113,8 @@ import {
   CHAT_WRITE_UNCERTAIN,
   CONNECTOR_WRITE_PART_TYPES,
   FOREGROUND_LEASE_MS,
+  isUnconfirmedChatWrite,
+  MUTATING_CHAT_TOOLS,
   interruptedChatParts,
   matchesForegroundLease,
   normalizeExpiredChatParts,
@@ -150,11 +151,6 @@ const MAX_OUTPUT_TOKENS_PER_STEP = 32_000;
 const CHAT_MODEL_IDLE_TIMEOUT_MS = 60_000;
 const CHAT_STREAM_KEEP_ALIVE_MS = 15_000;
 const CHAT_INTERRUPTED_MESSAGE = "The reply was interrupted.";
-const MUTATING_CHAT_TOOLS = new Set<string>([
-  ...mutatingChatToolNames,
-  "create_reminder",
-  "change_reminder",
-]);
 const CHAT_CREATION_RECEIPTS = new Set([
   "create_calendar_event",
   "create_reminder",
@@ -900,7 +896,11 @@ const prepareChatContext = async (input: {
     userId: input.userId,
   });
   return {
-    mailboxContext: input.context,
+    mailboxContext: {
+      ...input.context,
+      mailboxId: input.mailboxId,
+      provider: input.provider,
+    },
     serializedAiContext: serializeAiAgentContext(aiContext),
   };
 };
@@ -1774,6 +1774,7 @@ const createAiChatResponseInRequest = async (
           },
           exchangeId: assistantMessageId,
           mailboxId,
+          mailboxProvider: accessibleMailbox.provider,
           scheduleBackgroundTask: input.scheduleBackgroundTask,
           threadId,
           transcript,
@@ -1808,14 +1809,7 @@ const createAiChatResponseInRequest = async (
       }
       continue;
     }
-    if (
-      (part.state === "output-error" && part.attempted !== false) ||
-      (typeof part.output === "object" &&
-        part.output !== null &&
-        ["error", "unknown"].includes(
-          String(Reflect.get(part.output, "status"))
-        ))
-    ) {
+    if (isUnconfirmedChatWrite(part)) {
       unconfirmedWrites.add(action);
     } else if (
       part.state === "output-available" &&
