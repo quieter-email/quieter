@@ -200,6 +200,39 @@ const takeUndo = (scope: MailUndoScope, gesture: MailActionGesture) => {
   }
 };
 
+export const showMailActionUndo = (
+  title: string,
+  ticket: MailPlacementUndo
+) => {
+  const scope = activeScope;
+  if (scope?.serverUndoEnabled !== true) {
+    toast.success(title);
+    return;
+  }
+  const gesture: MailActionGesture = {
+    applied: 1,
+    offer: { deadline: Date.now() + DEFAULT_TOAST_TIMEOUT },
+    undo: [ticket],
+  };
+  scope.feedback = gesture;
+  scope.gestures.add(gesture);
+  toast.success(title, {
+    action: {
+      label: "Undo",
+      onClick: () => {
+        takeUndo(scope, gesture);
+      },
+    },
+    id: scope.feedbackId,
+    onClose: () => {
+      scope.gestures.delete(gesture);
+    },
+  });
+  setTimeout(() => {
+    scope.gestures.delete(gesture);
+  }, DEFAULT_TOAST_TIMEOUT);
+};
+
 const showBurst = (scope: MailUndoScope, burst: MailActionBurst) => {
   if (activeScope !== scope || scope.feedback !== burst) {
     return;

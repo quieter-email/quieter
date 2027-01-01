@@ -3,6 +3,7 @@
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { MailboxOrganizer } from "@quieter/app/features/navigation/components/mailbox-organizer";
+import { isGmailSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { Icon } from "@quieter/ui/icon";
 import { Input } from "@quieter/ui/input";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
@@ -20,6 +21,7 @@ import { useRef, useState } from "react";
 
 import { EditorContainer } from "./automation-editor";
 import type { AutomationFilters } from "./automation-group";
+import { GmailSenderRules } from "./gmail-sender-rules";
 import { MailActionsWorkspace } from "./mail-actions-workspace";
 
 const statuses = [
@@ -49,9 +51,11 @@ export const AutomationsWorkspace = ({
     scrollArea.current?.scrollTo({ top: 0 });
     setFilters(next);
   };
-  const searchLabel = managed
-    ? "Search rules and AI actions"
-    : "Search AI actions";
+  const showSenderRules = !managed && !isGmailSandboxMailboxId(mailboxId);
+  const searchLabel =
+    managed || showSenderRules
+      ? "Search rules and AI actions"
+      : "Search AI actions";
   return (
     <EditorContainer value={container}>
       <LazyMotion features={domAnimation}>
@@ -119,6 +123,13 @@ export const AutomationsWorkspace = ({
               {managed && (
                 <MailboxOrganizer
                   canManage={canManage}
+                  filters={filters}
+                  mailboxId={mailboxId}
+                />
+              )}
+              {showSenderRules && (
+                <GmailSenderRules
+                  key={mailboxId}
                   filters={filters}
                   mailboxId={mailboxId}
                 />

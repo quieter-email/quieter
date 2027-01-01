@@ -40,6 +40,8 @@ import {
   MAILBOX_LABELS,
 } from "@quieter/app/lib/mail";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
+import { isGmailSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import { parseIncomingSenderAddress } from "@quieter/mail/raw-message";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import { Button } from "@quieter/ui/button";
 import {
@@ -61,10 +63,12 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { useState } from "react";
 import type { PropsWithChildren } from "react";
 
+import { useGmailSenderRules } from "../../mail-actions/domain/gmail-sender-rules";
 import type { MailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 
 type MessageActionsSharedProps = {
   actions: ThreadActionHandlers;
+  gmailSender?: string;
   inlineImportance?: boolean;
   inlineLabels?: boolean;
   mailboxId: string;
@@ -137,7 +141,55 @@ type MenuReminder = {
   menu: NonNullable<MessageActionsSharedProps["reminderMenu"]>;
 };
 
-type MenuEntry = MenuAction | MenuLabels | MenuReminder | MenuSeparator;
+type SenderEntry = {
+  type: "sender";
+  id: "sender-rule";
+  mailboxId: string;
+  sender: string;
+};
+
+type MenuEntry =
+  | MenuAction
+  | MenuLabels
+  | MenuReminder
+  | MenuSeparator
+  | SenderEntry;
+
+const SenderRuleItem = ({
+  entry: { mailboxId, sender },
+  context,
+}: {
+  entry: SenderEntry;
+  context?: boolean;
+}) => {
+  const { list, mutation } = useGmailSenderRules(mailboxId);
+  if (list.data?.emailAddress.toLowerCase() === sender) {
+    return null;
+  }
+  const rule = list.data?.rules.find((item) => item.sender === sender);
+  const Item = context === true ? ContextMenuItem : DropdownMenuItem;
+  let label = "Block sender";
+  if (rule) {
+    label = rule.action === "spam" ? "Unblock sender" : "Stop moving to Trash";
+  }
+  return (
+    <Item
+      disabled={!list.data || mutation.isPending}
+      onSelect={() => {
+        mutation.mutate(rule ?? { action: "spam", sender });
+      }}
+      title={sender}
+    >
+      <Icon aria-hidden icon={rule ? Mail01Icon : CancelCircleIcon} />
+      <span className="min-w-0">
+        {list.isLoadingError ? "Sender rules unavailable" : label}
+        <span className="block max-w-56 truncate text-caption text-muted-fg">
+          {sender}
+        </span>
+      </span>
+    </Item>
+  );
+};
 
 const renderLabelsEntry = (
   entry: MenuLabels,
@@ -156,6 +208,9 @@ const renderLabelsEntry = (
 );
 
 const renderDropdownEntry = (entry: MenuEntry) => {
+  if (entry.type === "sender") {
+    return <SenderRuleItem key={entry.id} entry={entry} />;
+  }
   if (entry.type === "separator") {
     return <DropdownMenuSeparator key={entry.id} />;
   }
@@ -188,6 +243,9 @@ const renderDropdownEntry = (entry: MenuEntry) => {
 };
 
 const renderContextEntry = (entry: MenuEntry) => {
+  if (entry.type === "sender") {
+    return <SenderRuleItem key={entry.id} entry={entry} context />;
+  }
   if (entry.type === "separator") {
     return <ContextMenuSeparator key={entry.id} />;
   }
@@ -455,6 +513,17 @@ const createFolderEntries = (
       },
       type: "item",
     });
+  }
+  if (props.gmailSender && !isGmailSandboxMailboxId(props.mailboxId)) {
+    const sender = parseIncomingSenderAddress(props.gmailSender);
+    if (sender) {
+      entries.push({
+        id: "sender-rule",
+        mailboxId: props.mailboxId,
+        sender,
+        type: "sender",
+      });
+    }
   }
   if (isInTrash && props.actions.onUntrash) {
     entries.push({
