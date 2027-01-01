@@ -12,6 +12,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -266,6 +267,42 @@ const checkMail = async (psql: string[], root: string, stage: string) => {
   return count;
 };
 
+// Keep each dump ID in order and comment out only the administrator-owned
+// extension entries. A schema exclusion alone still replays CREATE SCHEMA tin.
+const restoreList = (archive: string, method: "tin" | "gin") => {
+  const expected = new Set([
+    "vector",
+    "pg_trgm",
+    ...(method === "tin" ? ["tin"] : []),
+  ]);
+  const missing = new Set(expected);
+  const lines = archive.split("\n").map((line) => {
+    const entry = line.replace(/^\d+; \d+ \d+ /u, "").trimEnd();
+    for (const name of expected) {
+      if (entry === `EXTENSION - ${name}`) {
+        missing.delete(name);
+        return `;${line}`;
+      }
+      if (entry === `COMMENT - EXTENSION ${name}`) {
+        return `;${line}`;
+      }
+    }
+    if (
+      method === "tin" &&
+      /^(?:SCHEMA - tin|COMMENT - SCHEMA tin)(?: |$)/u.test(entry)
+    ) {
+      return `;${line}`;
+    }
+    return line;
+  });
+  if (missing.size) {
+    throw new Error(
+      "Missing required extensions in the archive. Check the original engine and export the complete database."
+    );
+  }
+  return `${lines.join("\n")}\n`;
+};
+
 const rehearse = async (root: string, config: Installation) => {
   const image =
     config.database === "planetscale"
@@ -311,30 +348,8 @@ const rehearse = async (root: string, config: Installation) => {
       ["exec", id, "createdb", "-U", "postgres", "-T", "template0", "recovery"],
       "Creating an empty rehearsal database"
     );
-    const dump = openSync(path.join(root, "database.dump"), "r");
-    try {
-      run(
-        "docker",
-        [
-          "exec",
-          "-i",
-          id,
-          "pg_restore",
-          "--exit-on-error",
-          "--no-owner",
-          "--no-acl",
-          "-U",
-          "postgres",
-          "-d",
-          "recovery",
-        ],
-        "Restoring database",
-        dump
-      );
-    } finally {
-      closeSync(dump);
-    }
-    const psql = [
+    const method = config.database === "planetscale" ? "tin" : "gin";
+    const psql = (role: string) => [
       "exec",
       id,
       "psql",
@@ -344,16 +359,89 @@ const rehearse = async (root: string, config: Installation) => {
       "-v",
       "ON_ERROR_STOP=1",
       "-U",
-      "postgres",
+      role,
       "-c",
     ];
-    const method = config.database === "planetscale" ? "tin" : "gin";
+    run(
+      "docker",
+      [
+        ...psql("postgres"),
+        `
+      create role operator_migrate login;
+      create role operator_runtime login;
+      revoke connect on database recovery from public;
+      grant connect on database recovery to operator_migrate, operator_runtime;
+      grant create on database recovery to operator_migrate;
+      grant usage, create on schema public to operator_migrate;
+      grant usage on schema public to operator_runtime;
+      ${method === "tin" ? "create extension tin;" : ""}
+      create extension vector with schema public;
+      create extension pg_trgm with schema public;
+    `,
+      ],
+      "Preparing roles and extensions"
+    );
+    const migration = psql("operator_migrate");
+    run(
+      "docker",
+      [
+        ...migration,
+        `
+      alter default privileges in schema public grant select, insert, update, delete on tables to operator_runtime;
+      alter default privileges in schema public grant usage, select on sequences to operator_runtime;
+    `,
+      ],
+      "Preparing runtime grants"
+    );
+
+    const restore = (args: string[], label: string) => {
+      const dump = openSync(path.join(root, "database.dump"), "r");
+      try {
+        return run(
+          "docker",
+          ["exec", "-i", id, "pg_restore", ...args],
+          label,
+          dump
+        );
+      } finally {
+        closeSync(dump);
+      }
+    };
+    const archive = restore(["--list"], "Reading the database archive");
+    const list = path.join(root, "restore.list");
+    writeFileSync(list, restoreList(archive, method), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    run(
+      "docker",
+      ["cp", list, `${id}:/tmp/restore.list`],
+      "Copying the restore list"
+    );
+    restore(
+      [
+        "--exit-on-error",
+        "--no-owner",
+        "--no-acl",
+        "--use-list=/tmp/restore.list",
+        "-U",
+        "operator_migrate",
+        "-d",
+        "recovery",
+      ],
+      "Restoring database as the migration role"
+    );
     const verified = run(
       "docker",
       [
-        ...psql,
+        ...migration,
         `select exists(select from drizzle.__drizzle_migrations)
-      and to_regnamespace('${config.stage.replace("-", "_")}') is not null
+      and exists(select from pg_namespace where nspname='${config.stage.replace("-", "_")}' and nspowner=current_user::regrole)
+      and not exists(select from pg_class where relnamespace='public'::regnamespace and relkind in ('r','p','S')
+        and (relowner <> current_user::regrole or case when relkind='S' then
+          not (has_sequence_privilege('operator_runtime',oid,'USAGE') and has_sequence_privilege('operator_runtime',oid,'SELECT'))
+        else not (has_table_privilege('operator_runtime',oid,'SELECT') and has_table_privilege('operator_runtime',oid,'INSERT')
+          and has_table_privilege('operator_runtime',oid,'UPDATE') and has_table_privilege('operator_runtime',oid,'DELETE')) end))
       and exists(select from pg_class c join pg_am a on c.relam=a.oid join pg_index i on i.indexrelid=c.oid where c.oid='public.semantic_embedding_text_idx'::regclass and i.indisvalid and a.amname='${method}')
       and exists(select from pg_extension where extname='vector')
       and exists(select from pg_extension where extname='pg_trgm')`,
@@ -362,7 +450,7 @@ const rehearse = async (root: string, config: Installation) => {
     );
     if (verified !== "t") {
       throw new Error(
-        "Restored database did not match the installation schema or search engine."
+        "Restored database did not match the installation schema, role grants or search engine."
       );
     }
     const inventory = await inspectEngineMigrations(
@@ -372,7 +460,7 @@ const rehearse = async (root: string, config: Installation) => {
     const ledger = run(
       "docker",
       [
-        ...psql,
+        ...migration,
         "select coalesce(name,'') || ':' || hash from drizzle.__drizzle_migrations order by name collate \"C\"",
       ],
       "Reading recovered migration history"
@@ -392,7 +480,7 @@ const rehearse = async (root: string, config: Installation) => {
         "Recovered migration history differs from this release. Check the original engine and release commit."
       );
     }
-    const count = await checkMail(psql, root, config.stage);
+    const count = await checkMail(psql("operator_runtime"), root, config.stage);
     process.stdout.write(
       `Verified ${config.stage} at ${config.build} with ${method} search and ${count} raw mail references. No application services started.\n`
     );

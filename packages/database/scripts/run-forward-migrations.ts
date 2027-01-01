@@ -19,6 +19,11 @@ import { bigint, pgSchema, serial, text } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
+import {
+  findRecoverableConcurrentIndexForStatement,
+  readConcurrentIndexes,
+  matchesIndexTarget,
+} from "./concurrent-index-recovery.ts";
 import { parsePostgresUrl } from "./database-target-guard.ts";
 import { assertMigrationExecutionAllowed } from "./database-url.ts";
 import { runKitMigrate } from "./drizzle-kit.ts";
@@ -43,11 +48,6 @@ import type { UpgradePreflightReport } from "./self-host-upgrade.ts";
 
 const NON_TRANSACTIONAL_MARKER = /^-- quieter:no-transaction(?:\r?\n|$)/u;
 const STATEMENT_BREAKPOINT = "--> statement-breakpoint";
-const GMAIL_CAPTURE_INDEX_MIGRATION = "20261123174247_acoustic_slyde";
-const gmailCaptureIndexName =
-  /^CREATE INDEX CONCURRENTLY "(?<name>gmail_captured_message_\w+_idx)" ON "gmailCapturedMessage"/u;
-const chatConnectorIndexName =
-  /^CREATE INDEX CONCURRENTLY "(?<name>chat_message_connector_parts_idx)" ON "chatMessage"/u;
 
 export const migrationLedger = pgSchema("drizzle").table(
   "__drizzle_migrations",
@@ -118,31 +118,24 @@ const applyNonTransactionalMigration = async ({
     if (executable === "") {
       continue;
     }
-    // An interrupted concurrent build can leave an invalid index behind.
-    const [indexPattern, table] =
-      migration.name === GMAIL_CAPTURE_INDEX_MIGRATION
-        ? [gmailCaptureIndexName, 'public."gmailCapturedMessage"']
-        : [chatConnectorIndexName, 'public."chatMessage"'];
-    const indexName = indexPattern.exec(executable)?.groups?.name;
-    if (indexName !== undefined) {
+    const target = findRecoverableConcurrentIndexForStatement(
+      migration.name,
+      executable
+    );
+    if (target !== undefined) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- Inspect each index immediately before creating it.
-      const [existing] = await sql<{ valid: boolean; onTable: boolean }[]>`
-        select index.indisvalid as valid,
-          index.indrelid = ${table}::regclass as "onTable"
-        from pg_index as index
-        join pg_class as relation on relation.oid = index.indexrelid
-        join pg_namespace as namespace on namespace.oid = relation.relnamespace
-        where namespace.nspname = 'public' and relation.relname = ${indexName}
-      `;
+      const [existing] = await readConcurrentIndexes(sql, target.indexName);
       if (existing !== undefined) {
-        if (!existing.onTable) {
-          throw new Error(`Concurrent index name is in use: ${indexName}`);
+        if (!matchesIndexTarget(existing, target)) {
+          throw new Error(
+            `Concurrent index name is in use: ${target.indexName}`
+          );
         }
         if (existing.valid) {
           continue;
         }
         // oxlint-disable-next-line eslint/no-await-in-loop -- A failed concurrent build must be removed before retrying it.
-        await sql`DROP INDEX CONCURRENTLY public.${sql(indexName)}`;
+        await sql`DROP INDEX CONCURRENTLY public.${sql(target.indexName)}`;
       }
     }
     // oxlint-disable-next-line eslint/no-await-in-loop -- Migration statements must run sequentially.

@@ -68,13 +68,29 @@ vp run self-host:recovery rehearse --stage "$stage" \
   --archive "$archive" --sha256 "$RECORDED_SHA256"
 ```
 
-Rehearsal verifies the archive digest, expected stage, SST key inventory, database restore, migration names and checksums, installation marker and search index. It checks referenced raw mail files against the restored rows. The disposable PostgreSQL container has no network, published ports, host mounts or application credentials. No Workers, consumers, billing handlers or delivery jobs start. The tool removes the database and temporary files on exit. After an interrupted run, check for residual plaintext and disposable containers.
+Rehearsal verifies the archive digest, expected stage, SST key inventory, database restore, migration names and checksums, installation marker and search index. It restores as a non-administrator migration role, checks ownership and runtime grants, then reads raw mail references as the runtime role and checks the corresponding files. The disposable PostgreSQL container has no network, published ports, host mounts or application credentials. No Workers, consumers, billing handlers or delivery jobs start. The tool removes the database and temporary files on exit. After an interrupted run, check for residual plaintext and disposable containers.
 
 The check cannot prove the exported credentials still work, reconstruct expired queue entries, verify object contents against the source, or recover Gmail messages deleted at Google. Check your source inventory and provider records. Rehearse restoring provider configuration separately in a restricted operator test account.
 
+## Restore the database
+
+1. Keep the target isolated and all applications stopped. Use the same database engine and compatible extension versions. Repeat the rehearsal with `--extract /secure/recovery/new-directory` to retain the verified files in a new private directory on encrypted storage. The rehearsal generates `restore.list` for that exact dump. Keep the two files together.
+2. Create an empty database from `template0` and prepare the two login roles. Follow [Prepare the database](self-hosting-deployment.md#prepare-the-database) with the target database and role names. Have the administrator install the extensions and grant access. As the migration role, **skip CREATE SCHEMA** and run both `ALTER DEFAULT PRIVILEGES` statements before restoring. The dump supplies the installation marker. Default privileges do not apply retroactively.
+3. Set up a protected PostgreSQL service entry named `operator_restore` for the migration role on the empty target. Verify the host, database and role. Use direct connections with TLS verification for remote recovery. Run the following with PostgreSQL 17 tools.
+
+```bash
+copy=/secure/recovery/new-directory
+pg_restore --dbname=service=operator_restore --exit-on-error --no-owner --no-acl \
+  --use-list="$copy/restore.list" "$copy/database.dump"
+```
+
+The list skips administrator-owned extensions and their comments, plus the reserved `tin` schema on TIN installations. It keeps application data, indexes, comments and migration history. Restoring the unfiltered dump can fail on the existing schema or extension ownership. If the restore fails, preserve the failed copy for diagnosis and retry on a fresh target.
+
+Verify the marker owner, runtime access, search index and migration history with the local check below or the protected preview for a hosted target. Keep the plaintext copy private and dispose of it after recovery.
+
 ## Rehearse a database upgrade
 
-For an upgrade drill, use a separate disposable PostgreSQL copy on loopback with **all application processes stopped**, no outbound connectivity and no production tunnels. The encrypted archive rehearsal above runs without network access and discards its database. It never runs pending migrations. For this additional drill restore the same dump into a local test instance with the documented roles, grants and marker. Supply the test migration URL as `DATABASE_MIGRATION_URL` and the test runtime URL as `DATABASE_URL` through a private local environment. Use the candidate checkout. Select `--engine tin` or `--engine postgres`.
+For an upgrade drill, use a separate disposable PostgreSQL copy on loopback with **all application processes stopped**, no outbound connectivity and no production tunnels. The encrypted archive rehearsal above runs without network access and discards its database. It never runs pending migrations. For this additional drill, [restore the database](#restore-the-database) into the local test instance. Supply the test migration URL as `DATABASE_MIGRATION_URL` and the test runtime URL as `DATABASE_URL` through a private local environment. Use the candidate checkout. Select `--engine tin` or `--engine postgres`.
 
 ```bash
 vp run self-host:upgrade-local check --engine tin --check-roles --installation-schema operator_123456
@@ -85,10 +101,12 @@ vp run self-host:upgrade-local check --engine tin --check-roles --installation-s
 
 The first check reports pending and blocked migrations. The next command turns off database mail dispatch on the disposable copy. It cannot stop provider watches, consumers or other processes. Migration refuses an enabled dispatch setting or legacy relay slot. For a reviewed contract migration, append `--allow-contract` to the local check and migration after reviewing the SQL. Compare the row counts, search index and ledger digest with your expected result. The hosted workflow uses the separate [commit approval](self-hosting-deployment.md#review-database-changes).
 
+If the managed mail discard index build was interrupted, first confirm the previous migration process has stopped. Repeat the check and migration. While `20261231000534_spotty_caretaker` is pending, the runner rebuilds a matching invalid index or keeps a matching valid one and records the migration. A conflicting definition or an invalid index from an applied migration blocks the upgrade. Investigate it before retrying.
+
 ## Recover service
 
 1. Stop traffic and consumers. Preserve the failed installation and any newer data. For an application regression, prefer [application rollback](self-hosting-rollback.md). Never reverse a migration by replacing the live database with an old dump.
-2. Repeat the rehearsal with `--extract /secure/recovery/new-directory` to retain a verified plaintext copy in a new private directory. Keep the restored instance isolated from provider endpoints. Create a fresh database and the original roles. Restore with `pg_restore --exit-on-error --no-owner --no-acl` as the migration owner into the empty database, arranging extension installation with the administrator. Reapply [runtime grants](self-hosting-deployment.md) and verify ownership, extensions, index and migration history. Preserve the original installation marker.
+2. [Restore the database](#restore-the-database) with the original roles. Keep the restored instance isolated from provider endpoints.
 3. Restore the exact raw object keys and compare checksums. Reconcile landing objects with database receipts before replaying any event. Restore the matching state, passphrase and secret versions as a unit only if state was lost. Keep the same account, fork, stage, domain and database identity. Never copy production SST state to a second active installation. A changed identity needs a separately reviewed migration.
 4. Reconcile newer writes, Gmail history, watches, Polar events, scheduled sends and idempotency records against provider receipts. Investigate uncertain deliveries before retrying. Retain the original token keys. Check that the owner can still decrypt a dedicated test mailbox. Run a protected preview, review pending **forward** migrations and resource changes, then approve deployment only after resolving discrepancies.
 5. Keep traffic restricted until [diagnostics](self-hosting-diagnostics.md), role checks, access isolation and a controlled mail round trip pass. Resume one consumer at a time, verify backlogs and resume external delivery last. Record the recovery time, data loss and outstanding reconciliation work.

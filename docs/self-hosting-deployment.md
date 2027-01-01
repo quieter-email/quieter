@@ -19,14 +19,15 @@ The following example assumes the roles already exist. Substitute your names and
 ```sql
 -- Omit this first statement for SELF_HOST_DATABASE=postgres.
 CREATE EXTENSION IF NOT EXISTS tin;
-CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+GRANT CONNECT ON DATABASE operator_mail TO operator_migrate, operator_runtime;
 GRANT CREATE ON DATABASE operator_mail TO operator_migrate;
 GRANT USAGE, CREATE ON SCHEMA public TO operator_migrate;
 GRANT USAGE ON SCHEMA public TO operator_runtime;
 ```
 
-Connect as the migration role to the same database. The empty schema marks the installation you intend to deploy. Quieter checks its owner before running migrations. Default privileges cover the tables and sequences created by this role.
+Confirm that vector and pg_trgm are installed in `public`. Connect as the migration role to the same database. The empty schema marks the installation you intend to deploy. Quieter checks its owner before running migrations. Set default privileges before creating or restoring any tables and sequences. If you are [restoring a backup](self-hosting-recovery.md#restore-the-database), **skip CREATE SCHEMA**. The backup includes the marker.
 
 ```sql
 CREATE SCHEMA operator_123456;

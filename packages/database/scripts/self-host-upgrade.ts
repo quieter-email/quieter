@@ -5,6 +5,12 @@ import { fileURLToPath } from "node:url";
 import type postgres from "postgres";
 
 import {
+  matchesIndexTarget,
+  pendingIndexTarget,
+  readConcurrentIndexes,
+} from "./concurrent-index-recovery.ts";
+import type { ConcurrentIndexEvidence } from "./concurrent-index-recovery.ts";
+import {
   classifyMigrationExpansion,
   isDeploySafeMigrationSql,
 } from "./migration-safety.ts";
@@ -119,15 +125,6 @@ const coreEvidenceTables = [
   "selfHostMailSpend",
 ] as const;
 
-const isRecoverablePendingIndex = (
-  indexName: string,
-  pendingNames: ReadonlySet<string>
-) =>
-  (/^gmail_captured_message_\w+_idx$/u.test(indexName) &&
-    pendingNames.has("20261123174247_acoustic_slyde")) ||
-  (indexName === "chat_message_connector_parts_idx" &&
-    pendingNames.has("20261203000856_perfect_captain_marvel"));
-
 export const computeLedgerDigest = (rows: readonly AppliedLedgerRow[]) => {
   if (rows.length === 0) {
     return null;
@@ -145,7 +142,7 @@ export const evaluateUpgradePlan = ({
   delivery,
   engine,
   evidence,
-  invalidIndexes,
+  indexes,
   populated,
   release,
   requireDeliveryDisabled = false,
@@ -155,7 +152,7 @@ export const evaluateUpgradePlan = ({
   delivery: DeliveryState;
   engine: SearchEngine;
   evidence: DatabaseEvidence;
-  invalidIndexes: readonly string[];
+  indexes: readonly ConcurrentIndexEvidence[];
   populated: boolean;
   release: EngineMigrationInventory;
   requireDeliveryDisabled?: boolean;
@@ -327,11 +324,17 @@ export const evaluateUpgradePlan = ({
     });
   }
 
-  for (const indexName of invalidIndexes) {
-    if (!isRecoverablePendingIndex(indexName, pendingNames)) {
+  for (const index of indexes) {
+    const target = pendingIndexTarget(index.name, pendingNames);
+    if (target && !matchesIndexTarget(index, target)) {
       issues.push({
         code: "invalid-index",
-        detail: `Invalid index public.${indexName} must be rebuilt or dropped before upgrading.`,
+        detail: `Index public.${index.name} conflicts with pending migration ${target.migrationName}. Review its definition before upgrading.`,
+      });
+    } else if (!target && !index.valid) {
+      issues.push({
+        code: "invalid-index",
+        detail: `Invalid index public.${index.name} must be rebuilt or dropped before upgrading.`,
       });
     }
   }
@@ -542,15 +545,10 @@ export const inspectSelfHostUpgradeReadiness = async (
     order by extname
   `;
 
-  const invalidRows = await sql<{ name: string }[]>`
-      select c.relname as name
-      from pg_index i
-      join pg_class c on c.oid = i.indexrelid
-      where c.relnamespace = 'public'::regnamespace
-        and not i.indisvalid
-      order by c.relname
-    `;
-  const invalidIndexes = invalidRows.map((row) => row.name);
+  const indexes = await readConcurrentIndexes(sql);
+  const invalidIndexes = indexes
+    .filter((row) => !row.valid)
+    .map((row) => row.name);
 
   const applied = meta?.hasLedger
     ? await sql<AppliedLedgerRow[]>`
@@ -592,7 +590,7 @@ export const inspectSelfHostUpgradeReadiness = async (
     delivery,
     engine: options.engine,
     evidence,
-    invalidIndexes,
+    indexes,
     populated: (meta?.publicTableCount ?? 0) > 0,
     release,
     requireDeliveryDisabled: options.requireDeliveryDisabled,
