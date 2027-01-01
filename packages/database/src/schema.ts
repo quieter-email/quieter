@@ -1621,6 +1621,32 @@ export const gmailWatchState = pgTable(
   ]
 );
 
+export const gmailSenderRule = pgTable(
+  "gmailSenderRule",
+  {
+    action: text("action").$type<"spam" | "trash">().notNull(),
+    createdAt: timestamp("createdAt").notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    ownerUserId: text("ownerUserId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sender: text("sender").notNull(),
+  },
+  (table) => [
+    unique("gmail_sender_rule_mailbox_sender_unique").on(
+      table.mailboxId,
+      table.sender
+    ),
+    check(
+      "gmail_sender_rule_action_check",
+      sql`${table.action} in ('spam', 'trash')`
+    ),
+  ]
+);
+
 export const gmailMessageWork = pgTable(
   "gmailMessageWork",
   {
@@ -1642,6 +1668,7 @@ export const gmailMessageWork = pgTable(
     notificationReceivedAt: timestamp("notificationReceivedAt"),
     position: integer("position").notNull().default(0),
     priorityAt: timestamp("priorityAt").notNull(),
+    senderRuleAppliedAt: timestamp("senderRuleAppliedAt"),
     source: text("source").$type<"fresh" | "catchup">().notNull(),
     triggerActions: boolean("triggerActions").notNull().default(false),
     updatedAt: timestamp("updatedAt").notNull(),

@@ -126,6 +126,8 @@ const accountOnlyDomains = new Set([
   "team",
 ]);
 const changesMailAutomation = new Set([
+  "mail.createGmailSenderRule",
+  "mail.deleteGmailSenderRule",
   "mail.createManagedRule",
   "mail.deleteManagedRule",
   "mail.reorderManagedRules",
@@ -138,6 +140,9 @@ const changesMailAutomation = new Set([
   "mailAgent.run",
   "mailAgent.update",
 ]);
+
+const isMailboxRule = (action: string) =>
+  action.includes("ManagedRule") || action.includes("GmailSenderRule");
 
 const permitsMcpAction = (
   access: McpAccess | undefined,
@@ -169,7 +174,7 @@ const permitsMcpAction = (
       (features.calendar === "read" && policy === "read")
     );
   }
-  if (features && (domain === "mailAgent" || action.includes("ManagedRule"))) {
+  if (features && (domain === "mailAgent" || isMailboxRule(action))) {
     if (features.actions === "none") {
       return false;
     }
@@ -500,6 +505,7 @@ export const getAccountActionInput = async (action: string) => {
 type AccountRunnerOptions = AccountActionApproval & {
   account: { access?: McpAccess; id: string };
   context: OrpcContext | (() => OrpcContext);
+  discoveryMailboxProvider?: "gmail" | "managed";
   mailOnly?: boolean;
   webOrigin: string;
 };
@@ -566,6 +572,30 @@ export const createAccountActionRunner = (
         typeof options.context === "function"
           ? options.context()
           : options.context;
+      if (
+        args.action === "mail.createGmailSenderRule" ||
+        args.action === "mail.deleteGmailSenderRule"
+      ) {
+        const { assertOwnedGmailMailbox } = await import("../mailbox/access");
+        const rule = z
+          .object({
+            action: z.string(),
+            mailboxId: z.string(),
+            sender: z.string(),
+          })
+          .parse(parsed);
+        const mailbox = await assertOwnedGmailMailbox({
+          mailboxId: rule.mailboxId,
+          userId: account.id,
+        });
+        preview = {
+          folder: rule.action === "spam" ? "Spam" : "Trash",
+          mailbox: mailbox.emailAddress,
+          sender: rule.sender,
+        };
+        preparedReview = preview;
+        approvalPayload = { input: parsed, mailbox: mailbox.emailAddress };
+      }
       if (entry.domain === "agentInboxes" && entry.policy !== "read") {
         const { previewAgentInboxChange } = await import("./agent-inboxes");
         const details = await previewAgentInboxChange(
@@ -974,13 +1004,22 @@ export const registerAccountActionTools = (
         return toResult({ actions: [await describeAction(exact.action)] });
       }
       const matches = candidates
+        .filter((entry) => {
+          if (options.discoveryMailboxProvider === "gmail") {
+            return !entry.action.includes("ManagedRule");
+          }
+          return (
+            options.discoveryMailboxProvider !== "managed" ||
+            !entry.action.includes("GmailSenderRule")
+          );
+        })
         .map((entry) => {
           const tokens = new Set(
             actionWords(`${entry.action} ${entry.description}`)
           );
           if (entry.domain === "mailAgent") {
             tokens.add("automation").add("ai").add("action");
-          } else if (entry.action.includes("ManagedRule")) {
+          } else if (isMailboxRule(entry.action)) {
             tokens.add("automation").add("rule");
           }
           let score = 0;

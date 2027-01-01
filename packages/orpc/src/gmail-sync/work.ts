@@ -3,6 +3,7 @@ import { AiProviderDeferredError } from "@quieter/ai/provider-admission";
 import { db } from "@quieter/database/client";
 import {
   gmailMessageWork,
+  gmailSenderRule,
   mailbox,
   mailboxAutomationSettings,
   mcpEventSubscription,
@@ -15,7 +16,7 @@ import {
   listLabels,
   isGmailRateLimitedError,
 } from "@quieter/gmail";
-import { and, eq, exists, gt } from "drizzle-orm";
+import { and, eq, exists, gt, isNull } from "drizzle-orm";
 
 import { loadAiAgentMemoryCandidates, loadAiConfiguration } from "../ai-memory";
 import { getMailboxMemoryActor } from "../ai-memory-capture";
@@ -300,6 +301,17 @@ export const processNextGmailMessageWork = async (input: {
               .from(mcpEventSubscription)
               .where(eq(mcpEventSubscription.mailboxId, work.mailboxId))
           ),
+          hasSenderRules: exists(
+            db
+              .select({ id: gmailSenderRule.id })
+              .from(gmailSenderRule)
+              .where(
+                and(
+                  eq(gmailSenderRule.mailboxId, work.mailboxId),
+                  eq(gmailSenderRule.ownerUserId, mailbox.ownerUserId)
+                )
+              )
+          ),
           settings: {
             autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
           },
@@ -349,6 +361,33 @@ export const processNextGmailMessageWork = async (input: {
           });
         }
       };
+      let senderRuleApplied = work.senderRuleAppliedAt !== null;
+      const markSenderRuleApplied = async () => {
+        const now = new Date();
+        const [updated] = await db
+          .update(gmailMessageWork)
+          .set({ senderRuleAppliedAt: now, updatedAt: now })
+          .where(
+            and(
+              eq(gmailMessageWork.id, work.id),
+              eq(gmailMessageWork.mailboxId, work.mailboxId),
+              eq(gmailMessageWork.leaseToken, leaseToken),
+              gt(gmailMessageWork.leaseUntil, now),
+              isNull(gmailMessageWork.senderRuleAppliedAt)
+            )
+          )
+          .returning({ id: gmailMessageWork.id });
+        if (updated === undefined) {
+          throw new ORPCError("CONFLICT", {
+            message: "This mailbox work is no longer active.",
+          });
+        }
+        senderRuleApplied = true;
+      };
+      const pendingSenderRule =
+        account.hasSenderRules === true
+          ? { assertWorkActive, markApplied: markSenderRuleApplied }
+          : undefined;
       const startedAt = Date.now();
       attempt.queueMs = startedAt - work.createdAt.getTime();
       stage = "authorizedMessage";
@@ -405,6 +444,7 @@ export const processNextGmailMessageWork = async (input: {
                 },
                 organizationId,
                 recovering: work.source === "catchup",
+                senderRule: senderRuleApplied ? "applied" : pendingSenderRule,
                 triggerActions: work.triggerActions,
                 userId,
               });

@@ -194,6 +194,10 @@ export const orpcActions = {
       "write",
       "Change access to a managed mailbox.",
     ],
+    createGmailSenderRule: [
+      "automation",
+      "Move future Gmail messages from one exact sender address to Spam or Trash without AI. Existing mail stays where it is.",
+    ],
     createLabel: ["write", "Create a mailbox label."],
     createManagedImapCredential: "internal",
     createManagedMailbox: [
@@ -213,6 +217,10 @@ export const orpcActions = {
       "Create a connection for live mailbox updates.",
     ],
     deleteDraft: ["delete", "Delete one saved draft."],
+    deleteGmailSenderRule: [
+      "automation",
+      "Stop a Gmail sender rule. Copy id, sender and action from mail.listGmailSenderRules. Existing mail stays where it is.",
+    ],
     deleteLabel: ["delete", "Delete a mailbox label."],
     deleteManagedMailbox: [
       "bulk_delete",
@@ -269,6 +277,10 @@ export const orpcActions = {
       "read",
       "List mailboxes eligible for whole-domain routing.",
     ],
+    listGmailSenderRules: [
+      "read",
+      "List fixed rules for future Gmail messages from specific sender addresses.",
+    ],
     listGmailThreadUsefulDetails: [
       "read",
       "Read extracted details for a Gmail conversation.",
@@ -297,7 +309,7 @@ export const orpcActions = {
     ],
     listManagedRules: [
       "read",
-      "List mailbox rules in execution order, with filters, effects, enabled state, IDs and revisions. Use revision as expectedRevision for changes.",
+      "List managed mailbox rules in execution order, with filters, effects, enabled state, IDs and revisions. Use revision as expectedRevision for changes.",
     ],
     listMessageDeliveryStatuses: [
       "read",

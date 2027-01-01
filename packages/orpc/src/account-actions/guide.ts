@@ -33,7 +33,9 @@ ${bulkMailWorkflow}
 
 ${mcpMailApprovals}`;
 
-export const incomingActionWorkflow = `Search quieter_find_actions for "automations". For fixed filters that affect an entire managed mailbox, use mail.listManagedRules and mail.previewManagedRule before creating or editing a rule. Rules run in order without AI. Confirm forwarding recipients and attachment settings. Applying a saved rule to existing mail is a separate change. Preview it with mail.previewManagedRuleBackfill first.
+export const incomingActionWorkflow = `Use the target mailbox provider to choose an automation. For Gmail, use mail.createGmailSenderRule with mailboxId, sender (one exact From address) and action ("spam" or "trash") to block a sender or move future messages without AI. Read the selected message to resolve "this sender". Ask if ambiguous. Do not search for past matches or change existing mail unless requested. Use mail.listGmailSenderRules and mail.deleteGmailSenderRule to unblock. Never use managed rules for Gmail or substitute an AI action for a fixed rule.
+
+For managed mailboxes only, use mail.listManagedRules and mail.previewManagedRule before creating or editing a rule. Rules run in order without AI. Confirm forwarding recipients and attachment settings. Applying a saved rule to existing mail is a separate change. Preview it with mail.previewManagedRuleBackfill first.
 
 ${personalActionWorkflow}`;
 

@@ -12,6 +12,7 @@ import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
 import {
   gmailAutoLabelEvent,
+  gmailSenderRule,
   mailboxVerificationCode,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
@@ -26,8 +27,9 @@ import type { GmailServiceError } from "@quieter/gmail";
 import { partitionAutoLabelCandidates } from "@quieter/mail/auto-label-matching";
 import type { CapturedMailSnapshot } from "@quieter/mail/capture";
 import { MAILBOX_LABELS } from "@quieter/mail/messages";
+import { parseIncomingSenderAddress } from "@quieter/mail/raw-message";
 import { reportError } from "@quieter/observability";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, lt } from "drizzle-orm";
 
 import {
   buildMailMemoryQuery,
@@ -633,6 +635,81 @@ export type GmailMessageCriticalTimings = {
   verificationCodeMs: number;
 };
 
+type PendingSenderRule = {
+  assertWorkActive: () => Promise<void>;
+  markApplied: () => Promise<void>;
+};
+
+const applyGmailSenderRule = async ({
+  accessToken,
+  mailboxId,
+  senderRule,
+  snapshot,
+  userId,
+}: {
+  accessToken: string;
+  mailboxId: string;
+  senderRule: PendingSenderRule;
+  snapshot: CapturedMailSnapshot;
+  userId: string;
+}): Promise<"unchanged" | "moved" | "missing"> => {
+  const receivedAt = Number(snapshot.internalDate);
+  if (
+    (serverEnv.QUIETER_DEPLOYMENT_ENV === "local" &&
+      serverEnv.QUIETER_LOCAL_PROVIDER_MODE !== "write") ||
+    snapshot.labelIds.some((label) => AUTO_LABEL_EXCLUDED_LABELS.has(label)) ||
+    !/^\d+$/u.test(snapshot.internalDate ?? "") ||
+    receivedAt <= 0 ||
+    receivedAt > Date.now() ||
+    snapshot.truncation.headers
+  ) {
+    return "unchanged";
+  }
+  const from = snapshot.headers.filter(
+    (header) => header.name.toLowerCase() === "from"
+  );
+  const sender =
+    from.length === 1 ? parseIncomingSenderAddress(from[0].value) : null;
+  if (!sender) {
+    return "unchanged";
+  }
+  const [rule] = await db
+    .select({ action: gmailSenderRule.action })
+    .from(gmailSenderRule)
+    .where(
+      and(
+        eq(gmailSenderRule.mailboxId, mailboxId),
+        eq(gmailSenderRule.ownerUserId, userId),
+        eq(gmailSenderRule.sender, sender),
+        lt(gmailSenderRule.createdAt, new Date(receivedAt))
+      )
+    )
+    .limit(1);
+  if (rule === undefined) {
+    return "unchanged";
+  }
+  await senderRule.assertWorkActive();
+  try {
+    await mutateGmailMessage(
+      accessToken,
+      snapshot.id,
+      rule.action === "trash"
+        ? "trash"
+        : {
+            addLabelIds: [MAILBOX_LABELS.spam],
+            removeLabelIds: [MAILBOX_LABELS.inbox],
+          }
+    );
+  } catch (error) {
+    if (isGmailServiceError(error) && error.status === 404) {
+      return "missing";
+    }
+    throw error;
+  }
+  await senderRule.markApplied();
+  return "moved";
+};
+
 export const processGmailMessage = async ({
   accessToken,
   assertWorkActive,
@@ -646,6 +723,7 @@ export const processGmailMessage = async ({
   onCriticalComplete,
   organizationId,
   recovering = false,
+  senderRule,
   triggerActions = false,
   userId,
 }: {
@@ -663,6 +741,7 @@ export const processGmailMessage = async ({
   ) => void | Promise<void>;
   organizationId: string | null;
   recovering?: boolean;
+  senderRule?: "applied" | PendingSenderRule;
   triggerActions?: boolean;
   userId: string;
 }) => {
@@ -701,7 +780,9 @@ export const processGmailMessage = async ({
             }
           );
         } finally {
-          attempt.messageFetchMs = performance.now() - fetchStartedAt;
+          attempt.messageFetchMs =
+            (attempt.messageFetchMs ?? 0) +
+            (performance.now() - fetchStartedAt);
         }
       })();
     }
@@ -719,17 +800,68 @@ export const processGmailMessage = async ({
   let verificationCodeMs = 0;
   let autoLabelMs = 0;
   try {
-    const recoveredMessage = recovering ? await loadMessage() : null;
-    const recoveredAt = Number(recoveredMessage?.internalDate);
+    const initialMessage =
+      recovering || senderRule !== undefined ? await loadMessage() : null;
+    const recoveredAt = Number(initialMessage?.internalDate);
     const recoveredAge =
       Number.isFinite(recoveredAt) && recoveredAt > 0
         ? Date.now() - recoveredAt
         : Infinity;
+    const trigger =
+      triggerActions &&
+      (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS);
+    if (senderRule !== undefined) {
+      let result: "applied" | "unchanged" | "moved" | "missing" = "unchanged";
+      if (initialMessage === null) {
+        result = "missing";
+      } else if (senderRule === "applied") {
+        result = "applied";
+      } else if (
+        !initialMessage.draftId &&
+        capturedSnapshot?.id === gmailMessageId
+      ) {
+        result = await applyGmailSenderRule({
+          accessToken,
+          mailboxId,
+          senderRule,
+          snapshot: capturedSnapshot,
+          userId,
+        });
+      }
+      if (result !== "unchanged") {
+        if (result === "moved") {
+          messagePromise = null;
+          capturedSnapshot = undefined;
+          await loadMessage();
+        }
+        if (result !== "missing" && capturedSnapshot) {
+          await writeGmailCapturedMessage({
+            mailboxId,
+            snapshot: capturedSnapshot,
+            source: "history",
+          });
+        }
+        attempt.autoLabel.outcome = "disabled";
+        attempt.autoLabel.path = "disabled";
+        attempt.verificationCodeOutcome = "disabled";
+        attempt.criticalMs = performance.now() - startedAt;
+        await onCriticalComplete?.({
+          autoLabelMs,
+          totalMs: attempt.criticalMs,
+          verificationCodeMs,
+        });
+        attempt.outcome = "complete";
+        return {
+          autoLabel: { status: "disabled" } as const,
+          verificationCode: { status: "disabled" } as const,
+        };
+      }
+    }
     const [pendingLabel, pendingCode] = await Promise.all([
       recovering &&
       autoLabelEnabled &&
       (recoveredAge > RECOVERY_LABEL_MAX_AGE_MS ||
-        recoveredMessage?.labelIds?.includes(MAILBOX_LABELS.unread) !== true)
+        initialMessage?.labelIds?.includes(MAILBOX_LABELS.unread) !== true)
         ? db
             .select({ id: gmailAutoLabelEvent.id })
             .from(gmailAutoLabelEvent)
@@ -829,9 +961,6 @@ export const processGmailMessage = async ({
                   threadId: message.threadId,
                 }
               : undefined;
-          const trigger =
-            triggerActions &&
-            (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS);
           await writeGmailCapturedMessage({
             mailboxId,
             newMail:
@@ -898,8 +1027,7 @@ export const processGmailMessage = async ({
           });
         }
       }),
-      triggerActions &&
-      (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS)
+      trigger
         ? loadMessage().then(async (message) => {
             if (
               message !== null &&

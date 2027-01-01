@@ -25,6 +25,7 @@ import { attachSenderPictures } from "../sender-pictures";
 import { applyMailSnooze } from "../snooze/service";
 import { protectedProcedure } from "./base";
 import { bulkMailJobProcedures } from "./mail/bulk-jobs";
+import { gmailSenderRuleProcedures } from "./mail/gmail-sender-rules";
 import { mailboxProcedures } from "./mail/mailboxes";
 import { managedImapRouter } from "./mail/managed-imap";
 import { managedOrganizationMailRouter } from "./mail/managed-organization";
@@ -37,6 +38,7 @@ const journaledMessageChanges = {
 const managedMessageChanges = { trackedByManaged: true };
 
 export const mailRouter = {
+  ...gmailSenderRuleProcedures,
   ...mailboxProcedures,
   ...mailWebhookProcedures,
   ...managedImapRouter,
