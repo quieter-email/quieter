@@ -1004,15 +1004,11 @@ export const registerAccountActionTools = (
         return toResult({ actions: [await describeAction(exact.action)] });
       }
       const matches = candidates
-        .filter((entry) => {
-          if (options.discoveryMailboxProvider === "gmail") {
-            return !entry.action.includes("ManagedRule");
-          }
-          return (
+        .filter(
+          (entry) =>
             options.discoveryMailboxProvider !== "managed" ||
             !entry.action.includes("GmailSenderRule")
-          );
-        })
+        )
         .map((entry) => {
           const tokens = new Set(
             actionWords(`${entry.action} ${entry.description}`)

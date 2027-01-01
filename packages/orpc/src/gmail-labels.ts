@@ -23,6 +23,7 @@ import {
   lockMailboxLabelOrganization,
   pruneMailboxLabelOrganization,
 } from "./mail/label-organization-repository";
+import { updateManagedLabelReferences } from "./managed-mail/labels/references";
 
 export type GmailLabelWithDetails = MailLabelListItem & {
   autoLabel: AutoLabelSettings | null;
@@ -212,6 +213,13 @@ const reconcileGmailLabels = async (
         }
 
         if (removedIds.length > 0) {
+          for (const id of removedIds) {
+            await updateManagedLabelReferences(
+              transaction,
+              { id, mailboxId },
+              true
+            );
+          }
           await transaction
             .delete(gmailLabel)
             .where(and(mailboxScope, inArray(gmailLabel.labelId, removedIds)));
@@ -367,6 +375,11 @@ export const deleteSyncedGmailLabel = async (
   const result = await deleteLabel(requestSignal);
   await finishGmailLabelChange(requestSignal, async () => {
     await commitCatalog(mailboxId, undefined, async (tx) => {
+      await updateManagedLabelReferences(
+        tx,
+        { id: result.id, mailboxId },
+        true
+      );
       await tx
         .delete(gmailLabel)
         .where(

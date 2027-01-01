@@ -136,6 +136,9 @@ export const RuleBackfillDialog = ({
           {result !== undefined && !preview.isError ? (
             <>
               <Text tone="muted">
+                {"syncedOnly" in result && result.syncedOnly
+                  ? "Only synced mail is included. "
+                  : ""}
                 {result.count} matching{" "}
                 {result.count === 1 ? "message" : "messages"} in{" "}
                 {result.threadCount}{" "}

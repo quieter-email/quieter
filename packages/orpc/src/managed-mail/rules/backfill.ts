@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { db } from "@quieter/database/client";
 import {
+  mailbox,
   managedMailMessage,
   managedMailRuleBackfill,
 } from "@quieter/database/schema";
@@ -25,8 +26,9 @@ import { managedRuleSnapshotSchema } from "./snapshot";
 export const processManagedRuleBackfills = async () => {
   const deadline = Date.now() + 25_000;
   const jobs = await db
-    .select({ id: managedMailRuleBackfill.id })
+    .select({ id: managedMailRuleBackfill.id, provider: mailbox.provider })
     .from(managedMailRuleBackfill)
+    .innerJoin(mailbox, eq(managedMailRuleBackfill.mailboxId, mailbox.id))
     .where(
       and(
         inArray(managedMailRuleBackfill.status, ["pending", "running"]),
@@ -96,6 +98,18 @@ export const processManagedRuleBackfills = async () => {
       const cutoff = definition.scopeCutoff
         ? new Date(definition.scopeCutoff)
         : current.createdAt;
+      if (job.provider === "gmail") {
+        const { processGmailRuleBackfill } =
+          await import("../../gmail-sync/rule-backfill");
+        await processGmailRuleBackfill({
+          cutoff,
+          deadline,
+          definition,
+          job: current,
+          owned,
+        });
+        continue;
+      }
       while (Date.now() < deadline) {
         const [renewed] = await db
           .update(managedMailRuleBackfill)

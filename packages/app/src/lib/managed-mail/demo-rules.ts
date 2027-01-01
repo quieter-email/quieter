@@ -1,16 +1,26 @@
 import { ORPCError } from "@orpc/client";
 import { filterDemoMail } from "@quieter/app/lib/demo-mail/queries";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
-import { DEMO_MANAGED_MAILBOX_ID } from "@quieter/app/lib/sandbox-mailbox";
+import { isGmailSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import {
   getManagedMailboxRuleActions,
   managedMailboxRuleDefinitionSchema,
 } from "@quieter/mail/mailbox-organization";
+import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { getMessageSortTimestamp } from "@quieter/mail/messages";
 import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 
 type Input = RouterInputs["mail"];
 type Rule = RouterOutputs["mail"]["listManagedRules"][number];
+
+const getDemoRuleState = async (mailboxId: string) => {
+  if (isGmailSandboxMailboxId(mailboxId)) {
+    const { getGmailDemoRuleState } = await import("../gmail/demo-mail");
+    return getGmailDemoRuleState(mailboxId);
+  }
+  const { getManagedDemoRuleState } = await import("./demo-managed-mail");
+  return getManagedDemoRuleState();
+};
 
 const definitionFor = (input: Input["createManagedRule"]) => {
   const result = managedMailboxRuleDefinitionSchema.safeParse(input.definition);
@@ -39,10 +49,7 @@ const currentRule = (rules: Rule[], input: Input["deleteManagedRule"]) => {
 const save = async (
   input: Input["createManagedRule"] | Input["updateManagedRule"]
 ) => {
-  const { readManagedDemoState, writeManagedDemoState } =
-    await import("./demo-managed-mail");
-  const state = readManagedDemoState();
-  const rules = state.rules ?? [];
+  const { rules, saveRules } = await getDemoRuleState(input.mailboxId);
   const previous = "ruleId" in input ? currentRule(rules, input) : null;
   const definition = definitionFor(input);
   const normalizedName = definition.name.toLowerCase();
@@ -63,40 +70,39 @@ const save = async (
     createdByUserId: null,
     disabledReason: null,
     id: previous?.id ?? crypto.randomUUID(),
-    mailboxId: DEMO_MANAGED_MAILBOX_ID,
+    mailboxId: input.mailboxId,
     normalizedName,
     priority: previous?.priority ?? rules.length,
     revision: crypto.randomUUID(),
     updatedAt: now,
     updatedByUserId: null,
   };
-  writeManagedDemoState({
-    ...state,
-    rules: previous
+  saveRules(
+    previous
       ? rules.map((entry) => (entry.id === rule.id ? rule : entry))
-      : [...rules, rule],
-  });
+      : [...rules, rule]
+  );
   return rule;
 };
 
 export const demoRules = {
   create: save,
   delete: async (input: Input["deleteManagedRule"]) => {
-    const { readManagedDemoState, writeManagedDemoState } =
-      await import("./demo-managed-mail");
-    const state = readManagedDemoState();
-    const rules = state.rules ?? [];
+    const { rules, saveRules } = await getDemoRuleState(input.mailboxId);
     const { id } = currentRule(rules, input);
-    writeManagedDemoState({
-      ...state,
-      rules: rules.filter((entry) => entry.id !== id),
-    });
+    saveRules(rules.filter((entry) => entry.id !== id));
     return { id };
   },
-  preview: async (input: Input["previewManagedRule"]) => {
+  list: async (mailboxId: string) => {
+    const { rules } = await getDemoRuleState(mailboxId);
+    return rules;
+  },
+  preview: async (
+    input: Input["previewManagedRule"],
+    labels: readonly MailboxLabel[]
+  ) => {
     const definition = definitionFor(input);
-    const { readManagedDemoState } = await import("./demo-managed-mail");
-    const { messages, labels } = readManagedDemoState();
+    const { messages } = await getDemoRuleState(input.mailboxId);
     const matches = filterDemoMail(messages, {
       conditions: [definition, ...definition.conditionGroups],
       labels,
@@ -134,11 +140,8 @@ export const demoRules = {
       threadCount: new Set(matches.map((message) => message.threadId)).size,
     };
   },
-  reorder: async ({ ruleIds }: Input["reorderManagedRules"]) => {
-    const { readManagedDemoState, writeManagedDemoState } =
-      await import("./demo-managed-mail");
-    const state = readManagedDemoState();
-    const rules = state.rules ?? [];
+  reorder: async ({ mailboxId, ruleIds }: Input["reorderManagedRules"]) => {
+    const { rules, saveRules } = await getDemoRuleState(mailboxId);
     if (
       rules.length !== ruleIds.length ||
       rules.some((rule) => !ruleIds.includes(rule.id))
@@ -147,23 +150,22 @@ export const demoRules = {
         message: "The rules changed. Reload before reordering.",
       });
     }
-    for (const rule of rules) {
-      rule.priority = ruleIds.indexOf(rule.id);
-    }
-    rules.sort((a, b) => a.priority - b.priority);
-    writeManagedDemoState(state);
+    saveRules(
+      rules
+        .map((rule) => ({ ...rule, priority: ruleIds.indexOf(rule.id) }))
+        .toSorted((a, b) => a.priority - b.priority)
+    );
     return { ruleIds };
   },
   setEnabled: async (input: Input["setManagedRuleEnabled"]) => {
-    const { readManagedDemoState, writeManagedDemoState } =
-      await import("./demo-managed-mail");
-    const state = readManagedDemoState();
-    const rules = state.rules ?? [];
-    const rule = currentRule(rules, input);
-    rule.enabled = input.enabled;
-    rule.updatedAt = new Date();
-    rule.revision = crypto.randomUUID();
-    writeManagedDemoState(state);
+    const { rules, saveRules } = await getDemoRuleState(input.mailboxId);
+    const rule = {
+      ...currentRule(rules, input),
+      enabled: input.enabled,
+      revision: crypto.randomUUID(),
+      updatedAt: new Date(),
+    };
+    saveRules(rules.map((entry) => (entry.id === rule.id ? rule : entry)));
     return rule;
   },
   update: save,

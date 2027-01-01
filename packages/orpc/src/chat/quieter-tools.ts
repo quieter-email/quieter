@@ -143,27 +143,16 @@ export const createQuieterActionsChatTools = (options: {
         status: "error" as const,
       };
     }
-    if (input.mailboxId === options.mailboxId) {
-      if (
-        options.mailboxProvider === "gmail" &&
-        action.includes("ManagedRule")
-      ) {
-        return {
-          error:
-            "This is a Gmail mailbox. Use mail.listGmailSenderRules or mail.createGmailSenderRule for fixed sender rules.",
-          status: "error" as const,
-        };
-      }
-      if (
-        options.mailboxProvider === "managed" &&
-        action.includes("GmailSenderRule")
-      ) {
-        return {
-          error:
-            "This is a managed mailbox. Use mail.listManagedRules for fixed rules.",
-          status: "error" as const,
-        };
-      }
+    if (
+      input.mailboxId === options.mailboxId &&
+      options.mailboxProvider === "managed" &&
+      action.includes("GmailSenderRule")
+    ) {
+      return {
+        error:
+          "This is a managed mailbox. Use mail.listManagedRules for fixed rules.",
+        status: "error" as const,
+      };
     }
     const actions = getActions(signal, confirmChange);
     const transactional = action.startsWith("transactional_")

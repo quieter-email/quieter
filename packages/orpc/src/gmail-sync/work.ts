@@ -4,6 +4,7 @@ import { db } from "@quieter/database/client";
 import {
   gmailMessageWork,
   gmailSenderRule,
+  managedMailRule,
   mailbox,
   mailboxAutomationSettings,
   mcpEventSubscription,
@@ -301,6 +302,17 @@ export const processNextGmailMessageWork = async (input: {
               .from(mcpEventSubscription)
               .where(eq(mcpEventSubscription.mailboxId, work.mailboxId))
           ),
+          hasRules: exists(
+            db
+              .select({ id: managedMailRule.id })
+              .from(managedMailRule)
+              .where(
+                and(
+                  eq(managedMailRule.mailboxId, work.mailboxId),
+                  eq(managedMailRule.enabled, true)
+                )
+              )
+          ),
           hasSenderRules: exists(
             db
               .select({ id: gmailSenderRule.id })
@@ -444,6 +456,7 @@ export const processNextGmailMessageWork = async (input: {
                 },
                 organizationId,
                 recovering: work.source === "catchup",
+                runRules: account.hasRules === true,
                 senderRule: senderRuleApplied ? "applied" : pendingSenderRule,
                 triggerActions: work.triggerActions,
                 userId,

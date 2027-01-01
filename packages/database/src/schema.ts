@@ -3898,6 +3898,37 @@ export const managedMailRuleRun = pgTable(
   ]
 );
 
+export const gmailRuleRun = pgTable(
+  "gmailRuleRun",
+  {
+    completedAt: timestamp("completedAt"),
+    error: text("error"),
+    forwardOperationId: text("forwardOperationId"),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    messageId: text("messageId").notNull(),
+    nextAction: integer("nextAction").notNull().default(0),
+    revision: text("revision").notNull(),
+    ruleId: text("ruleId")
+      .notNull()
+      .references(() => managedMailRule.id, { onDelete: "cascade" }),
+    updatedAt: timestamp("updatedAt").notNull(),
+  },
+  (table) => [
+    unique("gmail_rule_run_revision_unique").on(
+      table.mailboxId,
+      table.messageId,
+      table.ruleId,
+      table.revision
+    ),
+    index("gmail_rule_run_failures_idx")
+      .on(table.mailboxId, table.updatedAt)
+      .where(sql`${table.error} is not null`),
+  ]
+);
+
 export const managedMailRuleBackfill = pgTable(
   "managedMailRuleBackfill",
   {

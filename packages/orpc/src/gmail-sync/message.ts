@@ -652,12 +652,13 @@ const applyGmailSenderRule = async ({
   senderRule: PendingSenderRule;
   snapshot: CapturedMailSnapshot;
   userId: string;
-}): Promise<"unchanged" | "moved" | "missing"> => {
+}): Promise<"applied" | "unchanged" | "moved" | "missing"> => {
   const receivedAt = Number(snapshot.internalDate);
   if (
     (serverEnv.QUIETER_DEPLOYMENT_ENV === "local" &&
       serverEnv.QUIETER_LOCAL_PROVIDER_MODE !== "write") ||
-    snapshot.labelIds.some((label) => AUTO_LABEL_EXCLUDED_LABELS.has(label)) ||
+    snapshot.labelIds.includes(MAILBOX_LABELS.sent) ||
+    snapshot.labelIds.includes(MAILBOX_LABELS.drafts) ||
     !/^\d+$/u.test(snapshot.internalDate ?? "") ||
     receivedAt <= 0 ||
     receivedAt > Date.now() ||
@@ -687,6 +688,12 @@ const applyGmailSenderRule = async ({
     .limit(1);
   if (rule === undefined) {
     return "unchanged";
+  }
+  if (
+    snapshot.labelIds.includes(MAILBOX_LABELS.spam) ||
+    snapshot.labelIds.includes(MAILBOX_LABELS.trash)
+  ) {
+    return "applied";
   }
   await senderRule.assertWorkActive();
   try {
@@ -723,6 +730,7 @@ export const processGmailMessage = async ({
   onCriticalComplete,
   organizationId,
   recovering = false,
+  runRules = false,
   senderRule,
   triggerActions = false,
   userId,
@@ -741,6 +749,7 @@ export const processGmailMessage = async ({
   ) => void | Promise<void>;
   organizationId: string | null;
   recovering?: boolean;
+  runRules?: boolean;
   senderRule?: "applied" | PendingSenderRule;
   triggerActions?: boolean;
   userId: string;
@@ -800,8 +809,10 @@ export const processGmailMessage = async ({
   let verificationCodeMs = 0;
   let autoLabelMs = 0;
   try {
-    const initialMessage =
-      recovering || senderRule !== undefined ? await loadMessage() : null;
+    let initialMessage =
+      recovering || runRules || senderRule !== undefined
+        ? await loadMessage()
+        : null;
     const recoveredAt = Number(initialMessage?.internalDate);
     const recoveredAge =
       Number.isFinite(recoveredAt) && recoveredAt > 0
@@ -810,13 +821,14 @@ export const processGmailMessage = async ({
     const trigger =
       triggerActions &&
       (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS);
-    if (senderRule !== undefined) {
+    if (runRules || senderRule !== undefined) {
       let result: "applied" | "unchanged" | "moved" | "missing" = "unchanged";
       if (initialMessage === null) {
         result = "missing";
       } else if (senderRule === "applied") {
         result = "applied";
       } else if (
+        senderRule &&
         !initialMessage.draftId &&
         capturedSnapshot?.id === gmailMessageId
       ) {
@@ -827,6 +839,40 @@ export const processGmailMessage = async ({
           snapshot: capturedSnapshot,
           userId,
         });
+      }
+      if (
+        runRules &&
+        result === "unchanged" &&
+        assertWorkActive &&
+        initialMessage &&
+        !initialMessage.draftId &&
+        capturedSnapshot?.id === gmailMessageId
+      ) {
+        const { applyGmailRules } = await import("./rules");
+        const applied = await applyGmailRules({
+          accessToken,
+          assertWorkActive,
+          mailboxId,
+          snapshot: capturedSnapshot,
+          userId,
+        });
+        if (applied.snapshot !== capturedSnapshot) {
+          capturedSnapshot = applied.snapshot;
+          initialMessage = {
+            ...initialMessage,
+            isUnread: capturedSnapshot.labelIds.includes(MAILBOX_LABELS.unread),
+            labelIds: capturedSnapshot.labelIds,
+          };
+          messagePromise = Promise.resolve(initialMessage);
+        }
+        if (
+          applied.matched &&
+          capturedSnapshot.labelIds.some((label) =>
+            AUTO_LABEL_EXCLUDED_LABELS.has(label)
+          )
+        ) {
+          result = "applied";
+        }
       }
       if (result !== "unchanged") {
         if (result === "moved") {

@@ -35,6 +35,7 @@ import {
 import type { MailListCategory } from "@quieter/mail/data-plane";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
+import type { RouterOutputs } from "@quieter/orpc";
 import type { QueryClient } from "@tanstack/react-query";
 
 export {
@@ -48,6 +49,7 @@ const DEMO_MAIL_STORAGE_KEY = "quieter:demo-mail-state";
 const DEMO_MAIL_STATE_VERSION = 6;
 
 type DemoMailState = {
+  rules?: RouterOutputs["mail"]["listManagedRules"];
   snoozes?: Partial<Record<string, DemoSnoozeSchedule>>;
   version: number;
   messages: MessageListItem[];
@@ -433,7 +435,11 @@ const readDemoState = (): DemoMailState => {
   }
 
   try {
-    const parsed: unknown = JSON.parse(raw ?? "");
+    const parsed: unknown = JSON.parse(raw ?? "", (key, value: unknown) =>
+      (key === "createdAt" || key === "updatedAt") && typeof value === "string"
+        ? new Date(value)
+        : value
+    );
     if (isDemoMailState(parsed)) {
       return parsed;
     }
@@ -475,6 +481,17 @@ const updateSandboxState = (
   updater: (state: DemoMailState) => DemoMailState
 ) => {
   writeSandboxState(mailboxId, updater(readSandboxState(mailboxId)));
+};
+
+export const getGmailDemoRuleState = (mailboxId: string) => {
+  const state = readSandboxState(mailboxId);
+  return {
+    messages: state.messages,
+    rules: state.rules ?? [],
+    saveRules: (rules: RouterOutputs["mail"]["listManagedRules"]) => {
+      writeSandboxState(mailboxId, { ...state, rules });
+    },
+  };
 };
 
 const invalidateSandboxMail = async (

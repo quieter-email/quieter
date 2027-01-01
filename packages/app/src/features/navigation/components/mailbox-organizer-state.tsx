@@ -11,7 +11,7 @@ import {
   managedRulesQueryOptions,
 } from "@quieter/app/lib/managed-mailbox-organization-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { isManagedSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -27,7 +27,7 @@ export const useMailboxOrganizerState = ({
   mailboxId: string;
 }) => {
   const queryClient = useQueryClient();
-  const demo = isManagedSandboxMailboxId(mailboxId);
+  const demo = isSandboxMailboxId(mailboxId);
   const rulesKey = getManagedRulesQueryKey(mailboxId);
   const rulesQuery = useQuery(managedRulesQueryOptions(mailboxId));
   const labelsQuery = useQuery(labelsQueryOptions(mailboxId));

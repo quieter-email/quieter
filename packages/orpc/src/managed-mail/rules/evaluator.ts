@@ -23,10 +23,8 @@ import {
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
 import { pickReplySenderAddress } from "@quieter/mail/compose/sender";
-import { managedMailboxRuleConditionGroupSchema } from "@quieter/mail/mailbox-organization";
 import type { ManagedMailboxRuleAction } from "@quieter/mail/mailbox-organization";
 import { parseRawMailAttachments } from "@quieter/mail/raw-message";
-import { structuredMailSearchSchema } from "@quieter/mail/search";
 import { MAIL_SNOOZE_LIVE_STATUSES } from "@quieter/mail/snooze";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -48,10 +46,6 @@ import {
 import type { ManagedRuleSnapshot } from "./snapshot";
 
 type ManagedMessageRecord = typeof managedMailMessage.$inferSelect;
-type ManagedAttachmentRecord = Pick<
-  typeof managedMailAttachment.$inferSelect,
-  "fileName" | "normalizedFileName"
->;
 const actionResultsSchema = z.array(
   z.object({
     kind: z.enum([
@@ -66,49 +60,6 @@ const actionResultsSchema = z.array(
   })
 );
 type ActionResults = z.infer<typeof actionResultsSchema>;
-
-const matchesRuleConditions = (input: {
-  attachments: readonly ManagedAttachmentRecord[];
-  customLabelIds: readonly string[];
-  customLabelNames: readonly string[];
-  message: ManagedMessageRecord;
-  matchMode: "all" | "any";
-  search: unknown;
-  conditionGroups: unknown;
-  now?: Date;
-}) => {
-  const search = structuredMailSearchSchema.parse(input.search);
-  const mainMatch = matchesManagedMailRule({
-    attachments: input.attachments,
-    customLabelIds: input.customLabelIds,
-    customLabelNames: input.customLabelNames,
-    matchMode: input.matchMode,
-    message: input.message,
-    now: input.now,
-    search,
-  });
-  const groups = managedMailboxRuleConditionGroupSchema
-    .array()
-    .parse(input.conditionGroups ?? []);
-  if (groups.length === 0) {
-    return mainMatch;
-  }
-
-  return (
-    mainMatch &&
-    groups.every((group) =>
-      matchesManagedMailRule({
-        attachments: input.attachments,
-        customLabelIds: input.customLabelIds,
-        customLabelNames: input.customLabelNames,
-        matchMode: group.matchMode,
-        message: input.message,
-        now: input.now,
-        search: group.search,
-      })
-    )
-  );
-};
 
 const createForwardMessage = async (input: {
   action: Extract<ManagedMailboxRuleAction, { kind: "forward" }>;
@@ -296,7 +247,6 @@ const prepareRuleRun = async (input: {
     }
     const attachments = await tx
       .select({
-        fileName: managedMailAttachment.fileName,
         normalizedFileName: managedMailAttachment.normalizedFileName,
       })
       .from(managedMailAttachment)
@@ -312,7 +262,7 @@ const prepareRuleRun = async (input: {
         eq(managedMailLabel.id, managedMailMessageLabel.labelId)
       )
       .where(eq(managedMailMessageLabel.messageId, input.messageId));
-    const matched = matchesRuleConditions({
+    const matched = matchesManagedMailRule({
       attachments,
       conditionGroups: input.rule.conditionGroups,
       customLabelIds: labels.map((label) => label.id),

@@ -188,7 +188,7 @@ export const orpcActions = {
     bulkJobs: "internal",
     cancelManagedRuleBackfill: [
       "write",
-      "Stop applying a managed mailbox rule to existing mail.",
+      "Stop applying a mailbox rule to existing mail.",
     ],
     changeManagedMailboxAccess: [
       "write",
@@ -210,7 +210,7 @@ export const orpcActions = {
     ],
     createManagedRule: [
       "mail_change",
-      "Create an ordered mailbox rule for everyone in a managed mailbox. Use fixed filters and steps such as labeling or forwarding without AI.",
+      "Create an ordered mailbox rule for Gmail or a managed mailbox. Use fixed filters and steps such as labeling or forwarding without AI.",
     ],
     createUpdateConnection: [
       "write",
@@ -228,7 +228,7 @@ export const orpcActions = {
     ],
     deleteManagedRule: [
       "automation",
-      "Delete a managed mailbox rule. Removing a stop can let later rules forward mail.",
+      "Delete a mailbox rule. Removing a stop can let later rules forward mail.",
     ],
     disconnectMailbox: ["bulk_delete", "Disconnect a Gmail mailbox."],
     dismissGmailUsefulDetail: [
@@ -309,7 +309,7 @@ export const orpcActions = {
     ],
     listManagedRules: [
       "read",
-      "List managed mailbox rules in execution order, with filters, effects, enabled state, IDs and revisions. Use revision as expectedRevision for changes.",
+      "List mailbox rules for Gmail or managed mailboxes in execution order, with filters, effects, enabled state, IDs and revisions. Use revision as expectedRevision for changes.",
     ],
     listMessageDeliveryStatuses: [
       "read",
@@ -338,7 +338,7 @@ export const orpcActions = {
     ],
     previewManagedRule: [
       "read",
-      "Preview which messages match a managed rule.",
+      "Preview which messages match a Gmail or managed mailbox rule.",
     ],
     previewManagedRuleBackfill: [
       "read",
@@ -429,7 +429,7 @@ export const orpcActions = {
     ],
     updateManagedRule: [
       "automation",
-      "Edit a managed mailbox rule and review how it affects later rules.",
+      "Edit a mailbox rule and review how it affects later rules.",
     ],
     updateMessageLabels: [
       "mail_change",

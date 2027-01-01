@@ -4,6 +4,8 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import {
+  gmailLabel,
+  gmailRuleRun,
   mailbox,
   managedMailMessage,
   managedMailRule,
@@ -33,8 +35,14 @@ import {
   sql,
 } from "drizzle-orm";
 
-import { getAuthorizedManagedMailbox } from "../../mailbox/access";
-import { resolveManagedSearchLabels } from "../labels/references";
+import {
+  findOwnedGmailMailbox,
+  getAuthorizedManagedMailbox,
+} from "../../mailbox/access";
+import {
+  resolveManagedSearchLabels,
+  resolveRuleLabels,
+} from "../labels/references";
 import { assertManagedLabelsBelongToMailbox } from "../labels/repository";
 import { throwMailboxOrganizationNameConflict } from "../organization/name-conflict";
 import { normalizeManagedOrganizationName } from "../organization/normalize-name";
@@ -48,6 +56,16 @@ import {
   managedRuleSnapshotSchema,
   snapshotManagedRule,
 } from "./snapshot";
+
+const getRuleMailbox = async (
+  input: Parameters<typeof getAuthorizedManagedMailbox>[0]
+) => {
+  const gmail = await findOwnedGmailMailbox(input);
+  if (gmail !== undefined) {
+    return { ...gmail, provider: "gmail" as const };
+  }
+  return await getAuthorizedManagedMailbox(input);
+};
 
 const assertRuleActions = (definition: {
   actions?: unknown;
@@ -93,7 +111,7 @@ const getRuleLabelIds = (
 
 const assertRuleDefinition = async (
   mailboxId: string,
-  mailboxEmail: string,
+  account: Awaited<ReturnType<typeof getRuleMailbox>>,
   definition: ManagedMailboxRuleDefinition,
   database: DatabaseExecutor = db
 ) => {
@@ -110,7 +128,8 @@ const assertRuleDefinition = async (
   );
   if (
     forwardedRecipients.some(
-      (recipient) => recipient.toLowerCase() === mailboxEmail.toLowerCase()
+      (recipient) =>
+        recipient.toLowerCase() === account.emailAddress.toLowerCase()
     )
   ) {
     throw new ORPCError("BAD_REQUEST", {
@@ -118,16 +137,42 @@ const assertRuleDefinition = async (
     });
   }
   const labelIds = getRuleLabelIds(actions, parsed.labelIds);
-  await assertManagedLabelsBelongToMailbox(
-    mailboxId,
-    [
-      ...labelIds,
-      ...actions.flatMap((action) =>
-        action.kind === "set-labels" ? action.removeIds : []
-      ),
-    ],
-    database
-  );
+  const referencedIds = [
+    ...labelIds,
+    ...actions.flatMap((action) =>
+      action.kind === "set-labels" ? action.removeIds : []
+    ),
+  ];
+  if (account.provider === "gmail") {
+    const labels = await database
+      .select({ id: gmailLabel.labelId, name: gmailLabel.name })
+      .from(gmailLabel)
+      .where(eq(gmailLabel.mailboxId, mailboxId))
+      .for("share");
+    const ids = new Set(labels.map((label) => label.id));
+    if (referencedIds.some((id) => !ids.has(id))) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "One or more labels are unavailable.",
+      });
+    }
+    const catalog = labels.map(({ id, name }) => ({
+      id,
+      normalizedName: normalizeManagedOrganizationName(name),
+    }));
+    const resolve = (search: ManagedMailboxRuleDefinition["search"]) =>
+      resolveRuleLabels(assertManagedRuleSearch(search), catalog);
+    return {
+      ...parsed,
+      actions,
+      conditionGroups: (parsed.conditionGroups ?? []).map((group) => ({
+        ...group,
+        search: resolve(group.search),
+      })),
+      labelIds,
+      search: resolve(parsed.search),
+    };
+  }
+  await assertManagedLabelsBelongToMailbox(mailboxId, referencedIds, database);
   return {
     ...parsed,
     actions,
@@ -164,7 +209,7 @@ export const listManagedRules = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox(input);
+  await getRuleMailbox(input);
   const records = await db
     .select()
     .from(managedMailRule)
@@ -178,7 +223,7 @@ export const createManagedRule = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
-  const selectedMailbox = await getAuthorizedManagedMailbox({
+  const selectedMailbox = await getRuleMailbox({
     mailboxId: input.mailboxId,
     requiredRoles: ["manager"],
     userId: input.userId,
@@ -186,7 +231,7 @@ export const createManagedRule = async (input: {
   return await db.transaction(async (tx) => {
     const definition = await assertRuleDefinition(
       input.mailboxId,
-      selectedMailbox.emailAddress,
+      selectedMailbox,
       input.definition,
       tx
     );
@@ -298,7 +343,7 @@ export const updateManagedRule = async (input: {
   ruleId: string;
   userId: string;
 }) => {
-  const selectedMailbox = await getAuthorizedManagedMailbox({
+  const selectedMailbox = await getRuleMailbox({
     mailboxId: input.mailboxId,
     requiredRoles: ["manager"],
     userId: input.userId,
@@ -308,7 +353,7 @@ export const updateManagedRule = async (input: {
     assertRuleRevision(current, input.expectedRevision);
     const definition = await assertRuleDefinition(
       input.mailboxId,
-      selectedMailbox.emailAddress,
+      selectedMailbox,
       input.definition,
       tx
     );
@@ -354,7 +399,7 @@ export const setManagedRuleEnabled = async (input: {
   ruleId: string;
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox({ ...input, requiredRoles: ["manager"] });
+  await getRuleMailbox({ ...input, requiredRoles: ["manager"] });
   return await db.transaction(async (tx) => {
     const current = await readRule(tx, input, true);
     assertRuleRevision(current, input.expectedRevision);
@@ -377,7 +422,7 @@ export const deleteManagedRule = async (input: {
   ruleId: string;
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox({ ...input, requiredRoles: ["manager"] });
+  await getRuleMailbox({ ...input, requiredRoles: ["manager"] });
   return await db.transaction(async (tx) => {
     const rule = await readRule(tx, input, true);
     assertRuleRevision(rule, input.expectedRevision);
@@ -407,7 +452,7 @@ export const reorderManagedRules = async (input: {
   ruleIds: string[];
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox({
+  await getRuleMailbox({
     mailboxId: input.mailboxId,
     requiredRoles: ["manager"],
     userId: input.userId,
@@ -426,12 +471,24 @@ export const reorderManagedRules = async (input: {
 };
 
 const getRulePreview = async (
+  provider: string,
   database: DatabaseExecutor,
   mailboxId: string,
   definition: ManagedMailboxRuleDefinition,
   now: Date,
   cursor?: string | null
 ) => {
+  if (provider === "gmail") {
+    const { getGmailRulePreview } =
+      await import("../../gmail-sync/rule-matching");
+    return await getGmailRulePreview(
+      database,
+      mailboxId,
+      definition,
+      now,
+      cursor
+    );
+  }
   const searchCondition = createManagedSearchCondition(
     mailboxId,
     definition.search,
@@ -495,17 +552,23 @@ export const previewManagedRule = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
-  const selectedMailbox = await getAuthorizedManagedMailbox({
+  const selectedMailbox = await getRuleMailbox({
     mailboxId: input.mailboxId,
     requiredRoles: ["manager"],
     userId: input.userId,
   });
   const definition = await assertRuleDefinition(
     input.mailboxId,
-    selectedMailbox.emailAddress,
+    selectedMailbox,
     input.definition
   );
-  return await getRulePreview(db, input.mailboxId, definition, new Date());
+  return await getRulePreview(
+    selectedMailbox.provider,
+    db,
+    input.mailboxId,
+    definition,
+    new Date()
+  );
 };
 
 const assertRuleEnabled = (rule: typeof managedMailRule.$inferSelect) => {
@@ -546,7 +609,10 @@ export const previewManagedRuleBackfill = async (input: {
   ruleId: string;
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox({ ...input, requiredRoles: ["manager"] });
+  const selectedMailbox = await getRuleMailbox({
+    ...input,
+    requiredRoles: ["manager"],
+  });
   const rule = await readRule(db, input);
   assertRuleEnabled(rule);
   const definition = snapshotManagedRule(rule);
@@ -567,6 +633,7 @@ export const previewManagedRuleBackfill = async (input: {
     : new Date();
   return {
     ...(await getRulePreview(
+      selectedMailbox.provider,
       db,
       input.mailboxId,
       definition,
@@ -588,7 +655,7 @@ export const startManagedRuleBackfill = async (input: {
   ruleId: string;
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox({
+  const selectedMailbox = await getRuleMailbox({
     mailboxId: input.mailboxId,
     requiredRoles: ["manager"],
     userId: input.userId,
@@ -648,6 +715,7 @@ export const startManagedRuleBackfill = async (input: {
       });
     }
     const preview = await getRulePreview(
+      selectedMailbox.provider,
       tx,
       input.mailboxId,
       definition,
@@ -707,13 +775,18 @@ export const listManagedRuleBackfills = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox({ ...input, requiredRoles: ["manager"] });
+  const selectedMailbox = await getRuleMailbox({
+    ...input,
+    requiredRoles: ["manager"],
+  });
   const recent = db
     .select({ id: managedMailRuleBackfill.id })
     .from(managedMailRuleBackfill)
     .where(eq(managedMailRuleBackfill.mailboxId, input.mailboxId))
     .orderBy(desc(managedMailRuleBackfill.createdAt))
     .limit(12);
+  const runs =
+    selectedMailbox.provider === "gmail" ? gmailRuleRun : managedMailRuleRun;
   const [jobs, ruleFailures] = await Promise.all([
     db
       .select({ job: managedMailRuleBackfill, ruleName: managedMailRule.name })
@@ -738,23 +811,15 @@ export const listManagedRuleBackfills = async (input: {
       .orderBy(desc(managedMailRuleBackfill.createdAt)),
     db
       .select({
-        error: managedMailRuleRun.error,
-        id: managedMailRuleRun.id,
-        ruleId: managedMailRuleRun.ruleId,
+        error: runs.error,
+        id: runs.id,
+        ruleId: runs.ruleId,
         ruleName: managedMailRule.name,
       })
-      .from(managedMailRuleRun)
-      .innerJoin(
-        managedMailRule,
-        eq(managedMailRule.id, managedMailRuleRun.ruleId)
-      )
-      .where(
-        and(
-          eq(managedMailRuleRun.mailboxId, input.mailboxId),
-          isNotNull(managedMailRuleRun.error)
-        )
-      )
-      .orderBy(desc(managedMailRuleRun.updatedAt))
+      .from(runs)
+      .innerJoin(managedMailRule, eq(managedMailRule.id, runs.ruleId))
+      .where(and(eq(runs.mailboxId, input.mailboxId), isNotNull(runs.error)))
+      .orderBy(desc(runs.updatedAt))
       .limit(12),
   ]);
   return {
@@ -773,7 +838,7 @@ export const getManagedRuleBackfill = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox({
+  await getRuleMailbox({
     mailboxId: input.mailboxId,
     requiredRoles: ["manager"],
     userId: input.userId,
@@ -798,7 +863,7 @@ export const cancelManagedRuleBackfill = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox({
+  await getRuleMailbox({
     mailboxId: input.mailboxId,
     requiredRoles: ["manager"],
     userId: input.userId,
