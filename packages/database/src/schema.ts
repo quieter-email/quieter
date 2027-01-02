@@ -3720,6 +3720,7 @@ export const managedMailRule = pgTable(
       onDelete: "set null",
     }),
     disabledReason: text("disabledReason"),
+    effectActiveAt: timestamp("effectActiveAt"),
     enabled: boolean("enabled").notNull().default(true),
     id: text("id").primaryKey(),
     labelIds: jsonb("labelIds").$type<string[]>().notNull(),
@@ -3902,6 +3903,7 @@ export const managedMailRuleRun = pgTable(
 export const gmailRuleRun = pgTable(
   "gmailRuleRun",
   {
+    backfillId: text("backfillId"),
     completedAt: timestamp("completedAt"),
     error: text("error"),
     forwardOperationId: text("forwardOperationId"),

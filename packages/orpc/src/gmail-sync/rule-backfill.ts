@@ -50,7 +50,8 @@ export const processGmailRuleBackfill = async ({
       mailboxId,
       definition,
       cutoff,
-      cursor
+      cursor,
+      job.id
     );
     if (page.length === 0) {
       await db
@@ -63,8 +64,9 @@ export const processGmailRuleBackfill = async ({
         .where(owned);
       return;
     }
-    for (const snapshot of page) {
-      const matches = matchesGmailRule({ definition, now: cutoff, snapshot });
+    for (const entry of page) {
+      const { snapshot } = entry;
+      const matches = matchesGmailRule({ definition, now: cutoff, ...entry });
       if (matches) {
         await assertWorkActive();
         const allowMatch = matchedCount < (definition.approvedMatchCount ?? 0);
@@ -100,6 +102,7 @@ export const processGmailRuleBackfill = async ({
               },
               {
                 allowMatch,
+                backfillId: job.id,
                 definition,
                 now: cutoff,
               }
@@ -119,7 +122,7 @@ export const processGmailRuleBackfill = async ({
       }
       processedCount += 1;
       cursor = snapshot.id;
-      if (matches || snapshot === page.at(-1) || Date.now() >= deadline) {
+      if (matches || entry === page.at(-1) || Date.now() >= deadline) {
         const [updated] = await db
           .update(jobs)
           .set({

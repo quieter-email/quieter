@@ -69,6 +69,7 @@ const save = async (
     createdAt: previous?.createdAt ?? now,
     createdByUserId: null,
     disabledReason: null,
+    effectActiveAt: now,
     id: previous?.id ?? crypto.randomUUID(),
     mailboxId: input.mailboxId,
     normalizedName,

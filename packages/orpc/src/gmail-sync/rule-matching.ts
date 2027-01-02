@@ -1,5 +1,5 @@
 import type { DatabaseExecutor } from "@quieter/database/client";
-import { gmailCapturedMessage } from "@quieter/database/schema";
+import { gmailCapturedMessage, gmailRuleRun } from "@quieter/database/schema";
 import {
   createRenderedMailBodyText,
   readCapturedLabelIds,
@@ -11,7 +11,7 @@ import {
   getMailConversationFolder,
   MAILBOX_LABELS,
 } from "@quieter/mail/messages";
-import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, isNull, lte, sql } from "drizzle-orm";
 
 import { matchesManagedMailRule } from "../managed-mail/search/evaluator";
 import {
@@ -25,6 +25,8 @@ const SAMPLE_SIZE = 5;
 type GmailRuleInput = {
   definition: ManagedMailboxRuleDefinition;
   now: Date;
+  htmlText?: string | null;
+  resuming?: boolean;
   snapshot: CapturedMailSnapshot;
 };
 
@@ -35,7 +37,13 @@ const ruleNeedsBody = (definition: ManagedMailboxRuleDefinition) =>
       search.filters.some((filter) => filter.type === "content")
   );
 
-const matchGmailRule = ({ definition, now, snapshot }: GmailRuleInput) => {
+const matchGmailRule = ({
+  definition,
+  now,
+  snapshot,
+  htmlText,
+  resuming,
+}: GmailRuleInput) => {
   const labelIds = readCapturedLabelIds(snapshot.labelIds);
   const folder = getMailConversationFolder({ labelIds });
   if (folder === undefined || labelIds.includes(MAILBOX_LABELS.sent)) {
@@ -53,11 +61,21 @@ const matchGmailRule = ({ definition, now, snapshot }: GmailRuleInput) => {
     snapshot.internalDate && Number.isFinite(receivedAt.getTime())
       ? receivedAt
       : now;
+  const sample = {
+    date,
+    from,
+    id: snapshot.id,
+    subject,
+    threadId: snapshot.threadId,
+  };
+  if (resuming === true) {
+    return sample;
+  }
   const needsBody = ruleNeedsBody(definition);
   const renderedBodyText =
     needsBody && snapshot.bodyHtml
       ? createRenderedMailBodyText(snapshot.bodyHtml)
-      : null;
+      : (htmlText ?? null);
   const matched = matchesManagedMailRule({
     attachments: snapshot.attachments.map(({ fileName }) => ({
       normalizedFileName: normalizeManagedSearchValue(fileName),
@@ -93,9 +111,7 @@ const matchGmailRule = ({ definition, now, snapshot }: GmailRuleInput) => {
     now,
     search: definition.search,
   });
-  return matched
-    ? { date, from, id: snapshot.id, subject, threadId: snapshot.threadId }
-    : null;
+  return matched ? sample : null;
 };
 
 export const matchesGmailRule = (input: GmailRuleInput): boolean =>
@@ -106,8 +122,9 @@ export const getGmailRulePage = async (
   mailboxId: string,
   definition: ManagedMailboxRuleDefinition,
   now: Date,
-  cursor?: string | null
-): Promise<CapturedMailSnapshot[]> => {
+  cursor?: string | null,
+  backfillId?: string
+) => {
   const { snapshot } = gmailCapturedMessage;
   const includeBody = ruleNeedsBody(definition);
   const rows = await database
@@ -119,6 +136,20 @@ export const getGmailRulePage = async (
         ? sql<string | null>`${gmailCapturedMessage.analysis}->>'htmlText'`
         : sql<null>`null`,
       messageId: gmailCapturedMessage.messageId,
+      resuming: backfillId
+        ? exists(
+            database
+              .select({ id: gmailRuleRun.id })
+              .from(gmailRuleRun)
+              .where(
+                and(
+                  eq(gmailRuleRun.mailboxId, mailboxId),
+                  eq(gmailRuleRun.messageId, gmailCapturedMessage.messageId),
+                  eq(gmailRuleRun.backfillId, backfillId)
+                )
+              )
+          )
+        : sql<boolean>`false`,
       snapshot: includeBody
         ? snapshot
         : sql<
@@ -144,14 +175,15 @@ export const getGmailRulePage = async (
       throw new Error("Missing Gmail snapshot for a captured message.");
     }
     return {
-      ...row.snapshot,
-      bodyHtml: row.snapshot.bodyHtml ?? null,
-      bodyText:
-        row.bodySearchText ||
-        row.snapshot.bodyText ||
-        (row.snapshot.bodyHtml ? null : row.htmlText),
-      id: row.messageId,
-      labelIds: readCapturedLabelIds(row.snapshot.labelIds),
+      htmlText: row.htmlText,
+      resuming: row.resuming === true,
+      snapshot: {
+        ...row.snapshot,
+        bodyHtml: row.snapshot.bodyHtml ?? null,
+        bodyText: row.bodySearchText ?? row.snapshot.bodyText ?? null,
+        id: row.messageId,
+        labelIds: readCapturedLabelIds(row.snapshot.labelIds),
+      },
     };
   });
 };
@@ -161,7 +193,8 @@ export const getGmailRulePreview = async (
   mailboxId: string,
   definition: ManagedMailboxRuleDefinition,
   now: Date,
-  cursor?: string | null
+  cursor?: string | null,
+  retryBackfillId?: string
 ) => {
   const samples: NonNullable<ReturnType<typeof matchGmailRule>>[] = [];
   const threadIds = new Set<string>();
@@ -173,10 +206,11 @@ export const getGmailRulePreview = async (
       mailboxId,
       definition,
       now,
-      after
+      after,
+      retryBackfillId
     );
-    for (const snapshot of page) {
-      const match = matchGmailRule({ definition, now, snapshot });
+    for (const entry of page) {
+      const match = matchGmailRule({ definition, now, ...entry });
       if (match === null) {
         continue;
       }
@@ -191,7 +225,7 @@ export const getGmailRulePreview = async (
     if (page.length < PAGE_SIZE) {
       break;
     }
-    after = page.at(-1)?.id;
+    after = page.at(-1)?.snapshot.id;
   }
   const actions = definition.actions ?? [];
   return {

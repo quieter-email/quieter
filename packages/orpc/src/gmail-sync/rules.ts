@@ -12,7 +12,7 @@ import {
 import type { CapturedMailSnapshot } from "@quieter/mail/capture";
 import type { ManagedMailboxRuleAction } from "@quieter/mail/mailbox-organization";
 import { MAILBOX_LABELS } from "@quieter/mail/messages";
-import { and, asc, eq, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
 
 import { reportMailFailure } from "../mail-failure";
 import { snapshotManagedRule } from "../managed-mail/rules/snapshot";
@@ -208,6 +208,7 @@ const applyActions = async (
 export const applyGmailRules = async (
   context: RuleContext,
   historical?: {
+    backfillId: string;
     definition: ManagedRuleSnapshot;
     now: Date;
     allowMatch: boolean;
@@ -249,7 +250,10 @@ export const applyGmailRules = async (
           and(
             eq(managedMailRule.mailboxId, mailboxId),
             eq(managedMailRule.enabled, true),
-            lt(managedMailRule.updatedAt, new Date(receivedAt))
+            lt(
+              sql`coalesce(${managedMailRule.effectActiveAt}, ${managedMailRule.updatedAt})`,
+              new Date(receivedAt)
+            )
           )
         )
         .orderBy(asc(managedMailRule.priority), asc(managedMailRule.name));
@@ -289,6 +293,7 @@ export const applyGmailRules = async (
       [run] = await db
         .insert(gmailRuleRun)
         .values({
+          backfillId: historical?.backfillId,
           id: randomUUID(),
           mailboxId,
           messageId: snapshot.id,

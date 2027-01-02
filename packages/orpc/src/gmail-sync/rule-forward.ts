@@ -64,12 +64,16 @@ export const forwardGmailRule = async (input: {
       attachments: action.includeAttachments ? source.attachments : undefined,
       bodyHtml: source.bodyHtml,
       bodyText: source.bodyText,
+      cc: source.cc,
+      date: source.date,
       from: source.from,
       id: source.id,
       inlineImages: action.includeAttachments ? source.inlineImages : undefined,
+      internalDate: source.internalDate,
       snippet: source.snippet,
       subject: source.subject?.trim() || "(No subject)",
       threadId: source.threadId,
+      to: source.to,
     },
   });
   if (

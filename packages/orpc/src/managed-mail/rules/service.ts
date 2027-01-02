@@ -230,6 +230,7 @@ export const createManagedRule = async (input: {
         conditionGroups: definition.conditionGroups,
         createdAt: now,
         createdByUserId: input.userId,
+        effectActiveAt: now,
         enabled: definition.enabled,
         id: randomUUID(),
         labelIds: definition.labelIds,
@@ -344,24 +345,28 @@ export const updateManagedRule = async (input: {
       input.definition,
       tx
     );
+    const now = new Date();
+    const sameEffect =
+      getManagedRuleEffectRevision(definition) ===
+      snapshotManagedRule(current).revision;
     const [record] = await tx
       .update(managedMailRule)
       .set({
         actions: definition.actions,
         conditionGroups: definition.conditionGroups,
         disabledReason: null,
+        effectActiveAt:
+          sameEffect && current.enabled === definition.enabled
+            ? (current.effectActiveAt ?? current.updatedAt)
+            : now,
         enabled: definition.enabled,
         labelIds: definition.labelIds,
         matchMode: definition.matchMode,
         name: definition.name,
         normalizedName: normalizeManagedOrganizationName(definition.name),
         search: definition.search,
-        updatedAt: new Date(),
-        updatedByUserId:
-          getManagedRuleEffectRevision(definition) ===
-          snapshotManagedRule(current).revision
-            ? current.updatedByUserId
-            : input.userId,
+        updatedAt: now,
+        updatedByUserId: sameEffect ? current.updatedByUserId : input.userId,
       })
       .where(
         and(
@@ -393,9 +398,13 @@ export const setManagedRuleEnabled = async (input: {
     if (input.enabled && current.disabledReason !== null) {
       throw new ORPCError("CONFLICT", { message: current.disabledReason });
     }
+    if (current.enabled === input.enabled) {
+      return toRuleResponse(current);
+    }
+    const now = new Date();
     const [record] = await tx
       .update(managedMailRule)
-      .set({ enabled: input.enabled, updatedAt: new Date() })
+      .set({ effectActiveAt: now, enabled: input.enabled, updatedAt: now })
       .where(eq(managedMailRule.id, current.id))
       .returning();
     return toRuleResponse(record);
@@ -463,7 +472,8 @@ const getRulePreview = async (
   mailboxId: string,
   definition: ManagedMailboxRuleDefinition,
   now: Date,
-  cursor?: string | null
+  cursor?: string | null,
+  retryBackfillId?: string
 ) => {
   if (provider === "gmail") {
     const { getGmailRulePreview } =
@@ -473,7 +483,8 @@ const getRulePreview = async (
       mailboxId,
       definition,
       now,
-      cursor
+      cursor,
+      retryBackfillId
     );
   }
   const searchCondition = createManagedSearchCondition(
@@ -625,7 +636,8 @@ export const previewManagedRuleBackfill = async (input: {
       input.mailboxId,
       definition,
       cutoff,
-      retry?.cursor
+      retry?.cursor,
+      retry?.id
     )),
     cutoff,
     definition,
@@ -707,7 +719,8 @@ export const startManagedRuleBackfill = async (input: {
       input.mailboxId,
       definition,
       cutoff,
-      retry?.cursor
+      retry?.cursor,
+      retry?.id
     );
     if (preview.count !== input.expectedCount) {
       throw new ORPCError("CONFLICT", {
