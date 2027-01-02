@@ -22,7 +22,9 @@ type AuthMailInput = {
   to: string;
 };
 
+const appName = serverEnv.BETTER_AUTH_APP_NAME;
 const authMailSender = serverEnv.QUIETER_AUTH_MAIL_SENDER;
+const officialDomain = /(?:^|[.@])quieter\.(?:email|dev)\.?$/iu;
 const shouldLogAuthMail = () =>
   serverEnv.QUIETER_AUTH_MAIL_MODE === "console" ||
   (serverEnv.NODE_ENV === "development" &&
@@ -53,7 +55,7 @@ const parseSendError = async (response: Response) => {
     )
     .catch(() => null);
 
-  return body ?? `quieter API returned ${response.status}.`;
+  return body ?? `Mail API returned ${response.status}.`;
 };
 
 const getAuthMailBaseUrl = () => {
@@ -76,7 +78,19 @@ export class UndeliverableAuthMailError extends Error {
 }
 
 export const sendAuthMail = async (input: AuthMailInput) => {
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" && shouldLogAuthMail()) {
+  if (
+    serverEnv.QUIETER_SELF_HOSTED === true &&
+    (serverEnv.QUIETER_MAIL_API_URL?.startsWith("https://") !== true ||
+      officialDomain.test(new URL(serverEnv.QUIETER_MAIL_API_URL).hostname) ||
+      officialDomain.test(authMailSender))
+  ) {
+    throw new Error("Email delivery is disabled on this site.");
+  }
+  if (
+    serverEnv.QUIETER_SELF_HOSTED !== true &&
+    serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" &&
+    shouldLogAuthMail()
+  ) {
     process.stdout.write(
       `${[
         `Auth email for ${input.to}: ${input.subject}`,
@@ -108,6 +122,10 @@ export const sendAuthMail = async (input: AuthMailInput) => {
       "content-type": "application/json",
     },
     method: "POST",
+    ...(serverEnv.QUIETER_SELF_HOSTED === true && {
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    }),
   });
 
   if (!response.ok) {
@@ -127,8 +145,8 @@ export const sendVerificationEmail = async (input: {
 }) => {
   await sendAuthMail({
     react: VerificationEmail({ url: input.url }),
-    subject: "Verify your quieter email",
-    text: `Confirm this email address to finish setting up quieter.\n\n${input.url}`,
+    subject: `Verify your ${appName} email`,
+    text: `Confirm this email address to finish setting up ${appName}.\n\n${input.url}`,
     to: input.email,
   });
 };
@@ -139,8 +157,8 @@ export const sendMagicLinkEmail = async (input: {
 }) => {
   await sendAuthMail({
     react: MagicLinkEmail({ url: input.url }),
-    subject: "Sign in to quieter",
-    text: `Use this link to sign in to quieter.\n\n${input.url}`,
+    subject: `Sign in to ${appName}`,
+    text: `Use this link to sign in to ${appName}.\n\n${input.url}`,
     to: input.email,
   });
 };
@@ -152,7 +170,7 @@ export const sendOrganizationInvitationEmail = async (input: {
 }) =>
   await sendAuthMail({
     react: OrganizationInvitationEmail(input),
-    subject: "You’ve been invited to join a team on quieter",
+    subject: `You’ve been invited to join a team on ${appName}`,
     text: `Sign in with the email address that received this invitation to join ${input.organizationName}.\n\n${input.url}`,
     to: input.email,
   });

@@ -1,3 +1,4 @@
+import { selfHosted, siteUrl, privacyUrl, termsUrl } from "@quieter/app/env";
 import { homeMarkdown } from "@quieter/app/lib/public-home-markdown";
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import {
@@ -174,6 +175,38 @@ const wellKnownAgentSurfaceMiddleware = createMiddleware().server(
 
     const normalizedPath = normalizePathname(new URL(request.url).pathname);
 
+    if (selfHosted) {
+      switch (normalizedPath) {
+        case "/home":
+        case "/about":
+        case "/contact":
+        case "/imprint": {
+          return Response.redirect(
+            siteUrl ?? new URL("/auth", request.url),
+            302
+          );
+        }
+        case "/privacy":
+        case "/cookies": {
+          return privacyUrl
+            ? Response.redirect(privacyUrl, 302)
+            : new Response(null, { status: 404 });
+        }
+        case "/terms": {
+          return termsUrl
+            ? Response.redirect(termsUrl, 302)
+            : new Response(null, { status: 404 });
+        }
+        case "/llms.txt":
+        case "/sitemap.xml": {
+          return new Response(null, { status: 404 });
+        }
+        default: {
+          return await next();
+        }
+      }
+    }
+
     switch (normalizedPath) {
       case "/llms.txt": {
         return agentTextResponse(
@@ -208,7 +241,7 @@ const markdownNegotiationMiddleware = createMiddleware().server(
 
     const normalizedPath = normalizePathname(new URL(request.url).pathname);
 
-    if (normalizedPath !== "/") {
+    if (selfHosted || normalizedPath !== "/") {
       return await next();
     }
 

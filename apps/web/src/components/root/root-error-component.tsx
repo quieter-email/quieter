@@ -1,5 +1,6 @@
 "use client";
 
+import { appName, supportEmail } from "@quieter/app/env";
 import {
   isDeploymentAssetError,
   isDeploymentRetiredError,
@@ -48,25 +49,28 @@ export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
           <LinkButton to="/" variant="secondary">
             Back to inbox
           </LinkButton>
-          <Button
-            nativeButton={false}
-            render={
-              <a
-                aria-label="Contact support"
-                href="mailto:support@quieter.email"
-              />
-            }
-            variant="secondary"
-          >
-            Contact support
-          </Button>
+          {supportEmail && (
+            <Button
+              nativeButton={false}
+              render={
+                <a
+                  aria-label="Contact support"
+                  href={`mailto:${supportEmail}`}
+                />
+              }
+              variant="secondary"
+            >
+              Contact support
+            </Button>
+          )}
         </>
       }
       ghost={reloadRequired ? "Reload" : "5XX"}
       danger={!reloadRequired}
       description={
         reloadRequired
-          ? (warning ?? "Reload the page to get the latest version of Quieter.")
+          ? (warning ??
+            `Reload the page to get the latest version of ${appName}.`)
           : "An error occurred while loading this page. Please try again."
       }
       note={developerMessage}

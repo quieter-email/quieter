@@ -1,5 +1,6 @@
 "use client";
 
+import { mailFeatures } from "@quieter/app/env";
 import { AccountCreditsSettings } from "@quieter/app/features/settings/components/account-credits-settings";
 import { AccountIncomingMailSettings } from "@quieter/app/features/settings/components/account-incoming-mail-settings";
 import { AccountMailStorage } from "@quieter/app/features/settings/components/account-mail-storage";
@@ -54,6 +55,10 @@ const getAccountBillingDescription = (account: AccountBilling) => {
     ? `You're on ${BILLING_PRODUCTS[currentProduct].name}. One plan covers every team you pay for.`
     : "You don't have a paid plan yet. One plan covers every team you pay for.";
 };
+
+const sharedUsageDescription = mailFeatures.assistant
+  ? "Usage is shared across your teams. When your credits run out, sending and AI pause."
+  : "Usage is shared across your teams. When your credits run out, sending pauses.";
 
 const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
   const queryClient = useQueryClient();
@@ -168,7 +173,7 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
           <p className="text-caption/5 text-muted-fg">
             {account.hasAccess
               ? "Switching affects every team you pay for. Review the price and timing in Manage billing."
-              : "Usage is shared across your teams. When your credits run out, sending and AI pause."}
+              : sharedUsageDescription}
           </p>
         </section>
       )}

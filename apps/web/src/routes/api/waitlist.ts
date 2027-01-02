@@ -34,6 +34,10 @@ export const Route = createFileRoute("/api/waitlist")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const { serverEnv } = await import("@quieter/env/server");
+        if (serverEnv.QUIETER_SELF_HOSTED === true) {
+          return new Response("Not Found", { status: 404 });
+        }
         const contentType =
           request.headers.get("content-type")?.toLowerCase() ?? "";
         if (

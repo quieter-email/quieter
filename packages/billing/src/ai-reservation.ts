@@ -145,6 +145,11 @@ export const reserveAiCreditUsage = async (
   context: AiBillingContext,
   maximumCostUsd?: number
 ) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "AI features are unavailable on this installation.",
+    });
+  }
   const maximumCostMicroCents =
     maximumCostUsd === undefined
       ? undefined

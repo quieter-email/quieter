@@ -20,6 +20,8 @@ export type ManagedImapRuntimeEnv = Pick<
   | "IMAP_CREDENTIAL_SECRET"
   | "IMAP_GATEWAY_TOKEN"
   | "IMAP_HOST"
+  | "QUIETER_SELF_HOSTED"
+  | "QUIETER_SELF_HOST_MANAGED"
 >;
 
 export type ManagedImapRuntimeConfig =
@@ -112,6 +114,10 @@ export const getManagedImapRuntimeConfig = (
   const gatewayToken = env.IMAP_GATEWAY_TOKEN?.trim() ?? "";
   if (
     env.IMAP_ACCESS_PAUSED === true ||
+    (env.QUIETER_SELF_HOSTED === true &&
+      (env.QUIETER_SELF_HOST_MANAGED !== true ||
+        env.IMAP_ACCESS_PAUSED !== false ||
+        credentialSecret === gatewayToken)) ||
     endpoint === null ||
     credentialSecret === "" ||
     gatewayToken === ""

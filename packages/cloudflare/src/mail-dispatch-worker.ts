@@ -314,23 +314,23 @@ export default withSentryReporting({
   fetch: handleMailDispatch,
   queue: processMailDispatchRepairQueue,
   async scheduled(_event, env) {
+    const tasks =
+      serverEnv.QUIETER_SELF_HOSTED === true
+        ? ["repair"]
+        : ["bulk-mail-jobs", "snoozes", "managed-auto-labels", "older-mail"];
     const results = await Promise.allSettled([
       runScheduledJob("dispatch-repair", repairMailDispatch, env),
-      ...["bulk-mail-jobs", "snoozes", "managed-auto-labels", "older-mail"].map(
-        async (task) => {
-          await runScheduledJob(`dispatch-${task}`, async () => {
-            const response = await env.MAIL_MAINTENANCE.fetch(
-              `https://maintenance.internal/internal/maintenance/${task}`,
-              { method: "POST" }
-            );
-            if (!response.ok) {
-              throw new Error(
-                `Mail maintenance did not accept ${task} repair.`
-              );
-            }
-          });
-        }
-      ),
+      ...tasks.map(async (task) => {
+        await runScheduledJob(`dispatch-${task}`, async () => {
+          const response = await env.MAIL_MAINTENANCE.fetch(
+            `https://maintenance.internal/internal/maintenance/${task}`,
+            { method: "POST" }
+          );
+          if (!response.ok) {
+            throw new Error(`Mail maintenance did not accept ${task} repair.`);
+          }
+        });
+      }),
     ]);
     const failed = results.find((result) => result.status === "rejected");
     if (failed !== undefined) {

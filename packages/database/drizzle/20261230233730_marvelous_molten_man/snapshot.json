@@ -1,0 +1,76 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "07d8befd-1c3f-416d-b561-b2f0861dae7d",
+  "prevIds": ["277a8c48-3a50-43d8-b009-795a1c725edd"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "selfHostMailSpend"],
+      "writes": [
+        "s|tbl|public.selfHostMailSpend",
+        "n|tbl|public.selfHostMailSpend",
+        "e|tbl|public.selfHostMailSpend",
+        "n|rel|public.selfHostMailSpend",
+        "n|type|public.selfHostMailSpend",
+        "n|rel|public.selfHostMailSpend_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "selfHostMailSpend",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "selfHostMailSpend",
+        "name": "periodStart",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "selfHostMailSpend",
+        "name": "sesCostMicroCents",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "selfHostMailSpend",
+        "name": "selfHostMailSpend_pkey",
+        "columns": ["periodStart"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

@@ -1193,7 +1193,10 @@ export const buildOpenTrackingHtmlTransform = (input: {
     return {};
   }
   const secret = serverEnv.BETTER_AUTH_SECRET;
-  const baseUrl = serverEnv.BETTER_AUTH_URL;
+  const baseUrl =
+    serverEnv.QUIETER_SELF_HOSTED === true
+      ? serverEnv.QUIETER_SELF_HOST_MAIL_API_ORIGIN
+      : serverEnv.BETTER_AUTH_URL;
   if (!secret || !baseUrl) {
     reportError(
       new Error("Open tracking is enabled but signing config is missing."),

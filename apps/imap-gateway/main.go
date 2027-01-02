@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
@@ -169,14 +170,26 @@ func gatewayToken() (string, error) {
 	return token, nil
 }
 
+func linkedPEM(name string) (string, error) {
+	value, err := linkedSecret(name)
+	if err != nil || value == "" || strings.Contains(value, "-----BEGIN ") {
+		return value, err
+	}
+	decoded, err := base64.StdEncoding.DecodeString(value)
+	if err != nil {
+		return "", errors.New(name + " must contain PEM or base64-encoded PEM")
+	}
+	return string(decoded), nil
+}
+
 func loadCertificate() (tls.Certificate, error) {
 	certPath, keyPath := os.Getenv("IMAP_TLS_CERT_FILE"), os.Getenv("IMAP_TLS_KEY_FILE")
 	certPEM, keyPEM := os.Getenv("IMAP_TLS_CERT_PEM"), os.Getenv("IMAP_TLS_KEY_PEM")
-	linkedCert, err := linkedSecret("ImapTlsCertificate")
+	linkedCert, err := linkedPEM("ImapTlsCertificate")
 	if err != nil {
 		return tls.Certificate{}, err
 	}
-	linkedKey, err := linkedSecret("ImapTlsPrivateKey")
+	linkedKey, err := linkedPEM("ImapTlsPrivateKey")
 	if err != nil {
 		return tls.Certificate{}, err
 	}

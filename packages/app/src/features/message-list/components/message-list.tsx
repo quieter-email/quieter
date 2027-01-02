@@ -11,6 +11,7 @@ import {
   Mail01Icon,
   MailOpen02Icon,
 } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import {
   omitDisabledHotkeys,
   APP_SHORTCUT_EVENT_OPTIONS,
@@ -1830,6 +1831,7 @@ export const MessageList = (props: MessageListProps) => {
   const isSelecting =
     selection.selectedThreadIds.size > 0 && actionMailboxProvider !== "api";
   const bulkJobsProvider =
+    mailFeatures.backgroundActions &&
     props.mailboxContextsByThreadId === undefined &&
     props.searchMailboxes === undefined &&
     props.mailboxProvider !== "api" &&

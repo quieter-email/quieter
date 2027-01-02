@@ -67,6 +67,9 @@ export const gmailMailboxScheduler = (
   env: Pick<Env, "GmailMailboxScheduler">,
   mailboxId: string
 ) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return env.GmailMailboxScheduler.getByName(mailboxId);
+  }
   const namespace =
     serverEnv.QUIETER_DEPLOYMENT_ENV === "local"
       ? env.GmailMailboxScheduler
@@ -282,7 +285,11 @@ class GmailMailboxSchedulerBase extends DurableObject<Env> {
           lane = "Automation";
         }
         try {
-          await this.env[`GmailMailbox${lane}Queue${shard}`].send(dispatch);
+          const queue =
+            serverEnv.QUIETER_SELF_HOSTED === true
+              ? this.env.GmailMailboxFreshQueue0
+              : this.env[`GmailMailbox${lane}Queue${shard}`];
+          await queue.send(dispatch);
         } catch (error) {
           reportWorkerError(error, {
             category: "gmail_mailbox_dispatch_failed",

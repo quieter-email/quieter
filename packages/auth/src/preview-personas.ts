@@ -72,6 +72,7 @@ export const isPreviewPersona = (value: unknown): value is PreviewPersona =>
   (previewPersonas as readonly string[]).includes(value);
 
 export const isPreviewPersonasEnabled = () =>
+  serverEnv.QUIETER_SELF_HOSTED !== true &&
   serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" &&
   (serverEnv.NODE_ENV === "development" ||
     serverEnv.QUIETER_PREVIEW_PERSONAS_ENABLED === true);

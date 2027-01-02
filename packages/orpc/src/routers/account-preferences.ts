@@ -4,6 +4,10 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { publishMailUpdate } from "../mail-updates";
+import {
+  assertDeferredMailDeliveryEnabled,
+  isDeferredMailDeliveryEnabled,
+} from "../mail/delivery-policy";
 import { protectedProcedure } from "./base";
 
 const preferencesSelection = {
@@ -30,7 +34,9 @@ export const accountPreferencesRouter = {
         defaultWorkspace: preferences.defaultWorkspace,
         showWorkspaceShortcut: preferences.showWorkspaceShortcut ?? false,
         timeFormat: preferences.timeFormat ?? "24h",
-        undoSendEnabled: preferences.undoSendEnabled ?? true,
+        undoSendEnabled: isDeferredMailDeliveryEnabled()
+          ? (preferences.undoSendEnabled ?? true)
+          : false,
         weekStartsOn: preferences.weekStartsOn ?? 1,
       };
     }),
@@ -65,6 +71,9 @@ export const accountPreferencesRouter = {
         )
     )
     .handler(async ({ context, input, errors }) => {
+      if (input.undoSendEnabled === true) {
+        assertDeferredMailDeliveryEnabled("undo-send");
+      }
       const [preferences] = await context.db
         .update(user)
         .set(input)
@@ -89,7 +98,9 @@ export const accountPreferencesRouter = {
         defaultWorkspace: preferences.defaultWorkspace,
         showWorkspaceShortcut: preferences.showWorkspaceShortcut ?? false,
         timeFormat: preferences.timeFormat ?? "24h",
-        undoSendEnabled: preferences.undoSendEnabled ?? true,
+        undoSendEnabled: isDeferredMailDeliveryEnabled()
+          ? (preferences.undoSendEnabled ?? true)
+          : false,
         weekStartsOn: preferences.weekStartsOn ?? 1,
       };
     }),

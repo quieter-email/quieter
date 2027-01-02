@@ -8,9 +8,11 @@ import {
   organization,
   organizationMailUsageEvent,
   organizationMailUsageSettings,
+  selfHostMailSpend,
   user,
 } from "@quieter/database/schema";
 import type { OrganizationMailUsageDirection } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, gte, inArray, lt, sql, sum } from "drizzle-orm";
 
@@ -263,6 +265,57 @@ export const estimateInboundOrganizationMailUsage = (input: {
   };
 };
 
+const mailSpendLimitError = () =>
+  new ORPCError("FORBIDDEN", {
+    data: { reason: "mail_spend_limit", sendNotStarted: true },
+    message: "This installation has reached its monthly mail spending limit.",
+  });
+
+// Old accepted sends and receipt retries can outlive a change of profile.
+const canBillMail = () =>
+  serverEnv.QUIETER_SELF_HOSTED !== true ||
+  serverEnv.QUIETER_SELF_HOST_BUSINESS === true;
+
+// One row per installation month, independent of customer balances and markup.
+// Inbound mail has already incurred its cost, so only refuse new submissions.
+export const recordSelfHostMailSpend = async (
+  transaction: DatabaseTransaction,
+  usage: Pick<OrganizationMailUsageEstimate, "direction" | "sesCostMicroCents">,
+  occurredAt: Date
+) => {
+  if (serverEnv.QUIETER_SELF_HOSTED !== true) {
+    return;
+  }
+  const { direction, sesCostMicroCents } = usage;
+  const limit =
+    (serverEnv.QUIETER_SELF_HOST_MONTHLY_MAIL_CENTS ?? 0) * 1_000_000;
+  if (
+    direction === "outbound" &&
+    (!Number.isSafeInteger(limit) ||
+      sesCostMicroCents <= 0 ||
+      sesCostMicroCents > limit)
+  ) {
+    throw mailSpendLimitError();
+  }
+  const total = sql`${selfHostMailSpend.sesCostMicroCents} + ${sesCostMicroCents}`;
+  const [recorded] = await transaction
+    .insert(selfHostMailSpend)
+    .values({
+      periodStart: getCalendarUsagePeriod(occurredAt).start,
+      sesCostMicroCents,
+    })
+    .onConflictDoUpdate({
+      set: { sesCostMicroCents: total },
+      setWhere:
+        direction === "outbound" ? sql`${total} <= ${limit}` : undefined,
+      target: selfHostMailSpend.periodStart,
+    })
+    .returning({ periodStart: selfHostMailSpend.periodStart });
+  if (recorded === undefined) {
+    throw mailSpendLimitError();
+  }
+};
+
 const getPeriodUsageMicroCents = async (input: {
   end: Date;
   organizationId: string;
@@ -361,7 +414,7 @@ export const recordOrganizationMailUsage = async (
 
   let creditUsage: Awaited<ReturnType<typeof recordBillingCreditUsage>> | null =
     null;
-  if (entitlement.account !== null) {
+  if (entitlement.account !== null && canBillMail()) {
     creditUsage = await recordBillingCreditUsage(
       {
         account: entitlement.account,
@@ -623,6 +676,20 @@ export const recordInboundOrganizationMailUsage = async (input: {
           });
         }
       }
+      // The provider ID lock covers replays and deliveries to multiple teams.
+      if (recorded.size === 0 && teams.length > 0) {
+        await recordSelfHostMailSpend(
+          transaction,
+          estimateInboundOrganizationMailUsage({
+            messageSizeBytes: input.messageSizeBytes,
+            recipientCount: 1,
+          }),
+          input.hasVerifiedReceiptTime ? input.receivedAt : new Date()
+        );
+      }
+    }
+    if (!canBillMail()) {
+      return [];
     }
     return await transaction
       .select({

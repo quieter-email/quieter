@@ -29,6 +29,7 @@ import {
   canAccessTeamSettingsView,
   settingsDestination,
   settingsTeamSection,
+  supportsSettingsTab,
   TEAM_SETTINGS_NAV,
 } from "@quieter/app/features/settings/domain/settings-destination";
 import type { SettingsDestination } from "@quieter/app/features/settings/domain/settings-destination";
@@ -160,7 +161,9 @@ export const SettingsSidebar = ({
   return (
     <nav aria-label="Settings" className="space-y-5">
       <SettingsSidebarGroup title="Personal">
-        {SETTINGS_PERSONAL_NAV.map((item) =>
+        {SETTINGS_PERSONAL_NAV.filter((item) =>
+          supportsSettingsTab(item.tab)
+        ).map((item) =>
           navigationLink(
             item.title,
             { tab: item.tab },

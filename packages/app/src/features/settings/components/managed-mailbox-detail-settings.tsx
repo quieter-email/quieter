@@ -1,5 +1,6 @@
 "use client";
 
+import { mailFeatures } from "@quieter/app/env";
 import {
   everyoneAccessDescription,
   everyoneAccessTitle,
@@ -346,7 +347,7 @@ export const ManagedMailboxDetailSettings = ({
         onAccessChange={onAccessChange}
       />
 
-      {isContentManager && (
+      {mailFeatures.assistant && isContentManager && (
         <MailboxIntelligenceSection
           connected={connected}
           hasAutomationAccess={hasAutomationAccess}

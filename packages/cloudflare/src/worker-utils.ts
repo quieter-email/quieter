@@ -1,3 +1,7 @@
+import {
+  gmailMailboxWakeSchema,
+  verifyMailPayload,
+} from "@quieter/mail/updates";
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from "jose";
 import { z } from "zod";
 
@@ -5,6 +9,7 @@ import { readBoundedJson } from "./bounded-json";
 import { timingSafeEqual } from "./crypto-utils";
 import { acceptGmailNotification } from "./gmail-processing";
 import { RequestError } from "./request-error";
+import { readLinkedSecret } from "./worker-runtime";
 
 const GOOGLE_JWKS = createRemoteJWKSet(
   new URL("https://www.googleapis.com/oauth2/v3/certs")
@@ -23,7 +28,7 @@ const gmailNotificationSchema = z.object({
   emailAddress: z.email(),
   historyId: z
     .union([
-      z.string().regex(/^\d+$/u),
+      z.string().max(64).regex(/^\d+$/u),
       z
         .number()
         .int()
@@ -129,3 +134,22 @@ export const handlePubSub = async (
 export { readBoundedJson } from "./bounded-json";
 
 export { requestErrorResponse } from "./request-error";
+
+export const readGmailMailboxWake = async (request: Request, env: Env) => {
+  const body = await readBoundedJson(request, 1024);
+  const signature = request.headers.get("x-mail-signature") ?? "";
+  const secret = readLinkedSecret(env.SST_RESOURCE_GmailLiveSyncTokenSecret);
+  if (!(await verifyMailPayload(JSON.stringify(body), signature, secret))) {
+    return new Response(null, { status: 401 });
+  }
+  const wake = gmailMailboxWakeSchema.safeParse(body);
+  const now = Date.now();
+  if (
+    !wake.success ||
+    wake.data.expiresAt <= now ||
+    wake.data.expiresAt > now + 30_000
+  ) {
+    return new Response(null, { status: 400 });
+  }
+  return wake.data;
+};

@@ -22,6 +22,10 @@ import { assertRateLimit, lockCount } from "../abuse-protection";
 import { publishMailUpdate } from "../mail-updates";
 import { composeMailOperations } from "../mail/compose";
 import { withMailComposeLock } from "../mail/compose-lock";
+import {
+  assertDeferredMailDeliveryEnabled,
+  isDeferredMailDeliveryEnabled,
+} from "../mail/delivery-policy";
 import { queriesMailOperations } from "../mail/queries";
 import { assertSnippetFieldsResolved } from "../mail/snippet-fields";
 import {
@@ -719,7 +723,11 @@ const createMailDelivery = async (
 
 export const createScheduledSend = async (
   input: z.infer<typeof createScheduledSendSchema> & { userId: string }
-) => await createMailDelivery({ ...input, deliveryKind: "scheduled" });
+) => {
+  await assertCanSchedule(input);
+  assertDeferredMailDeliveryEnabled("scheduled-send", { sendNotStarted: true });
+  return await createMailDelivery({ ...input, deliveryKind: "scheduled" });
+};
 
 export const createHeldSend = async (
   input: Pick<
@@ -728,8 +736,10 @@ export const createHeldSend = async (
   > & {
     userId: string;
   }
-) =>
-  toHeldSummary(
+) => {
+  await assertCanSchedule(input);
+  assertDeferredMailDeliveryEnabled("undo-send", { sendNotStarted: true });
+  return toHeldSummary(
     await createMailDelivery({
       ...input,
       deliveryKind: "undo",
@@ -737,6 +747,7 @@ export const createHeldSend = async (
       timeZone: "UTC",
     })
   );
+};
 
 const scheduledSendsFilter = (scope: { mailboxId: string; userId: string }) =>
   and(
@@ -758,6 +769,9 @@ export const listScheduledSends = async (scope: {
   userId: string;
 }) => {
   await assertAccessibleMailbox(scope);
+  if (!isDeferredMailDeliveryEnabled()) {
+    return [];
+  }
   const rows = await db
     .select()
     .from(scheduledMailSend)
@@ -774,6 +788,9 @@ export const countScheduledSends = async (scope: {
   userId: string;
 }) => {
   await assertAccessibleMailbox(scope);
+  if (!isDeferredMailDeliveryEnabled()) {
+    return 0;
+  }
   const rows = await db
     .select({ id: scheduledMailSend.id })
     .from(scheduledMailSend)
@@ -787,6 +804,7 @@ export const getScheduledSendSummary = async (
   rescheduleAt?: string
 ) => {
   await assertAccessibleMailbox(scope);
+  assertDeferredMailDeliveryEnabled("scheduled-send");
   const row = await getScopedSend(scope);
   if (row === null || row.deliveryKind !== "scheduled") {
     throw new ORPCError("NOT_FOUND", {
@@ -811,6 +829,7 @@ export const getScheduledSendSummary = async (
 
 export const getScheduledSendPreview = async (scope: ScheduledSendScope) => {
   await assertAccessibleMailbox(scope);
+  assertDeferredMailDeliveryEnabled("scheduled-send");
   const row = await getScopedSend(scope);
   if (row === null || row.payloadRetiredAt !== null) {
     throw new ORPCError("NOT_FOUND", {
@@ -850,6 +869,9 @@ export const getScheduledSendByOperation = async (
   scope: SendOperationScope
 ) => {
   await assertAccessibleMailbox(scope);
+  if (!isDeferredMailDeliveryEnabled()) {
+    return null;
+  }
   const row = await findScheduledSendByOperation(scope);
   return row === undefined ? null : toSummary(row);
 };
@@ -858,6 +880,7 @@ export const recoverScheduledSendAttempt = async (
   scope: SendOperationScope
 ) => {
   await assertCanSchedule(scope);
+  assertDeferredMailDeliveryEnabled("scheduled-send");
   return await withScheduledSendAttemptLock(scope, async (database) => {
     const scheduled = await findScheduledSendByOperation(scope, database);
     if (scheduled !== undefined) {
@@ -889,6 +912,7 @@ export const rescheduleSend = async (
   input: z.infer<typeof rescheduleSendSchema> & { userId: string }
 ) => {
   await assertCanSchedule(input);
+  assertDeferredMailDeliveryEnabled("scheduled-send");
   const row = await getScopedSend(input);
   if (row === null || row.deliveryKind !== "scheduled") {
     throw new ORPCError("NOT_FOUND", {
@@ -1035,6 +1059,7 @@ export const cancelScheduledSend = async (
   scope: z.infer<typeof scheduledSendChangeSchema> & { userId: string }
 ) => {
   const { organizationId } = await assertCanSchedule(scope);
+  assertDeferredMailDeliveryEnabled("scheduled-send");
   const row = await getScopedSend(scope);
   if (row === null) {
     throw new ORPCError("NOT_FOUND", {
@@ -1146,6 +1171,7 @@ export const cancelScheduledSend = async (
 
 export const undoHeldSend = async (scope: SendOperationScope) => {
   await assertCanSchedule(scope);
+  assertDeferredMailDeliveryEnabled("undo-send");
   let scheduled: Pick<ScheduledSend, "deliveryKind" | "id"> | undefined =
     await findScheduledSendByOperation(scope);
   if (scheduled === undefined) {
@@ -1187,6 +1213,7 @@ export const undoHeldSend = async (scope: SendOperationScope) => {
 export const dispatchScheduledSend = async (
   scope: ScheduledSendScope
 ): Promise<{ nextWakeAt: number | null }> => {
+  assertDeferredMailDeliveryEnabled("scheduled-send");
   let row = await getScopedSend(scope);
   if (row === null || row.status === "sent" || row.payloadRetiredAt !== null) {
     return { nextWakeAt: null };

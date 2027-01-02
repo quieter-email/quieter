@@ -9,6 +9,11 @@ if (databaseUrl === undefined || databaseUrl === "") {
 }
 
 assertLocalDatabaseUrl(databaseUrl);
+if (serverEnv.QUIETER_SEARCH_ENGINE === "postgres") {
+  throw new Error(
+    "PostgreSQL search requires vp run db:migrate. Schema push uses the canonical TIN schema."
+  );
+}
 
 const response = await push(kitPushOptions());
 exitOnKitError(response);

@@ -1,4 +1,5 @@
 import { LoadingPage } from "@quieter/app/components/loading-page";
+import { appName } from "@quieter/app/env";
 import { loadFreshSessionUser } from "@quieter/app/session-user";
 import { desktopAuthQuerySchema } from "@quieter/auth/desktop";
 import { createFileRoute } from "@tanstack/react-router";
@@ -16,7 +17,7 @@ export const Route = createFileRoute("/_app/desktop/auth")({
   loader: async () => ({ user: await loadFreshSessionUser(getSessionUser) }),
   head: () => ({
     meta: [
-      { title: "Sign in to quieter desktop" },
+      { title: `Sign in to ${appName} desktop` },
       { content: "noindex, nofollow", name: "robots" },
       { content: "no-referrer", name: "referrer" },
     ],

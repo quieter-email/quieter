@@ -1,5 +1,7 @@
 # OAuth connectors
 
+Self-hosted profiles disable these integrations and their OAuth callback. Google sign-in and Gmail use separate registrations. The optional [business desktop build](desktop.md#self-hosted-desktop) can also connect Gmail through your own web app.
+
 Notion, Todoist, ClickUp, Outlook Calendar and OneDrive use each user's OAuth grant. Credentials stay encrypted and owned by that user. Connecting a service does not share it with the user's organization. Multiple accounts are supported, and reconnecting must select the same account.
 
 ## Development setup

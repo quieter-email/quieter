@@ -10,6 +10,7 @@ const entrypoints = [
   path.join(packageRoot, "src", "mail-update-worker.ts"),
   path.join(packageRoot, "src", "gmail-processing-worker.ts"),
   path.join(packageRoot, "src", "gmail-maintenance-worker.ts"),
+  path.join(packageRoot, "src", "self-host-gmail-worker.ts"),
   path.join(packageRoot, "src", "mail-maintenance-worker.ts"),
   path.join(packageRoot, "src", "worker.ts"),
   path.join(packageRoot, "src", "web-router.ts"),

@@ -1,14 +1,25 @@
 import { fileURLToPath } from "node:url";
 
+import { getDesktopBuildSettings } from "@quieter/env/desktop";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 import { wgslVitePlugin } from "vgpu/client";
 
+const deployment = getDesktopBuildSettings(process.env);
+if (deployment) {
+  Object.assign(process.env, deployment.client);
+}
+
 export default defineConfig({
   main: {
     build: {
       externalizeDeps: false,
+    },
+    define: {
+      __QUIETER_DESKTOP_ENDPOINTS__: JSON.stringify(
+        deployment?.endpoints ?? null
+      ),
     },
     resolve: {
       conditions: ["development"],

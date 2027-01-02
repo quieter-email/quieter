@@ -13,6 +13,7 @@ import {
   managedMailMessage,
   mailboxVerificationCode,
 } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { AGENT_INBOX_DOMAIN } from "@quieter/mail/agent-inboxes";
 import {
   analyzeMailMessage,
@@ -154,6 +155,12 @@ const runPostIngestionProcessing = async (input: {
       stage: "managed_rules",
     }),
   ]);
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    if (rules.status === "rejected") {
+      throw rules.reason;
+    }
+    return;
+  }
   const [webhooks, verification, importance, automation] =
     await Promise.allSettled([
       input.agentInboxId === undefined &&
@@ -275,6 +282,10 @@ const finishIngestion = async (input: {
   receivedAt: Date;
   threadId: string;
 }) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    await runPostIngestionProcessing(input);
+    return;
+  }
   const [snooze, reminders] = await Promise.allSettled([
     handleSnoozeInbound(input),
     observeReminderMail(input),
@@ -486,18 +497,20 @@ const ingestManagedMessageForMailbox = async (input: {
 
     if (message !== undefined) {
       if (teamActive && message.senderRuleAppliedAt === null) {
-        if (input.agentInboxId !== undefined) {
-          await enqueueAgentWebhook(tx, {
+        if (serverEnv.QUIETER_SELF_HOSTED !== true) {
+          if (input.agentInboxId !== undefined) {
+            await enqueueAgentWebhook(tx, {
+              mailboxId: message.mailboxId,
+              messageId: message.id,
+            });
+          }
+          await enqueueMcpNewMail(tx, {
             mailboxId: message.mailboxId,
             messageId: message.id,
+            receivedAt: input.receivedAt,
+            threadId: message.threadId,
           });
         }
-        await enqueueMcpNewMail(tx, {
-          mailboxId: message.mailboxId,
-          messageId: message.id,
-          receivedAt: input.receivedAt,
-          threadId: message.threadId,
-        });
         await inheritManagedThreadLabels({
           createdAt: input.receivedAt,
           database: tx,

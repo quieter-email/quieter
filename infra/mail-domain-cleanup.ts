@@ -1,39 +1,26 @@
-import { mailIdentityArns, mailReceiptRuleSetName } from "./mail";
-import type { createMailResources } from "./mail";
-import type { DeploymentContext } from "./runtime";
-import { getMailDatabaseResources } from "./secrets";
-import { deploymentEnvironment } from "./stage";
-import type { SecretResources } from "./types";
+import type { MailResources } from "./mail";
 
-export const createMailDomainCleanup = async (
-  context: DeploymentContext,
-  secretResources: SecretResources,
-  mail: Pick<
-    Awaited<ReturnType<typeof createMailResources>>,
-    | "mailBucket"
-    | "mailReceiptRole"
-    | "mailReceiptTopic"
-    | "receiptRulePermissions"
-  >
-) => {
-  const caller = await aws.getCallerIdentity({});
-  const { region } = await aws.getRegion({});
-  return new sst.aws.CronV2("MailDomainCleanup", {
+export const createMailDomainCleanup = (mail: MailResources) =>
+  new sst.aws.CronV2("MailDomainCleanup", {
     function: {
       environment: {
+        ...mail.cleanupEnvironment,
         MAIL_BUCKET: mail.mailBucket.name,
         MAIL_RECEIPT_ROLE_ARN: mail.mailReceiptRole.arn,
-        MAIL_RECEIPT_RULE_SET_NAME: mailReceiptRuleSetName,
+        MAIL_RECEIPT_RULE_SET_NAME: mail.mailReceiptRuleSetName,
         MAIL_RECEIPT_TOPIC_ARN: mail.mailReceiptTopic.arn,
-        QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
-        SENTRY_ENVIRONMENT: context.sentryEnvironment.SENTRY_ENVIRONMENT,
       },
       handler: "packages/aws/src/mail-domain-cleanup.handler",
-      link: getMailDatabaseResources(secretResources),
+      link: mail.cleanupLinks,
       permissions: [
         {
-          actions: ["ses:DeleteEmailIdentity"],
-          resources: mailIdentityArns(region, caller.accountId),
+          actions: [
+            "ses:DeleteEmailIdentity",
+            ...(mail.operator
+              ? ["ses:GetEmailIdentity", "ses:ListTagsForResource"]
+              : []),
+          ],
+          resources: mail.mailIdentityArns,
         },
         ...mail.receiptRulePermissions,
       ],
@@ -41,4 +28,3 @@ export const createMailDomainCleanup = async (
     },
     schedule: "rate(5 minutes)",
   });
-};

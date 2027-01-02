@@ -6,8 +6,12 @@ import { eq } from "drizzle-orm";
 import { withMailUpdate } from "../mail-updates";
 import { createHeldSend } from "../scheduled-send/service";
 import { composeMailOperations } from "./compose";
+import { isDeferredMailDeliveryEnabled } from "./delivery-policy";
 import type { MailInputs } from "./inputs";
 import { assertSnippetFieldsResolved } from "./snippet-fields";
+
+const MAX_DIRECT_SEND_BODY_BYTES = 1024 * 1024;
+const MAX_DIRECT_SEND_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 
 export const dispatchOrdinaryMail = async ({
   allowUndoHold = true,
@@ -24,7 +28,7 @@ export const dispatchOrdinaryMail = async ({
   mailboxId: string;
   message: MailInputs["sendMessage"]["message"];
 }) => {
-  if (allowUndoHold) {
+  if (allowUndoHold && isDeferredMailDeliveryEnabled()) {
     const [preferences] = await context.db
       .select({ undoSendEnabled: user.undoSendEnabled })
       .from(user)
@@ -38,11 +42,22 @@ export const dispatchOrdinaryMail = async ({
       });
     }
   }
+  let totalAttachmentBytes = 0;
+  if (!isDeferredMailDeliveryEnabled()) {
+    for (const asset of [
+      ...message.inlineImages,
+      ...message.attachments.filter((item) => !item.isInline),
+    ]) {
+      totalAttachmentBytes += asset.file?.size ?? asset.size;
+    }
+  }
   if (
+    totalAttachmentBytes > MAX_DIRECT_SEND_ATTACHMENT_BYTES ||
     Buffer.byteLength(message.bodyHtml) + Buffer.byteLength(message.bodyText) >
-    1024 * 1024
+      MAX_DIRECT_SEND_BODY_BYTES
   ) {
     throw new ORPCError("BAD_REQUEST", {
+      data: { sendNotStarted: true },
       message: "This message is too large to send.",
     });
   }

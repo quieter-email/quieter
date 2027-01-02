@@ -1,3 +1,4 @@
+import { serverEnv } from "@quieter/env/server";
 import { reminderWakeSchema } from "@quieter/mail/reminders";
 import { verifyMailPayload } from "@quieter/mail/updates";
 
@@ -5,6 +6,9 @@ import { readBoundedJson } from "./bounded-json";
 import { readLinkedSecret } from "./worker-runtime";
 
 export const handleReminderWake = async (request: Request, env: Env) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return new Response(null, { status: 403 });
+  }
   if (request.method !== "POST") {
     return new Response(null, { status: 405 });
   }

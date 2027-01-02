@@ -1,6 +1,7 @@
 "use client";
 
 import { ORPCError } from "@orpc/client";
+import { mailFeatures } from "@quieter/app/env";
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
@@ -579,6 +580,7 @@ export const createMailboxActionHandlers = ({
       ).push(thread);
     }
     const useBackground =
+      mailFeatures.backgroundActions &&
       ordinary.reduce(
         (count, { messages }) =>
           count + getUniqueIds(messages.map(({ id }) => id)).length,

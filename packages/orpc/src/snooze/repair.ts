@@ -2,9 +2,13 @@ import { db } from "@quieter/database/client";
 import { mailSnooze } from "@quieter/database/schema";
 import { and, eq, lte } from "drizzle-orm";
 
+import { isDeferredMailDeliveryEnabled } from "../mail/delivery-policy";
 import { requestMailSnoozeWake } from "./wake";
 
 export const reconcileMailSnoozes = async (input: { limit?: number } = {}) => {
+  if (!isDeferredMailDeliveryEnabled()) {
+    return { woken: 0 };
+  }
   const now = new Date();
   const rows = await db
     .select({

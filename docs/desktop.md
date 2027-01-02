@@ -26,6 +26,29 @@ The web backend defaults to `http://localhost:3000`, the desktop renderer uses `
 
 Start `vp run dev:workers` separately when verifying live mail updates or mail processing. Existing development mailbox ownership rules still apply; desktop does not start background mail processing itself. Never enable competing Gmail watches or write to a shared external mailbox without dedicated test ownership. Stop the Electron process and development server trees after verification.
 
+## Self-hosted desktop
+
+The business profile supports a desktop build for one installation. Set `SELF_HOST_DESKTOP=true` in the protected deployment environment and deploy the web app first. This enables browser sign-in and Gmail setup for the desktop client. Third-party connectors and MCP stay disabled.
+
+Build from the same revision as the server. Pass only these public settings to the build shell, using the same values as the deployment. Keep signing keys, OAuth secrets and database credentials out of the build.
+
+```sh
+export SELF_HOST_PROFILE=business SELF_HOST_DESKTOP=true
+export SELF_HOST_DOMAIN=mail.example.org
+export SELF_HOST_LIVE_DOMAIN=updates.example.org
+export SELF_HOST_API_DOMAIN=api.example.org
+export SELF_HOST_BRAND="Example Mail"
+export SELF_HOST_SUPPORT_EMAIL=support@example.org
+export SELF_HOST_SITE_URL=https://example.org
+export SELF_HOST_PRIVACY_URL=https://example.org/privacy
+export SELF_HOST_TERMS_URL=https://example.org/terms
+vp run package:desktop
+```
+
+The app embeds the web origin, live socket and public settings. Changing the server requires a new build. Confirm that sign-in opens `https://mail.example.org/desktop/auth`, that the browser returns to the app and that the Console API reference opens `https://api.example.org/openapi.json`. Check live updates with a dedicated mailbox. A separate data directory for each web hostname keeps local mail and login state isolated.
+
+The default installer identity, icon and `com.quieter.desktop` callback scheme are shared with the upstream app. Install one build at a time. For distribution, use your own signing credentials and review the installer metadata in [electron-builder.yml](../apps/desktop/electron-builder.yml).
+
 ## Authentication and browser flows
 
 The desktop welcome screen opens `/desktop/auth` in the system browser using `@better-auth/electron`, preserving its PKCE challenge and state. Existing browser sessions can approve the desktop directly. Successful authentication returns through `com.quieter.desktop:/auth/callback`; the browser also offers a short-lived code when protocol registration is unavailable. The code can only be redeemed by the app that started that sign-in. Google identity and Gmail permissions remain separate.
@@ -50,7 +73,7 @@ vp run package:desktop
 vp run @quieter/desktop#dist
 ```
 
-`package:desktop` produces an unpacked application under `apps/desktop/release`; `dist` produces the host platform's installer (NSIS on Windows, DMG/ZIP on macOS, AppImage/DEB on Linux). All main and preload dependencies are bundled. Runtime backend configuration stays validated by `@quieter/env/desktop`. Packaged applications default to `https://quieter.email` and `wss://updates.quieter.email/mail/live`.
+`package:desktop` produces an unpacked application under `apps/desktop/release`. `dist` produces the host platform's installer (NSIS on Windows, DMG/ZIP on macOS, AppImage/DEB on Linux). All main and preload dependencies are bundled. Runtime backend configuration stays validated by `@quieter/env/desktop`. Without self-host settings, the app defaults to `https://quieter.email` and `wss://updates.quieter.email/mail/live`. Supply both runtime endpoint overrides together.
 
 The build generates the desktop's squircle icon from the shared brand artwork. Web icons keep their existing shape.
 

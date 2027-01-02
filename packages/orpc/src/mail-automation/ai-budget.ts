@@ -8,7 +8,8 @@ export const MAIL_AUTOMATION_AI_PAUSED_MESSAGE =
 
 export const mailAutomationAiRuntimeEnabled = () =>
   serverEnv.QUIETER_GMAIL_AI_AUTOMATION_ENABLED ??
-  serverEnv.QUIETER_DEPLOYMENT_ENV === "production";
+  (serverEnv.QUIETER_DEPLOYMENT_ENV === "production" &&
+    serverEnv.QUIETER_SELF_HOSTED !== true);
 
 export const resolveMailAutomationAiBudgetStatus = (input: {
   hasAccess: boolean;

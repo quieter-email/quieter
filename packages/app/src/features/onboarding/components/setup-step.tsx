@@ -1,5 +1,6 @@
 import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { GoogleLogo } from "@quieter/app/components/google-logo";
+import { mailFeatures } from "@quieter/app/env";
 import type { OnboardingIntentId } from "@quieter/app/features/onboarding/domain/onboarding-intents";
 import { partitionMailDomains } from "@quieter/app/features/onboarding/domain/onboarding-playbooks";
 import type { OnboardingMailDomain } from "@quieter/app/features/onboarding/domain/onboarding-playbooks";
@@ -35,7 +36,7 @@ export type OnboardingBillingState =
   | "unavailable";
 
 const purposeTitles: Record<DomainPurpose, string> = {
-  api: "API and MCP sending",
+  api: mailFeatures.mcp ? "API and MCP sending" : "API sending",
   custom: "Custom inboxes",
 };
 
@@ -259,23 +260,26 @@ const AddDomainSection = ({
     <div className="space-y-3">
       <SetupRow
         action={
-          <Pill size="xs" tone="neutral">
-            {BILLING_FEATURES.organizationDomains.requirementLabel}
-          </Pill>
+          mailFeatures.billing && (
+            <Pill size="xs" tone="neutral">
+              {BILLING_FEATURES.organizationDomains.requirementLabel}
+            </Pill>
+          )
         }
         details={[
           purposes.length === 1
             ? purposeTitles[purposes[0] ?? "api"]
-            : "API and MCP sending, custom inboxes",
+            : `${purposeTitles.api}, custom inboxes`,
         ]}
         title="Your domain"
       />
       {renderAction()}
-      {domainsStatus === "error" ? (
+      {domainsStatus === "error" && (
         <p className="min-h-8 text-caption text-destructive" role="alert">
           Could not load your domains.
         </p>
-      ) : (
+      )}
+      {domainsStatus !== "error" && mailFeatures.billing && (
         <p className="min-h-8 text-caption text-muted-fg">
           Sending pauses when your credits run out. You can add more in Billing.
         </p>

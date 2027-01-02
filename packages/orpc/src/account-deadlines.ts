@@ -6,8 +6,9 @@ import { checkTopUp, runAutoTopUp } from "@quieter/billing/top-ups";
 import { db } from "@quieter/database/client";
 import { accountDeadline, user } from "@quieter/database/schema";
 import type { AccountDeadlineKind } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import { and, asc, eq, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 
 import { updatePlanState } from "./mail-domain/ended-plan";
 import { updateStorageState } from "./mail-domain/full-storage";
@@ -21,6 +22,17 @@ const PAGE_SIZE = 20;
 /** Someone else takes over when a run stops halfway. */
 const LEASE_MS = 10 * 60_000;
 const MAX_RETRY_MS = 6 * 3_600_000;
+
+// Self-hosted businesses support manual purchases only.
+const businessDeadlines: AccountDeadlineKind[] = [
+  "incomingMail",
+  "incomingMailNotice",
+  "plan",
+  "planNotice",
+  "storage",
+  "storageNotice",
+  "topUpCheck",
+];
 
 const sendAutoTopUpNotice = async (userId: string) => {
   const [payer] = await db
@@ -66,7 +78,14 @@ const claimDeadlines = async (now: Date) =>
         subjectId: accountDeadline.subjectId,
       })
       .from(accountDeadline)
-      .where(lte(accountDeadline.dueAt, now))
+      .where(
+        and(
+          lte(accountDeadline.dueAt, now),
+          serverEnv.QUIETER_SELF_HOST_BUSINESS === true
+            ? inArray(accountDeadline.kind, businessDeadlines)
+            : undefined
+        )
+      )
       .orderBy(asc(accountDeadline.dueAt))
       .limit(PAGE_SIZE)
       .for("update", { skipLocked: true });
@@ -126,10 +145,26 @@ const runDeadline = async (
 
 /** Runs one page of what is due. True when more may be waiting. */
 export const runDueAccountDeadlines = async (now = new Date()) => {
+  if (
+    serverEnv.QUIETER_SELF_HOSTED === true &&
+    serverEnv.QUIETER_SELF_HOST_BUSINESS !== true
+  ) {
+    return false;
+  }
   const claimed = await claimDeadlines(now);
+  const bySubject = Map.groupBy(claimed, ({ subjectId }) => subjectId);
+  const run = async (deadline: typeof accountDeadline.$inferSelect) => {
+    await runDeadline(deadline, now);
+  };
   await Promise.all(
-    claimed.map(async (deadline) => {
-      await runDeadline(deadline, now);
+    [...bySubject.values()].map(async (deadlines) => {
+      // A renewal in this batch can clear the pause behind a queued notice.
+      const { changes = [], notices = [] } = Object.groupBy(
+        deadlines,
+        ({ kind }) => (kind.endsWith("Notice") ? "notices" : "changes")
+      );
+      await Promise.all(changes.map(run));
+      await Promise.all(notices.map(run));
     })
   );
   return claimed.length === PAGE_SIZE;

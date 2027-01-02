@@ -5,6 +5,7 @@ import {
   Clock01Icon,
   InformationCircleIcon,
 } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import { AssistantSidebarContext } from "@quieter/app/features/chat/components/assistant-sidebar-context";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { MessageListItem } from "@quieter/app/lib/mail";
@@ -157,7 +158,7 @@ export const useMessageReminderMenu = (
     message?.threadId ?? null
   );
   const quick = useQuickReminder({ mailboxId, message });
-  if (message === null || existing) {
+  if (!mailFeatures.deferredDelivery || message === null || existing) {
     return null;
   }
   return {

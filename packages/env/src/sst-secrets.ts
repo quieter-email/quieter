@@ -41,6 +41,12 @@ export const activeSstSecretNames = {
   TODOIST_CLIENT_SECRET: "TodoistClientSecret",
 } as const;
 
+export const selfHostSecretNames = {
+  ...activeSstSecretNames,
+  QUIETER_SELF_HOST_ALLOWED_EMAILS: "QuieterSelfHostAllowedEmails",
+  QUIETER_SELF_HOST_OWNER_EMAIL: "QuieterSelfHostOwnerEmail",
+} as const;
+
 /** Limits which accounts and destinations each hosted environment may use. */
 export const deploymentGuardSecretNames = {
   production: [],

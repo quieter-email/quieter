@@ -68,7 +68,11 @@ export const isTeamActive = async (
   database: Database = db
 ) => {
   const here = serverEnv.QUIETER_DEPLOYMENT_ENV;
-  if (!organizationId || here === "local") {
+  if (
+    !organizationId ||
+    here === "local" ||
+    serverEnv.QUIETER_SELF_HOSTED === true
+  ) {
     return true;
   }
   if (here === "production") {
@@ -99,7 +103,7 @@ const changeOrRead = async (
   to?: HostedEnvironment
 ): Promise<TeamEnvironmentStatus | null> => {
   const here = serverEnv.QUIETER_DEPLOYMENT_ENV;
-  if (here === "local") {
+  if (here === "local" || serverEnv.QUIETER_SELF_HOSTED === true) {
     if (to) {
       throw new ORPCError("FORBIDDEN");
     }

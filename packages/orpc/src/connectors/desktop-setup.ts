@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { session as authSession, verification } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { and, eq, gt, like, lt } from "drizzle-orm";
 import { z } from "zod";
 
@@ -39,6 +40,12 @@ const getSession = async (headers: Headers) => {
   });
 };
 
+const setupEnabled = (operation: z.infer<typeof desktopSetupOperation>) =>
+  serverEnv.QUIETER_SELF_HOSTED !== true ||
+  (serverEnv.QUIETER_SELF_HOST_BUSINESS === true &&
+    serverEnv.QUIETER_SELF_HOST_DESKTOP === true &&
+    operation.kind === "gmail");
+
 const getAttempt = async (id: string) => {
   const [record] = await db
     .select()
@@ -50,9 +57,11 @@ const getAttempt = async (id: string) => {
       )
     )
     .limit(1);
-  return record === undefined
-    ? null
-    : { attempt: attemptSchema.parse(JSON.parse(record.value)), record };
+  if (record === undefined) {
+    return null;
+  }
+  const attempt = attemptSchema.parse(JSON.parse(record.value));
+  return setupEnabled(attempt.operation) ? { attempt, record } : null;
 };
 
 export const createDesktopSetup = async (input: {
@@ -60,6 +69,9 @@ export const createDesktopSetup = async (input: {
   operation: z.infer<typeof desktopSetupOperation>;
   userId: string;
 }) => {
+  if (!setupEnabled(input.operation)) {
+    throw new ORPCError("NOT_FOUND");
+  }
   const session = await getSession(input.headers);
   if (!session || session.user.id !== input.userId) {
     throw new ORPCError("UNAUTHORIZED");

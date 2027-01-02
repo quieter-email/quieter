@@ -4,9 +4,10 @@ import type { SecretResources } from "./types";
 import type { createWeb } from "./web";
 
 export const createHostedImap = (input: {
-  backendOrigin: ReturnType<typeof createWeb>["url"];
+  backendOrigin: ReturnType<typeof createWeb>["url"] | string;
   hostname: string | undefined;
   secretResources: SecretResources;
+  selfHostZoneId?: string;
 }) => {
   const { backendOrigin, hostname, secretResources } = input;
   if ($dev || !hostname) {
@@ -43,6 +44,9 @@ export const createHostedImap = (input: {
       throw new Error(
         "Set the ImapCredentialSecret secret before enabling hosted IMAP."
       );
+    }
+    if (input.selfHostZoneId && credential.trim() === token.trim()) {
+      throw new Error("Use different IMAP credential and gateway secrets.");
     }
     if (!certificate?.trim() || !privateKey?.trim()) {
       throw new Error(
@@ -104,14 +108,16 @@ export const createHostedImap = (input: {
         .all([backendOrigin, validatedSecrets])
         .apply(([origin]) => new URL("/api/internal/imap", origin).href),
       IMAP_LISTEN_ADDR: "0.0.0.0:1993",
-      SENTRY_ENVIRONMENT: sentryEnvironment,
+      ...(!input.selfHostZoneId && { SENTRY_ENVIRONMENT: sentryEnvironment }),
     },
     image: { context: "apps/imap-gateway" },
     link: [
       gatewayToken,
       tlsCertificate,
       tlsPrivateKey,
-      requireSecretResource(secretResources, "SENTRY_DSN"),
+      ...(input.selfHostZoneId
+        ? []
+        : [requireSecretResource(secretResources, "SENTRY_DSN")]),
     ],
     loadBalancer: {
       rules: [{ forward: "1993/tcp", listen: "993/tcp" }],
@@ -143,7 +149,7 @@ export const createHostedImap = (input: {
     },
     wait: true,
   });
-  sst.cloudflare.dns({ proxy: false }).createRecord(
+  sst.cloudflare.dns({ proxy: false, zone: input.selfHostZoneId }).createRecord(
     "ManagedImap",
     {
       name: hostname,

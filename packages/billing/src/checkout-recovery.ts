@@ -7,7 +7,12 @@ import { and, eq } from "drizzle-orm";
 
 import { isActiveBillingSubscription } from "./entitlements.ts";
 import { billingProductIdSchema } from "./plans.ts";
-import { getBillingExternalIdentity } from "./polar-config.ts";
+import {
+  getBillingExternalIdentity,
+  getPolarRuntimeConfig,
+  matchesBillingScopeMetadata,
+} from "./polar-config.ts";
+import type { PolarRuntimeConfig } from "./polar-config.ts";
 import { getPolarClient } from "./polar.ts";
 import {
   BILLING_METADATA_PRODUCT,
@@ -21,6 +26,8 @@ export const BILLING_CHECKOUT_ATTEMPT_METADATA = "quieterCheckoutAttemptId";
 export const BILLING_CHECKOUT_CLAIM_MS = 30 * 60 * 1000;
 
 type CheckoutClaim = typeof billingAccountSettings.$inferSelect;
+type EnabledPolarConfig = Extract<PolarRuntimeConfig, { enabled: true }>;
+
 export type BillingCheckoutRecovery =
   | { status: "none" }
   | { checkoutId: string | null; status: "completed" }
@@ -37,6 +44,58 @@ const reconciliationError = () =>
     message:
       "We could not verify your previous checkout. Please try again before starting another subscription.",
   });
+
+const matchesOperatorProduct = (
+  productId: string | null | undefined,
+  plan: unknown,
+  polarConfig: EnabledPolarConfig
+) => {
+  if (polarConfig.kind !== "self-host-business") {
+    return true;
+  }
+  const parsedPlan = billingProductIdSchema.safeParse(plan);
+  if (!parsedPlan.success) {
+    return false;
+  }
+  return (
+    productId ===
+    (parsedPlan.data === "managed"
+      ? polarConfig.products.managedId
+      : polarConfig.products.proId)
+  );
+};
+
+const isExpectedCheckoutScope = (
+  checkout: models.Checkout,
+  userId: string,
+  polarConfig: EnabledPolarConfig
+) =>
+  checkout.metadata[BILLING_METADATA_USER_ID] === userId &&
+  checkout.metadata[BILLING_METADATA_SCOPE] === "account" &&
+  checkout.external_customer_id ===
+    getBillingExternalIdentity("user", userId) &&
+  matchesBillingScopeMetadata(checkout.metadata, polarConfig) &&
+  (polarConfig.kind !== "self-host-business" ||
+    (checkout.organization_id === polarConfig.organizationId &&
+      matchesOperatorProduct(
+        checkout.product_id,
+        checkout.metadata[BILLING_METADATA_PRODUCT],
+        polarConfig
+      )));
+
+const isExpectedSubscriptionScope = (
+  subscription: models.Subscription,
+  userId: string,
+  polarConfig: EnabledPolarConfig
+) =>
+  subscription.metadata[BILLING_METADATA_USER_ID] === userId &&
+  subscription.metadata[BILLING_METADATA_SCOPE] === "account" &&
+  matchesBillingScopeMetadata(subscription.metadata, polarConfig) &&
+  (polarConfig.kind !== "self-host-business" ||
+    (subscription.product.organization_id === polarConfig.organizationId &&
+      subscription.customer.organization_id === polarConfig.organizationId &&
+      (subscription.product_id === polarConfig.products.managedId ||
+        subscription.product_id === polarConfig.products.proId)));
 
 const updateClaim = async (
   claim: CheckoutClaim,
@@ -93,7 +152,8 @@ const clearClaim = async (claim: CheckoutClaim) =>
 
 const resolveCheckoutSubscription = async (
   checkout: models.Checkout,
-  userId: string
+  userId: string,
+  polarConfig: EnabledPolarConfig
 ) => {
   const polar = await getPolarClient();
   let subscription: models.Subscription | undefined;
@@ -118,8 +178,7 @@ const resolveCheckoutSubscription = async (
       );
       for (const candidate of result.items) {
         if (
-          candidate.metadata[BILLING_METADATA_USER_ID] === userId &&
-          candidate.metadata[BILLING_METADATA_SCOPE] === "account" &&
+          isExpectedSubscriptionScope(candidate, userId, polarConfig) &&
           candidate.metadata[BILLING_CHECKOUT_ATTEMPT_METADATA] ===
             checkout.metadata[BILLING_CHECKOUT_ATTEMPT_METADATA]
         ) {
@@ -141,8 +200,7 @@ const resolveCheckoutSubscription = async (
     return null;
   }
   if (
-    subscription.metadata[BILLING_METADATA_USER_ID] !== userId ||
-    subscription.metadata[BILLING_METADATA_SCOPE] !== "account" ||
+    !isExpectedSubscriptionScope(subscription, userId, polarConfig) ||
     subscription.customer_id !== checkout.customer_id ||
     subscription.product_id !== checkout.product_id
   ) {
@@ -159,14 +217,15 @@ export const syncRecoveredBillingCheckout = async (input: {
   checkoutId: string;
   userId: string;
 }) => {
+  const polarConfig = getPolarRuntimeConfig();
+  if (!polarConfig.enabled) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Billing is unavailable on this installation.",
+    });
+  }
   const polar = await getPolarClient();
   const checkout = await polar.checkouts.get(input.checkoutId, { timeout: 10 });
-  if (
-    checkout.metadata[BILLING_METADATA_USER_ID] !== input.userId ||
-    checkout.metadata[BILLING_METADATA_SCOPE] !== "account" ||
-    checkout.external_customer_id !==
-      getBillingExternalIdentity("user", input.userId)
-  ) {
+  if (!isExpectedCheckoutScope(checkout, input.userId, polarConfig)) {
     throw new ORPCError("BAD_REQUEST", {
       message: "This checkout cannot be applied to your billing account.",
     });
@@ -183,7 +242,8 @@ export const syncRecoveredBillingCheckout = async (input: {
 
   const subscription = await resolveCheckoutSubscription(
     checkout,
-    input.userId
+    input.userId,
+    polarConfig
   );
   const active =
     subscription !== null &&
@@ -208,6 +268,10 @@ export const recoverBillingCheckout = async (input: {
     .limit(1);
   if (!claim?.checkoutAttemptId) {
     return { status: "none" };
+  }
+  const polarConfig = getPolarRuntimeConfig();
+  if (!polarConfig.enabled) {
+    throw reconciliationError();
   }
   if (
     claim.checkoutId === null &&
@@ -252,6 +316,7 @@ export const recoverBillingCheckout = async (input: {
           candidate.metadata[BILLING_CHECKOUT_ATTEMPT_METADATA] === undefined &&
           candidate.metadata[BILLING_METADATA_USER_ID] === input.userId &&
           candidate.metadata[BILLING_METADATA_SCOPE] === "account" &&
+          matchesBillingScopeMetadata(candidate.metadata, polarConfig) &&
           (candidate.status === "open" || candidate.status === "confirmed")
         ) {
           // Untagged sessions from before crash recovery must also stop a replacement.
@@ -269,9 +334,7 @@ export const recoverBillingCheckout = async (input: {
   if (checkout !== undefined) {
     const providerProductId = claim.checkoutProviderProductId;
     if (
-      checkout.external_customer_id !== externalCustomerId ||
-      checkout.metadata[BILLING_METADATA_USER_ID] !== input.userId ||
-      checkout.metadata[BILLING_METADATA_SCOPE] !== "account" ||
+      !isExpectedCheckoutScope(checkout, input.userId, polarConfig) ||
       checkout.metadata[BILLING_METADATA_PRODUCT] !== claim.checkoutProduct ||
       (checkout.metadata[BILLING_CHECKOUT_ATTEMPT_METADATA] !==
         claim.checkoutAttemptId &&
@@ -292,7 +355,8 @@ export const recoverBillingCheckout = async (input: {
       }
       const subscription = await resolveCheckoutSubscription(
         checkout,
-        input.userId
+        input.userId,
+        polarConfig
       );
       if (subscription === null) {
         return { expiresAt: new Date(checkout.expires_at), status: "pending" };
@@ -350,8 +414,7 @@ export const recoverBillingCheckout = async (input: {
         subscription.status !== "incomplete_expired"
       ) {
         if (
-          subscription.metadata[BILLING_METADATA_USER_ID] !== input.userId ||
-          subscription.metadata[BILLING_METADATA_SCOPE] !== "account"
+          !isExpectedSubscriptionScope(subscription, input.userId, polarConfig)
         ) {
           throw reconciliationError();
         }

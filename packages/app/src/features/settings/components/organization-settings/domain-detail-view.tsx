@@ -1,6 +1,7 @@
 "use client";
 
 import { Loading03Icon, Refresh01Icon } from "@hugeicons/core-free-icons";
+import { clientEnv } from "@quieter/app/env";
 import { BillingAccessNotice } from "@quieter/app/features/settings/components/organization-settings/billing-access-notice";
 import type { FullOrganization } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { DomainDangerSection } from "@quieter/app/features/settings/components/organization-settings/domain-danger-section";
@@ -106,6 +107,10 @@ const getDomainConnectMessage = (domainConnect: string) => {
   return "One-click setup could not be completed. Manual setup remains available.";
 };
 
+const configureIncomingMail = (domain: DomainDetail) =>
+  clientEnv.VITE_QUIETER_SELF_HOST_MANAGED === "true" &&
+  domain.mode === "send_and_receive";
+
 const DomainHeader = ({
   domain,
   domainConnect,
@@ -136,7 +141,9 @@ const DomainHeader = ({
               animation={verifyPending ? "spin" : undefined}
               icon={verifyPending ? Loading03Icon : Refresh01Icon}
             />
-            Verify now
+            {configureIncomingMail(domain)
+              ? "Verify and set up routing"
+              : "Verify now"}
           </Button>
         ) : (
           <MutedActionButton
@@ -205,7 +212,7 @@ export const DomainDetailView = ({
   const { data: domainConnectAvailability, isPending: isDomainConnectPending } =
     useQuery({
       ...organizationDomainConnectQueryOptions(organization.id, domainId),
-      enabled: !!domain,
+      enabled: !!domain && clientEnv.VITE_QUIETER_SELF_HOST_MANAGED !== "true",
     });
   const domainQueries = {
     queryKey: getOrganizationMailDomainsQueryKey(organization.id),
@@ -358,7 +365,11 @@ export const DomainDetailView = ({
 
   const handleVerifyDomain = () => {
     verifyMutation.mutate(
-      { domainId, organizationId: organization.id },
+      {
+        configureReceiving: configureIncomingMail(domain),
+        domainId,
+        organizationId: organization.id,
+      },
       {
         onError: (mutationError) => {
           toastError(mutationError, {

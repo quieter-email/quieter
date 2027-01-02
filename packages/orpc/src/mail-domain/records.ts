@@ -77,6 +77,7 @@ export const createMailDomainInboundRecord = (
 });
 
 export const createMailDomainDnsRecords = (input: {
+  dkimHostedZone?: string;
   dkimTokens: string[];
   domain: string;
   mode: MailDomainMode;
@@ -91,7 +92,7 @@ export const createMailDomainDnsRecords = (input: {
       purpose: "dkim" as const,
       required: true as const,
       type: "CNAME" as const,
-      value: `${token}.dkim.amazonses.com`,
+      value: `${token}.${input.dkimHostedZone || "dkim.amazonses.com"}`,
     })),
     {
       name: mailFromDomain,

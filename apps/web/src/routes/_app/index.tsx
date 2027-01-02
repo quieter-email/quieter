@@ -1,4 +1,5 @@
 import { LoadingPage } from "@quieter/app/components/loading-page";
+import { mailFeatures } from "@quieter/app/env";
 import {
   resolveWorkspace,
   mailboxSearchSchema,
@@ -42,6 +43,7 @@ export const Route = createFileRoute("/_app/")({
     }
 
     if (
+      mailFeatures.managed &&
       resolveWorkspace({
         search: location.searchStr,
         preference: user.defaultWorkspace,

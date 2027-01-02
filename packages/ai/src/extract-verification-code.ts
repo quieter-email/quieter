@@ -11,7 +11,7 @@ import type { AiUsageReport } from "./chat-usage";
 import type { AutomationMailMessage } from "./classify-gmail-message";
 import { VERIFICATION_CODE_MODEL } from "./mail-models";
 import { AI_PROMPT_SECURITY_POLICY } from "./prompt-security";
-import { getInferenceKey } from "./provider-privacy";
+import { getInferenceKey, getProviderAttribution } from "./provider-privacy";
 
 export { VERIFICATION_CODE_MODEL } from "./mail-models";
 
@@ -128,8 +128,7 @@ export const extractMailVerificationCode = async ({
           headers: {
             Authorization: `Bearer ${apiKey}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://quieter.email",
-            "X-Title": "quieter",
+            ...getProviderAttribution(),
           },
           method: "POST",
           signal: abortSignal,
