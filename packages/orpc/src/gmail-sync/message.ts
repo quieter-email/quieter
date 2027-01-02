@@ -675,8 +675,8 @@ const applyGmailSenderRule = async ({
     return "unchanged";
   }
   if (
-    snapshot.labelIds.includes(MAILBOX_LABELS.spam) ||
-    snapshot.labelIds.includes(MAILBOX_LABELS.trash)
+    snapshot.labelIds.includes(MAILBOX_LABELS.trash) ||
+    (action === "spam" && snapshot.labelIds.includes(MAILBOX_LABELS.spam))
   ) {
     return "applied";
   }
