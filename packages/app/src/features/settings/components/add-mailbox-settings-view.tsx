@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft01Icon, Mail01Icon } from "@hugeicons/core-free-icons";
+import { mailFeatures, appName } from "@quieter/app/env";
 import { useAddMailboxSettingsStore } from "@quieter/app/features/settings/components/add-mailbox-settings-store";
 import {
   everyoneAccessDescription,
@@ -32,7 +33,10 @@ import {
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
+import {
+  mailboxSetupHint,
+  openGoogleAccountLink,
+} from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { ActionFooter } from "@quieter/ui/action-footer";
@@ -77,7 +81,8 @@ const AddMailboxTeamForm = ({
   const queryClient = useQueryClient();
   const session = authClient.useSession().data;
   const navigate = useNavigate();
-  const { gmailReturnTo, inConsole, mailboxLink } = useMailboxRoute();
+  const { backToMailboxes, gmailReturnTo, inConsole, mailboxLink } =
+    useMailboxRoute();
   const [managedDomain, setManagedDomain] = useState<string | null>(null);
   const workflowStore = useAddMailboxSettingsStore();
   const {
@@ -249,7 +254,11 @@ const AddMailboxTeamForm = ({
 
   const goBack = () => {
     createManagedMailboxMutation.reset();
-    setIsManagedFormVisible(false);
+    if (mailFeatures.gmail) {
+      setIsManagedFormVisible(false);
+    } else {
+      runDetached(backToMailboxes);
+    }
   };
 
   return (
@@ -289,18 +298,23 @@ const AddMailboxTeamForm = ({
         }
         title="Add a mailbox"
       >
-        Connect Gmail and its calendars, or create a mailbox with your own
-        domain.
+        {mailFeatures.gmail && mailFeatures.managed
+          ? "Connect Gmail and its calendars, or create a mailbox with your own domain."
+          : mailboxSetupHint}
       </SettingsPageHeader>
 
       <div
         className={entranceMotionVariants({ effect: "slide" })}
         key={isManagedFormVisible ? "address" : "choose"}
       >
-        {isManagedFormVisible ? null : (
+        {isManagedFormVisible || !mailFeatures.gmail ? null : (
           <SettingsRows>
             <SettingsNavigationRow
-              description="Connect your Gmail inbox and Google Calendar. They stay private to you."
+              description={
+                mailFeatures.managed
+                  ? "Connect your Gmail inbox and Google Calendar. They stay private to you."
+                  : "Only you can access this inbox. You can connect Google Calendar separately."
+              }
               disabled={isStartingGmail || teamId === ""}
               icon={<Icon aria-hidden icon={Mail01Icon} />}
               onClick={() => {
@@ -308,15 +322,17 @@ const AddMailboxTeamForm = ({
               }}
               title={isStartingGmail ? "Opening Google" : "Gmail"}
             />
-            <SettingsNavigationRow
-              description="Create a custom mailbox with your own domain."
-              disabled={teamId === ""}
-              icon={<Icon aria-hidden icon={Mail01Icon} />}
-              onClick={() => {
-                setIsManagedFormVisible(true);
-              }}
-              title="quieter managed mailbox"
-            />
+            {mailFeatures.managed && (
+              <SettingsNavigationRow
+                description="Create a custom mailbox with your own domain."
+                disabled={teamId === ""}
+                icon={<Icon aria-hidden icon={Mail01Icon} />}
+                onClick={() => {
+                  setIsManagedFormVisible(true);
+                }}
+                title={`${appName} managed mailbox`}
+              />
+            )}
           </SettingsRows>
         )}
 
@@ -645,7 +661,9 @@ export const AddMailboxSettingsView = ({
   onNavigateToMailbox: (mailboxId: string) => Promise<void>;
 }) => {
   const { organizations, team, teamId } = useSettingsTeam();
-  const [isManagedFormVisible, setIsManagedFormVisible] = useState(false);
+  const [isManagedFormVisible, setIsManagedFormVisible] = useState(
+    mailFeatures.managed && !mailFeatures.gmail
+  );
   return (
     <AddMailboxTeamForm
       isManagedFormVisible={isManagedFormVisible}

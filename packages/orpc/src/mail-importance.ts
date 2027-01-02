@@ -22,6 +22,7 @@ import {
   managedMailMessage,
   organization,
 } from "@quieter/database/schema";
+import { serverEnv } from "@quieter/env/server";
 import { getGmailUnsubscribeFields } from "@quieter/gmail";
 import { hasAuthenticatedFrom } from "@quieter/mail/authentication-results";
 import { readCapturedLabelIds } from "@quieter/mail/capture";
@@ -177,7 +178,10 @@ export const ensureMailImportanceWork = async (
   database: DatabaseExecutor,
   input: ImportanceSource
 ) => {
-  if (!(await isMailboxImportanceEnabled(database, input.mailboxId))) {
+  if (
+    serverEnv.QUIETER_SELF_HOSTED === true ||
+    !(await isMailboxImportanceEnabled(database, input.mailboxId))
+  ) {
     return false;
   }
   const values = importanceWorkValues(input);
@@ -1020,6 +1024,9 @@ export const processOlderMailImportance = async (input: {
 export const processPendingMailImportance = async (
   input: MailboxAutomationScope & { limit?: number } = {}
 ) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return;
+  }
   await reportPendingMailImportanceUsage(input.mailboxId, input.provider);
   const limit = Math.min(input.limit ?? 4, 20);
   for (let index = 0; index < limit; index += 1) {

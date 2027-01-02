@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -47,10 +48,30 @@ import {
 } from "./security";
 import { SignOutCleanup } from "./sign-out-cleanup";
 
-// oxlint-disable-next-line node/no-process-env -- Electron's main entrypoint is the environment bootstrap.
-const env = createDesktopEnv(process.env);
+declare const __QUIETER_DESKTOP_ENDPOINTS__: {
+  DESKTOP_MAIL_UPDATES_URL: string;
+  DESKTOP_SERVER_URL: string;
+} | null;
+
+const env = createDesktopEnv({
+  // oxlint-disable-next-line node/no-process-env -- Electron's main entrypoint is the environment bootstrap.
+  ...process.env,
+  ...__QUIETER_DESKTOP_ENDPOINTS__,
+});
 const clientEnv = createWebClientEnv(import.meta.env);
-app.setName("quieter");
+const appName = clientEnv.VITE_QUIETER_BRAND ?? "quieter";
+app.setName(appName);
+if (__QUIETER_DESKTOP_ENDPOINTS__) {
+  const directory = path.join(
+    app.getPath("appData"),
+    "quieter-desktop",
+    new URL(env.DESKTOP_SERVER_URL).hostname
+  );
+  // oxlint-disable-next-line node/no-sync -- Set the profile directory before Electron initializes its session.
+  mkdirSync(directory, { recursive: true });
+  app.setPath("userData", directory);
+  app.setPath("sessionData", directory);
+}
 const reportingEnabled =
   Boolean(clientEnv.VITE_SENTRY_DSN) &&
   (app.isPackaged || clientEnv.VITE_QUIETER_LOCAL_TELEMETRY === "true");
@@ -115,8 +136,7 @@ const expectedSessionHeader = "x-quieter-expected-session";
 let mainWindow: BrowserWindow | null = null;
 const credentials = createAuthStorage(() => {
   mainWindow?.webContents.send("better-auth:error", {
-    message:
-      "Your sign-in could not be saved securely. Check the available disk space and reopen quieter.",
+    message: `Your sign-in could not be saved securely. Check the available disk space and reopen ${appName}.`,
     status: 500,
   });
 });
@@ -263,7 +283,7 @@ const assertTrustedSender = (event: IpcMainInvokeEvent): void => {
     event.senderFrame !== mainWindow.webContents.mainFrame ||
     !isTrustedRendererURL(event.senderFrame.url, developmentURL)
   ) {
-    throw new Error("This window cannot access quieter.");
+    throw new Error(`This window cannot access ${appName}.`);
   }
 };
 
@@ -744,7 +764,7 @@ const createWindow = async (): Promise<void> => {
     minHeight: 620,
     minWidth: 900,
     show: false,
-    title: "quieter",
+    title: appName,
     titleBarOverlay: {
       ...(process.platform === "darwin" ? {} : { color: "#00000000" }),
       height: DESKTOP_TITLE_BAR_HEIGHT,
@@ -842,7 +862,7 @@ const startApp = async (): Promise<void> => {
         defaultId: 0,
         detail:
           "Reset the saved sign-in on this device to sign in again. Your account and mail are unaffected.",
-        message: "quieter could not read your saved sign-in.",
+        message: `${appName} could not read your saved sign-in.`,
         type: "warning",
       });
       if (response !== 1) {
@@ -854,7 +874,7 @@ const startApp = async (): Promise<void> => {
       } catch {
         dialog.showErrorBox(
           "Saved sign-in could not be reset",
-          "Check that quieter can write to its application data folder, then reopen the app and try again."
+          `Check that ${appName} can write to its application data folder, then reopen the app and try again.`
         );
         app.quit();
         return;
@@ -944,8 +964,8 @@ const startApp = async (): Promise<void> => {
     Sentry.captureException(error, { tags: { boundary: "desktop-startup" } });
     await Sentry.flush(2000);
     dialog.showErrorBox(
-      "quieter could not start",
-      "Secure sign-in or the app window could not be initialized. Check your system keychain and reopen quieter."
+      `${appName} could not start`,
+      `Secure sign-in or the app window could not be initialized. Check your system keychain and reopen ${appName}.`
     );
     app.quit();
   }
@@ -977,7 +997,7 @@ const flushCredentialsAndQuit = async (): Promise<void> => {
     Sentry.captureException(error, { tags: { boundary: "desktop-shutdown" } });
     dialog.showErrorBox(
       "Sign-in could not be saved",
-      "quieter could not save your sign-in securely. You may need to sign in again next time."
+      `${appName} could not save your sign-in securely. You may need to sign in again next time.`
     );
   } finally {
     await Sentry.flush(2000);

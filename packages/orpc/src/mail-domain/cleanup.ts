@@ -1,6 +1,9 @@
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
-import { activeMailDomainReceiptRoute } from "@quieter/database/mail-domain-state";
+import {
+  activeMailDomainReceiptRoute,
+  inboundMailDomainReady,
+} from "@quieter/database/mail-domain-state";
 import {
   inboundMailPause,
   mailDomain,
@@ -26,6 +29,8 @@ import {
 import {
   deleteEmailIdentity,
   deleteSingleDomainReceiptRule,
+  ensureSelfHostReceiptRule,
+  getEmailIdentity,
   writeSharedReceiptRule,
 } from "./service";
 
@@ -66,6 +71,7 @@ const readDomainStates = async (
             )
           )
       )}, false)`,
+      verified: sql<boolean>`coalesce(${inboundMailDomainReady}, false)`,
     })
     .from(mailDomain)
     .where(inArray(mailDomain.domain, domains));
@@ -81,6 +87,7 @@ const readDomainStates = async (
       isClaimed: own.length > 0,
       receives: own.some((claim) => claim.receives),
       rule: rules.get(domain) ?? null,
+      verified: own.some((claim) => claim.verified),
     };
   });
 };
@@ -93,6 +100,9 @@ const planRuleChanges = async (
   database: DatabaseTransaction
 ) => {
   const changes = new Map<number, RuleChange>();
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return changes;
+  }
   const change = (rule: number) => {
     const existing = changes.get(rule) ?? { added: [], removed: [] };
     changes.set(rule, existing);
@@ -162,12 +172,44 @@ const applyRuleChange = async (
   });
 };
 
+/** Shared rules start at 1. Operator rules are identified by the domain alone. */
+export const syncSelfHostRoute = async (
+  domain: string,
+  configureReceiving: boolean,
+  database: DatabaseTransaction
+) => {
+  await ensureSelfHostReceiptRule(domain, configureReceiving);
+  await database
+    .insert(mailReceiptRoute)
+    .values({ domain, rule: 0 })
+    .onConflictDoNothing();
+};
+
+const syncOperatorDomain = async (
+  state: DomainState,
+  database: DatabaseTransaction
+) => {
+  if (!state.receives) {
+    await deleteSingleDomainReceiptRule(state.domain);
+    await database
+      .delete(mailReceiptRoute)
+      .where(eq(mailReceiptRoute.domain, state.domain));
+  } else if (state.verified && state.rule === null) {
+    // Restore a previously verified route after a billing pause. New routes
+    // require explicit setup while the ownership TXT record is present.
+    await getEmailIdentity(state.domain);
+    await syncSelfHostRoute(state.domain, true, database);
+  }
+};
+
 /** Removes what the provider still keeps for one domain. */
 const removeLeftovers = async (
   state: DomainState,
   database: DatabaseTransaction
 ) => {
-  if (state.rule === null && !state.receives) {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    await syncOperatorDomain(state, database);
+  } else if (state.rule === null && !state.receives) {
     await deleteSingleDomainReceiptRule(state.domain);
   }
   if (state.isClaimed) {
@@ -226,11 +268,25 @@ const syncQueuedDomains = async (domain?: string) =>
       return { failed: 0, taken: 0 };
     }
     const taken = jobs.map((job) => job.domain);
+    const failed = new Set<string>();
+    const pending = taken.filter((name) => !isManagedElsewhere(name));
+    if (serverEnv.QUIETER_SELF_HOSTED === true) {
+      // Manual DNS checks write dedicated rules under the domain lock.
+      // Never wait on a verifier that may also need the queue row.
+      for (const name of pending) {
+        // oxlint-disable-next-line no-await-in-loop -- One transaction runs one query at a time.
+        const [lock] = await database.execute<{ locked: boolean }>(
+          sql`select pg_try_advisory_xact_lock(hashtextextended(${name}, 0)) as locked`
+        );
+        if (!lock?.locked) {
+          failed.add(name);
+        }
+      }
+    }
     const states = await readDomainStates(
-      taken.filter((name) => !isManagedElsewhere(name)),
+      pending.filter((name) => !failed.has(name)),
       database
     );
-    const failed = new Set<string>();
     for (const [rule, change] of await planRuleChanges(states, database)) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- One transaction runs one query at a time.

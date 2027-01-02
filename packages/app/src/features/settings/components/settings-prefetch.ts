@@ -1,3 +1,4 @@
+import { mailFeatures } from "@quieter/app/env";
 import { semanticIndexStatusQueryOptions } from "@quieter/app/features/semantic-search/use-semantic-search";
 import { managedMailboxSettingsQueryOptions } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import { agentInboxesQueryOptions } from "@quieter/app/features/settings/components/organization-settings/agent-inboxes";
@@ -61,21 +62,30 @@ export const prefetchPersonalSettings = async (
   queryClient: QueryClient,
   userId: string
 ) => {
-  await Promise.allSettled([
+  const requests: Promise<unknown>[] = [
     queryClient.query({ ...mailboxesQueryOptions(), ...RETAINED }),
     queryClient.query({ ...userBillingQueryOptions(), ...RETAINED }),
-    queryClient.query({ ...connectorsQueryOptions(), ...RETAINED }),
-    queryClient.query({ ...orpc.ai.settings.queryOptions(), ...RETAINED }),
-    queryClient.query({
-      ...orpc.profilePictures.list.queryOptions(),
-      ...RETAINED,
-    }),
     queryClient.query({ ...userInvitationsQueryOptions(userId), ...RETAINED }),
-    queryClient.infiniteQuery({
-      ...personalMemoriesQueryOptions({ query: "" }),
-      ...RETAINED,
-    }),
-  ]);
+  ];
+  if (mailFeatures.assistant) {
+    requests.push(
+      queryClient.query({ ...connectorsQueryOptions(), ...RETAINED }),
+      queryClient.query({ ...orpc.ai.settings.queryOptions(), ...RETAINED }),
+      queryClient.infiniteQuery({
+        ...personalMemoriesQueryOptions({ query: "" }),
+        ...RETAINED,
+      })
+    );
+  }
+  if (mailFeatures.objectStorage) {
+    requests.push(
+      queryClient.query({
+        ...orpc.profilePictures.list.queryOptions(),
+        ...RETAINED,
+      })
+    );
+  }
+  await Promise.allSettled(requests);
 };
 
 /** The team the settings sidebar needs to list its pages. */
@@ -108,6 +118,9 @@ export const prefetchTeamSettingsPages = async (
     userId: string;
   }
 ) => {
+  if (!mailFeatures.managed) {
+    return;
+  }
   const [team, billing] = await Promise.all([
     queryClient.query({
       ...fullOrganizationQueryOptions(organizationId),
@@ -123,7 +136,10 @@ export const prefetchTeamSettingsPages = async (
       ...RETAINED,
     }),
   ];
-  if (getTeamBilling(billing, organizationId)?.hasAccess === true) {
+  if (
+    mailFeatures.billing &&
+    getTeamBilling(billing, organizationId)?.hasAccess === true
+  ) {
     requests.push(
       queryClient.query({
         ...organizationMailUsageQueryOptions(organizationId),
@@ -133,11 +149,15 @@ export const prefetchTeamSettingsPages = async (
   }
   const role = team?.members.find((member) => member.userId === userId)?.role;
   if (canUpdateSettingsTeam(role)) {
+    if (mailFeatures.assistant) {
+      requests.push(
+        queryClient.query({
+          ...agentInboxesQueryOptions(organizationId),
+          ...RETAINED,
+        })
+      );
+    }
     requests.push(
-      queryClient.query({
-        ...agentInboxesQueryOptions(organizationId),
-        ...RETAINED,
-      }),
       queryClient.query({
         ...mailTrackingSettingsQueryOptions(organizationId),
         ...RETAINED,
@@ -196,25 +216,29 @@ export const prefetchMailboxSettingsDetail = async (
     mailbox.provider === "managed" && mailbox.grantRole === "manager";
   const requests: Promise<unknown>[] = [
     queryClient.query({ ...userBillingQueryOptions(), ...RETAINED }),
-    queryClient.query({
-      ...orpc.profilePictures.mailbox.queryOptions({ input }),
-      ...RETAINED,
-    }),
   ];
-  if (mailbox.connectionStatus === "connected") {
+  if (mailFeatures.objectStorage) {
+    requests.push(
+      queryClient.query({
+        ...orpc.profilePictures.mailbox.queryOptions({ input }),
+        ...RETAINED,
+      })
+    );
+  }
+  if (mailFeatures.assistant && mailbox.connectionStatus === "connected") {
     requests.push(
       queryClient.query({
         ...semanticIndexStatusQueryOptions("mail", mailbox.id),
         ...RETAINED,
       })
     );
+    if (isGmail || isManager) {
+      requests.push(
+        queryClient.query({ ...olderMailQueryOptions(mailbox.id), ...RETAINED })
+      );
+    }
   }
-  if ((isGmail || isManager) && mailbox.connectionStatus === "connected") {
-    requests.push(
-      queryClient.query({ ...olderMailQueryOptions(mailbox.id), ...RETAINED })
-    );
-  }
-  if (isGmail || isManager) {
+  if (mailFeatures.webhooks && (isGmail || isManager)) {
     requests.push(
       queryClient.query({
         ...orpc.mail.listMailWebhooks.queryOptions({ input }),

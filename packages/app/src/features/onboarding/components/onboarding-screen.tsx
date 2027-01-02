@@ -2,6 +2,7 @@
 
 import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { AuthLayout } from "@quieter/app/components/auth-layout";
+import { mailFeatures, appName } from "@quieter/app/env";
 import {
   isOnboardingIntentId,
   loadStoredOnboardingIntents,
@@ -66,7 +67,7 @@ const onboardingStepNumbers = { about: 1, actions: 3, setup: 2 } as const;
 const footerRevealIndexes = { about: 9, actions: 6, setup: 4 } as const;
 
 const onboardingStepTitles = {
-  about: "Welcome to quieter",
+  about: `Welcome to ${appName}`,
   actions: "Automate new mail",
   setup: "Set up your mail",
 } as const;
@@ -171,10 +172,17 @@ export const OnboardingScreen = () => {
   const { teamName } = draft;
   const gmailMailboxes = state?.gmailMailboxes ?? [];
   const isGmailConnected = gmailMailboxes.length > 0;
-  const selectedIntents = useMemo<OnboardingIntentId[]>(
-    () => draft.intents ?? (isGmailConnected ? ["gmail"] : []),
-    [draft.intents, isGmailConnected]
-  );
+  const selectedIntents = useMemo<OnboardingIntentId[]>(() => {
+    if (!mailFeatures.gmail) {
+      return mailFeatures.managed
+        ? (draft.intents ?? []).filter((intent) => intent !== "gmail")
+        : [];
+    }
+    if (!mailFeatures.managed) {
+      return ["gmail"];
+    }
+    return draft.intents ?? (isGmailConnected ? ["gmail"] : []);
+  }, [draft.intents, isGmailConnected]);
   const needsDomain =
     selectedIntents.includes("api") || selectedIntents.includes("custom");
   // Google sign-in usually connects Gmail already, which leaves nothing to set
@@ -183,7 +191,9 @@ export const OnboardingScreen = () => {
     needsDomain ||
     (selectedIntents.includes("gmail") &&
       (!isGmailConnected || draft.setupReached === true));
-  const starterMailboxes = state?.starterActionMailboxes ?? [];
+  const starterMailboxes = mailFeatures.assistant
+    ? (state?.starterActionMailboxes ?? [])
+    : [];
   const steps: OnboardingStepId[] = [
     "about",
     ...(needsSetup ? (["setup"] as const) : []),
@@ -362,6 +372,9 @@ export const OnboardingScreen = () => {
     if (teamBilling?.hasAccess === true) {
       return "active";
     }
+    if (!mailFeatures.billing) {
+      return billingQuery.isFetching ? "checking" : "unavailable";
+    }
     if (billing === "success") {
       // Checkout is not offered again until this return is resolved.
       if (checkoutCheck === undefined || checkoutCheck === "pending") {
@@ -499,6 +512,7 @@ export const OnboardingScreen = () => {
 
   useEffect(() => {
     if (
+      !mailFeatures.gmail ||
       gmailLink !== "start" ||
       autoStartedGmailRef.current ||
       isGmailConnected ||
@@ -653,7 +667,7 @@ export const OnboardingScreen = () => {
       return <AuthLayout pending />;
     }
     return (
-      <AuthLayout title="Welcome to quieter">
+      <AuthLayout title={onboardingStepTitles.about}>
         <div className="mt-6 space-y-3 text-center">
           <p className="text-body-sm text-destructive" role="alert">
             Could not load your setup.

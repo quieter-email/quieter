@@ -1,3 +1,4 @@
+import { serverEnv } from "@quieter/env/server";
 import {
   API_VERSION_HEADER,
   getAgentApiRoute,
@@ -17,7 +18,7 @@ const allowedMethods = new Set(["DELETE", "GET", "HEAD", "OPTIONS", "POST"]);
 export default withPublicWorkerReporting({
   async fetch(request, _env, ctx) {
     const route = getAgentApiRoute(new URL(request.url).pathname);
-    if (route === null) {
+    if (route === null || serverEnv.QUIETER_SELF_HOSTED === true) {
       return new Response(null, { status: 404 });
     }
 

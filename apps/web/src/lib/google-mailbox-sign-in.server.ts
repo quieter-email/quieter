@@ -36,6 +36,11 @@ export const googleMailboxSignInPlugin = {
         }),
       },
       async (ctx) => {
+        if (serverEnv.QUIETER_SELF_HOSTED === true) {
+          throw new APIError("FORBIDDEN", {
+            message: "Use Google sign-in without mailbox access.",
+          });
+        }
         const rawState = ctx.query.state;
         const state =
           rawState?.startsWith(GOOGLE_MAILBOX_STATE_PREFIX) === true
@@ -120,6 +125,9 @@ export const googleMailboxSignInPlugin = {
         use: [formCsrfMiddleware],
       },
       async (ctx) => {
+        if (serverEnv.QUIETER_SELF_HOSTED === true) {
+          return await ctx.json({ identityOnly: true });
+        }
         if (
           !(
             serverEnv.BETTER_AUTH_URL &&

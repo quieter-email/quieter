@@ -1,5 +1,7 @@
 # Connect an MCP client
 
+These instructions apply to Quieter’s hosted service. Self-hosted installations disable MCP, OAuth discovery for MCP, and agent inboxes. Keep self-hosted team keys on your own infrastructure. For transactional mail, [configure the SDK with your API origin](../packages/sdk/README.md#self-hosted-transactional-mail).
+
 Add `https://quieter.email/api/mcp` as a remote Streamable HTTP server in your MCP client. Select OAuth and sign in to Quieter when the client opens your browser. Review the app name, callback destination, and access before connecting. You can disconnect the client under **Settings → Connected apps**.
 
 For Codex, use:

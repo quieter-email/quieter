@@ -148,6 +148,9 @@ export const getMailboxMemoryActor = async (input: {
   actorUserId?: string;
   mailboxId: string;
 }) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return null;
+  }
   const selected = await loadMemoryMailbox(input.mailboxId);
   return selected === undefined
     ? null
@@ -256,7 +259,10 @@ export const captureMailboxMessageMemory = async (input: {
   message: MessageListItem;
   source: MailMemorySource;
 }) => {
-  if (input.message.labelIds?.includes(MAILBOX_LABELS.spam) === true) {
+  if (
+    serverEnv.QUIETER_SELF_HOSTED === true ||
+    input.message.labelIds?.includes(MAILBOX_LABELS.spam) === true
+  ) {
     return null;
   }
   const startedAt = performance.now();
@@ -585,6 +591,9 @@ export const queueMailboxMemoryBootstrap = async (input: {
   userId: string;
 }) => {
   await assertPrivateMemoryMailbox(input);
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return;
+  }
   const config = await getPersonalAiMemoryScopeConfig(input.userId);
   if (!config.activeLearningEnabled) {
     return;

@@ -33,7 +33,10 @@ import {
   getTopUpLimitCents,
   TOP_UP_AMOUNTS_CENTS,
 } from "./plans.ts";
-import { getBillingExternalIdentity } from "./polar-config.ts";
+import {
+  getBillingExternalIdentity,
+  getBillingScopeMetadata,
+} from "./polar-config.ts";
 import { getPolarClient, isPolarChargeRefused } from "./polar.ts";
 
 const HOUR_MS = 3_600_000;
@@ -301,8 +304,7 @@ export const createTopUpCheckout = async (input: {
       customer_email: input.customerEmail,
       external_customer_id: getBillingExternalIdentity("user", input.userId),
       metadata: {
-        [ENVIRONMENT_METADATA]:
-          serverEnv.QUIETER_DEPLOYMENT_ENV ?? "production",
+        ...getBillingScopeMetadata(),
         [TOP_UP_METADATA]: id,
       },
       // A price set here cannot be changed by the buyer.
@@ -911,8 +913,7 @@ const createDraftOrder = async (topUp: typeof billingTopUp.$inferSelect) => {
       currency: "usd",
       customer_id: customerId,
       metadata: {
-        [ENVIRONMENT_METADATA]:
-          serverEnv.QUIETER_DEPLOYMENT_ENV ?? "production",
+        ...getBillingScopeMetadata(),
         [TOP_UP_METADATA]: topUp.id,
       },
       product_id: getCreditsProductId(),

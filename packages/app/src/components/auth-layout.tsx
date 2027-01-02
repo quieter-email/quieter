@@ -1,5 +1,6 @@
 "use client";
 
+import { selfHosted, siteUrl } from "@quieter/app/env";
 import { Brand } from "@quieter/ui/brand";
 import { Text } from "@quieter/ui/text";
 import type { ReactNode } from "react";
@@ -30,11 +31,13 @@ export const AuthLayout = ({
         <LoadingState className="flex-none" label="Loading" />
       ) : (
         <div className="w-full max-w-[22rem]">
-          <Brand
-            // oxlint-disable-next-line shadcn/no-restyle -- Auth keeps the shared brand size centered above the form.
-            className="mx-auto mb-8 h-6 w-24 text-fg"
-            variant="combination"
-          />
+          {selfHosted ? null : (
+            <Brand
+              // oxlint-disable-next-line shadcn/no-restyle -- Auth keeps the shared brand size centered above the form.
+              className="mx-auto mb-8 h-6 w-24 text-fg"
+              variant="combination"
+            />
+          )}
           {title === undefined ? null : (
             <Text as="h1" className="text-center" size="title" weight="medium">
               {title}
@@ -43,7 +46,7 @@ export const AuthLayout = ({
           {children}
           <nav
             aria-label="Legal"
-            className="mt-10 flex justify-center gap-5 text-caption text-muted-fg"
+            className="mt-10 flex flex-wrap justify-center gap-x-5 gap-y-2 text-caption text-muted-fg"
           >
             <PublicSiteLink
               className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
@@ -57,6 +60,24 @@ export const AuthLayout = ({
             >
               Privacy
             </PublicSiteLink>
+            {selfHosted && (
+              <>
+                <PublicSiteLink
+                  className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+                  href="/contact"
+                >
+                  Support
+                </PublicSiteLink>
+                {siteUrl && (
+                  <PublicSiteLink
+                    className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+                    href="/home"
+                  >
+                    Website
+                  </PublicSiteLink>
+                )}
+              </>
+            )}
           </nav>
         </div>
       )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { mailFeatures } from "@quieter/app/env";
 import { BillingCheckoutResult } from "@quieter/app/features/settings/components/billing-checkout-result";
 import { ConnectorConnectionResult } from "@quieter/app/features/settings/components/connector-connection-result";
 import { GmailConnectionResult } from "@quieter/app/features/settings/components/gmail-connection-result";
@@ -9,6 +10,10 @@ import { useSettingsLocation } from "@quieter/app/features/settings/components/s
 import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { SettingsSearch } from "@quieter/app/features/settings/components/settings-search";
 import { SettingsSidebar } from "@quieter/app/features/settings/components/settings-sidebar";
+import {
+  supportsSettingsTab,
+  supportsTeamSettingsView,
+} from "@quieter/app/features/settings/domain/settings-destination";
 import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { settingsParent } from "@quieter/app/features/settings/domain/settings-parent";
 import { settingsTitle } from "@quieter/app/features/settings/domain/settings-title";
@@ -126,6 +131,14 @@ export const SettingsScreen = ({
   const gmailError = useMatches({ select: extractRouteGmailError });
   const { mailboxId, mailboxView, organizationId, organizationView, tab } =
     useSettingsLocation();
+  if (
+    !supportsSettingsTab(tab) ||
+    (tab === "organization" && !supportsTeamSettingsView(organizationView))
+  ) {
+    return (
+      <Navigate replace to="." search={openSettings({ tab: "overview" })} />
+    );
+  }
   if (tab === "organization" && isConsoleSetting(organizationView)) {
     return (
       <Navigate
@@ -145,9 +158,14 @@ export const SettingsScreen = ({
   return (
     <>
       {preview === null && <SettingsDataPrefetch userId={initialUser.id} />}
-      <BillingCheckoutResult />
-      <ConnectorConnectionResult />
-      <GmailConnectionResult gmailError={gmailError} userId={initialUser.id} />
+      {mailFeatures.billing && <BillingCheckoutResult />}
+      {mailFeatures.assistant && <ConnectorConnectionResult />}
+      {mailFeatures.gmail && (
+        <GmailConnectionResult
+          gmailError={gmailError}
+          userId={initialUser.id}
+        />
+      )}
       <SettingsSearch scope={scrollKey}>
         {(search) => (
           <SettingsView

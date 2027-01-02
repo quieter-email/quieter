@@ -21,6 +21,7 @@ import type { SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
+import { isDeferredMailDeliveryEnabled } from "../mail/delivery-policy";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import {
   getMailSnoozeStateEntries,
@@ -102,6 +103,9 @@ export const listMailSnoozePage = async (input: {
   pageToken?: string;
 }) => {
   await assertAccessibleMailbox(input);
+  if (!isDeferredMailDeliveryEnabled()) {
+    return { nextPageToken: undefined, snoozes: [] };
+  }
   let cursor: z.infer<typeof pageCursorSchema> | undefined;
   if (input.pageToken) {
     try {
@@ -166,6 +170,9 @@ export const countVisibleMailSnoozes = async (input: {
   mailboxId: string;
 }): Promise<number> => {
   await assertAccessibleMailbox(input);
+  if (!isDeferredMailDeliveryEnabled()) {
+    return 0;
+  }
   const [row] = await db
     .select({ total: count() })
     .from(mailSnooze)
@@ -187,6 +194,9 @@ export const attachMailSnoozeStates = async (input: {
   mailboxId: string;
   messages: MessageListItem[];
 }): Promise<MessageListItem[]> => {
+  if (!isDeferredMailDeliveryEnabled()) {
+    return input.messages;
+  }
   const entries = await getMailSnoozeStateEntries({
     mailboxId: input.mailboxId,
     threadIds: [...new Set(input.messages.map((message) => message.threadId))],
@@ -251,6 +261,9 @@ export const filterMailSnoozeVisibility = async (input: {
 }): Promise<Set<string>> => {
   await assertAccessibleMailbox(input);
   const threadIds = [...new Set(input.threadIds)];
+  if (!isDeferredMailDeliveryEnabled()) {
+    return input.category === "later" ? new Set() : new Set(threadIds);
+  }
   if (
     threadIds.length === 0 ||
     (input.category !== "later" && input.category !== "done")

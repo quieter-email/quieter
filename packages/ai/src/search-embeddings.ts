@@ -5,7 +5,11 @@ import { z } from "zod";
 import { providerUsageResponseSchema, runBilledAiRequest } from "./billing";
 import type { AiRequestDiagnostics } from "./billing";
 import type { AiUsageReport } from "./chat-usage";
-import { getInferenceKey, privateProviderRouting } from "./provider-privacy";
+import {
+  getInferenceKey,
+  getProviderAttribution,
+  privateProviderRouting,
+} from "./provider-privacy";
 
 export type {
   AiRequestDiagnostics,
@@ -92,8 +96,7 @@ export const embedSearchTexts = async (input: {
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
-          "HTTP-Referer": "https://quieter.email",
-          "X-Title": "quieter",
+          ...getProviderAttribution(),
         },
         method: "POST",
         signal,

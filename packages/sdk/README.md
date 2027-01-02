@@ -1,6 +1,23 @@
 # quieter
 
-TypeScript SDK for Quieter transactional mail and agent inboxes. The client defaults to `https://quieter.email`. Set `baseUrl` explicitly for development, staging, or a gateway. A path prefix in `baseUrl` is preserved.
+TypeScript SDK for Quieter transactional mail and agent inboxes. Omitting `baseUrl` selects `https://quieter.email`. A path prefix in `baseUrl` is preserved. Supply the final endpoint directly because requests reject redirects.
+
+## Self-hosted transactional mail
+
+For managed or business deployments, set `QUIETER_API_ORIGIN` in your server environment to the HTTPS origin of `SELF_HOST_API_DOMAIN`, such as `https://api.example.org`. Check `/openapi.json` there and create a team key in that installation's Console. Keep the key on your server. The SDK adds the API paths.
+
+```ts
+import { Quieter } from "quieter";
+
+const baseUrl = process.env.QUIETER_API_ORIGIN;
+if (!baseUrl) throw new Error("Missing QUIETER_API_ORIGIN");
+const quieter = new Quieter({ apiKey: process.env.QUIETER_API_KEY!, baseUrl });
+const page = await quieter.listSuppressionsPage({ limit: 1 });
+```
+
+Use the same `baseUrl` for `quieter/react`. A missing or blank value passed explicitly to this version throws before the first request. The self-host profiles exclude agent inboxes and MCP. Gmail-only installations have no transactional API.
+
+## Send an email
 
 ```ts
 import { Quieter } from "quieter";
@@ -140,7 +157,7 @@ import { Quieter } from "quieter/react";
 const quieter = new Quieter({ apiKey: process.env.QUIETER_API_KEY! });
 
 await quieter.send({
-  from: "Demo <demo@quieter.email>",
+  from: "Demo <demo@example.com>",
   to: ["to@example.com"],
   subject: "Welcome",
   text: "Welcome, Ada.",

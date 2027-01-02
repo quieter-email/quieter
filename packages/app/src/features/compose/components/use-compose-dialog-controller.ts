@@ -1,6 +1,7 @@
 "use client";
 
 import { ORPCError } from "@orpc/client";
+import { mailFeatures } from "@quieter/app/env";
 import { useAgentWorkspace } from "@quieter/app/features/chat/domain/workspace-context";
 import { useDraftAutosave } from "@quieter/app/features/compose/components/use-draft-autosave";
 import { useDraftRecovery } from "@quieter/app/features/compose/components/use-draft-recovery";
@@ -826,7 +827,12 @@ export const useComposeDialogController = ({
       assistantUnsaved: false,
       errorMessage: null,
       holdAttempt:
-        !schedule && !demoMode && !managedDemoMode ? true : undefined,
+        mailFeatures.deferredDelivery &&
+        !schedule &&
+        !demoMode &&
+        !managedDemoMode
+          ? true
+          : undefined,
       saveStatus: "sending",
       scheduleAttempt: schedule ?? undefined,
       sendOperationId: current.sendOperationId ?? crypto.randomUUID(),
@@ -971,7 +977,12 @@ export const useComposeDialogController = ({
   });
 
   const handleScheduleMessage = async (schedule: ScheduledSendTime) => {
-    if (demoMode || managedDemoMode || scheduleRequestRef.current !== null) {
+    if (
+      !mailFeatures.deferredDelivery ||
+      demoMode ||
+      managedDemoMode ||
+      scheduleRequestRef.current !== null
+    ) {
       return false;
     }
     scheduleRequestRef.current = schedule;
@@ -2324,6 +2335,7 @@ export const useComposeDialogController = ({
     enabled:
       !!mailboxId &&
       !!state.draft.sendOperationId &&
+      mailFeatures.deferredDelivery &&
       state.draft.holdAttempt === true &&
       state.draft.sendUncertain === true,
     refetchInterval: (query) => {

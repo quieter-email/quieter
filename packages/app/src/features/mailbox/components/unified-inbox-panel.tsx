@@ -1,5 +1,6 @@
 "use client";
 
+import { mailFeatures } from "@quieter/app/env";
 import type {
   MailboxActions,
   MailboxPendingActions,
@@ -623,15 +624,17 @@ export const UnifiedInboxPanel = ({
       : null;
   const listNotices = (
     <>
-      <ReminderDueStrip
-        scopes={selectedMailboxes.map((mailbox) => ({
-          demo:
-            isGmailSandboxMailboxId(mailbox.id) ||
-            isManagedSandboxMailboxId(mailbox.id),
-          label: mailbox.emailAddress,
-          mailboxId: mailbox.id,
-        }))}
-      />
+      {mailFeatures.deferredDelivery && (
+        <ReminderDueStrip
+          scopes={selectedMailboxes.map((mailbox) => ({
+            demo:
+              isGmailSandboxMailboxId(mailbox.id) ||
+              isManagedSandboxMailboxId(mailbox.id),
+            label: mailbox.emailAddress,
+            mailboxId: mailbox.id,
+          }))}
+        />
+      )}
       {searchIssue !== null && (
         <div
           className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2 text-body-sm"
@@ -817,7 +820,9 @@ export const UnifiedInboxPanel = ({
           searchIssue !== null
         }
         scheduledSentSources={
-          activeMailbox === "sent" && searchIssue === null
+          mailFeatures.deferredDelivery &&
+          activeMailbox === "sent" &&
+          searchIssue === null
             ? connectedMailboxes.map((mailbox) => ({
                 demo:
                   isGmailSandboxMailboxId(mailbox.id) ||

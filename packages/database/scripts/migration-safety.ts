@@ -14,28 +14,16 @@ const migrationsDirectory = path.join(packageDirectory, "drizzle");
 const historicalHashes = new Map(Object.entries(historicalMigrations));
 await loadModule();
 
-export const assertMigrationSqlIsDeploySafe = (
-  sql: string,
-  migrationName: string
-) => {
-  const historicalHash = historicalHashes.get(migrationName);
-  if (
-    historicalHash !== undefined &&
-    createHash("sha256").update(sql.replaceAll("\r\n", "\n")).digest("hex") ===
-      historicalHash
-  ) {
-    return;
-  }
+const CONTRACT_MARKER = /^-- quieter:contract(?:\r?\n|$)/u;
+const NON_TRANSACTIONAL_MARKER = /^-- quieter:no-transaction(?:\r?\n|$)/u;
 
+export type MigrationExpansionClassification =
+  | { kind: "compatible" }
+  | { detail: string; kind: "blocked"; reason: "contract" | "non-additive" };
+
+const validateAdditiveStatements = (sql: string, migrationName: string) => {
   const parsed = parseSync(sql);
-  const isNonTransactional = /^-- quieter:no-transaction(?:\r?\n|$)/u.test(sql);
-  // Destructive contract SQL is only accepted when the migration opts in
-  // explicitly. The marker is reviewed like the SQL it guards and must stay at
-  // the top of the generated migration.
-  const isContract = /^-- quieter:contract(?:\r?\n|$)/u.test(sql);
-  if (isContract) {
-    return;
-  }
+  const isNonTransactional = NON_TRANSACTIONAL_MARKER.test(sql);
   const createdTables = new Set<string>();
   for (const { stmt } of parsed.stmts ?? []) {
     if (!stmt) {
@@ -129,6 +117,64 @@ export const assertMigrationSqlIsDeploySafe = (
     throw new Error(
       `Migration ${migrationName} contains destructive SQL or an operation outside the additive allowlist (${Object.keys(stmt).join(", ")}). Use a separately reviewed manual procedure for contract changes, data updates, defaults, and constraints on existing tables.`
     );
+  }
+};
+
+export const classifyMigrationExpansion = (
+  sql: string,
+  migrationName: string
+): MigrationExpansionClassification => {
+  if (CONTRACT_MARKER.test(sql)) {
+    return {
+      detail:
+        "Marked -- quieter:contract; requires backup, review and forward-recovery plan.",
+      kind: "blocked",
+      reason: "contract",
+    };
+  }
+  try {
+    validateAdditiveStatements(sql, migrationName);
+    return { kind: "compatible" };
+  } catch (error) {
+    return {
+      detail: error instanceof Error ? error.message : String(error),
+      kind: "blocked",
+      reason: "non-additive",
+    };
+  }
+};
+
+export const assertMigrationSqlIsDeploySafe = (
+  sql: string,
+  migrationName: string
+) => {
+  const historicalHash = historicalHashes.get(migrationName);
+  if (
+    historicalHash !== undefined &&
+    createHash("sha256").update(sql.replaceAll("\r\n", "\n")).digest("hex") ===
+      historicalHash
+  ) {
+    return;
+  }
+
+  // Destructive contract SQL is only accepted when the migration opts in
+  // explicitly. The marker is reviewed like the SQL it guards and must stay at
+  // the top of the generated migration.
+  if (CONTRACT_MARKER.test(sql)) {
+    return;
+  }
+  validateAdditiveStatements(sql, migrationName);
+};
+
+export const isDeploySafeMigrationSql = (
+  sql: string,
+  migrationName: string
+) => {
+  try {
+    assertMigrationSqlIsDeploySafe(sql, migrationName);
+    return true;
+  } catch {
+    return false;
   }
 };
 

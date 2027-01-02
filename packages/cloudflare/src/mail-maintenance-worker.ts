@@ -5,6 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 import { readBoundedJson } from "./bounded-json";
 import { withDurableObjectReporting } from "./durable-object";
 import {
+  isMaintenanceTaskEnabled,
   mailMaintenanceBootstrap,
   mailMaintenanceDispatchSchema,
   wakeDueBulkMailboxes,
@@ -53,6 +54,12 @@ class MailMaintenanceSchedulerBase extends DurableObject<Env> {
     const pending = await this.ctx.storage.transaction(async (storage) => {
       const current = await storage.get<Pending>("pending");
       if (current === undefined) {
+        return null;
+      }
+      // Alarms survive deployments and changes to the installation's features.
+      if (!isMaintenanceTaskEnabled(current.task)) {
+        await storage.delete("pending");
+        await storage.deleteAlarm();
         return null;
       }
       if (current.dueAt !== null && current.dueAt > Date.now()) {
@@ -130,6 +137,18 @@ export default withSentryReporting({
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
+    const selfHosted = serverEnv.QUIETER_SELF_HOSTED === true;
+    if (
+      selfHosted &&
+      (serverEnv.QUIETER_SELF_HOST_MANAGED !== true ||
+        ![
+          "/internal/maintenance/bootstrap",
+          "/internal/maintenance/dispatch",
+          "/internal/maintenance/repair",
+        ].includes(pathname))
+    ) {
+      return new Response(null, { status: 404 });
+    }
     if (pathname === "/internal/maintenance/managed-auto-labels") {
       if (serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true) {
         const { retryPendingManagedAutoLabels } =
@@ -172,6 +191,10 @@ export default withSentryReporting({
     let registrations: MailMaintenanceDispatch[];
     if (pathname === "/internal/maintenance/bootstrap") {
       registrations = mailMaintenanceBootstrap;
+    } else if (selfHosted && pathname === "/internal/maintenance/repair") {
+      registrations = mailMaintenanceBootstrap.filter(
+        ({ task }) => task !== "bootstrap-managed-search"
+      );
     } else if (pathname === "/internal/maintenance/dispatch") {
       const value = await readBoundedJson(request, 4096).catch(
         (error: unknown) => requestErrorResponse(error, pathname)
@@ -195,7 +218,10 @@ export default withSentryReporting({
     return new Response(null, { status: 204 });
   },
   async scheduled(_controller, env) {
-    if (serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true) {
+    if (
+      serverEnv.QUIETER_SELF_HOSTED === true ||
+      serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true
+    ) {
       return;
     }
     const { runFallbackMaintenance } =

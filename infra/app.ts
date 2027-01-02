@@ -83,7 +83,7 @@ export const createInfrastructure = async (input: {
     updates.url,
     agentInboxZoneId
   );
-  await createMailDomainCleanup(context, secretResources, mail);
+  createMailDomainCleanup(mail);
   const web = createWeb(
     appDatabase,
     {

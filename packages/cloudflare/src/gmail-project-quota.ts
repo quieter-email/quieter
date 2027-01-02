@@ -475,11 +475,17 @@ export const withProjectGmailQuota = async <T>(
   );
   const hash = digest[0] ?? 0;
   const namespace =
-    serverEnv.QUIETER_DEPLOYMENT_ENV === "local"
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "local" ||
+    serverEnv.QUIETER_SELF_HOSTED === true
       ? env.GmailProjectQuota
       : env.GmailProjectQuota.jurisdiction("eu");
   const quotaStub = (kind: "gmail" | "model", index: number) =>
-    namespace.getByName(`${kind}-v1-${index}`, { locationHint: "weur" });
+    namespace.getByName(
+      `${kind}-v1-${index}`,
+      serverEnv.QUIETER_SELF_HOSTED === true
+        ? undefined
+        : { locationHint: "weur" }
+    );
 
   const pause = async (kind: "gmail" | "model", delayMs: number) => {
     const now = Date.now();

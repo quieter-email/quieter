@@ -6,6 +6,12 @@ quieter is an experimental email client for Gmail accounts and organization-mana
 
 > quieter is still under development. It is not ready for production users, important mail, or self-hosting without substantial operational work.
 
+## Self-hosting
+
+[Try Quieter locally](docs/self-hosting.md) with Docker, or [deploy a private web app](docs/self-hosting-deployment.md) on Cloudflare with PlanetScale or [PostgreSQL without TIN](docs/self-hosting-postgres.md). [Add Gmail](docs/self-hosting-gmail.md) with your own Google clients and optional live updates. [Host managed mail](docs/self-hosting-managed.md) on your own AWS and Cloudflare accounts, including the transactional API and optional IMAP. The experimental [business profile](docs/self-hosting-business.md) combines both mail providers with public signup, your branding and Polar billing.
+
+Use the [Release 1 operator guide](docs/self-hosting-operations.md) to plan costs and permissions, check an upgrade, rehearse recovery or suspend service while keeping mail.
+
 ## Repository Policy
 
 The source is available under the [MIT license](LICENSE), but this is not a community-maintained project. General feature contributions, support requests, and public bug reports are not accepted.
@@ -49,7 +55,21 @@ Security reports are the exception. Report vulnerabilities privately through [Gi
 | [Contribution policy](CONTRIBUTING.md) | What external changes may be accepted |
 | [Agent instructions](AGENTS.md) | Detailed repository constraints for coding agents |
 
-## Quick Start
+## Try it without team access
+
+With [Vite+](https://viteplus.dev/) and Docker, start from a clean checkout without an existing `.env.local`.
+
+```bash
+vp install --frozen-lockfile
+vp run self-host:local
+vp run dev
+```
+
+Open [local sign-in](http://localhost:3000/auth) and use the magic link printed in your terminal. See [local setup and shutdown](docs/self-hosting.md) for details.
+
+To preview the requirements for your own domain, run `vp run self-host:plan --profile gmail --domain mail.example.org`. The planner also supports `managed` and `business`. Add `--database postgres` for PostgreSQL without TIN. The default uses PlanetScale with TIN.
+
+## Team development
 
 Install [Vite+](https://viteplus.dev/) for the pinned Node runtime and dependencies. Get access to the shared PlanetScale `quieter_dev` database and an approved development SST Secret stage. Sign in to the development AWS profile to pull that stage's secrets. See [Development](docs/development.md) for the approved database host and platform setup.
 

@@ -117,7 +117,7 @@ const agentInboxPaths = Object.fromEntries(
   )
 );
 
-export const openApiDocument = {
+export const transactionalApiDocument = {
   components: {
     parameters: {
       QuieterVersion: {
@@ -129,10 +129,6 @@ export const openApiDocument = {
       },
     },
     schemas: {
-      ...accountApi.components.schemas,
-      AgentInboxError: z.toJSONSchema(
-        z.object({ code: z.string(), error: z.string() })
-      ),
       ErrorResponse: z.toJSONSchema(publicMailApiErrorSchema),
       MessageDeliveryResponse: z.toJSONSchema(messageDeliverySchema),
       SendMessageRequest: z.toJSONSchema(sendMessageInputSchema, {
@@ -143,14 +139,6 @@ export const openApiDocument = {
       SuppressionListResponse: z.toJSONSchema(recipientSuppressionListSchema),
     },
     securitySchemes: {
-      ...accountApi.components.securitySchemes,
-      agentKey: {
-        bearerFormat: "Quieter agent key",
-        description:
-          "An agent key grants access to its own inboxes. HTTP and MCP share a limit of 120 requests per minute per key.",
-        scheme: "bearer",
-        type: "http",
-      },
       organizationApiKey: {
         bearerFormat: "quieter team API key",
         scheme: "bearer",
@@ -159,14 +147,12 @@ export const openApiDocument = {
     },
   },
   info: {
-    description: `Send ${API_VERSION_HEADER} set to ${API_COMPATIBILITY_DATE}. Transactional mail from verified team domains uses bearer team API keys. Account reads use a signed-in Quieter session and current resource access. The 120-request per minute key quota is shared by sends, reads, and team-key MCP, including rejected payloads. Sends and team-key MCP also share a 60-request per minute source-address quota.`,
+    description: `Send ${API_VERSION_HEADER} set to ${API_COMPATIBILITY_DATE}. Transactional mail from verified team domains uses bearer team API keys. Each key allows 120 requests per minute across sends and reads, including rejected payloads. Sends also have a 60-request per minute source-address quota.`,
     title: "Quieter API",
     version: API_COMPATIBILITY_DATE,
   },
   openapi: "3.1.0",
   paths: {
-    ...accountApi.paths,
-    ...agentInboxPaths,
     [`${MESSAGES_API_PATH}/{messageId}`]: {
       get: {
         description:
@@ -281,4 +267,38 @@ export const openApiDocument = {
     },
   },
   servers: [{ url: "/" }],
+};
+
+export const openApiDocument = {
+  ...transactionalApiDocument,
+  components: {
+    ...transactionalApiDocument.components,
+    schemas: {
+      ...accountApi.components.schemas,
+      AgentInboxError: z.toJSONSchema(
+        z.object({ code: z.string(), error: z.string() })
+      ),
+      ...transactionalApiDocument.components.schemas,
+    },
+    securitySchemes: {
+      ...accountApi.components.securitySchemes,
+      agentKey: {
+        bearerFormat: "Quieter agent key",
+        description:
+          "An agent key grants access to its own inboxes. HTTP and MCP share a limit of 120 requests per minute per key.",
+        scheme: "bearer",
+        type: "http",
+      },
+      ...transactionalApiDocument.components.securitySchemes,
+    },
+  },
+  info: {
+    ...transactionalApiDocument.info,
+    description: `Send ${API_VERSION_HEADER} set to ${API_COMPATIBILITY_DATE}. Transactional mail from verified team domains uses bearer team API keys. Account reads use a signed-in Quieter session and current resource access. The 120-request per minute key quota is shared by sends, reads, and team-key MCP, including rejected payloads. Sends and team-key MCP also share a 60-request per minute source-address quota.`,
+  },
+  paths: {
+    ...accountApi.paths,
+    ...agentInboxPaths,
+    ...transactionalApiDocument.paths,
+  },
 };

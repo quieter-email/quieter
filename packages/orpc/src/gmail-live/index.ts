@@ -71,7 +71,10 @@ const accountFor = async (mailboxId: string, userId?: string) => {
 };
 
 export const releaseGmailLiveOnStagingDisconnect = async (subject: string) => {
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging") {
+  if (
+    serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" ||
+    serverEnv.QUIETER_SELF_HOSTED === true
+  ) {
     return;
   }
   try {
@@ -101,7 +104,7 @@ export const withGmailLive = async <T>(
   options?: { initializeEpoch?: boolean; requireInitializedEpoch?: boolean }
 ): Promise<LiveOutcome<T>> => {
   const here = serverEnv.QUIETER_DEPLOYMENT_ENV;
-  if (here === "local") {
+  if (here === "local" && serverEnv.QUIETER_SELF_HOSTED !== true) {
     return { kind: "ran", value: await run() };
   }
   const account = await accountFor(mailboxId);
@@ -136,6 +139,9 @@ export const withGmailLive = async <T>(
     }
     reportError(error, { operation: "gmail-live:enter" });
     return { kind: "waiting", retryAt: Date.now() + AUTHORITY_RETRY_MS };
+  }
+  if (here === "local" || serverEnv.QUIETER_SELF_HOSTED === true) {
+    return { kind: "ran", value: await run() };
   }
   const permitId = crypto.randomUUID();
   let authority;
@@ -223,7 +229,7 @@ export const readGmailLive = async (
   input: Owner
 ): Promise<GmailLiveStatus | null> => {
   const here = serverEnv.QUIETER_DEPLOYMENT_ENV;
-  if (here === "local") {
+  if (here === "local" || serverEnv.QUIETER_SELF_HOSTED === true) {
     return null;
   }
   const subject = await ownedSubject(input);
@@ -257,6 +263,7 @@ export const moveGmailLive = async (
   const here = serverEnv.QUIETER_DEPLOYMENT_ENV;
   if (
     here === "local" ||
+    serverEnv.QUIETER_SELF_HOSTED === true ||
     (here === "production" &&
       !(await hasPlatformOperationsAccess(input.userId)))
   ) {

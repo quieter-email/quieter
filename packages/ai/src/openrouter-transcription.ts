@@ -3,7 +3,11 @@ import { APICallError } from "ai";
 import { z } from "zod";
 
 import { providerUsageResponseSchema, runBilledAiRequest } from "./billing";
-import { getInferenceKey, privateProviderRouting } from "./provider-privacy";
+import {
+  getInferenceKey,
+  getProviderAttribution,
+  privateProviderRouting,
+} from "./provider-privacy";
 import { OPENROUTER_TRANSCRIPTION_MODEL } from "./transcription-format";
 import type { OpenRouterAudioFormat } from "./transcription-format";
 
@@ -96,8 +100,7 @@ export const generateOpenRouterTranscription = async (input: {
             headers: {
               Authorization: `Bearer ${apiKey}`,
               "Content-Type": "application/json",
-              "HTTP-Referer": "https://quieter.email",
-              "X-Title": "quieter",
+              ...getProviderAttribution(),
             },
             method: "POST",
             signal,

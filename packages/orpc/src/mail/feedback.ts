@@ -1,3 +1,4 @@
+import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 
 import type { learnAiMemoryFromMailAction as LearnAiMemoryFromMailAction } from "../ai-memory";
@@ -12,6 +13,9 @@ export const recordLabelFeedback = async (input: {
   removeLabelIds?: string[];
   userId: string;
 }) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return null;
+  }
   try {
     const { recordMailAutoLabelFeedback } =
       await import("../mail-automation/memory");
@@ -25,6 +29,9 @@ export const recordLabelFeedback = async (input: {
 export const learnAiMemoryFromMailAction = async (
   input: MailActionMemoryInput
 ) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return { status: "skipped" as const };
+  }
   try {
     const aiMemory = await import("../ai-memory");
     return await aiMemory.learnAiMemoryFromMailAction(input);

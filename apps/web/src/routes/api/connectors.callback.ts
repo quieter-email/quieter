@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { serverEnv } from "@quieter/env/server";
 import { connectionResult } from "@quieter/orpc/desktop-setup-contracts";
 import type { ConnectionResult } from "@quieter/orpc/desktop-setup-contracts";
 import { createFileRoute } from "@tanstack/react-router";
@@ -9,6 +10,9 @@ export const Route = createFileRoute("/api/connectors/callback")({
   server: {
     handlers: {
       GET: async ({ request }) => {
+        if (serverEnv.QUIETER_SELF_HOSTED === true) {
+          return new Response(null, { status: 404 });
+        }
         const url = new URL(request.url);
         const code = url.searchParams.get("code");
         const state = url.searchParams.get("state");

@@ -1,5 +1,7 @@
 # Development
 
+For a local evaluation without shared accounts, follow [Try Quieter on your machine](self-hosting.md). The instructions below cover team development.
+
 ## Prerequisites
 
 Agent debugging access has separate requirements from the application runtime. Run `vp run agent:doctor` with the connectors needed for your task and complete their read probes. Local Sentry and PostHog capture stays off by default. See [Agent tooling](agent-tooling.md).

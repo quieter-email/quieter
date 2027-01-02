@@ -1,3 +1,4 @@
+import { serverEnv } from "@quieter/env/server";
 import { readMailSnoozeTicket } from "@quieter/mail/snooze-ticket";
 
 import { readLinkedSecret } from "./worker-runtime";
@@ -10,6 +11,9 @@ export const handleMailSnoozeWake = async (
   request: Request,
   env: MailSnoozeWakeEnv
 ) => {
+  if (serverEnv.QUIETER_SELF_HOSTED === true) {
+    return new Response(null, { status: 403 });
+  }
   if (request.method !== "POST") {
     return new Response(null, { headers: { allow: "POST" }, status: 405 });
   }

@@ -6,6 +6,7 @@ import {
   Globe02Icon,
   Loading03Icon,
 } from "@hugeicons/core-free-icons";
+import { appName, clientEnv } from "@quieter/app/env";
 import { RecordState } from "@quieter/app/features/settings/components/organization-settings/domain-status";
 import type {
   getDomainVerificationStatus,
@@ -30,6 +31,7 @@ import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 
 const dnsTableRow = "col-span-full grid grid-cols-subgrid items-center";
+const manualSetup = clientEnv.VITE_QUIETER_SELF_HOST_MANAGED === "true";
 
 const copyDnsValue = async (value: string) => {
   try {
@@ -87,7 +89,7 @@ const getDnsRecordStatusMessage = (
   if (required) {
     return check === undefined ? "Pending" : "Fix";
   }
-  return "Recommended";
+  return manualSetup ? "Optional" : "Recommended";
 };
 
 const getDnsRecordStatusOk = (
@@ -165,7 +167,11 @@ export const DomainStatusSummary = ({
           </span>
         }
       >
-        {status.description}
+        {manualSetup &&
+        domain.mode === "send_and_receive" &&
+        !domain.ownershipVerified
+          ? "Verify ownership before changing your incoming MX record."
+          : status.description}
       </SettingsRowText>
       {[
         ["DNS records", `${passingRecords}/${totalRecords}`],
@@ -245,7 +251,7 @@ const DomainConnectCard = ({
         value={
           availability?.available === true ? (
             <>
-              Authorize the exact records, then quieter verifies DNS when you
+              Authorize the exact records, then {appName} verifies DNS when you
               return.
             </>
           ) : null
@@ -352,27 +358,41 @@ export const DomainDnsSetupSection = ({
   startDomainConnectPending: boolean;
 }) => (
   <SettingsSection
-    description="Use one-click setup when your provider supports it, or add the required records manually."
+    description={
+      manualSetup
+        ? "Add records manually at your DNS provider. Keep any existing DMARC policy."
+        : "Use one-click setup when your provider supports it, or add the required records manually."
+    }
     title="DNS setup"
   >
     {domain.mode === "send_and_receive" ? (
       <Surface>
-        <Text tone="muted">
-          Before switching incoming mail, plan where your existing addresses
-          will go and review your current MX records. Servers with a lower
-          priority number are tried first. Servers with the same priority may
-          split delivery. Remove the old records when you are ready to move
-          delivery.
-        </Text>
+        {manualSetup ? (
+          <Text>
+            Add the ownership TXT record first. Choose “Verify and set up
+            routing” to create a rule for this domain. Change the incoming MX
+            record only after your administrator confirms the rule is active.
+          </Text>
+        ) : (
+          <Text tone="muted">
+            Before switching incoming mail, plan where your existing addresses
+            will go and review your current MX records. Servers with a lower
+            priority number are tried first. Servers with the same priority may
+            split delivery. Remove the old records when you are ready to move
+            delivery.
+          </Text>
+        )}
       </Surface>
     ) : null}
-    <DomainConnectCard
-      availability={availability}
-      isPending={isDomainConnectPending}
-      manageReason={manageReason}
-      onStart={onStartDomainConnect}
-      startPending={startDomainConnectPending}
-    />
+    {manualSetup ? null : (
+      <DomainConnectCard
+        availability={availability}
+        isPending={isDomainConnectPending}
+        manageReason={manageReason}
+        onStart={onStartDomainConnect}
+        startPending={startDomainConnectPending}
+      />
+    )}
     <DomainDnsRecordsTable
       dnsChecks={dnsChecks}
       records={domain.requiredDnsRecords}

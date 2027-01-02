@@ -1,3 +1,4 @@
+import { mailFeatures } from "@quieter/app/env";
 import { managedMailboxSettingsQueryKeyRoot } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import type { ListMessagesPageResult } from "@quieter/app/lib/mail";
@@ -734,6 +735,7 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   };
   const connect = async () => {
     if (
+      !mailFeatures.liveUpdates ||
       disposed ||
       suspended ||
       connecting ||

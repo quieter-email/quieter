@@ -1,5 +1,6 @@
 "use client";
 
+import { mailFeatures, selfHosted } from "@quieter/app/env";
 import {
   canUpdateSettingsTeam,
   fullOrganizationQueryOptions,
@@ -11,6 +12,8 @@ import {
   canAccessMailboxSettingsSection,
   canAccessTeamSettingsView,
   settingsDestination,
+  supportsSettingsTab,
+  supportsTeamSettingsView,
   supportsBrowserSettings,
 } from "@quieter/app/features/settings/domain/settings-destination";
 import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
@@ -81,6 +84,17 @@ export const SettingsSearch = ({
   const entries = searching
     ? SETTINGS_SEARCH_ENTRIES.flatMap((entry): SettingsSearchEntry[] => {
         if (entry.scope === "personal") {
+          if (
+            !supportsSettingsTab(entry.tab) ||
+            (selfHosted &&
+              entry.control === "cookie-and-analytics-preferences") ||
+            (!mailFeatures.deferredDelivery && entry.control === "undo-send") ||
+            (!mailFeatures.managed &&
+              (entry.control === "workspace" ||
+                entry.control === "workspace-shortcut"))
+          ) {
+            return [];
+          }
           return "webOnly" in entry &&
             entry.webOnly === true &&
             !supportsBrowserSettings()
@@ -88,6 +102,9 @@ export const SettingsSearch = ({
             : [entry];
         }
         if (entry.scope === "team") {
+          if (!supportsTeamSettingsView(entry.organizationView)) {
+            return [];
+          }
           const requiresAdmin = isConsoleSetting(entry.organizationView)
             ? consoleAccess[entry.organizationView] === "admin"
             : !canAccessTeamSettingsView(entry.organizationView, false);

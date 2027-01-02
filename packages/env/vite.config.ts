@@ -13,6 +13,7 @@ export default defineConfig({
       "src/http.ts",
       "src/local-doctor.ts",
       "src/public.ts",
+      "src/self-host.ts",
       "src/server.ts",
       "src/sst.ts",
       "src/sst-secrets.ts",

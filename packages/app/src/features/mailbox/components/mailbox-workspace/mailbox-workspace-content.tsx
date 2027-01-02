@@ -9,6 +9,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { LoadingState } from "@quieter/app/components/loading-page";
 import { MobileHeader } from "@quieter/app/components/mobile-header";
+import { mailFeatures, appName } from "@quieter/app/env";
 import { CalendarWorkspace } from "@quieter/app/features/calendar/components/calendar-workspace";
 import { AgentWorkspaceProvider } from "@quieter/app/features/chat/components/agent-workspace";
 import { AssistantSidebar } from "@quieter/app/features/chat/components/assistant-sidebar";
@@ -45,6 +46,7 @@ import { authClient } from "@quieter/app/lib/auth";
 import { chatQueryOptions } from "@quieter/app/lib/chat-query";
 import type { ChatListHistory } from "@quieter/app/lib/chat-query";
 import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
+import { mailboxSetupHint } from "@quieter/app/lib/google-account-link";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
@@ -376,53 +378,77 @@ const NoMailboxWorkspace = ({
               icon={Mail01Icon}
             />
             <Text as="h1" className="mt-5" size="lg" weight="medium">
-              Connect a mailbox
+              {mailFeatures.gmail
+                ? "Connect a mailbox"
+                : "No mailboxes connected"}
             </Text>
             <p className="mx-auto mt-2 max-w-md text-body text-muted-fg">
-              Connect an existing inbox or create a new one.
+              {mailFeatures.gmail && mailFeatures.managed
+                ? "Connect an existing inbox or create a new one."
+                : mailboxSetupHint}
             </p>
-            <div className="mt-6 grid gap-3 sm:grid-cols-2">
-              <Button
-                disabled={isConnectingGmail}
-                onClick={onConnectGmail}
-                type="button"
-                variant="card"
+            {mailFeatures.gmail && (
+              <div
+                className={cn(
+                  "mt-6 grid gap-3",
+                  mailFeatures.managed ? "sm:grid-cols-2" : "mx-auto max-w-sm"
+                )}
               >
-                <span className="flex items-center gap-2 text-body font-medium text-fg">
-                  <Icon
-                    aria-hidden
-                    animation={isConnectingGmail ? "spin" : undefined}
-                    icon={isConnectingGmail ? Loading03Icon : Mail01Icon}
-                  />
-                  {isConnectingGmail ? "Opening Google" : "Connect Gmail"}
-                </span>
-                <span className="mt-2 block text-body text-muted-fg">
-                  Add an existing Gmail or Google Workspace inbox.
-                </span>
-              </Button>
-              <Button
-                onClick={() => {
-                  setSetupMode("managed");
-                }}
-                type="button"
-                variant="card"
+                <Button
+                  disabled={isConnectingGmail}
+                  onClick={onConnectGmail}
+                  type="button"
+                  variant="card"
+                >
+                  <span className="flex items-center gap-2 text-body font-medium text-fg">
+                    <Icon
+                      aria-hidden
+                      animation={isConnectingGmail ? "spin" : undefined}
+                      icon={isConnectingGmail ? Loading03Icon : Mail01Icon}
+                    />
+                    {isConnectingGmail ? "Opening Google" : "Connect Gmail"}
+                  </span>
+                  <span className="mt-2 block text-body text-muted-fg">
+                    Add an existing Gmail or Google Workspace inbox.
+                  </span>
+                </Button>
+                {mailFeatures.managed && (
+                  <Button
+                    onClick={() => {
+                      setSetupMode("managed");
+                    }}
+                    type="button"
+                    variant="card"
+                  >
+                    <span className="flex items-center gap-2 text-body font-medium text-fg">
+                      <Icon aria-hidden icon={Mail01Icon} />
+                      Create a mailbox
+                    </span>
+                    <span className="mt-2 block text-body text-muted-fg">
+                      Send and receive email on your own domain.
+                    </span>
+                  </Button>
+                )}
+              </div>
+            )}
+            {mailFeatures.managed && !mailFeatures.gmail && (
+              <LinkButton
+                className="mt-6"
+                to="."
+                search={openSettings({ mailboxView: "add", tab: "mailboxes" })}
               >
-                <span className="flex items-center gap-2 text-body font-medium text-fg">
-                  <Icon aria-hidden icon={Mail01Icon} />
-                  Create a mailbox
-                </span>
-                <span className="mt-2 block text-body text-muted-fg">
-                  Send and receive email on your own domain.
-                </span>
-              </Button>
-            </div>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-1">
-              <Text tone="muted">Setting up email for a team or app?</Text>
-              <LinkButton to="/console" size="sm" variant="subtle-link">
-                Open Console
-                <Icon aria-hidden icon={ArrowRight02Icon} />
+                Create a mailbox
               </LinkButton>
-            </div>
+            )}
+            {mailFeatures.managed && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-1">
+                <Text tone="muted">Setting up email for a team or app?</Text>
+                <LinkButton to="/console" size="sm" variant="subtle-link">
+                  Open Console
+                  <Icon aria-hidden icon={ArrowRight02Icon} />
+                </LinkButton>
+              </div>
+            )}
             {connectError ? (
               <Text className="mt-3" tone="destructive">
                 {connectError}
@@ -627,7 +653,9 @@ const MailboxWorkspaceContentInner = ({
       ? interruptedCompose.drafts
       : [];
   const assistantAvailable =
-    Boolean(selectedMailboxId) && selectedMailboxProvider !== "api";
+    mailFeatures.assistant &&
+    Boolean(selectedMailboxId) &&
+    selectedMailboxProvider !== "api";
   if (!assistantAvailable && assistantFocusRequest > 0) {
     setAssistantFocusRequest(0);
   }
@@ -645,7 +673,7 @@ const MailboxWorkspaceContentInner = ({
     }
   }, [assistantAvailable, chatId, queryClient, selectedMailboxId]);
   useEffect((): (() => void) | undefined => {
-    if (reminderRouteId) {
+    if (mailFeatures.deferredDelivery && reminderRouteId) {
       const frame = requestAnimationFrame(() => {
         setAssistantTab("reminders");
         setReminderRequest({
@@ -707,6 +735,9 @@ const MailboxWorkspaceContentInner = ({
   };
   const showReminders = useCallback(
     (request: ReminderOpenRequest | null) => {
+      if (!mailFeatures.deferredDelivery) {
+        return;
+      }
       assistantAutoCollapsedRef.current = false;
       setAssistantTab("reminders");
       setReminderRequest(request);
@@ -783,6 +814,9 @@ const MailboxWorkspaceContentInner = ({
     };
   }, [agentWorkspace, commandPalette, openKeyboardShortcuts]);
   useLayoutEffect(() => {
+    if (!mailFeatures.assistant) {
+      return;
+    }
     let closed = false;
     try {
       closed =
@@ -950,8 +984,8 @@ const MailboxWorkspaceContentInner = ({
               Reconnect Google
             </h1>
             <p className="text-body text-muted-fg">
-              This account needs to reconnect through Google before quieter can
-              load mail.
+              This account needs to reconnect through Google before {appName}{" "}
+              can load mail.
             </p>
             <div className="pt-1">
               <Button
@@ -1092,7 +1126,9 @@ const MailboxWorkspaceContentInner = ({
     ComponentProps<typeof AssistantSidebarContext>["value"]
   >(
     () =>
-      selectedMailboxId && selectedMailboxProvider !== "api"
+      mailFeatures.assistant &&
+      selectedMailboxId &&
+      selectedMailboxProvider !== "api"
         ? {
             mounted: assistantMounted,
             onCreateReminder: async (input) => {
@@ -1183,6 +1219,7 @@ const MailboxWorkspaceContentInner = ({
               contentInert={assistantNarrow}
               open={assistantOpen}
               sidebar={
+                mailFeatures.assistant &&
                 assistantMounted &&
                 selectedMailboxId &&
                 selectedMailboxProvider !== "api" ? (

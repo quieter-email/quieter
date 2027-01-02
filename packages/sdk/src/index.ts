@@ -97,6 +97,11 @@ export class Quieter {
       throw new Error("quieter requires an apiKey.");
     }
     this.#apiKey = options.apiKey;
+    if ("baseUrl" in options && !options.baseUrl?.trim()) {
+      throw new Error(
+        "Provide a baseUrl or omit it to use https://quieter.email."
+      );
+    }
     const baseUrl = new URL(options.baseUrl ?? "https://quieter.email");
     if (
       !["http:", "https:"].includes(baseUrl.protocol) ||
@@ -135,7 +140,7 @@ export class Quieter {
     try {
       response = await this.#fetch(
         typeof path === "string" ? new URL(path.slice(1), this.baseUrl) : path,
-        { method: "GET", ...init, headers }
+        { method: "GET", ...init, headers, redirect: "error" }
       );
       json = await response.json().catch(() => null);
       init.signal?.throwIfAborted();

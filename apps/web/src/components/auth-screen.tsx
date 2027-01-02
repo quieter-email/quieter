@@ -3,6 +3,7 @@
 import { Key02Icon, Mail01Icon } from "@hugeicons/core-free-icons";
 import { AuthLayout } from "@quieter/app/components/auth-layout";
 import { GoogleLogo } from "@quieter/app/components/google-logo";
+import { appName, mailFeatures } from "@quieter/app/env";
 import { setDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { setManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
 import { authClient, deviceCleanupNotice } from "@quieter/app/lib/auth";
@@ -235,90 +236,96 @@ export const AuthCredentials = ({
 
   return (
     <>
-      <form
-        action={async () => {
-          await form.handleSubmit();
-        }}
-        className="mt-8 space-y-3"
-      >
-        <form.Field name="email">
-          {(field) => (
-            <TextField>
-              <FieldLabel htmlFor="auth-email">Email address</FieldLabel>
-              <TextFieldInput
-                aria-describedby="auth-email-error"
-                aria-invalid={field.state.meta.errors.length > 0}
-                autoCapitalize="none"
-                autoComplete="email"
-                autoCorrect="off"
-                id="auth-email"
-                name={field.name}
-                onBlur={() => {
-                  field.handleBlur();
-                }}
-                onChange={(event) => {
-                  field.handleChange(event.target.value);
-                }}
-                type="email"
-                value={field.state.value}
-              />
-              <p
-                aria-live="polite"
-                className="min-h-4.5 text-caption text-destructive"
-                id="auth-email-error"
-              >
-                {field.state.meta.errors[0]?.message}
-              </p>
-            </TextField>
-          )}
-        </form.Field>
-
-        <form.Subscribe
-          selector={(state) => ({
-            canSubmit: state.canSubmit,
-            email: state.values.email,
-            isSubmitting: state.isSubmitting,
-          })}
-        >
-          {({ canSubmit, email, isSubmitting }) => (
-            <Button
-              disabled={!canSubmit}
-              fullWidth
-              pending={isSubmitting}
-              pendingLabel="Sending…"
-              type="submit"
-            >
-              {authClient.isLastUsedLoginMethod("magic-link") && (
-                <AuthLastUsedHint />
+      {mailFeatures.authMail && (
+        <>
+          <form
+            action={async () => {
+              await form.handleSubmit();
+            }}
+            className="mt-8 space-y-3"
+          >
+            <form.Field name="email">
+              {(field) => (
+                <TextField>
+                  <FieldLabel htmlFor="auth-email">Email address</FieldLabel>
+                  <TextFieldInput
+                    aria-describedby="auth-email-error"
+                    aria-invalid={field.state.meta.errors.length > 0}
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    autoCorrect="off"
+                    id="auth-email"
+                    name={field.name}
+                    onBlur={() => {
+                      field.handleBlur();
+                    }}
+                    onChange={(event) => {
+                      field.handleChange(event.target.value);
+                    }}
+                    type="email"
+                    value={field.state.value}
+                  />
+                  <p
+                    aria-live="polite"
+                    className="min-h-4.5 text-caption text-destructive"
+                    id="auth-email-error"
+                  >
+                    {field.state.meta.errors[0]?.message}
+                  </p>
+                </TextField>
               )}
-              <Icon icon={Mail01Icon} />
-              {sentTo === email.trim().toLowerCase()
-                ? "Resend magic link"
-                : "Continue with magic link"}
-            </Button>
-          )}
-        </form.Subscribe>
+            </form.Field>
 
-        {sentTo === null ? null : (
-          <output className="block text-body-sm text-muted-fg">
-            Magic link sent to {sentTo}.
-          </output>
-        )}
-        <form.Subscribe selector={(state) => ({ errorMap: state.errorMap })}>
-          {({ errorMap }) =>
-            errorMap.onSubmit && (
-              <output
-                aria-live="assertive"
-                className="mt-4 text-body text-destructive"
-              >
-                {errorMap.onSubmit.form}
+            <form.Subscribe
+              selector={(state) => ({
+                canSubmit: state.canSubmit,
+                email: state.values.email,
+                isSubmitting: state.isSubmitting,
+              })}
+            >
+              {({ canSubmit, email, isSubmitting }) => (
+                <Button
+                  disabled={!canSubmit}
+                  fullWidth
+                  pending={isSubmitting}
+                  pendingLabel="Sending…"
+                  type="submit"
+                >
+                  {authClient.isLastUsedLoginMethod("magic-link") && (
+                    <AuthLastUsedHint />
+                  )}
+                  <Icon icon={Mail01Icon} />
+                  {sentTo === email.trim().toLowerCase()
+                    ? "Resend magic link"
+                    : "Continue with magic link"}
+                </Button>
+              )}
+            </form.Subscribe>
+
+            {sentTo === null ? null : (
+              <output className="block text-body-sm text-muted-fg">
+                Magic link sent to {sentTo}.
               </output>
-            )
-          }
-        </form.Subscribe>
-      </form>
+            )}
+            <form.Subscribe
+              selector={(state) => ({ errorMap: state.errorMap })}
+            >
+              {({ errorMap }) =>
+                errorMap.onSubmit && (
+                  <output
+                    aria-live="assertive"
+                    className="mt-4 text-body text-destructive"
+                  >
+                    {errorMap.onSubmit.form}
+                  </output>
+                )
+              }
+            </form.Subscribe>
+          </form>
 
-      <Separator className="mt-6 mb-3" />
+          <Separator className="mt-6 mb-3" />
+        </>
+      )}
 
       <Button
         className="mt-3"
@@ -464,11 +471,11 @@ export const AuthScreen = () => {
     authError = "This account does not have access to the test site.";
   }
   if (error === "google_account_mismatch") {
-    authError = "Use the Google account already linked to quieter.";
+    authError = `Use the Google account already linked to ${appName}.`;
   }
 
   return (
-    <AuthLayout title="Continue to quieter">
+    <AuthLayout title={`Continue to ${appName}`}>
       {deviceCleanup === "unavailable" ? (
         <output className="mb-4 block text-body text-muted-fg">
           {deviceCleanupNotice}

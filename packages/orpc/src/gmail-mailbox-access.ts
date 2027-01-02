@@ -47,8 +47,27 @@ const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const permanentGoogleTokenErrors = new Set(["invalid_grant", "invalid_token"]);
 
 export const assertGmailAccessAllowed = async (userId: string) => {
-  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging") {
+  if (
+    serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging" &&
+    serverEnv.QUIETER_SELF_HOSTED !== true
+  ) {
     return;
+  }
+  if (
+    serverEnv.QUIETER_SELF_HOSTED === true &&
+    ((serverEnv.QUIETER_SELF_HOST_MANAGED === true &&
+      serverEnv.QUIETER_SELF_HOST_BUSINESS !== true) ||
+      !serverEnv.GOOGLE_GMAIL_CLIENT_ID ||
+      !serverEnv.GOOGLE_GMAIL_CLIENT_SECRET ||
+      !serverEnv.GMAIL_TOKEN_ENCRYPTION_KEY ||
+      !serverEnv.GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT ||
+      serverEnv.GOOGLE_GMAIL_CLIENT_ID === serverEnv.GOOGLE_AUTH_CLIENT_ID ||
+      serverEnv.GOOGLE_GMAIL_CLIENT_SECRET ===
+        serverEnv.GOOGLE_AUTH_CLIENT_SECRET)
+  ) {
+    throw new ORPCError("SERVICE_UNAVAILABLE", {
+      message: "Gmail is not configured for this installation.",
+    });
   }
   const { hasDeploymentAccess } =
     await import("@quieter/auth/deployment-access");
@@ -86,6 +105,33 @@ const getGmailCredentialEncryptionKeys = () => ({
   legacyKey: requireServerEnv("GMAIL_TOKEN_ENCRYPTION_KEY"),
 });
 
+type GmailMailboxOwner = { mailboxId: string; userId: string };
+type GmailTokenKind = "access" | "refresh";
+
+// Operators can authorize multiple accounts. Each private grant is bound to
+// its exact owner, mailbox and purpose, including during automatic refresh.
+const tokenKeys = (owner: GmailMailboxOwner, kind: GmailTokenKind) => ({
+  ...getGmailCredentialEncryptionKeys(),
+  tokenBinding:
+    serverEnv.QUIETER_SELF_HOSTED === true
+      ? Buffer.from(
+          JSON.stringify(["gmail", owner.userId, owner.mailboxId, kind])
+        )
+      : undefined,
+});
+
+export const encryptGmailToken = (
+  value: string,
+  owner: GmailMailboxOwner,
+  kind: GmailTokenKind
+) => encryptGmailCredentialSecret(value, tokenKeys(owner, kind));
+
+const decryptGmailToken = (
+  value: string,
+  owner: GmailMailboxOwner,
+  kind: GmailTokenKind
+) => decryptGmailCredentialSecret(value, tokenKeys(owner, kind));
+
 export const encryptSecret = (value: string) =>
   encryptGmailCredentialSecret(value, getGmailCredentialEncryptionKeys());
 
@@ -102,6 +148,7 @@ export const rotateGmailCredentialSecrets = async <
   record: TRecord
 ) => {
   if (
+    serverEnv.QUIETER_SELF_HOSTED === true ||
     serverEnv.GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT === undefined ||
     serverEnv.GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT === "" ||
     ((!record.encryptedAccessToken ||
@@ -194,7 +241,6 @@ const getOwnedGmailCredential = async (mailboxId: string, userId: string) => {
   return rotated.record;
 };
 
-type GmailMailboxOwner = { mailboxId: string; userId: string };
 type GmailAuthorization = GmailMailboxOwner & { signal?: AbortSignal };
 type GmailCredentialSnapshot = Awaited<
   ReturnType<typeof getOwnedGmailCredential>
@@ -283,7 +329,11 @@ const performGmailAccessTokenRefresh = async (
       client_id: config.clientId,
       client_secret: config.clientSecret,
       grant_type: "refresh_token",
-      refresh_token: decryptSecret(record.encryptedRefreshToken),
+      refresh_token: decryptGmailToken(
+        record.encryptedRefreshToken,
+        input,
+        "refresh"
+      ),
     }),
     headers: { "content-type": "application/x-www-form-urlencoded" },
     method: "POST",
@@ -321,7 +371,11 @@ const performGmailAccessTokenRefresh = async (
   const now = new Date();
   const values = {
     accessTokenExpiresAt: new Date(now.getTime() + refreshed.expires_in * 1000),
-    encryptedAccessToken: encryptSecret(refreshed.access_token),
+    encryptedAccessToken: encryptGmailToken(
+      refreshed.access_token,
+      input,
+      "access"
+    ),
     scopes: refreshed.scope ?? record.scopes,
     updatedAt: now,
   };
@@ -403,7 +457,11 @@ export const getAuthorizedGmailMailbox = async (
         Date.now() + GMAIL_ACCESS_TOKEN_EXPIRY_BUFFER_MS
     ) {
       return {
-        accessToken: decryptSecret(record.encryptedAccessToken),
+        accessToken: decryptGmailToken(
+          record.encryptedAccessToken,
+          input,
+          "access"
+        ),
         mailbox: record,
       };
     }

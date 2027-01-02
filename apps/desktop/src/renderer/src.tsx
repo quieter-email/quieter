@@ -1,3 +1,4 @@
+import { appName } from "@quieter/app/env";
 import { authClient, configureAppAuthClient } from "@quieter/app/lib/auth";
 import {
   initBrowserReporting,
@@ -35,6 +36,7 @@ configureAppRuntime({
   signOutDesktopSession: window.quieterDesktop.signOut,
 });
 configureAppAuthClient({ baseURL: window.quieterDesktop.apiBaseURL });
+document.title = appName;
 document.documentElement.dataset.platform = window.quieterDesktop.platform;
 document.documentElement.style.setProperty(
   "--desktop-title-bar-height",

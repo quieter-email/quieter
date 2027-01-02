@@ -1,5 +1,6 @@
 import { ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
 import { AuthLayout } from "@quieter/app/components/auth-layout";
+import { appName } from "@quieter/app/env";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { Button } from "@quieter/ui/button";
 import { Field, FieldLabel } from "@quieter/ui/field";
@@ -64,7 +65,7 @@ export const DesktopAuthScreen = () => {
 
   const waiting = phase === "waiting" || phase === "redeeming";
   return (
-    <AuthLayout title="Continue to quieter">
+    <AuthLayout title={`Continue to ${appName}`}>
       <Button
         className="mt-8"
         disabled={phase === "redeeming"}

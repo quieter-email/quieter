@@ -1,5 +1,6 @@
 import { LoadingPage } from "@quieter/app/components/loading-page";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { mailFeatures } from "@quieter/app/env";
+import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { zodValidator } from "@tanstack/zod-adapter";
 import { z } from "zod";
 
@@ -13,6 +14,9 @@ export const Route = createFileRoute("/_app/oauth/consent")({
   loaderDeps: ({ search }) => ({ request: search.request }),
   ssr: "data-only",
   loader: async ({ deps }) => {
+    if (!mailFeatures.mcp) {
+      throw notFound();
+    }
     const { consent, user } = await getMcpConsent({ data: deps });
     if (user === null) {
       throw redirect({ search: deps, to: "/oauth/login" });
