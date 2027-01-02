@@ -1,0 +1,163 @@
+name: Self-host Quieter
+run-name: ${{ inputs.action }} installation at ${{ inputs.hostname }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Preview checks targets. Prepare-storage creates a private managed mail bucket. Deploy migrates and publishes.
+        type: choice
+        options: [preview, prepare-storage, deploy]
+        default: preview
+        required: true
+      previous_build:
+        description: For an upgrade, paste the installed commit from preview. Leave empty for a new installation or a same-build retry.
+        type: string
+        required: false
+      reviewed_contract_build:
+        description: Only after reviewing blocked migrations and rehearsing recovery, enter the full candidate commit. Otherwise leave empty.
+        required: false
+        type: string
+      hostname:
+        description: Type the configured hostname to confirm the target
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: self-host-${{ github.repository_id }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.repository != 'quieter-email/quieter' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: self-host
+    env:
+      CLOUDFLARE_DEFAULT_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
+      SELF_HOST_PREVIOUS_BUILD: ${{ inputs.previous_build }}
+      SELF_HOST_REVIEWED_CONTRACT_BUILD: ${{ inputs.reviewed_contract_build }}
+      SELF_HOST_PROFILE: ${{ vars.SELF_HOST_PROFILE || 'web' }}
+      SELF_HOST_AUTH_MAIL_SENDER: ${{ vars.SELF_HOST_AUTH_MAIL_SENDER }}
+      SELF_HOST_BRAND: ${{ vars.SELF_HOST_BRAND }}
+      SELF_HOST_DESKTOP: ${{ vars.SELF_HOST_DESKTOP }}
+      SELF_HOST_GMAIL_DOMAIN: ${{ vars.SELF_HOST_GMAIL_DOMAIN }}
+      SELF_HOST_MONTHLY_MAIL_CENTS: ${{ vars.SELF_HOST_MONTHLY_MAIL_CENTS }}
+      SELF_HOST_POLAR_ORGANIZATION_ID: ${{ vars.SELF_HOST_POLAR_ORGANIZATION_ID }}
+      SELF_HOST_POLAR_MANAGED_ID: ${{ vars.SELF_HOST_POLAR_MANAGED_ID }}
+      SELF_HOST_POLAR_PRO_ID: ${{ vars.SELF_HOST_POLAR_PRO_ID }}
+      SELF_HOST_POLAR_CREDITS_ID: ${{ vars.SELF_HOST_POLAR_CREDITS_ID }}
+      SELF_HOST_POLAR_SERVER: ${{ vars.SELF_HOST_POLAR_SERVER }}
+      SELF_HOST_PRIVACY_URL: ${{ vars.SELF_HOST_PRIVACY_URL }}
+      SELF_HOST_PUBLIC_SIGNUP: ${{ vars.SELF_HOST_PUBLIC_SIGNUP }}
+      SELF_HOST_SITE_URL: ${{ vars.SELF_HOST_SITE_URL }}
+      SELF_HOST_SUPPORT_EMAIL: ${{ vars.SELF_HOST_SUPPORT_EMAIL }}
+      SELF_HOST_TERMS_URL: ${{ vars.SELF_HOST_TERMS_URL }}
+      SELF_HOST_API_DOMAIN: ${{ vars.SELF_HOST_API_DOMAIN }}
+      SELF_HOST_DISPATCH_DOMAIN: ${{ vars.SELF_HOST_DISPATCH_DOMAIN }}
+      SELF_HOST_IMAP_DOMAIN: ${{ vars.SELF_HOST_IMAP_DOMAIN }}
+      SELF_HOST_AWS_ACCOUNT_ID: ${{ vars.SELF_HOST_AWS_ACCOUNT_ID }}
+      SELF_HOST_AWS_REGION: ${{ vars.SELF_HOST_AWS_REGION }}
+      SELF_HOST_AUTH_MAIL_DOMAIN: ${{ vars.SELF_HOST_AUTH_MAIL_DOMAIN }}
+      SELF_HOST_LIVE_DOMAIN: ${{ vars.SELF_HOST_LIVE_DOMAIN }}
+      SELF_HOST_GOOGLE_PROJECT: ${{ vars.SELF_HOST_GOOGLE_PROJECT }}
+      SELF_HOST_PUSH_SERVICE_ACCOUNT: ${{ vars.SELF_HOST_PUSH_SERVICE_ACCOUNT }}
+      SELF_HOST_ACTION: ${{ inputs.action }}
+      SELF_HOST_CA_CERTIFICATE_ID: ${{ vars.SELF_HOST_CA_CERTIFICATE_ID }}
+      SELF_HOST_CONFIRM_DOMAIN: ${{ inputs.hostname }}
+      SELF_HOST_DATABASE: ${{ vars.SELF_HOST_DATABASE || 'planetscale' }}
+      SELF_HOST_DATABASE_HOST: ${{ vars.SELF_HOST_DATABASE_HOST }}
+      SELF_HOST_DATABASE_NAME: ${{ vars.SELF_HOST_DATABASE_NAME }}
+      SELF_HOST_DOMAIN: ${{ vars.SELF_HOST_DOMAIN }}
+      SELF_HOST_MIGRATION_ROLE: ${{ vars.SELF_HOST_MIGRATION_ROLE }}
+      SELF_HOST_REPOSITORY: ${{ vars.SELF_HOST_REPOSITORY }}
+      SELF_HOST_RUNTIME_ROLE: ${{ vars.SELF_HOST_RUNTIME_ROLE }}
+      SELF_HOST_ZONE_ID: ${{ vars.SELF_HOST_ZONE_ID }}
+      QUIETER_BUILD_ID: ${{ github.sha }}
+      SST_STAGE: operator-${{ github.repository_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      - name: Create the private raw mail bucket
+        if: inputs.action == 'prepare-storage'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SELF_HOST_CLOUDFLARE_API_TOKEN }}
+        run: vp exec node scripts/self-host-storage.ts
+
+      - name: Check migration history and install the isolated SST configuration
+        if: inputs.action != 'prepare-storage'
+        run: |
+          vp run db:check
+          vp exec sst install --config sst.self-host.config.ts --stage "$SST_STAGE"
+
+      - name: Validate release settings and database permissions
+        if: inputs.action != 'prepare-storage'
+        env: &database
+          DATABASE_URL: ${{ secrets.SELF_HOST_DATABASE_URL }}
+          DATABASE_MIGRATION_URL: ${{ secrets.SELF_HOST_DATABASE_MIGRATION_URL }}
+        run: vp exec node packages/database/scripts/self-host.ts check
+
+      - name: Assume the operator mail role
+        if: (env.SELF_HOST_PROFILE == 'managed' || env.SELF_HOST_PROFILE == 'business') && inputs.action != 'prepare-storage'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
+        with:
+          role-to-assume: ${{ secrets.SELF_HOST_AWS_ROLE_ARN }}
+          aws-region: ${{ env.SELF_HOST_AWS_REGION }}
+          allowed-account-ids: ${{ env.SELF_HOST_AWS_ACCOUNT_ID }}
+
+      - name: Check provider ownership and prepare deploy secrets
+        if: inputs.action != 'prepare-storage'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SELF_HOST_CLOUDFLARE_API_TOKEN }}
+          DATABASE_URL: ${{ secrets.SELF_HOST_DATABASE_URL }}
+          POLAR_ACCESS_TOKEN: ${{ secrets.SELF_HOST_POLAR_ACCESS_TOKEN }}
+          POLAR_WEBHOOK_SECRET: ${{ secrets.SELF_HOST_POLAR_WEBHOOK_SECRET }}
+          GOOGLE_AUTH_CLIENT_ID: ${{ secrets.SELF_HOST_GOOGLE_AUTH_CLIENT_ID }}
+          GOOGLE_AUTH_CLIENT_SECRET: ${{ secrets.SELF_HOST_GOOGLE_AUTH_CLIENT_SECRET }}
+          GOOGLE_GMAIL_CLIENT_ID: ${{ secrets.SELF_HOST_GOOGLE_GMAIL_CLIENT_ID }}
+          GOOGLE_GMAIL_CLIENT_SECRET: ${{ secrets.SELF_HOST_GOOGLE_GMAIL_CLIENT_SECRET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.SELF_HOST_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.SELF_HOST_R2_SECRET_ACCESS_KEY }}
+          SELF_HOST_IMAP_CERT_BASE64: ${{ secrets.SELF_HOST_IMAP_CERT_BASE64 }}
+          SELF_HOST_IMAP_KEY_BASE64: ${{ secrets.SELF_HOST_IMAP_KEY_BASE64 }}
+          QUIETER_MAIL_API_KEY: ${{ secrets.SELF_HOST_AUTH_MAIL_API_KEY }}
+          QUIETER_SELF_HOST_ALLOWED_EMAILS: ${{ secrets.SELF_HOST_ALLOWED_EMAILS }}
+          QUIETER_SELF_HOST_OWNER_EMAIL: ${{ secrets.SELF_HOST_OWNER_EMAIL }}
+        run: vp exec node scripts/self-host-release.ts
+
+      - name: Build dependencies and review the infrastructure diff
+        if: inputs.action == 'deploy'
+        env: &cloudflare
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SELF_HOST_CLOUDFLARE_API_TOKEN }}
+        run: |
+          vp run @quieter/observability#build
+          vp exec sst diff --config sst.self-host.config.ts --stage "$SST_STAGE"
+
+      - name: Apply reviewed migrations with the migration role
+        if: inputs.action == 'deploy'
+        env: *database
+        run: |
+          vp exec node packages/database/scripts/self-host.ts migrate
+          vp exec node packages/database/scripts/self-host.ts check
+
+      - name: Publish the installation
+        if: inputs.action == 'deploy'
+        env: *cloudflare
+        run: vp exec sst deploy --config sst.self-host.config.ts --stage "$SST_STAGE"
+
+      - name: Check the build, database and enabled public endpoints
+        if: inputs.action == 'deploy'
+        run: vp exec node scripts/self-host-smoke.ts --release
+
+      - name: Enable managed mail dispatch after smoke checks
+        if: inputs.action == 'deploy' && (env.SELF_HOST_PROFILE == 'managed' || env.SELF_HOST_PROFILE == 'business')
+        env: *database
+        run: vp exec node packages/database/scripts/self-host.ts enable-dispatch
