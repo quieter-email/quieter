@@ -4,19 +4,19 @@ import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-regio
 import { Button } from "@quieter/ui/button";
 import { Text } from "@quieter/ui/text";
 
-import { useGmailSenderRules } from "../domain/gmail-sender-rules";
+import { useSenderRules } from "../domain/sender-rules";
 import { ActionNotice } from "./action-notice";
 import { AutomationGroup } from "./automation-group";
 import type { AutomationFilters } from "./automation-group";
 
-export const GmailSenderRules = ({
+export const SenderRules = ({
   filters,
   mailboxId,
 }: {
   filters: AutomationFilters;
   mailboxId: string;
 }) => {
-  const { list, mutation } = useGmailSenderRules(mailboxId);
+  const { list, mutation } = useSenderRules(mailboxId);
   if (list.isError) {
     return (
       <ActionNotice

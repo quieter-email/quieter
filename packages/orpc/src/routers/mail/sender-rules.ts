@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
-import { gmailSenderRule } from "@quieter/database/schema";
+import { mailboxSenderRule } from "@quieter/database/schema";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { assertOwnedGmailMailbox } from "../../mailbox/access";
+import { senderRuleScope } from "../../mail/sender-rules";
+import { getRuleMailbox } from "../../mailbox/access";
 import { mailboxIdSchema, protectedProcedure } from "../base";
 
 const mailboxInput = z.strictObject({ mailboxId: mailboxIdSchema });
@@ -16,37 +17,42 @@ const ruleInput = mailboxInput.extend({
 });
 
 const ruleFields = {
-  action: gmailSenderRule.action,
-  id: gmailSenderRule.id,
-  sender: gmailSenderRule.sender,
+  action: mailboxSenderRule.action,
+  id: mailboxSenderRule.id,
+  sender: mailboxSenderRule.sender,
 };
 
-const ownedRules = (mailboxId: string, userId: string) =>
-  and(
-    eq(gmailSenderRule.mailboxId, mailboxId),
-    eq(gmailSenderRule.ownerUserId, userId)
-  );
+const getSenderRuleMailbox = async (mailboxId: string, userId: string) => {
+  const account = await getRuleMailbox({
+    mailboxId,
+    requiredRoles: ["manager"],
+    userId,
+  });
+  const ownerUserId = account.provider === "gmail" ? userId : null;
+  return {
+    emailAddress: account.emailAddress,
+    ownerUserId,
+    scope: senderRuleScope(mailboxId, ownerUserId),
+  };
+};
 
-export const gmailSenderRuleProcedures = {
-  createGmailSenderRule: protectedProcedure
+export const senderRuleProcedures = {
+  createSenderRule: protectedProcedure
     .input(ruleInput)
     .handler(async ({ context: { userId }, input }) => {
-      const account = await assertOwnedGmailMailbox({
-        mailboxId: input.mailboxId,
-        userId,
-      });
+      const account = await getSenderRuleMailbox(input.mailboxId, userId);
       if (account.emailAddress.toLowerCase() === input.sender) {
         throw new ORPCError("BAD_REQUEST", {
           message: "Choose an address other than your own.",
         });
       }
       const [created] = await db
-        .insert(gmailSenderRule)
+        .insert(mailboxSenderRule)
         .values({
           ...input,
           createdAt: new Date(),
           id: randomUUID(),
-          ownerUserId: userId,
+          ownerUserId: account.ownerUserId,
         })
         .onConflictDoNothing()
         .returning(ruleFields);
@@ -55,13 +61,8 @@ export const gmailSenderRuleProcedures = {
       }
       const [existing] = await db
         .select(ruleFields)
-        .from(gmailSenderRule)
-        .where(
-          and(
-            ownedRules(input.mailboxId, userId),
-            eq(gmailSenderRule.sender, input.sender)
-          )
-        );
+        .from(mailboxSenderRule)
+        .where(and(account.scope, eq(mailboxSenderRule.sender, input.sender)));
       if (existing?.action === input.action) {
         return { created: false, rule: existing };
       }
@@ -70,18 +71,18 @@ export const gmailSenderRuleProcedures = {
           "Check the existing rule for this sender in Automations before adding another.",
       });
     }),
-  deleteGmailSenderRule: protectedProcedure
+  deleteSenderRule: protectedProcedure
     .input(ruleInput.extend({ id: z.uuid() }))
     .handler(async ({ context: { userId }, input }) => {
-      await assertOwnedGmailMailbox({ mailboxId: input.mailboxId, userId });
+      const account = await getSenderRuleMailbox(input.mailboxId, userId);
       const [removed] = await db
-        .delete(gmailSenderRule)
+        .delete(mailboxSenderRule)
         .where(
           and(
-            ownedRules(input.mailboxId, userId),
-            eq(gmailSenderRule.id, input.id),
-            eq(gmailSenderRule.sender, input.sender),
-            eq(gmailSenderRule.action, input.action)
+            account.scope,
+            eq(mailboxSenderRule.id, input.id),
+            eq(mailboxSenderRule.sender, input.sender),
+            eq(mailboxSenderRule.action, input.action)
           )
         )
         .returning(ruleFields);
@@ -92,19 +93,16 @@ export const gmailSenderRuleProcedures = {
       }
       return removed;
     }),
-  listGmailSenderRules: protectedProcedure
+  listSenderRules: protectedProcedure
     .route({ method: "GET" })
     .input(mailboxInput)
     .handler(async ({ context: { userId }, input }) => {
-      const account = await assertOwnedGmailMailbox({
-        mailboxId: input.mailboxId,
-        userId,
-      });
+      const account = await getSenderRuleMailbox(input.mailboxId, userId);
       const rules = await db
         .select(ruleFields)
-        .from(gmailSenderRule)
-        .where(ownedRules(input.mailboxId, userId))
-        .orderBy(asc(gmailSenderRule.sender));
+        .from(mailboxSenderRule)
+        .where(account.scope)
+        .orderBy(asc(mailboxSenderRule.sender));
       return { emailAddress: account.emailAddress, rules };
     }),
 };

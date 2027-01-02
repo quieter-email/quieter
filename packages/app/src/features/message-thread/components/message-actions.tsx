@@ -40,7 +40,8 @@ import {
   MAILBOX_LABELS,
 } from "@quieter/app/lib/mail";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
-import { isGmailSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { parseIncomingSenderAddress } from "@quieter/mail/raw-message";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import { Button } from "@quieter/ui/button";
@@ -60,15 +61,16 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { PropsWithChildren } from "react";
 
-import { useGmailSenderRules } from "../../mail-actions/domain/gmail-sender-rules";
+import { useSenderRules } from "../../mail-actions/domain/sender-rules";
 import type { MailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 
 type MessageActionsSharedProps = {
   actions: ThreadActionHandlers;
-  gmailSender?: string;
+  incomingSender?: string;
   inlineImportance?: boolean;
   inlineLabels?: boolean;
   mailboxId: string;
@@ -162,8 +164,15 @@ const SenderRuleItem = ({
   entry: SenderEntry;
   context?: boolean;
 }) => {
-  const { list, mutation } = useGmailSenderRules(mailboxId);
-  if (list.data?.emailAddress.toLowerCase() === sender) {
+  const mailboxes = useQuery(mailboxesQueryOptions(false));
+  const mailbox = mailboxes.data?.groups
+    .flatMap((group) => group.mailboxes)
+    .find((item) => item.id === mailboxId);
+  const canManage =
+    mailbox?.provider === "gmail" ||
+    (mailbox?.provider === "managed" && mailbox.grantRole === "manager");
+  const { list, mutation } = useSenderRules(mailboxId, canManage);
+  if (!canManage || mailbox.emailAddress.toLowerCase() === sender) {
     return null;
   }
   const rule = list.data?.rules.find((item) => item.sender === sender);
@@ -183,6 +192,11 @@ const SenderRuleItem = ({
       <Icon aria-hidden icon={rule ? Mail01Icon : CancelCircleIcon} />
       <span className="min-w-0">
         {list.isLoadingError ? "Sender rules unavailable" : label}
+        {mailbox.provider === "managed" &&
+        mailbox.ownerUserId === null &&
+        !list.isLoadingError
+          ? " for everyone"
+          : null}
         <span className="block max-w-56 truncate text-caption text-muted-fg">
           {sender}
         </span>
@@ -514,8 +528,8 @@ const createFolderEntries = (
       type: "item",
     });
   }
-  if (props.gmailSender && !isGmailSandboxMailboxId(props.mailboxId)) {
-    const sender = parseIncomingSenderAddress(props.gmailSender);
+  if (props.incomingSender && !isSandboxMailboxId(props.mailboxId)) {
+    const sender = parseIncomingSenderAddress(props.incomingSender);
     if (sender) {
       entries.push({
         id: "sender-rule",

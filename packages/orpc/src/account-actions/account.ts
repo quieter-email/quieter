@@ -126,8 +126,8 @@ const accountOnlyDomains = new Set([
   "team",
 ]);
 const changesMailAutomation = new Set([
-  "mail.createGmailSenderRule",
-  "mail.deleteGmailSenderRule",
+  "mail.createSenderRule",
+  "mail.deleteSenderRule",
   "mail.createManagedRule",
   "mail.deleteManagedRule",
   "mail.reorderManagedRules",
@@ -142,7 +142,7 @@ const changesMailAutomation = new Set([
 ]);
 
 const isMailboxRule = (action: string) =>
-  action.includes("ManagedRule") || action.includes("GmailSenderRule");
+  action.includes("ManagedRule") || action.includes("SenderRule");
 
 const permitsMcpAction = (
   access: McpAccess | undefined,
@@ -505,7 +505,6 @@ export const getAccountActionInput = async (action: string) => {
 type AccountRunnerOptions = AccountActionApproval & {
   account: { access?: McpAccess; id: string };
   context: OrpcContext | (() => OrpcContext);
-  discoveryMailboxProvider?: "gmail" | "managed";
   mailOnly?: boolean;
   webOrigin: string;
 };
@@ -573,10 +572,10 @@ export const createAccountActionRunner = (
           ? options.context()
           : options.context;
       if (
-        args.action === "mail.createGmailSenderRule" ||
-        args.action === "mail.deleteGmailSenderRule"
+        args.action === "mail.createSenderRule" ||
+        args.action === "mail.deleteSenderRule"
       ) {
-        const { assertOwnedGmailMailbox } = await import("../mailbox/access");
+        const { getRuleMailbox } = await import("../mailbox/access");
         const rule = z
           .object({
             action: z.string(),
@@ -584,13 +583,17 @@ export const createAccountActionRunner = (
             sender: z.string(),
           })
           .parse(parsed);
-        const mailbox = await assertOwnedGmailMailbox({
+        const mailbox = await getRuleMailbox({
           mailboxId: rule.mailboxId,
+          requiredRoles: ["manager"],
           userId: account.id,
         });
         preview = {
           folder: rule.action === "spam" ? "Spam" : "Trash",
           mailbox: mailbox.emailAddress,
+          ...(mailbox.provider === "managed" && mailbox.ownerUserId === null
+            ? { scope: "Everyone using this mailbox" }
+            : {}),
           sender: rule.sender,
         };
         preparedReview = preview;
@@ -1004,11 +1007,6 @@ export const registerAccountActionTools = (
         return toResult({ actions: [await describeAction(exact.action)] });
       }
       const matches = candidates
-        .filter(
-          (entry) =>
-            options.discoveryMailboxProvider !== "managed" ||
-            !entry.action.includes("GmailSenderRule")
-        )
         .map((entry) => {
           const tokens = new Set(
             actionWords(`${entry.action} ${entry.description}`)

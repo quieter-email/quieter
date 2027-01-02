@@ -35,10 +35,7 @@ import {
   sql,
 } from "drizzle-orm";
 
-import {
-  findOwnedGmailMailbox,
-  getAuthorizedManagedMailbox,
-} from "../../mailbox/access";
+import { getRuleMailbox } from "../../mailbox/access";
 import {
   resolveManagedSearchLabels,
   resolveRuleLabels,
@@ -56,16 +53,6 @@ import {
   managedRuleSnapshotSchema,
   snapshotManagedRule,
 } from "./snapshot";
-
-const getRuleMailbox = async (
-  input: Parameters<typeof getAuthorizedManagedMailbox>[0]
-) => {
-  const gmail = await findOwnedGmailMailbox(input);
-  if (gmail !== undefined) {
-    return { ...gmail, provider: "gmail" as const };
-  }
-  return await getAuthorizedManagedMailbox(input);
-};
 
 const assertRuleActions = (definition: {
   actions?: unknown;

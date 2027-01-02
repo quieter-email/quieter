@@ -12,7 +12,6 @@ import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
 import {
   gmailAutoLabelEvent,
-  gmailSenderRule,
   mailboxVerificationCode,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
@@ -27,9 +26,8 @@ import type { GmailServiceError } from "@quieter/gmail";
 import { partitionAutoLabelCandidates } from "@quieter/mail/auto-label-matching";
 import type { CapturedMailSnapshot } from "@quieter/mail/capture";
 import { MAILBOX_LABELS } from "@quieter/mail/messages";
-import { parseIncomingSenderAddress } from "@quieter/mail/raw-message";
 import { reportError } from "@quieter/observability";
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import {
   buildMailMemoryQuery,
@@ -53,6 +51,7 @@ import { reportAutoLabelUsage } from "../mail-automation/usage";
 import { writeGmailCapturedMessage } from "../mail-capture";
 import { runReceiveStage } from "../mail-receive";
 import type { ReceiveStageOutcome } from "../mail-receive";
+import { getSenderRuleAction } from "../mail/sender-rules";
 import { AI_ADMISSION_RETRY_MS } from "../mailbox/automation-timing";
 import { observeReminderMail } from "../reminders/service";
 import { handleSnoozeInbound } from "../snooze/service";
@@ -666,27 +665,13 @@ const applyGmailSenderRule = async ({
   ) {
     return "unchanged";
   }
-  const from = snapshot.headers.filter(
-    (header) => header.name.toLowerCase() === "from"
-  );
-  const sender =
-    from.length === 1 ? parseIncomingSenderAddress(from[0].value) : null;
-  if (!sender) {
-    return "unchanged";
-  }
-  const [rule] = await db
-    .select({ action: gmailSenderRule.action })
-    .from(gmailSenderRule)
-    .where(
-      and(
-        eq(gmailSenderRule.mailboxId, mailboxId),
-        eq(gmailSenderRule.ownerUserId, userId),
-        eq(gmailSenderRule.sender, sender),
-        lt(gmailSenderRule.createdAt, new Date(receivedAt))
-      )
-    )
-    .limit(1);
-  if (rule === undefined) {
+  const action = await getSenderRuleAction(db, {
+    headers: snapshot.headers,
+    mailboxId,
+    ownerUserId: userId,
+    receivedAt: new Date(receivedAt),
+  });
+  if (action === null) {
     return "unchanged";
   }
   if (
@@ -700,7 +685,7 @@ const applyGmailSenderRule = async ({
     await mutateGmailMessage(
       accessToken,
       snapshot.id,
-      rule.action === "trash"
+      action === "trash"
         ? "trash"
         : {
             addLabelIds: [MAILBOX_LABELS.spam],

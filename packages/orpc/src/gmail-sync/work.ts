@@ -3,7 +3,7 @@ import { AiProviderDeferredError } from "@quieter/ai/provider-admission";
 import { db } from "@quieter/database/client";
 import {
   gmailMessageWork,
-  gmailSenderRule,
+  mailboxSenderRule,
   managedMailRule,
   mailbox,
   mailboxAutomationSettings,
@@ -315,12 +315,12 @@ export const processNextGmailMessageWork = async (input: {
           ),
           hasSenderRules: exists(
             db
-              .select({ id: gmailSenderRule.id })
-              .from(gmailSenderRule)
+              .select({ id: mailboxSenderRule.id })
+              .from(mailboxSenderRule)
               .where(
                 and(
-                  eq(gmailSenderRule.mailboxId, work.mailboxId),
-                  eq(gmailSenderRule.ownerUserId, mailbox.ownerUserId)
+                  eq(mailboxSenderRule.mailboxId, work.mailboxId),
+                  eq(mailboxSenderRule.ownerUserId, mailbox.ownerUserId)
                 )
               )
           ),

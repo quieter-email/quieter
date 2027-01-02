@@ -86,7 +86,7 @@ export const resolveManagedMailboxAccess = (input: {
   return effectiveRole;
 };
 
-export const findOwnedGmailMailbox = async (input: {
+const findOwnedGmailMailbox = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
@@ -227,6 +227,16 @@ export const getAuthorizedManagedMailbox = async (
     organizationId: direct.organizationId,
     role: effectiveRole,
   };
+};
+
+export const getRuleMailbox = async (
+  input: Parameters<typeof getAuthorizedManagedMailbox>[0]
+) => {
+  const gmail = await findOwnedGmailMailbox(input);
+  if (gmail !== undefined) {
+    return { ...gmail, provider: "gmail" as const };
+  }
+  return await getAuthorizedManagedMailbox(input);
 };
 
 export const filterActiveTeamMailboxes = async <

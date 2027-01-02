@@ -981,14 +981,14 @@ const MessageViewContent = (props: MessageViewContentProps) => {
               <MessageActionsDropdown
                 key={`${mailboxId}:${message.threadId}:${hotkeyMessage.id}`}
                 actions={threadActions}
-                gmailSender={
-                  mailboxProvider === "gmail" && activeMailbox !== "sent"
-                    ? ((proofMessage || (focused && letterId)
+                incomingSender={
+                  activeMailbox === "sent"
+                    ? undefined
+                    : ((proofMessage || (focused && letterId)
                         ? [hotkeyMessage]
                         : visibleMessages
                       ).findLast(isIncomingConversationMessage)?.from ??
                       undefined)
-                    : undefined
                 }
                 inlineImportance={canSetThreadImportance}
                 inlineLabels

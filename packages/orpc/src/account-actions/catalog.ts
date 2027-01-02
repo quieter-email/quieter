@@ -194,10 +194,6 @@ export const orpcActions = {
       "write",
       "Change access to a managed mailbox.",
     ],
-    createGmailSenderRule: [
-      "automation",
-      "Move future Gmail messages from one exact sender address to Spam or Trash without AI. Existing mail stays where it is.",
-    ],
     createLabel: ["write", "Create a mailbox label."],
     createManagedImapCredential: "internal",
     createManagedMailbox: [
@@ -212,15 +208,15 @@ export const orpcActions = {
       "mail_change",
       "Create an ordered mailbox rule for Gmail or a managed mailbox. Use fixed filters and steps such as labeling or forwarding without AI.",
     ],
+    createSenderRule: [
+      "automation",
+      "Block one exact sender address in Gmail or a managed mailbox. Move new messages to Spam or Trash for the whole mailbox without AI. Existing mail stays where it is.",
+    ],
     createUpdateConnection: [
       "write",
       "Create a connection for live mailbox updates.",
     ],
     deleteDraft: ["delete", "Delete one saved draft."],
-    deleteGmailSenderRule: [
-      "automation",
-      "Stop a Gmail sender rule. Copy id, sender and action from mail.listGmailSenderRules. Existing mail stays where it is.",
-    ],
     deleteLabel: ["delete", "Delete a mailbox label."],
     deleteManagedMailbox: [
       "bulk_delete",
@@ -229,6 +225,10 @@ export const orpcActions = {
     deleteManagedRule: [
       "automation",
       "Delete a mailbox rule. Removing a stop can let later rules forward mail.",
+    ],
+    deleteSenderRule: [
+      "automation",
+      "Stop a mailbox sender rule. Copy id, sender and action from mail.listSenderRules. Existing mail stays where it is.",
     ],
     disconnectMailbox: ["bulk_delete", "Disconnect a Gmail mailbox."],
     dismissGmailUsefulDetail: [
@@ -277,10 +277,6 @@ export const orpcActions = {
       "read",
       "List mailboxes eligible for whole-domain routing.",
     ],
-    listGmailSenderRules: [
-      "read",
-      "List fixed rules for future Gmail messages from specific sender addresses.",
-    ],
     listGmailThreadUsefulDetails: [
       "read",
       "Read extracted details for a Gmail conversation.",
@@ -316,6 +312,10 @@ export const orpcActions = {
       "Look up delivery status for selected message IDs.",
     ],
     listRecipientSuggestions: "internal",
+    listSenderRules: [
+      "read",
+      "List blocked senders and exact address rules for Gmail or a managed mailbox.",
+    ],
     listThreads: [
       "read",
       'Browse or search a mailbox with optional query and pageToken. Category defaults to inbox. Use category "all" for broader searches, "trash" for Trash or "spam" for Spam.',

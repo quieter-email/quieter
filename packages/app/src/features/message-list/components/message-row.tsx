@@ -301,8 +301,8 @@ export const getMessageRowContextMenuTarget = ({
   }
   return {
     actions: threadActions,
-    gmailSender:
-      mailboxProvider === "gmail" && activeMailbox !== "sent"
+    incomingSender:
+      mailboxProvider !== "api" && activeMailbox !== "sent"
         ? (thread.messages.findLast(isIncomingConversationMessage)?.from ??
           undefined)
         : undefined,

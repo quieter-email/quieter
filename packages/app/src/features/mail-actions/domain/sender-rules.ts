@@ -5,37 +5,36 @@ import type { RouterOutputs } from "@quieter/orpc";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-type SenderRule =
-  RouterOutputs["mail"]["listGmailSenderRules"]["rules"][number];
+type SenderRule = RouterOutputs["mail"]["listSenderRules"]["rules"][number];
 type NewRule = Omit<SenderRule, "id">;
 
-export const useGmailSenderRules = (mailboxId: string) => {
+export const useSenderRules = (mailboxId: string, enabled = true) => {
   const client = useQueryClient();
-  const options = orpc.mail.listGmailSenderRules.queryOptions({
+  const options = orpc.mail.listSenderRules.queryOptions({
     input: { mailboxId },
   });
-  const list = useQuery(options);
+  const list = useQuery({ ...options, enabled });
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: options.queryKey });
   };
   const mutation = useMutation({
     mutationFn: async (change: SenderRule | NewRule) => {
       if ("id" in change) {
-        const rule = await rpc.mail.deleteGmailSenderRule({
+        const rule = await rpc.mail.deleteSenderRule({
           ...change,
           mailboxId,
         });
         return { kind: "removed", rule } as const;
       }
-      const { created, rule } = await rpc.mail.createGmailSenderRule({
+      const { created, rule } = await rpc.mail.createSenderRule({
         ...change,
         mailboxId,
       });
       return { kind: created ? "created" : "existing", rule } as const;
     },
-    mutationKey: ["gmail-sender-rule", mailboxId],
+    mutationKey: ["sender-rule", mailboxId],
     onError: (error) => {
-      toastError(error, { boundary: "gmail-sender-rule" });
+      toastError(error, { boundary: "sender-rule" });
     },
     onSettled: refresh,
     onSuccess: ({ kind, rule }) => {
@@ -53,7 +52,7 @@ export const useGmailSenderRules = (mailboxId: string) => {
         mailboxId,
         restore: async () => {
           try {
-            await rpc.mail.deleteGmailSenderRule({ ...rule, mailboxId });
+            await rpc.mail.deleteSenderRule({ ...rule, mailboxId });
             return { restored: 1, skipped: 0 };
           } finally {
             await refresh();

@@ -1621,7 +1621,7 @@ export const gmailWatchState = pgTable(
   ]
 );
 
-export const gmailSenderRule = pgTable(
+export const mailboxSenderRule = pgTable(
   "gmailSenderRule",
   {
     action: text("action").$type<"spam" | "trash">().notNull(),
@@ -1630,9 +1630,9 @@ export const gmailSenderRule = pgTable(
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),
-    ownerUserId: text("ownerUserId")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    ownerUserId: text("ownerUserId").references(() => user.id, {
+      onDelete: "cascade",
+    }),
     sender: text("sender").notNull(),
   },
   (table) => [
@@ -3091,6 +3091,7 @@ export const managedMailMessage = pgTable(
     s3Bucket: text("s3Bucket"),
     s3Key: text("s3Key"),
     searchText: text("searchText").notNull().default(""),
+    senderRuleAppliedAt: timestamp("senderRuleAppliedAt"),
     sentAt: timestamp("sentAt").notNull(),
     snippet: text("snippet"),
     subject: text("subject"),

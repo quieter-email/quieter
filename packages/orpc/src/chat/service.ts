@@ -1774,7 +1774,6 @@ const createAiChatResponseInRequest = async (
           },
           exchangeId: assistantMessageId,
           mailboxId,
-          mailboxProvider: accessibleMailbox.provider,
           scheduleBackgroundTask: input.scheduleBackgroundTask,
           threadId,
           transcript,

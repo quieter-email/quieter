@@ -43,7 +43,6 @@ export const createQuieterActionsChatTools = (options: {
   exchangeId: string;
   headers: Headers;
   mailboxId: string;
-  mailboxProvider: "gmail" | "managed";
   origin: string;
   scheduleBackgroundTask?: (task: Promise<unknown>) => void;
   threadId: string;
@@ -102,7 +101,6 @@ export const createQuieterActionsChatTools = (options: {
         }),
         signal,
       }),
-      discoveryMailboxProvider: options.mailboxProvider,
       webOrigin: options.origin,
     });
     return actions;
@@ -140,17 +138,6 @@ export const createQuieterActionsChatTools = (options: {
       return {
         error:
           "Switch to another mailbox or open mailbox settings to remove this mailbox.",
-        status: "error" as const,
-      };
-    }
-    if (
-      input.mailboxId === options.mailboxId &&
-      options.mailboxProvider === "managed" &&
-      action.includes("GmailSenderRule")
-    ) {
-      return {
-        error:
-          "This is a managed mailbox. Use mail.listManagedRules for fixed rules.",
         status: "error" as const,
       };
     }

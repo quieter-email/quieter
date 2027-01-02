@@ -83,7 +83,7 @@ const actionEffects: Record<
 
 export const getActionEffect = (review: QuieterActionReview) => {
   switch (review.action) {
-    case "mail.createGmailSenderRule": {
+    case "mail.createSenderRule": {
       return {
         confirm: "Create rule",
         consequence:
@@ -92,7 +92,7 @@ export const getActionEffect = (review: QuieterActionReview) => {
         title: "Move future mail from this sender?",
       };
     }
-    case "mail.deleteGmailSenderRule": {
+    case "mail.deleteSenderRule": {
       return {
         confirm: "Remove rule",
         consequence: "Messages already moved will stay where they are.",
