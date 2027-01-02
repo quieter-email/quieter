@@ -7,6 +7,7 @@ import {
   optionalHttpUrl,
   optionalString,
   optionalUrl,
+  selfHostAllowedEmails,
   throwEnvironmentValidationError,
   webSocketUrl,
 } from "./schema";
@@ -20,6 +21,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       AGENT_WEBHOOK_ENCRYPTION_KEY: runtimeEnv.AGENT_WEBHOOK_ENCRYPTION_KEY,
       APP_SITE_PASSWORD: runtimeEnv.APP_SITE_PASSWORD,
       AWS_DEFAULT_REGION: runtimeEnv.AWS_DEFAULT_REGION,
+      AWS_LAMBDA_FUNCTION_NAME: runtimeEnv.AWS_LAMBDA_FUNCTION_NAME,
       AWS_REGION: runtimeEnv.AWS_REGION,
       BACKFILL_BATCH_SIZE: runtimeEnv.BACKFILL_BATCH_SIZE,
       BACKFILL_CONCURRENCY: runtimeEnv.BACKFILL_CONCURRENCY,
@@ -116,6 +118,26 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
         runtimeEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED,
       QUIETER_PREVIEW_PERSONAS_ENABLED:
         runtimeEnv.QUIETER_PREVIEW_PERSONAS_ENABLED,
+      QUIETER_SEARCH_ENGINE: runtimeEnv.QUIETER_SEARCH_ENGINE,
+      QUIETER_SELF_HOSTED: runtimeEnv.QUIETER_SELF_HOSTED,
+      QUIETER_SELF_HOST_ALLOWED_EMAILS:
+        runtimeEnv.QUIETER_SELF_HOST_ALLOWED_EMAILS,
+      QUIETER_SELF_HOST_BUSINESS: runtimeEnv.QUIETER_SELF_HOST_BUSINESS,
+      QUIETER_SELF_HOST_DATABASE_HOST:
+        runtimeEnv.QUIETER_SELF_HOST_DATABASE_HOST,
+      QUIETER_SELF_HOST_DATABASE_NAME:
+        runtimeEnv.QUIETER_SELF_HOST_DATABASE_NAME,
+      QUIETER_SELF_HOST_DATABASE_USER:
+        runtimeEnv.QUIETER_SELF_HOST_DATABASE_USER,
+      QUIETER_SELF_HOST_DESKTOP: runtimeEnv.QUIETER_SELF_HOST_DESKTOP,
+      QUIETER_SELF_HOST_INSTALLATION: runtimeEnv.QUIETER_SELF_HOST_INSTALLATION,
+      QUIETER_SELF_HOST_MAIL_API_ORIGIN:
+        runtimeEnv.QUIETER_SELF_HOST_MAIL_API_ORIGIN,
+      QUIETER_SELF_HOST_MANAGED: runtimeEnv.QUIETER_SELF_HOST_MANAGED,
+      QUIETER_SELF_HOST_MONTHLY_MAIL_CENTS:
+        runtimeEnv.QUIETER_SELF_HOST_MONTHLY_MAIL_CENTS,
+      QUIETER_SELF_HOST_OWNER_EMAIL: runtimeEnv.QUIETER_SELF_HOST_OWNER_EMAIL,
+      QUIETER_SELF_HOST_RUNTIME_ROLE: runtimeEnv.QUIETER_SELF_HOST_RUNTIME_ROLE,
       QUIETER_STAGING_DATABASE_HOST: runtimeEnv.QUIETER_STAGING_DATABASE_HOST,
       R2_ACCESS_KEY_ID: runtimeEnv.R2_ACCESS_KEY_ID,
       R2_ACCOUNT_ID: runtimeEnv.R2_ACCOUNT_ID,
@@ -142,6 +164,7 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
         .optional(),
       APP_SITE_PASSWORD: optionalString,
       AWS_DEFAULT_REGION: optionalString,
+      AWS_LAMBDA_FUNCTION_NAME: optionalString,
       AWS_REGION: optionalString,
       BACKFILL_BATCH_SIZE: z.coerce
         .number()
@@ -247,6 +270,45 @@ export const createServerEnv = (runtimeEnv: RuntimeEnvironment = process.env) =>
       QUIETER_MAIL_API_URL: optionalHttpUrl,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: optionalBooleanString,
       QUIETER_PREVIEW_PERSONAS_ENABLED: optionalBooleanString,
+      QUIETER_SEARCH_ENGINE: z
+        .enum(["tin", "postgres"])
+        .default("tin")
+        .refine(
+          (engine) =>
+            engine === "tin" ||
+            runtimeEnv.QUIETER_SELF_HOSTED === "true" ||
+            (runtimeEnv.QUIETER_DEPLOYMENT_ENV ?? "local") === "local",
+          "Hosted deployments require TIN."
+        ),
+      QUIETER_SELF_HOSTED: optionalBooleanString,
+      QUIETER_SELF_HOST_ALLOWED_EMAILS: selfHostAllowedEmails.optional(),
+      QUIETER_SELF_HOST_BUSINESS: optionalBooleanString.refine(
+        (enabled) =>
+          enabled !== true ||
+          (runtimeEnv.QUIETER_SELF_HOSTED === "true" &&
+            runtimeEnv.QUIETER_SELF_HOST_MANAGED === "true"),
+        "Business mode requires a managed self-host installation."
+      ),
+      QUIETER_SELF_HOST_DATABASE_HOST: optionalString,
+      QUIETER_SELF_HOST_DATABASE_NAME: optionalString,
+      QUIETER_SELF_HOST_DATABASE_USER: optionalString,
+      QUIETER_SELF_HOST_DESKTOP: optionalBooleanString,
+      QUIETER_SELF_HOST_INSTALLATION: optionalString,
+      QUIETER_SELF_HOST_MAIL_API_ORIGIN: optionalHttpUrl,
+      QUIETER_SELF_HOST_MANAGED: optionalBooleanString,
+      QUIETER_SELF_HOST_MONTHLY_MAIL_CENTS: z.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(100_000_000)
+        .default(2500),
+      QUIETER_SELF_HOST_OWNER_EMAIL: z
+        .string()
+        .trim()
+        .toLowerCase()
+        .pipe(z.email())
+        .optional(),
+      QUIETER_SELF_HOST_RUNTIME_ROLE: optionalString,
       QUIETER_STAGING_DATABASE_HOST: optionalString,
       R2_ACCESS_KEY_ID: optionalString,
       R2_ACCOUNT_ID: optionalString,

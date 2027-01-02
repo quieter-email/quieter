@@ -18,6 +18,7 @@ import {
   StarIcon,
   StarOffIcon,
 } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import type { InlineComposeBridge } from "@quieter/app/features/chat/components/agent-workspace";
 import { AssistantSidebarTrigger } from "@quieter/app/features/chat/components/assistant-sidebar-context";
 import { useAgentWorkspace } from "@quieter/app/features/chat/domain/workspace-context";
@@ -655,7 +656,9 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     .filter((item) => !item.draftId)
     .map((item) => item.id);
   const canSetReminder =
-    mailboxProvider !== "api" && activeMailbox !== "drafts";
+    mailFeatures.deferredDelivery &&
+    mailboxProvider !== "api" &&
+    activeMailbox !== "drafts";
   const forwardDraftMessage = findLinkedDraftForMessage(
     [
       ...threadMessages,
@@ -981,6 +984,15 @@ const MessageViewContent = (props: MessageViewContentProps) => {
               <MessageActionsDropdown
                 key={`${mailboxId}:${message.threadId}:${hotkeyMessage.id}`}
                 actions={threadActions}
+                incomingSender={
+                  activeMailbox === "sent"
+                    ? undefined
+                    : ((proofMessage || (focused && letterId)
+                        ? [hotkeyMessage]
+                        : visibleMessages
+                      ).findLast(isIncomingConversationMessage)?.from ??
+                      undefined)
+                }
                 inlineImportance={canSetThreadImportance}
                 inlineLabels
                 isMessageActionPending={pendingActions.isMessageActionPending(
@@ -1363,7 +1375,8 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                           </Button>
                         </IconButtonTooltip>
                       ) : null}
-                      {hotkeyMessage.id === latestMessage.id &&
+                      {mailFeatures.assistant &&
+                      hotkeyMessage.id === latestMessage.id &&
                       !hotkeyLinkedDraftMessage &&
                       composeDemoMode !== true &&
                       composeManagedDemoMode !== true ? (

@@ -2,12 +2,14 @@ import type { DBTransactionAdapter } from "@better-auth/core/db/adapter";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import { tables } from "@quieter/database/schema";
-import { serverEnv } from "@quieter/env/server";
 import type { BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { z } from "zod";
 
-import { hasDeploymentAccess } from "./deployment-access";
+import {
+  hasDeploymentAccess,
+  isDeploymentRestricted,
+} from "./deployment-access";
 
 const storedSessionSchema = z.object({ userId: z.string() });
 
@@ -39,7 +41,7 @@ export const createAuthDatabase = (database: DatabaseExecutor = db) => {
     schema: tables,
   });
   return (options: BetterAuthOptions) => {
-    if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "staging") {
+    if (!isDeploymentRestricted()) {
       return createAdapter(options);
     }
     const adapter = guardSessions(createAdapter(options), database);

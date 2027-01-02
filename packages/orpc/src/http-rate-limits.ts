@@ -221,7 +221,9 @@ export const getRequestRateLimit = async (request: Request) => {
   if (
     (isRead && !requiresPreAuthReadLimit) ||
     request.method === "OPTIONS" ||
-    pathname === "/api/auth/polar/webhooks" ||
+    (pathname === "/api/auth/polar/webhooks" &&
+      (serverEnv.QUIETER_SELF_HOSTED !== true ||
+        serverEnv.QUIETER_SELF_HOST_BUSINESS === true)) ||
     (pathname === "/api/internal/imap" &&
       request.method === "POST" &&
       isAuthenticatedImapGateway(request)) ||

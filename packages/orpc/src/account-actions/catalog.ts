@@ -188,7 +188,7 @@ export const orpcActions = {
     bulkJobs: "internal",
     cancelManagedRuleBackfill: [
       "write",
-      "Stop applying a managed mailbox rule to existing mail.",
+      "Stop applying a mailbox rule to existing mail.",
     ],
     changeManagedMailboxAccess: [
       "write",
@@ -206,7 +206,11 @@ export const orpcActions = {
     ],
     createManagedRule: [
       "mail_change",
-      "Create an ordered mailbox rule for everyone in a managed mailbox. Use fixed filters and steps such as labeling or forwarding without AI.",
+      "Create an ordered mailbox rule for Gmail or a managed mailbox. Use fixed filters and steps such as labeling or forwarding without AI.",
+    ],
+    createSenderRule: [
+      "automation",
+      "Block one exact sender address in Gmail or a managed mailbox. Move new messages to Spam or Trash for the whole mailbox without AI. Existing mail stays where it is.",
     ],
     createUpdateConnection: [
       "write",
@@ -220,7 +224,11 @@ export const orpcActions = {
     ],
     deleteManagedRule: [
       "automation",
-      "Delete a managed mailbox rule. Removing a stop can let later rules forward mail.",
+      "Delete a mailbox rule. Removing a stop can let later rules forward mail.",
+    ],
+    deleteSenderRule: [
+      "automation",
+      "Stop a mailbox sender rule. Copy id, sender and action from mail.listSenderRules. Existing mail stays where it is.",
     ],
     disconnectMailbox: ["bulk_delete", "Disconnect a Gmail mailbox."],
     dismissGmailUsefulDetail: [
@@ -297,13 +305,17 @@ export const orpcActions = {
     ],
     listManagedRules: [
       "read",
-      "List mailbox rules in execution order, with filters, effects, enabled state, IDs and revisions. Use revision as expectedRevision for changes.",
+      "List mailbox rules for Gmail or managed mailboxes in execution order, with filters, effects, enabled state, IDs and revisions. Use revision as expectedRevision for changes.",
     ],
     listMessageDeliveryStatuses: [
       "read",
       "Look up delivery status for selected message IDs.",
     ],
     listRecipientSuggestions: "internal",
+    listSenderRules: [
+      "read",
+      "List blocked senders and exact address rules for Gmail or a managed mailbox.",
+    ],
     listThreads: [
       "read",
       'Browse or search a mailbox with optional query and pageToken. Category defaults to inbox. Use category "all" for broader searches, "trash" for Trash or "spam" for Spam.',
@@ -326,7 +338,7 @@ export const orpcActions = {
     ],
     previewManagedRule: [
       "read",
-      "Preview which messages match a managed rule.",
+      "Preview which messages match a Gmail or managed mailbox rule.",
     ],
     previewManagedRuleBackfill: [
       "read",
@@ -417,7 +429,7 @@ export const orpcActions = {
     ],
     updateManagedRule: [
       "automation",
-      "Edit a managed mailbox rule and review how it affects later rules.",
+      "Edit a mailbox rule and review how it affects later rules.",
     ],
     updateMessageLabels: [
       "mail_change",

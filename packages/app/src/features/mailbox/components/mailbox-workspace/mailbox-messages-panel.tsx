@@ -2,6 +2,7 @@
 
 import { ORPCError } from "@orpc/client";
 import { EmptyMessageState } from "@quieter/app/components/empty-message-state";
+import { mailFeatures } from "@quieter/app/env";
 import type { ComposeSenderMailbox } from "@quieter/app/features/compose/components/compose-workspace";
 import { buildComposeDraftFromSavedDraftMessage } from "@quieter/app/features/compose/domain/compose-actions";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
@@ -420,12 +421,14 @@ export const MailboxMessagesPanel = ({
         void setMailboxSearch({ bulkJobId: null }, { replace: true });
       }}
       scheduledSentSources={
-        activeMailbox === "sent" && mailboxProvider !== "api"
+        mailFeatures.deferredDelivery &&
+        activeMailbox === "sent" &&
+        mailboxProvider !== "api"
           ? [{ demo: isDemoMode || isManagedDemoMode, mailboxId }]
           : undefined
       }
       listNotices={
-        mailboxProvider === "api" ? null : (
+        !mailFeatures.deferredDelivery || mailboxProvider === "api" ? null : (
           <ReminderDueStrip
             mailboxId={mailboxId}
             demo={isDemoMode || isManagedDemoMode}

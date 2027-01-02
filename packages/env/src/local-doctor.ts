@@ -219,6 +219,15 @@ const validateAuthAndDeployment = (env: Map<string, string>) => {
     }
   }
 
+  const engine = env.get("QUIETER_SEARCH_ENGINE") ?? "tin";
+  if (
+    (engine !== "tin" && engine !== "postgres") ||
+    (engine === "postgres" && env.get("QUIETER_LOCAL_PLANETSCALE_HOST"))
+  ) {
+    errors.push(
+      "Use tin for PlanetScale or postgres for a dedicated loopback PostgreSQL database."
+    );
+  }
   if (env.get("QUIETER_DEPLOYMENT_ENV") !== "local") {
     errors.push("QUIETER_DEPLOYMENT_ENV=local is required in .env.local.");
   }
@@ -265,3 +274,43 @@ export const assertLocalEnvFile = (path: string) => {
   );
 };
 /* oxlint-disable node/no-sync -- this bootstrap check intentionally reads local files synchronously. */
+
+export const assertLocalSetupShell = () => {
+  if (
+    process.env.DATABASE_URL ||
+    process.env.DATABASE_MIGRATION_URL ||
+    process.env.QUIETER_SEARCH_ENGINE ||
+    process.env.QUIETER_ALLOW_REMOTE_MIGRATIONS
+  ) {
+    throw new Error(
+      "Unset database URLs, QUIETER_SEARCH_ENGINE and remote migration overrides in your shell before local setup."
+    );
+  }
+};
+
+export const isLocalSetupPort = (port: string) =>
+  /^[1-9]\d{3,4}$/u.test(port) &&
+  Number(port) >= 1024 &&
+  Number(port) <= 65_535 &&
+  port !== "6432";
+
+export const readLocalSetupDatabase = (file: string, port?: string) => {
+  assertLocalEnvFile(file);
+  const values = parseEnvFile(file);
+  const database = values.get("DATABASE_URL") ?? "";
+  const connection =
+    /^postgresql:\/\/postgres:(?<password>[a-f0-9]{64})@127\.0\.0\.1:(?<port>[1-9]\d{3,4})\/quieter_dev$/u.exec(
+      database
+    )?.groups;
+  if (
+    !connection ||
+    !isLocalSetupPort(connection.port) ||
+    values.has("DATABASE_MIGRATION_URL") ||
+    (port && port !== connection.port)
+  ) {
+    throw new Error(
+      "Restore the generated local database URL and port before restarting."
+    );
+  }
+  return { connection, database };
+};

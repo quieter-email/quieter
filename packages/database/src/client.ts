@@ -60,6 +60,34 @@ const getLinkedHyperdrive = ():
   }
 };
 
+const isWorker =
+  typeof navigator !== "undefined" &&
+  navigator.userAgent === "Cloudflare-Workers";
+
+const isManagedLambdaDatabase = (databaseUrl: string) => {
+  if (
+    isWorker ||
+    !serverEnv.AWS_LAMBDA_FUNCTION_NAME ||
+    serverEnv.QUIETER_SELF_HOST_MANAGED !== true ||
+    !serverEnv.QUIETER_SELF_HOST_DATABASE_HOST ||
+    !serverEnv.QUIETER_SELF_HOST_DATABASE_USER
+  ) {
+    return false;
+  }
+  const url = URL.parse(databaseUrl);
+  return Boolean(
+    url &&
+    ["postgresql:", "postgres:"].includes(url.protocol) &&
+    url.hostname === serverEnv.QUIETER_SELF_HOST_DATABASE_HOST &&
+    url.port === "5432" &&
+    url.username === serverEnv.QUIETER_SELF_HOST_DATABASE_USER &&
+    url.password &&
+    url.pathname === `/${serverEnv.QUIETER_SELF_HOST_DATABASE_NAME}` &&
+    url.search === "?sslmode=verify-full" &&
+    !url.hash
+  );
+};
+
 const getDatabaseUrl = () => {
   const linkedHyperdrive = getLinkedHyperdrive();
   const databaseUrl =
@@ -90,6 +118,14 @@ const getDatabaseUrl = () => {
   }
 
   if (deploymentEnvironment === "production") {
+    if (
+      serverEnv.QUIETER_SELF_HOSTED === true &&
+      (!serverEnv.QUIETER_SELF_HOST_DATABASE_NAME ||
+        !serverEnv.QUIETER_SELF_HOST_RUNTIME_ROLE ||
+        (!linkedHyperdrive && !isManagedLambdaDatabase(databaseUrl)))
+    ) {
+      throw new Error("Missing or unexpected self-host database.");
+    }
     assertProductionRuntimeDatabaseUrl(databaseUrl, {
       hyperdriveDatabase: linkedHyperdrive?.database,
     });
@@ -109,9 +145,6 @@ export const assertLocalMailApiFixtureDatabase = () => {
   assertLocalDatabaseUrl(getDatabaseUrl(), "quieter_mail_api_fixture");
 };
 
-const isWorker =
-  typeof navigator !== "undefined" &&
-  navigator.userAgent === "Cloudflare-Workers";
 const createDatabaseClient = (
   databaseUrl = getDatabaseUrl(),
   onnotice?: (notice: Notice) => void
@@ -229,6 +262,18 @@ export const withRequestDatabaseClient = async <Result>(
       const [target] = await client.$client`select current_database() as name`;
       if (target?.name !== STAGING_DATABASE) {
         throw new Error("Staging Hyperdrive connected to the wrong database.");
+      }
+    }
+    if (serverEnv.QUIETER_SELF_HOSTED === true) {
+      const [target] =
+        await client.$client`select current_database() as name, current_user as role`;
+      if (
+        target?.name !== serverEnv.QUIETER_SELF_HOST_DATABASE_NAME ||
+        target.role !== serverEnv.QUIETER_SELF_HOST_RUNTIME_ROLE
+      ) {
+        throw new Error(
+          "Self-host connection reached the wrong database or role."
+        );
       }
     }
     return await requestDatabaseClient.run(

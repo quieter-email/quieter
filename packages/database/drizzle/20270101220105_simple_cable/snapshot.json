@@ -1,0 +1,338 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a08eb6dc-2ebe-43c6-aefc-ccf292fa72d3",
+  "prevIds": ["e226e99b-b31a-4642-8f73-8d039f0bfcdb"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "gmailRuleRun"],
+      "writes": [
+        "s|tbl|public.gmailRuleRun",
+        "n|tbl|public.gmailRuleRun",
+        "e|tbl|public.gmailRuleRun",
+        "n|rel|public.gmailRuleRun",
+        "n|type|public.gmailRuleRun",
+        "n|rel|public.gmailRuleRun_pkey",
+        "n|rel|public.gmail_rule_run_revision_unique"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "gmailRuleRun",
+        "gmail_rule_run_failures_idx"
+      ],
+      "writes": [
+        "s|idx|public.gmail_rule_run_failures_idx",
+        "n|idx|public.gmail_rule_run_failures_idx",
+        "e|idx|public.gmail_rule_run_failures_idx",
+        "n|rel|public.gmail_rule_run_failures_idx"
+      ],
+      "reads": [
+        "n|tbl|public.gmailRuleRun",
+        "n|sch|public",
+        "n|col|public.gmailRuleRun.mailboxId",
+        "n|col|public.gmailRuleRun.updatedAt"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "gmailRuleRun"],
+      "writes": [
+        "s|fk|public.gmailRuleRun.gmailRuleRun_mailboxId_mailbox_id_fkey",
+        "n|fk|public.gmailRuleRun.gmailRuleRun_mailboxId_mailbox_id_fkey",
+        "e|fk|public.gmailRuleRun.gmailRuleRun_mailboxId_mailbox_id_fkey",
+        "n|con|public.gmailRuleRun.gmailRuleRun_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.gmailRuleRun",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.gmailRuleRun.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "gmailRuleRun"],
+      "writes": [
+        "s|fk|public.gmailRuleRun.gmailRuleRun_ruleId_managedMailRule_id_fkey",
+        "n|fk|public.gmailRuleRun.gmailRuleRun_ruleId_managedMailRule_id_fkey",
+        "e|fk|public.gmailRuleRun.gmailRuleRun_ruleId_managedMailRule_id_fkey",
+        "n|con|public.gmailRuleRun.gmailRuleRun_ruleId_managedMailRule_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.gmailRuleRun",
+        "n|sch|public",
+        "n|tbl|public.managedMailRule",
+        "n|sch|public",
+        "n|col|public.gmailRuleRun.ruleId",
+        "n|col|public.managedMailRule.id",
+        "e|uniqueness|public.managedMailRule.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "gmailRuleRun",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "completedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "forwardOperationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "messageId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "nextAction",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "revision",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "ruleId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "updatedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "gmail_rule_run_failures_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "mailboxId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "updatedAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"error\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "gmailRuleRun_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "gmailRuleRun_ruleId_managedMailRule_id_fkey",
+        "nameExplicit": false,
+        "columns": ["ruleId"],
+        "schemaTo": "public",
+        "tableTo": "managedMailRule",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "gmailRuleRun_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "gmail_rule_run_revision_unique",
+        "nameExplicit": true,
+        "columns": ["mailboxId", "messageId", "ruleId", "revision"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}

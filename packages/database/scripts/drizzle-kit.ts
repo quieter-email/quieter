@@ -49,7 +49,8 @@ export const exitOnKitError = (response: {
 };
 
 export const runKitMigrate = (
-  configPath = path.join(packageDirectory, "drizzle.config.ts")
+  configPath = path.join(packageDirectory, "drizzle.config.ts"),
+  options: { quietStdout?: boolean } = {}
 ) => {
   const kitBinPath = path.join(
     packageDirectory,
@@ -67,9 +68,16 @@ export const runKitMigrate = (
     {
       cwd: packageDirectory,
       env: process.env,
-      stdio: "inherit",
+      stdio:
+        options.quietStdout === true
+          ? ["ignore", "pipe", "inherit"]
+          : "inherit",
     }
   );
+
+  if (options.quietStdout === true && migrationResult.stdout?.length) {
+    process.stderr.write(migrationResult.stdout);
+  }
 
   if (migrationResult.status !== 0 || migrationResult.error !== undefined) {
     throw new Error("Drizzle migration command failed");

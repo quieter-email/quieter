@@ -71,7 +71,18 @@ export const quickActionInputs = {
   create: mailboxInput.extend({
     instruction: instructionSchema,
     requestId: z.uuid().optional(),
-    restrictions: quickActionRestrictionsSchema.optional(),
+    restrictions: quickActionRestrictionsSchema
+      .extend({
+        bodyIncludes: quickActionRestrictionsSchema.shape.bodyIncludes.default(
+          []
+        ),
+        semantic: quickActionRestrictionsSchema.shape.semantic.default(""),
+        senderAddresses:
+          quickActionRestrictionsSchema.shape.senderAddresses.default([]),
+        subjectIncludes:
+          quickActionRestrictionsSchema.shape.subjectIncludes.default([]),
+      })
+      .optional(),
   }),
   deleteAction: actionInput.extend({ version: versionSchema }),
   list: mailboxInput,

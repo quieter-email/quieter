@@ -126,7 +126,6 @@ export const handleDeliveryRequest = async (
   if (rejected !== null) {
     return rejected;
   }
-
   const access = await authorizeOrganizationApiKey(request);
   if (access instanceof Response) {
     return stampApiCompatibility(access);

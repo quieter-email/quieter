@@ -11,6 +11,28 @@ import { asc, eq } from "drizzle-orm";
 
 import { normalizeManagedOrganizationName } from "../organization/normalize-name";
 
+export const resolveRuleLabels = (
+  search: StructuredMailSearch,
+  labels: readonly { id: string; normalizedName: string }[]
+): StructuredMailSearch => ({
+  ...search,
+  filters: search.filters.map((filter) => {
+    if (filter.type !== "label") {
+      return filter;
+    }
+    const normalized = normalizeManagedOrganizationName(filter.value);
+    const label =
+      labels.find((candidate) => candidate.id === filter.value) ??
+      labels.find((candidate) => candidate.normalizedName === normalized);
+    if (label === undefined) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `The label “${filter.value}” is unavailable. Choose another label.`,
+      });
+    }
+    return { ...filter, value: label.id };
+  }),
+});
+
 export const resolveManagedSearchLabels = async (
   database: DatabaseExecutor,
   mailboxId: string,
@@ -25,34 +47,12 @@ export const resolveManagedSearchLabels = async (
     .where(eq(managedMailLabel.mailboxId, mailboxId))
     .orderBy(asc(managedMailLabel.id))
     .for("share");
-  return {
-    ...search,
-    filters: search.filters.map((filter) => {
-      if (filter.type !== "label") {
-        return filter;
-      }
-      const label = labels.find(
-        (candidate) =>
-          candidate.id === filter.value ||
-          candidate.normalizedName ===
-            normalizeManagedOrganizationName(filter.value)
-      );
-      if (label === undefined) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: `The label “${filter.value}” is unavailable. Choose another label.`,
-        });
-      }
-      return { ...filter, value: label.id };
-    }),
-  };
+  return resolveRuleLabels(search, labels);
 };
 
 export const updateManagedLabelReferences = async (
   database: DatabaseExecutor,
-  label: Pick<
-    typeof managedMailLabel.$inferSelect,
-    "id" | "mailboxId" | "normalizedName"
-  >,
+  label: { id: string; mailboxId: string; normalizedName?: string },
   deleted: boolean
 ) => {
   const rules = await database

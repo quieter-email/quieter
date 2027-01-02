@@ -10,6 +10,7 @@ import {
   SentIcon,
 } from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
+import { mailFeatures } from "@quieter/app/env";
 import { organizationApiKeysQueryOptions } from "@quieter/app/features/settings/components/organization-settings/api-keys";
 import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
@@ -27,7 +28,6 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { DOCS_ORIGIN } from "@quieter/env/public";
 import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
 import { Button } from "@quieter/ui/button";
 import {
@@ -75,6 +75,7 @@ import { useState } from "react";
 import { z } from "zod";
 
 import { useExpiryClock } from "../../settings/components/organization-settings/use-expiry-clock";
+import { sendDocsUrl } from "../domain/documentation";
 
 type SetupProps = {
   organizationId: string;
@@ -126,6 +127,14 @@ const useSendingDomains = (
           message="Could not check sending access."
           onRetry={() => void billing.refetch()}
         />
+      ),
+    };
+  }
+  if (!team.hasAccess && !mailFeatures.billing) {
+    return {
+      kind: "notice",
+      notice: (
+        <Text tone="muted">Ask a team owner to check sending access.</Text>
       ),
     };
   }
@@ -483,25 +492,27 @@ const SendingChecklist = (props: SetupProps) => {
           Check that email from your domain reaches your inbox.
         </SettingsRowLayout>
       </SettingsRows>
-      <Button
-        nativeButton={false}
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
-        role="link"
-        render={
-          <a
-            aria-label="Open the API reference"
-            href={`${DOCS_ORIGIN}/send`}
-            rel="noreferrer"
-            target="_blank"
-          />
-        }
-        size="sm"
-        variant="subtle-link"
-      >
-        <Icon icon={BookOpen01Icon} />
-        Open the API reference
-        <Icon icon={ArrowUpRight01Icon} />
-      </Button>
+      {sendDocsUrl && (
+        <Button
+          nativeButton={false}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The render slot supplies an anchor.
+          role="link"
+          render={
+            <a
+              aria-label="Open the API reference"
+              href={sendDocsUrl}
+              rel="noreferrer"
+              target="_blank"
+            />
+          }
+          size="sm"
+          variant="subtle-link"
+        >
+          <Icon icon={BookOpen01Icon} />
+          Open the API reference
+          <Icon icon={ArrowUpRight01Icon} />
+        </Button>
+      )}
     </>
   );
 };

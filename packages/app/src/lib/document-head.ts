@@ -1,9 +1,25 @@
+import { appName, selfHosted } from "@quieter/app/env";
 import { brand } from "@quieter/ui/brand-geometry";
 
 export const getDocumentHead = (cssHref: string, development: boolean) => {
   let faviconVariant = "";
   if (development) {
     faviconVariant = "-dev";
+  }
+
+  if (selfHosted) {
+    return {
+      links: [{ href: cssHref, rel: "stylesheet" }],
+      meta: [
+        { charSet: "utf-8" },
+        { content: "width=device-width, initial-scale=1", name: "viewport" },
+        { title: appName },
+        { content: "light dark", name: "color-scheme" },
+        { content: appName, property: "og:title" },
+        { content: appName, property: "og:site_name" },
+      ],
+      scripts: [],
+    };
   }
 
   const organizationJsonLd = {

@@ -73,6 +73,35 @@ export type MailMaintenanceDispatch = z.infer<
 export const mailMaintenanceBootstrap: MailMaintenanceDispatch[] =
   globalTasks.map((task) => ({ scopeKey: "global", task }));
 
+const managedTasks = new Set<MailMaintenanceDispatch["task"]>([
+  "send-recovery",
+  "raw-object-cleanup",
+  "rate-limit-retention",
+  "compose-retention",
+  "managed-rules",
+  "code-retention",
+  "bootstrap-managed-search",
+]);
+
+export const isMaintenanceTaskEnabled = (
+  task: MailMaintenanceDispatch["task"]
+) => {
+  if (serverEnv.QUIETER_SELF_HOSTED !== true) {
+    return true;
+  }
+  if (serverEnv.QUIETER_SELF_HOST_MANAGED !== true) {
+    return false;
+  }
+  if (task === "billing-recovery" || task === "account-deadlines") {
+    return serverEnv.QUIETER_SELF_HOST_BUSINESS === true;
+  }
+  return (
+    managedTasks.has(task) ||
+    (task === "imap-session-retention" &&
+      serverEnv.IMAP_ACCESS_PAUSED === false)
+  );
+};
+
 export const searchEnrollmentIntervalMs = 5 * 60_000;
 export const mailRetentionIntervalMs = 60 * 60_000;
 
@@ -80,6 +109,9 @@ export const wakeMaintenance = async (
   env: Pick<Env, "MailMaintenanceScheduler">,
   dispatch: MailMaintenanceDispatch
 ) => {
+  if (!isMaintenanceTaskEnabled(dispatch.task)) {
+    return;
+  }
   const identity = JSON.stringify([dispatch.task, dispatch.scopeKey]);
   await retryDurableObject(async () => {
     await env.MailMaintenanceScheduler.getByName(identity).wake(dispatch);

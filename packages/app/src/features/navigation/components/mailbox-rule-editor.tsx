@@ -16,7 +16,7 @@ import type {
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getManagedRulesQueryKey } from "@quieter/app/lib/managed-mailbox-organization-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { isManagedSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
@@ -340,7 +340,7 @@ const ConditionRow = ({
       }}
       value={conditionKey(condition)}
     >
-      <SelectTrigger aria-label="Condition" className="sm:w-36">
+      <SelectTrigger aria-label="Condition" className="sm:w-48">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -852,7 +852,7 @@ const RulePreviewPanel = ({
   let description = "See which existing messages this rule matches.";
   if (result !== null && current) {
     title = `${result.count} matching ${result.count === 1 ? "message" : "messages"} in ${result.threadCount} ${result.threadCount === 1 ? "conversation" : "conversations"}`;
-    description = `Preview only. No messages have changed.${result.estimatedForwardCount > 0 ? ` Up to ${result.estimatedForwardCount} would be forwarded.` : ""}`;
+    description = `${"syncedOnly" in result && result.syncedOnly ? "Only synced mail was checked." : "Preview only."} No messages have changed.${result.estimatedForwardCount > 0 ? ` Up to ${result.estimatedForwardCount} would be forwarded.` : ""}`;
   } else if (result !== null) {
     description = "The rule changed. Refresh to see what it matches now.";
   }
@@ -925,7 +925,7 @@ export const MailboxRuleEditor = ({
   rule: ManagedRule | null;
 }) => {
   const queryClient = useQueryClient();
-  const demo = isManagedSandboxMailboxId(mailboxId);
+  const demo = isSandboxMailboxId(mailboxId);
   const [open, setOpen] = useState(true);
   const [saved, setSaved] = useState(false);
   const [draft, setDraft] = useState(initialDraft);
@@ -950,7 +950,11 @@ export const MailboxRuleEditor = ({
   );
   const previewMutation = useMutation(
     orpc.mail.previewManagedRule.mutationOptions(
-      demo ? { mutationFn: demoRules.preview } : {}
+      demo
+        ? {
+            mutationFn: async (input) => await demoRules.preview(input, labels),
+          }
+        : {}
     )
   );
   const draftKey = serializeRuleDraft(draft);

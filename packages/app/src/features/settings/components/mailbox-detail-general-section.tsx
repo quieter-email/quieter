@@ -1,6 +1,7 @@
 "use client";
 
 import { Loading03Icon, Mail01Icon } from "@hugeicons/core-free-icons";
+import { mailFeatures, appName } from "@quieter/app/env";
 import { MailboxAccessPill } from "@quieter/app/features/mailbox/components/mailbox-access-pill";
 import type { MailboxGrantRole } from "@quieter/app/features/mailbox/components/mailbox-access-pill";
 import { GmailCalendarConnectionRow } from "@quieter/app/features/settings/components/gmail-mailbox-detail-sections";
@@ -154,18 +155,19 @@ export const MailboxDetailGeneralSection = ({
     title="General"
   >
     <SettingsRows>
-      {(mailbox.provider === "gmail" ||
-        (mailbox.provider === "managed" &&
-          mailbox.grantRole === "manager")) && (
-        <PictureSettingsRow
-          key={mailbox.id}
-          name={getMailboxDisplayTitle(
-            mailbox.displayName,
-            mailbox.emailAddress
-          )}
-          target={{ kind: "mailbox", mailboxId: mailbox.id }}
-        />
-      )}
+      {mailFeatures.objectStorage &&
+        (mailbox.provider === "gmail" ||
+          (mailbox.provider === "managed" &&
+            mailbox.grantRole === "manager")) && (
+          <PictureSettingsRow
+            key={mailbox.id}
+            name={getMailboxDisplayTitle(
+              mailbox.displayName,
+              mailbox.emailAddress
+            )}
+            target={{ kind: "mailbox", mailboxId: mailbox.id }}
+          />
+        )}
       {mailbox.provider === "gmail" && (
         <SettingsRow
           action={
@@ -260,7 +262,7 @@ export const MailboxDetailGeneralSection = ({
         >
           {mailbox.connectionStatus === "needs_reconnect"
             ? "Reconnect through Google to resume reading and sending mail."
-            : "quieter can read and send mail for this account."}
+            : `${appName} can read and send mail for this account.`}
         </SettingsRow>
       )}
       {mailbox.provider === "gmail" &&

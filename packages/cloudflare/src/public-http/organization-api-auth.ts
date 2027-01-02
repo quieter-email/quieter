@@ -3,6 +3,7 @@ import {
   ORGANIZATION_API_KEY_CONFIG_ID,
   ORGANIZATION_API_KEY_RATE_LIMIT,
 } from "@quieter/auth/organization-api-key";
+import { serverEnv } from "@quieter/env/server";
 import { readApiBearerToken } from "@quieter/mail/public-api";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import { isTeamActive } from "@quieter/orpc/gmail-live/team";
@@ -27,6 +28,18 @@ export const authorizeOrganizationApiKey = async (
   request: Request,
   options: { checkBilling?: boolean } = {}
 ): Promise<{ organizationId: string } | Response> => {
+  if (
+    serverEnv.QUIETER_SELF_HOSTED === true &&
+    serverEnv.QUIETER_SELF_HOST_MANAGED !== true
+  ) {
+    return Response.json(
+      {
+        code: "api_access_inactive",
+        error: "Transactional mail API is not enabled on this deployment.",
+      },
+      { status: 403 }
+    );
+  }
   const apiKey = readApiBearerToken(request.headers);
   if (apiKey === undefined) {
     return unauthorized();

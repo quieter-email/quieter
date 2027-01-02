@@ -1,0 +1,60 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e7a0656e-a6a0-4eb8-ae17-bbe22187a6d0",
+  "prevIds": ["a08eb6dc-2ebe-43c6-aefc-ccf292fa72d3"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "managedMailMessage",
+        "senderRuleAppliedAt"
+      ],
+      "writes": [
+        "s|col|public.managedMailMessage.senderRuleAppliedAt",
+        "n|col|public.managedMailMessage.senderRuleAppliedAt",
+        "e|col|public.managedMailMessage.senderRuleAppliedAt"
+      ],
+      "reads": ["n|tbl|public.managedMailMessage", "n|sch|public"]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "gmailSenderRule", "ownerUserId"],
+      "writes": ["s|colprop|public.gmailSenderRule.ownerUserId.notNull"],
+      "reads": [
+        "n|tbl|public.gmailSenderRule",
+        "n|sch|public",
+        "n|col|public.gmailSenderRule.ownerUserId"
+      ],
+      "sqlHash": "706c9d85d97657d0"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailMessage",
+        "name": "senderRuleAppliedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"gmailSenderRule\",\"ownerUserId\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

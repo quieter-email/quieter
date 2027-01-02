@@ -3,10 +3,15 @@ import { reminderWakeSchema } from "@quieter/mail/reminders";
 import { signMailPayload } from "@quieter/mail/updates";
 import { reportError } from "@quieter/observability";
 
+import { isDeferredMailDeliveryEnabled } from "../mail/delivery-policy";
+
 export const requestReminderWake = async (input: {
   userId: string;
   mailboxId: string;
 }) => {
+  if (!isDeferredMailDeliveryEnabled()) {
+    return false;
+  }
   const base = serverEnv.MAIL_UPDATES_URL ?? serverEnv.GMAIL_LIVE_SYNC_URL;
   const secret = serverEnv.GMAIL_LIVE_SYNC_TOKEN_SECRET;
   if (!base || !secret) {

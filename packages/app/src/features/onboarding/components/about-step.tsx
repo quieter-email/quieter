@@ -1,5 +1,6 @@
 import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { PublicSiteLink } from "@quieter/app/components/public-site-link";
+import { mailFeatures, termsUrl, privacyUrl } from "@quieter/app/env";
 import { ONBOARDING_INTENT_OPTIONS } from "@quieter/app/features/onboarding/domain/onboarding-intents";
 import type { OnboardingIntentId } from "@quieter/app/features/onboarding/domain/onboarding-intents";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
@@ -41,25 +42,31 @@ const TermsConsent = ({
     >
       <CheckboxIndicator />
     </Checkbox>
-    <span>
-      I agree to the{" "}
-      <PublicSiteLink
-        className="text-fg underline"
-        href="/terms"
-        target="_blank"
-      >
-        Terms of Service
-      </PublicSiteLink>{" "}
-      and{" "}
-      <PublicSiteLink
-        className="text-fg underline"
-        href="/privacy"
-        target="_blank"
-      >
-        Privacy Policy
-      </PublicSiteLink>
-      .
-    </span>
+    {termsUrl && privacyUrl ? (
+      <span>
+        I agree to the{" "}
+        <PublicSiteLink
+          className="text-fg underline"
+          href="/terms"
+          target="_blank"
+        >
+          Terms of Service
+        </PublicSiteLink>{" "}
+        and{" "}
+        <PublicSiteLink
+          className="text-fg underline"
+          href="/privacy"
+          target="_blank"
+        >
+          Privacy Policy
+        </PublicSiteLink>
+        .
+      </span>
+    ) : (
+      <span>
+        I agree to the terms and privacy policy provided by my administrator.
+      </span>
+    )}
   </label>
 );
 
@@ -177,52 +184,62 @@ export const AboutStep = ({
       ) : null}
     </div>
 
-    <fieldset aria-labelledby="onboarding-intents" className="mt-6 min-w-0">
-      <StepReveal index={4}>
-        <h2 className="text-body font-medium text-fg" id="onboarding-intents">
-          What brings you here?
-        </h2>
-      </StepReveal>
-      <div className="mt-2 space-y-1">
-        {ONBOARDING_INTENT_OPTIONS.map((option, index) => {
-          const checked = selectedIntents.includes(option.id);
-          const inputId = `onboarding-intent-${option.id}`;
-          return (
-            <StepReveal index={5 + index} key={option.id}>
-              <label
-                className={cn(
-                  "flex cursor-default items-center gap-3 py-1.5 text-body transition-colors",
-                  {
-                    "text-fg": checked,
-                    "text-muted-fg hover:text-fg": !checked,
-                  }
-                )}
-                htmlFor={inputId}
-              >
-                <Checkbox
-                  checked={checked}
-                  id={inputId}
-                  onCheckedChange={() => {
-                    onToggleIntent(option.id);
-                  }}
+    {mailFeatures.managed && (
+      <fieldset aria-labelledby="onboarding-intents" className="mt-6 min-w-0">
+        <StepReveal index={4}>
+          <h2 className="text-body font-medium text-fg" id="onboarding-intents">
+            What brings you here?
+          </h2>
+        </StepReveal>
+        <div className="mt-2 space-y-1">
+          {ONBOARDING_INTENT_OPTIONS.map((option, index) => {
+            if (option.id === "gmail" && !mailFeatures.gmail) {
+              return null;
+            }
+            const checked = selectedIntents.includes(option.id);
+            const inputId = `onboarding-intent-${option.id}`;
+            return (
+              <StepReveal index={5 + index} key={option.id}>
+                <label
+                  className={cn(
+                    "flex cursor-default items-center gap-3 py-1.5 text-body transition-colors",
+                    {
+                      "text-fg": checked,
+                      "text-muted-fg hover:text-fg": !checked,
+                    }
+                  )}
+                  htmlFor={inputId}
                 >
-                  <CheckboxIndicator />
-                </Checkbox>
-                <span className="mr-auto shrink-0">{option.title}</span>
-                {"requiresManagedBilling" in option ? (
-                  <span className="shrink-0 text-micro text-muted-fg">
-                    {BILLING_FEATURES.organizationDomains.requirementLabel}
+                  <Checkbox
+                    checked={checked}
+                    id={inputId}
+                    onCheckedChange={() => {
+                      onToggleIntent(option.id);
+                    }}
+                  >
+                    <CheckboxIndicator />
+                  </Checkbox>
+                  <span className="mr-auto shrink-0">
+                    {option.id === "api" && !mailFeatures.mcp
+                      ? "Send via API"
+                      : option.title}
                   </span>
-                ) : null}
-                {option.id === "gmail" && gmailMailboxes.length > 0 ? (
-                  <ConnectedGmail mailboxes={gmailMailboxes} />
-                ) : null}
-              </label>
-            </StepReveal>
-          );
-        })}
-      </div>
-    </fieldset>
+                  {mailFeatures.billing &&
+                  "requiresManagedBilling" in option ? (
+                    <span className="shrink-0 text-micro text-muted-fg">
+                      {BILLING_FEATURES.organizationDomains.requirementLabel}
+                    </span>
+                  ) : null}
+                  {option.id === "gmail" && gmailMailboxes.length > 0 ? (
+                    <ConnectedGmail mailboxes={gmailMailboxes} />
+                  ) : null}
+                </label>
+              </StepReveal>
+            );
+          })}
+        </div>
+      </fieldset>
+    )}
 
     {termsAccepted === null ? null : (
       <StepReveal className="mt-4 space-y-4" index={8}>

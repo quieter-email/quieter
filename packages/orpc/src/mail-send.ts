@@ -8,6 +8,7 @@ import { reserveOrganizationMailSend } from "@quieter/billing/mail-send-reservat
 import {
   estimateOutboundOrganizationMailUsage,
   recordOrganizationMailUsage,
+  recordSelfHostMailSpend,
 } from "@quieter/billing/organization-mail-usage";
 import { lockTeamBill } from "@quieter/billing/plan-capacity";
 import { db } from "@quieter/database/client";
@@ -361,6 +362,18 @@ const MAX_REFUSED_SENDS = 100;
 const refusedSendKey = (organizationId: string) =>
   `mail-send:refused:${organizationId}`;
 
+const countRefusedSend = async (organizationId: string) => {
+  try {
+    await consumeRateLimit({
+      key: refusedSendKey(organizationId),
+      limit: MAX_REFUSED_SENDS,
+      windowMs: 600_000,
+    });
+  } catch (error) {
+    reportMailFailure(error, "mail:count-refused");
+  }
+};
+
 const submitPreparedMail = async (
   input: PreparedMailInput
 ): Promise<SendMessageResult & { id: string; threadId: string }> => {
@@ -493,15 +506,7 @@ const submitPreparedMail = async (
       ownsRawObject = false;
     } catch (error) {
       if (error instanceof ORPCError && error.code === "FORBIDDEN") {
-        try {
-          await consumeRateLimit({
-            key: refusedSendKey(input.organizationId),
-            limit: MAX_REFUSED_SENDS,
-            windowMs: 600_000,
-          });
-        } catch (countError) {
-          reportMailFailure(countError, "mail:count-refused");
-        }
+        await countRefusedSend(input.organizationId);
       }
       if (ownsRawObject) {
         await discardRawObject(rawObject);
@@ -586,6 +591,19 @@ const submitPreparedMail = async (
             },
             transaction
           );
+          if (!localTransport && serverEnv.QUIETER_SELF_HOSTED === true) {
+            await recordSelfHostMailSpend(
+              transaction,
+              estimateOutboundOrganizationMailUsage({
+                attachmentSizeBytes: 0,
+                bcc: snapshot.bcc,
+                cc: snapshot.cc,
+                messageSizeBytes: raw.byteLength,
+                to: snapshot.to,
+              }),
+              new Date()
+            );
+          }
         }
       } catch (error) {
         if (
@@ -646,12 +664,22 @@ const submitPreparedMail = async (
           )
         )
         .returning();
+      if (authorized === undefined) {
+        // Roll back the spend reservation if a different attempt won.
+        throw new ORPCError("CONFLICT", {
+          data: { deliveryUncertain: true },
+          message: UNCERTAIN_DELIVERY_MESSAGE,
+        });
+      }
       return authorized;
     });
     if (
       claimed instanceof OrganizationMailSendError ||
       claimed instanceof ORPCError
     ) {
+      if (claimed instanceof ORPCError && claimed.code === "FORBIDDEN") {
+        await countRefusedSend(input.organizationId);
+      }
       await discardRejectedObject(operation);
       throw claimed;
     }

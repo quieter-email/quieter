@@ -49,6 +49,11 @@ import {
   resolveComposeSourceDraftId,
 } from "../scheduled-send/reservation";
 import { withMailComposeLock } from "./compose-lock";
+import {
+  assertDeferredMailDeliveryEnabled,
+  assertSupportedComposeProvider,
+  isDeferredMailDeliveryEnabled,
+} from "./delivery-policy";
 import { learnAiMemoryFromMailAction } from "./feedback";
 import type { MailInputs } from "./inputs";
 
@@ -206,9 +211,20 @@ const submitComposeMessage = async ({
   onSubmission: () => void;
   scheduledSendId?: string;
 }) => {
+  if (input.message.followUpReminder) {
+    assertDeferredMailDeliveryEnabled("reminder", { sendNotStarted: true });
+  }
+  if (scheduledSendId !== undefined) {
+    assertDeferredMailDeliveryEnabled("scheduled-send", {
+      sendNotStarted: true,
+    });
+  }
   const selectedMailbox = await assertAccessibleMailbox({
     mailboxId: input.mailboxId,
     userId: context.userId,
+  });
+  assertSupportedComposeProvider(selectedMailbox.provider, {
+    sendNotStarted: true,
   });
   if (!selectedMailbox.capabilities.canSend) {
     throw new ORPCError("FORBIDDEN", {
@@ -314,6 +330,7 @@ export const composeMailOperations = {
       mailboxId: input.mailboxId,
       userId: context.userId,
     });
+    assertSupportedComposeProvider(selectedMailbox.provider);
     if (selectedMailbox.provider === "managed") {
       return await deleteManagedDraft({
         ...input,
@@ -344,12 +361,13 @@ export const composeMailOperations = {
       mailboxId: input.mailboxId,
       userId: context.userId,
     });
+    assertSupportedComposeProvider(selectedMailbox.provider);
     const direct = await readComposeSendStatus({
       context,
       input,
       selectedMailbox,
     });
-    if (direct.status !== "rejected") {
+    if (direct.status !== "rejected" || !isDeferredMailDeliveryEnabled()) {
       return direct;
     }
 
@@ -414,6 +432,7 @@ export const composeMailOperations = {
       mailboxId: input.mailboxId,
       userId: context.userId,
     });
+    assertSupportedComposeProvider(selectedMailbox.provider);
     return await readComposeSendStatus({ context, input, selectedMailbox });
   },
   previewUnsubscribe: async ({
@@ -459,10 +478,14 @@ export const composeMailOperations = {
     privateContext?: boolean;
     input: MailInputs["saveDraft"];
   }) => {
+    if (input.draft.followUpReminder) {
+      assertDeferredMailDeliveryEnabled("reminder");
+    }
     const selectedMailbox = await assertAccessibleMailbox({
       mailboxId: input.mailboxId,
       userId: context.userId,
     });
+    assertSupportedComposeProvider(selectedMailbox.provider);
     if (!selectedMailbox.capabilities.canSend) {
       throw new ORPCError("FORBIDDEN", {
         message: "You do not have permission to send from this mailbox.",

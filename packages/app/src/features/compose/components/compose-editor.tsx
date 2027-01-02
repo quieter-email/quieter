@@ -16,6 +16,7 @@ import {
   TextStrikethroughIcon,
   TextUnderlineIcon,
 } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import {
   getComposeDocumentText,
   getComposeTextFromHtml,
@@ -1262,7 +1263,7 @@ export const ComposeEditorToolbar = ({
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
-          <ComposeEditorDictationButton />
+          {mailFeatures.assistant && <ComposeEditorDictationButton />}
           <IconButtonTooltip label="More actions">
             <ToolbarButton
               aria-label="More actions"

@@ -1,12 +1,17 @@
 "use client";
 
 import { Tick02Icon } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import {
   SettingsCard,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { formatBillingProduct } from "@quieter/app/features/settings/domain/billing";
-import { BILLING_PRODUCT_IDS, BILLING_PRODUCTS } from "@quieter/billing/plans";
+import {
+  BILLING_PRODUCT_IDS,
+  BILLING_PRODUCTS,
+  PLAN_LIMITS,
+} from "@quieter/billing/plans";
 import type { BillingProductId } from "@quieter/billing/plans";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -52,6 +57,16 @@ export const BillingPlans = ({
     <div className="grid gap-3 @lg:grid-cols-2">
       {BILLING_PRODUCT_IDS.map((productId) => {
         const product = BILLING_PRODUCTS[productId];
+        const limits = PLAN_LIMITS[productId];
+        const features = mailFeatures.assistant
+          ? product.features
+          : [
+              `${planPriceFormatter.format(product.creditAmountCents / 100)} of usage each month`,
+              `${limits.gmailAccounts} Gmail accounts`,
+              `${limits.customDomains} domains and ${limits.hostedMailboxes} mailboxes`,
+              `${limits.teams} teams`,
+              `${limits.apiKeys} API keys`,
+            ];
         const isCurrent = currentProduct === productId;
         return (
           <SettingsCard key={productId}>
@@ -61,7 +76,9 @@ export const BillingPlans = ({
                   {product.name}
                 </Text>
                 <Text className="mt-1" size="sm" tone="muted">
-                  {product.description}
+                  {!mailFeatures.assistant && productId === "pro"
+                    ? "Higher limits for growing teams"
+                    : product.description}
                 </Text>
               </div>
               <p className="flex items-baseline gap-1.5">
@@ -84,7 +101,7 @@ export const BillingPlans = ({
                 {getPlanActionLabel(productId, currentProduct)}
               </Button>
               <ul className="flex flex-col gap-2.5 text-body-sm/5 text-fg">
-                {product.features.map((feature) => (
+                {features.map((feature) => (
                   <li className="flex items-start gap-2" key={feature}>
                     <span className="flex h-lh shrink-0 items-center">
                       <Icon

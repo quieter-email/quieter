@@ -18,6 +18,7 @@ import {
   account,
   invitation,
   organization as organizationTable,
+  user as userTable,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { notifyMailboxAccess } from "@quieter/mail/publish-update";
@@ -40,13 +41,13 @@ import {
   memberAc,
   ownerAc,
 } from "better-auth/plugins/organization/access";
-import { and, eq, lte, ne } from "drizzle-orm";
+import { and, eq, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { createAuthDatabase } from "./auth-database";
 import { getWebAuthPluginRevision, getWebAuthPlugins } from "./cookie-plugin";
 import {
-  DEPLOYMENT_ACCESS_ERROR,
+  deploymentAccessError,
   hasDeploymentAccess,
   isDeploymentEmailApproved,
 } from "./deployment-access";
@@ -180,6 +181,15 @@ const googleIdentityOAuthRequest = z.object({
   provider: z.literal("google"),
   scopes: z.array(z.string()).optional(),
 });
+// Google can retain a verification claim for a third-party address even after
+// it changes hands. Require Gmail or a Google Workspace hosted domain.
+const selfHostGoogleIdentity = z
+  .object({
+    email: z.email().toLowerCase(),
+    email_verified: z.literal(true),
+    hd: z.hostname().optional(),
+  })
+  .refine(({ email, hd }) => email.endsWith("@gmail.com") || hd !== undefined);
 const organizationAccessControl = createAccessControl({
   ...defaultStatements,
   apiKey: ["create", "read", "update", "delete"],
@@ -198,9 +208,13 @@ const memberRole = organizationAccessControl.newRole({
 });
 
 const baseURL = serverEnv.BETTER_AUTH_URL ?? "http://localhost:3000";
+const desktopEnabled =
+  serverEnv.QUIETER_SELF_HOSTED !== true ||
+  (serverEnv.QUIETER_SELF_HOST_BUSINESS === true &&
+    serverEnv.QUIETER_SELF_HOST_DESKTOP === true);
 const trustedOrigins = [
   baseURL,
-  `${DESKTOP_AUTH_PROTOCOL_SCHEME}:/`,
+  ...(desktopEnabled ? [`${DESKTOP_AUTH_PROTOCOL_SCHEME}:/`] : []),
   ...(serverEnv.BETTER_AUTH_TRUSTED_ORIGINS?.split(",")
     .map((origin) => origin.trim())
     .filter(Boolean) ?? []),
@@ -263,7 +277,7 @@ export const auth = lazyAuth(
               if (existingGoogleAccount !== undefined) {
                 throw new APIError("CONFLICT", {
                   code: "GOOGLE_ACCOUNT_MISMATCH",
-                  message: "Use the Google account already linked to quieter.",
+                  message: `Use the Google account already linked to ${appName}.`,
                 });
               }
             },
@@ -273,7 +287,7 @@ export const auth = lazyAuth(
           create: {
             before: async (created) => {
               if (!(await hasDeploymentAccess(created.userId))) {
-                throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
+                throw new APIError("FORBIDDEN", deploymentAccessError());
               }
             },
           },
@@ -284,8 +298,12 @@ export const auth = lazyAuth(
               await ensureUserOrganizationState(createdUser);
             },
             before: async (createdUser) => {
-              if (!(await isDeploymentEmailApproved(createdUser.email))) {
-                throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
+              if (
+                (serverEnv.QUIETER_SELF_HOSTED === true &&
+                  !createdUser.emailVerified) ||
+                !(await isDeploymentEmailApproved(createdUser.email))
+              ) {
+                throw new APIError("FORBIDDEN", deploymentAccessError());
               }
               return {
                 data: {
@@ -408,6 +426,19 @@ export const auth = lazyAuth(
           ctx.context.returned = { ...created.data, delivery };
         }),
         before: createAuthMiddleware(async (ctx) => {
+          if (
+            serverEnv.QUIETER_SELF_HOSTED === true &&
+            (ctx.path === "/send-verification-email" ||
+              ctx.path === "/verify-email" ||
+              ctx.path === "/change-email" ||
+              ((!serverEnv.QUIETER_MAIL_API_URL ||
+                !serverEnv.QUIETER_MAIL_API_KEY) &&
+                (ctx.path === "/sign-in/magic-link" ||
+                  ctx.path === "/magic-link/verify" ||
+                  ctx.path === "/organization/invite-member")))
+          ) {
+            throw new APIError("FORBIDDEN", deploymentAccessError());
+          }
           await applyMcpAccountPrincipal(ctx);
           const expectedSessionId = ctx.headers?.get(expectedSessionHeader);
           if (
@@ -427,7 +458,7 @@ export const auth = lazyAuth(
             !(await findExpectedSessionToken(ctx, expectedSessionId))
           ) {
             throw new APIError("UNAUTHORIZED", {
-              message: "Sign in again before opening quieter desktop.",
+              message: `Sign in again before opening ${appName} desktop.`,
             });
           }
           if (ctx.path === "/sign-in/magic-link") {
@@ -436,7 +467,7 @@ export const auth = lazyAuth(
               link.success &&
               !(await isDeploymentEmailApproved(link.data.email))
             ) {
-              throw new APIError("FORBIDDEN", DEPLOYMENT_ACCESS_ERROR);
+              throw new APIError("FORBIDDEN", deploymentAccessError());
             }
           }
           if (
@@ -513,6 +544,15 @@ export const auth = lazyAuth(
           }
 
           if (ctx.path === "/organization/invite-member") {
+            if (serverEnv.QUIETER_SELF_HOSTED === true) {
+              const invite = z.object({ email: z.email() }).safeParse(ctx.body);
+              if (
+                !invite.success ||
+                !(await isDeploymentEmailApproved(invite.data.email))
+              ) {
+                throw new APIError("FORBIDDEN", deploymentAccessError());
+              }
+            }
             const invitedOrganizationId =
               organizationId ??
               z
@@ -557,10 +597,14 @@ export const auth = lazyAuth(
               },
             },
       plugins: [
-        electron({
-          clientID: DESKTOP_AUTH_CLIENT_ID,
-          codeExpiresIn: DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
-        }),
+        ...(desktopEnabled
+          ? [
+              electron({
+                clientID: DESKTOP_AUTH_CLIENT_ID,
+                codeExpiresIn: DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
+              }),
+            ]
+          : []),
         passkey(),
         sessionRetirement,
         organization({
@@ -661,7 +705,26 @@ export const auth = lazyAuth(
         }),
         organizationApiKeyPlugin,
         magicLink({
+          disableSignUp: serverEnv.QUIETER_SELF_HOSTED === true,
           sendMagicLink: async ({ email, url }) => {
+            if (serverEnv.QUIETER_SELF_HOSTED === true) {
+              const [existing] = await db
+                .select({ id: userTable.id })
+                .from(userTable)
+                .where(
+                  and(
+                    eq(userTable.emailVerified, true),
+                    eq(
+                      sql`lower(${userTable.email})`,
+                      email.trim().toLowerCase()
+                    )
+                  )
+                )
+                .limit(1);
+              if (existing === undefined) {
+                return;
+              }
+            }
             const [{ sendMagicLinkEmail }, { createPreviewMagicLinkUrl }] =
               await Promise.all([import("./email"), import("./site-password")]);
             await sendMagicLinkEmail({
@@ -685,6 +748,16 @@ export const auth = lazyAuth(
           disableIdTokenSignIn: true,
           disableImplicitSignUp: true,
           includeGrantedScopes: false,
+          mapProfileToUser: async (profile) => {
+            if (
+              serverEnv.QUIETER_SELF_HOSTED === true &&
+              (!selfHostGoogleIdentity.safeParse(profile).success ||
+                !(await isDeploymentEmailApproved(profile.email)))
+            ) {
+              throw new APIError("FORBIDDEN", deploymentAccessError());
+            }
+            return {};
+          },
           scope: [...GOOGLE_AUTH_SCOPES],
         },
       },

@@ -9,6 +9,7 @@ import {
   Settings01Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import {
   appEaseOut,
   appMotionDuration,
@@ -899,7 +900,7 @@ export const MailboxSwitcherDropdown = ({
               )}
             </div>
           </DropdownMenuViewport>
-          {!embedded && (
+          {!embedded && mailFeatures.addMailbox && (
             <div
               className="shrink-0 px-1.5 pb-1.5"
               onKeyDown={handleArrowNavigation}
@@ -907,7 +908,7 @@ export const MailboxSwitcherDropdown = ({
             >
               <DropdownMenuSeparator />
               <div
-                className="grid grid-cols-2"
+                className={mailFeatures.managed ? "grid grid-cols-2" : "grid"}
                 data-mailbox-switcher-navigation-row
               >
                 <DropdownMenuItem
@@ -927,21 +928,23 @@ export const MailboxSwitcherDropdown = ({
                   <Icon aria-hidden icon={Add01Icon} />
                   Add mailbox
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  data-mailbox-switcher-navigation-action
-                  data-mailbox-switcher-navigation-item
-                  nativeButton={false}
-                  render={<Link search={{ organizationId }} to="/console" />}
-                  variant="subtle-link"
-                >
-                  <span className="ml-auto">Open Console</span>
-                  <Icon
-                    aria-hidden
-                    icon={ArrowRight01Icon}
-                    size={12}
-                    tone="muted"
-                  />
-                </DropdownMenuItem>
+                {mailFeatures.managed && (
+                  <DropdownMenuItem
+                    data-mailbox-switcher-navigation-action
+                    data-mailbox-switcher-navigation-item
+                    nativeButton={false}
+                    render={<Link search={{ organizationId }} to="/console" />}
+                    variant="subtle-link"
+                  >
+                    <span className="ml-auto">Open Console</span>
+                    <Icon
+                      aria-hidden
+                      icon={ArrowRight01Icon}
+                      size={12}
+                      tone="muted"
+                    />
+                  </DropdownMenuItem>
+                )}
               </div>
             </div>
           )}

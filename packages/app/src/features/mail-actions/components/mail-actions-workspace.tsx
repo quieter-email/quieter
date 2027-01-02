@@ -17,7 +17,7 @@ import type { MailActionList } from "@quieter/app/features/mail-actions/domain/a
 import { describeActionRestrictions } from "@quieter/app/features/mail-actions/domain/action-restrictions";
 import { openSettings } from "@quieter/app/features/settings/domain/settings-location";
 import { orpc } from "@quieter/app/lib/orpc";
-import { isManagedSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
@@ -63,7 +63,7 @@ export const MailActionsWorkspace = ({
   });
   const query = useQuery({
     ...listOptions,
-    ...(isManagedSandboxMailboxId(mailboxId) && {
+    ...(isSandboxMailboxId(mailboxId) && {
       queryFn: () => sandboxList,
     }),
     refetchInterval: ({ state }) => {

@@ -24,6 +24,11 @@
       "development": "./src/public.ts",
       "default": "./dist/public.js"
     },
+    "./self-host": {
+      "types": "./src/self-host.ts",
+      "development": "./src/self-host.ts",
+      "default": "./dist/self-host.js"
+    },
     "./server": {
       "types": "./src/server.ts",
       "development": "./src/server.ts",

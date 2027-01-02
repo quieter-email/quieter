@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import { GmailMailboxDetailSections } from "@quieter/app/features/settings/components/gmail-mailbox-detail-sections";
 import { GmailMailboxNameSettings } from "@quieter/app/features/settings/components/gmail-mailbox-name-settings";
 import { MailboxDetailGeneralSection } from "@quieter/app/features/settings/components/mailbox-detail-general-section";
@@ -146,21 +147,25 @@ export const MailboxDetailSettingsContent = ({
 
       {managedSettings}
 
-      {isManagedNonManager && mailbox.connectionStatus === "connected" && (
-        <MailboxIntelligenceSection
-          connected
-          hasAutomationAccess={hasAutomationAccess}
-          mailboxId={mailbox.id}
-          shared={mailbox.hasOtherAccess}
-        />
-      )}
+      {mailFeatures.assistant &&
+        isManagedNonManager &&
+        mailbox.connectionStatus === "connected" && (
+          <MailboxIntelligenceSection
+            connected
+            hasAutomationAccess={hasAutomationAccess}
+            mailboxId={mailbox.id}
+            shared={mailbox.hasOtherAccess}
+          />
+        )}
 
-      {!isSandboxMailboxId(mailbox.id) && (isGmail || isManagedManager) && (
-        <MailboxWebhookSettings
-          key={`webhooks-${mailbox.id}`}
-          mailboxId={mailbox.id}
-        />
-      )}
+      {mailFeatures.webhooks &&
+        !isSandboxMailboxId(mailbox.id) &&
+        (isGmail || isManagedManager) && (
+          <MailboxWebhookSettings
+            key={`webhooks-${mailbox.id}`}
+            mailboxId={mailbox.id}
+          />
+        )}
 
       {canAccessMailboxSettingsSection(mailbox, "email-apps") && (
         <MailboxEmailAppsSettings

@@ -7,6 +7,7 @@ import {
   Key02Icon,
   Logout03Icon,
 } from "@hugeicons/core-free-icons";
+import { mailFeatures, privacyUrl } from "@quieter/app/env";
 import { setDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { setManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
 import {
@@ -785,18 +786,20 @@ const DeleteAccountDialog = () => {
                 Deleting your account permanently removes its data. Billing and
                 paid services for the teams you fund stop when deletion begins.
               </Text>
-              <Text tone="muted">
-                To request a copy of your data before deleting your account, see
-                our{" "}
-                <PublicSiteLink
-                  className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-                  href="/privacy"
-                  target="_blank"
-                >
-                  Privacy Policy
-                </PublicSiteLink>
-                .
-              </Text>
+              {privacyUrl && (
+                <Text tone="muted">
+                  To request a copy of your data before deleting your account,
+                  see our{" "}
+                  <PublicSiteLink
+                    className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+                    href="/privacy"
+                    target="_blank"
+                  >
+                    Privacy Policy
+                  </PublicSiteLink>
+                  .
+                </Text>
+              )}
               {preflight.isFetching && (
                 <Text tone="muted">Checking whether deletion can proceed…</Text>
               )}
@@ -966,7 +969,9 @@ export const AccountSettingsPanel = ({
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsSection title="Profile">
         <SettingsCard>
-          <PictureSettingsRow name={user.name} target={{ kind: "account" }} />
+          {mailFeatures.objectStorage && (
+            <PictureSettingsRow name={user.name} target={{ kind: "account" }} />
+          )}
           <SettingsFieldRow
             action={
               <AccountNameSettings
@@ -979,9 +984,13 @@ export const AccountSettingsPanel = ({
           />
 
           <SettingsFieldRow
-            action={<AccountEmailSettings currentEmail={user.email} />}
+            action={
+              mailFeatures.changeEmail ? (
+                <AccountEmailSettings currentEmail={user.email} />
+              ) : null
+            }
             label="Email"
-            value={null}
+            value={mailFeatures.changeEmail ? null : user.email}
           />
         </SettingsCard>
       </SettingsSection>
@@ -1035,7 +1044,7 @@ export const AccountSettingsPanel = ({
         )}
       </SettingsSection>
 
-      {sessionUser === undefined ? null : (
+      {sessionUser === undefined || !mailFeatures.mcp ? null : (
         <ConnectedAppsSettings userId={sessionUser.id} />
       )}
 

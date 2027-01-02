@@ -245,7 +245,9 @@ export const runMailMaintenance = async (
       }
       // One that keeps failing must not hold up the others.
       const results = await Promise.allSettled([
-        reconcileAiCreditReservations({ limit: 5 }),
+        serverEnv.QUIETER_SELF_HOSTED === true
+          ? undefined
+          : reconcileAiCreditReservations({ limit: 5 }),
         syncUnreportedBillingCreditUsage({ limit: 5 }),
       ]);
       const failed = results.find(({ status }) => status === "rejected");

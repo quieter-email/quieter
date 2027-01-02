@@ -292,6 +292,7 @@ export const managedRuleBackfillPreviewSchema = z.object({
   estimatedEffectCount: z.number(),
   estimatedForwardCount: z.number(),
   revision: z.string(),
+  syncedOnly: z.boolean().optional(),
   threadCount: z.number(),
 });
 const ruleInputSchema = z.object({

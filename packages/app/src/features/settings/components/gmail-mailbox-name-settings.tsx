@@ -1,5 +1,6 @@
 "use client";
 
+import { appName } from "@quieter/app/env";
 import {
   SettingsCard,
   SettingsSection,
@@ -38,7 +39,7 @@ export const GmailMailboxNameSettings = ({
 
   return (
     <SettingsSection
-      description="Choose how this mailbox appears in quieter. Its Gmail address remains visible beneath the name."
+      description={`Choose how this mailbox appears in ${appName}. Its Gmail address remains visible beneath the name.`}
       title="Mailbox name"
     >
       <SettingsCard>

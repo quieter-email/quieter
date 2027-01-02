@@ -1,6 +1,7 @@
 "use client";
 
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { mailFeatures } from "@quieter/app/env";
 import {
   getShortcutDisplay,
   KEYBOARD_SHORTCUTS,
@@ -286,13 +287,18 @@ export const KeyboardShortcutsDialog = ({
                 {section.title}
               </h2>
               <SettingsCard>
-                {section.items.map((item) => (
-                  <ShortcutRow
-                    commands={commands}
-                    item={item}
-                    key={`${section.title}-${item.id}`}
-                  />
-                ))}
+                {section.items
+                  .filter(
+                    (item) =>
+                      mailFeatures.deferredDelivery || item.id !== "go-later"
+                  )
+                  .map((item) => (
+                    <ShortcutRow
+                      commands={commands}
+                      item={item}
+                      key={`${section.title}-${item.id}`}
+                    />
+                  ))}
               </SettingsCard>
             </section>
           ))}

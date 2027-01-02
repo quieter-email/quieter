@@ -1,3 +1,4 @@
+import { serverEnv } from "@quieter/env/server";
 import { createElement as h } from "react";
 import type { CSSProperties } from "react";
 
@@ -9,6 +10,8 @@ type AuthActionEmailProps = {
   title: string;
   url: string;
 };
+
+const appName = serverEnv.BETTER_AUTH_APP_NAME;
 
 const colors = {
   background: "#f6f4ef",
@@ -147,7 +150,7 @@ const createAuthActionEmail = (props: AuthActionEmailProps) =>
               {
                 style: styles.brand,
               },
-              "quieter"
+              appName
             )
           ),
           h(
@@ -205,7 +208,7 @@ const createAuthActionEmail = (props: AuthActionEmailProps) =>
                 style: styles.footer,
               },
               props.footer ??
-                "This email was sent because someone requested access to quieter."
+                `This email was sent because someone requested access to ${appName}.`
             )
           )
         )
@@ -215,19 +218,19 @@ const createAuthActionEmail = (props: AuthActionEmailProps) =>
 
 export const VerificationEmail = (props: { url: string }) =>
   createAuthActionEmail({
-    body: "Confirm this email address to finish setting up quieter.",
+    body: `Confirm this email address to finish setting up ${appName}.`,
     cta: "Verify email",
-    preview: "Confirm this email address to finish setting up quieter.",
-    title: "Verify your quieter email",
+    preview: `Confirm this email address to finish setting up ${appName}.`,
+    title: `Verify your ${appName} email`,
     url: props.url,
   });
 
 export const MagicLinkEmail = (props: { url: string }) =>
   createAuthActionEmail({
-    body: "Use this link to sign in to quieter.",
+    body: `Use this link to sign in to ${appName}.`,
     cta: "Sign in",
-    preview: "Use this link to sign in to quieter.",
-    title: "Sign in to quieter",
+    preview: `Use this link to sign in to ${appName}.`,
+    title: `Sign in to ${appName}`,
     url: props.url,
   });
 
@@ -239,7 +242,7 @@ export const InboundMailNoticeEmail = (props: {
 }) =>
   createAuthActionEmail({
     ...props,
-    footer: "This email was sent because you manage a team on quieter.",
+    footer: `This email was sent because you manage a team on ${appName}.`,
     preview: props.body,
   });
 
@@ -251,8 +254,7 @@ export const AutoTopUpFailedEmail = (props: {
   createAuthActionEmail({
     ...props,
     cta: "Open billing",
-    footer:
-      "This email was sent because you turned on automatic top-ups on quieter.",
+    footer: `This email was sent because you turned on automatic top-ups on ${appName}.`,
     preview: props.body,
   });
 
@@ -263,7 +265,7 @@ export const OrganizationInvitationEmail = (props: {
   createAuthActionEmail({
     body: `Sign in with the email address that received this invitation to join ${props.organizationName}.`,
     cta: "Review invitation",
-    preview: "You’ve been invited to join a team on quieter.",
-    title: "Join a team on quieter",
+    preview: `You’ve been invited to join a team on ${appName}.`,
+    title: `Join a team on ${appName}`,
     url: props.url,
   });

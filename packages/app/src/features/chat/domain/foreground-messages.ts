@@ -66,7 +66,10 @@ export const cancelForegroundMessages = (messages: UIMessage[]): UIMessage[] =>
             ...part,
             approval: undefined,
             errorText:
-              "Stopped. Check the affected item before requesting the action again.",
+              part.state === "approval-requested" ||
+              (part.state === "approval-responded" && !part.approval.approved)
+                ? "This workspace action was cancelled before it ran."
+                : "Stopped. Check the affected item before requesting the action again.",
             input: part.input,
             state: "output-error" as const,
           }

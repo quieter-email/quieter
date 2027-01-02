@@ -1,6 +1,7 @@
 "use client";
 
 import { LoadingPage } from "@quieter/app/components/loading-page";
+import { mailFeatures } from "@quieter/app/env";
 import type { RestoreUndoneDraft } from "@quieter/app/features/compose/components/held-send-toast";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { parseMailtoComposeDraft } from "@quieter/app/features/compose/domain/mailto";
@@ -911,7 +912,11 @@ const useMailboxWorkspaceHotkeys = ({
         selectMailboxFromHotkey("later");
       }
     },
-    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
+    {
+      ...APP_SHORTCUT_EVENT_OPTIONS,
+      enabled: enabled && mailFeatures.deferredDelivery,
+      ignoreInputs: true,
+    }
   );
 };
 
@@ -1021,6 +1026,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   const requestedMailbox =
     linkedMessage && selectedMailboxProvider === "api" ? "sent" : routeMailbox;
   const openConsole =
+    mailFeatures.managed &&
     !isSandboxMode &&
     opensDefaultMailbox &&
     resolveWorkspace({
@@ -1054,7 +1060,9 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
       : requestedMailbox;
   const chatHistory = useInfiniteQuery(
     chatsQueryOptions(
-      isSandboxMode || selectedMailboxProvider === "api"
+      !mailFeatures.assistant ||
+        isSandboxMode ||
+        selectedMailboxProvider === "api"
         ? null
         : selectedMailboxId
     )

@@ -35,6 +35,10 @@ import { callGmail } from "../gmail-request";
 import type { MailRequestContext } from "../gmail-request";
 import { publishMailUpdate } from "../mail-updates";
 import {
+  assertDeferredMailDeliveryEnabled,
+  isDeferredMailDeliveryEnabled,
+} from "../mail/delivery-policy";
+import {
   applyMailPlacement,
   hashMailPlacementRequest,
 } from "../mail/placement";
@@ -225,6 +229,7 @@ export const applyMailSnooze = async ({
       : deadline,
   };
   const selected = await authorizeMailPlacement(context, input.mailboxId);
+  assertDeferredMailDeliveryEnabled("mail-snooze");
   const requestHash = createHash("sha256")
     .update(
       JSON.stringify({
@@ -1069,6 +1074,7 @@ export const confirmObservedPlacement = async (input: {
 export const dispatchMailSnooze = async (
   scope: MailSnoozeScope
 ): Promise<{ nextWakeAt: number | null }> => {
+  assertDeferredMailDeliveryEnabled("mail-snooze");
   const [selectedSnooze] = await db
     .select({ provider: mailbox.provider, row: mailSnooze })
     .from(mailSnooze)
@@ -1905,6 +1911,9 @@ export const handleSnoozeInbound = async (input: {
   threadId: string;
   messageId: string;
 }) => {
+  if (!isDeferredMailDeliveryEnabled()) {
+    return;
+  }
   const [selected] = await db
     .select({ provider: mailbox.provider })
     .from(mailbox)

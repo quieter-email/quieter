@@ -12,6 +12,7 @@ import {
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import { LoadingState } from "@quieter/app/components/loading-page";
+import { mailFeatures } from "@quieter/app/env";
 import { useWorkspacePreference } from "@quieter/app/features/console/domain/workspace-preference";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import {
@@ -46,6 +47,7 @@ import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { managedRulesQueryOptions } from "@quieter/app/lib/managed-mailbox-organization-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { MailboxCapabilities } from "@quieter/mail/data-plane";
 import { Button } from "@quieter/ui/button";
@@ -259,18 +261,18 @@ const SidebarInboxSection = ({
   const fetchActions = useCallback(async () => {
     if (
       selectedMailboxId === null ||
-      selectedMailboxProvider === "api" ||
+      isSandboxMailboxId(selectedMailboxId) ||
+      (selectedMailboxProvider !== "gmail" &&
+        selectedMailboxProvider !== "managed") ||
       preview !== null
     ) {
       return;
     }
     await Promise.allSettled([
-      selectedMailboxProvider === "managed"
-        ? queryClient.query({
-            ...managedRulesQueryOptions(selectedMailboxId),
-            gcTime: Infinity,
-          })
-        : undefined,
+      queryClient.query({
+        ...managedRulesQueryOptions(selectedMailboxId),
+        gcTime: Infinity,
+      }),
       queryClient.query(
         orpc.mailAgent.list.queryOptions({
           gcTime: Infinity,
@@ -344,7 +346,8 @@ const SidebarInboxSection = ({
       id: "snippets",
       label: "Snippets",
     },
-    ...(!allInboxesActive &&
+    ...(mailFeatures.assistant &&
+    !allInboxesActive &&
     (selectedMailboxProvider === "gmail" ||
       selectedMailboxProvider === "managed")
       ? [
@@ -852,7 +855,7 @@ const SidebarContent = ({
                 "p-1": mode === "standard",
               })}
             >
-              {showShortcut && (
+              {mailFeatures.managed && showShortcut && (
                 <SidebarNavItem
                   entry={{
                     icon: ComputerTerminal01Icon,

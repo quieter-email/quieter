@@ -1,6 +1,7 @@
 "use client";
 
 import { Delete02Icon, Loading03Icon } from "@hugeicons/core-free-icons";
+import { appName } from "@quieter/app/env";
 import type { DomainDetail } from "@quieter/app/features/settings/components/organization-settings/domain-status";
 import { MutedActionButton } from "@quieter/app/features/settings/components/organization-settings/settings-row";
 import {
@@ -88,7 +89,7 @@ export const DomainDangerSection = ({
           value={
             data.managedMailboxCount > 0
               ? `Remove or migrate ${data.managedMailboxCount} shared ${data.managedMailboxCount === 1 ? "inbox" : "inboxes"} first.`
-              : "This stops quieter from sending or receiving mail for the domain."
+              : `This stops ${appName} from sending or receiving mail for the domain.`
           }
         />
       </SettingsCard>
@@ -99,7 +100,7 @@ export const DomainDangerSection = ({
         <DialogHeader>
           <DialogTitle>Remove {domain.domain}?</DialogTitle>
           <DialogDescription>
-            This action disconnects the domain from quieter.
+            This action disconnects the domain from {appName}.
           </DialogDescription>
         </DialogHeader>
         <DialogBody spacing="3">

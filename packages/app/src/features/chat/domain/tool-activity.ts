@@ -1116,6 +1116,13 @@ export const getChatActivitySegments = ({
         part,
         approvalsByCall.get(part.toolCallId)
       );
+      if (
+        part.type === "tool-quieter_find_actions" &&
+        activity.kind === "operation" &&
+        activity.phase === "complete"
+      ) {
+        continue;
+      }
       const previous = segments.at(-1);
       if (activity.kind === "operation") {
         if (previous?.kind === "activity") {

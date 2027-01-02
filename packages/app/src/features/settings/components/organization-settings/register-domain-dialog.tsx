@@ -5,6 +5,7 @@ import {
   Globe02Icon,
   Loading03Icon,
 } from "@hugeicons/core-free-icons";
+import { appName } from "@quieter/app/env";
 import { getOrganizationMailDomainsQueryKey } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { orpc } from "@quieter/app/lib/orpc";
@@ -34,8 +35,7 @@ type MailDomainMode = OrganizationMailDomain["mode"];
 
 const modeOptions = [
   {
-    description:
-      "Authenticate the domain for transactional and API mail without routing incoming messages to quieter.",
+    description: `Authenticate the domain for transactional and API mail without routing incoming messages to ${appName}.`,
     label: "Send only",
     value: "send_only",
   },

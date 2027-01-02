@@ -26,6 +26,9 @@ const runGmailMailboxTask = async (
 ): Promise<ExecutionOutcome> => {
   const automation = gmailAutomationKindSchema.safeParse(task);
   if (automation.success) {
+    if (serverEnv.QUIETER_SELF_HOSTED === true) {
+      return { nextAt: null };
+    }
     const { processGmailMailboxAutomation } =
       await import("@quieter/orpc/gmail-mailbox-automation");
     const result = await processGmailMailboxAutomation({
@@ -122,7 +125,9 @@ const runGmailMailboxTask = async (
             ),
       wakeDiscovery: result.needsFreshDiscovery && notification !== undefined,
       wakes: {
-        ...(await getGmailMailboxAutomationWakes(mailboxId)),
+        ...(serverEnv.QUIETER_SELF_HOSTED === true
+          ? {}
+          : await getGmailMailboxAutomationWakes(mailboxId)),
         ...messageWakes,
       },
     };
@@ -218,7 +223,10 @@ const runGmailMailboxTask = async (
       wake.nextWakeAt === null
         ? null
         : Math.max(wake.nextWakeAt.getTime(), Date.now() + (idle ? 5000 : 0)),
-    wakes: idle ? undefined : await getGmailMailboxAutomationWakes(mailboxId),
+    wakes:
+      idle || serverEnv.QUIETER_SELF_HOSTED === true
+        ? undefined
+        : await getGmailMailboxAutomationWakes(mailboxId),
   };
 };
 
@@ -230,7 +238,14 @@ const runAdmittedTask = async (
 ): Promise<ExecutionOutcome> => {
   const { pauseIdleGmailMailbox, pruneFreeGmailCopies } =
     await import("@quieter/orpc/gmail-free-usage");
-  if (dispatch.task === "sync" && dispatch.notification === undefined) {
+  const applyFreeLimits =
+    serverEnv.QUIETER_SELF_HOSTED !== true ||
+    serverEnv.QUIETER_SELF_HOST_BUSINESS === true;
+  if (
+    applyFreeLimits &&
+    dispatch.task === "sync" &&
+    dispatch.notification === undefined
+  ) {
     try {
       await pruneFreeGmailCopies(dispatch.mailboxId);
     } catch (error) {
@@ -241,7 +256,7 @@ const runAdmittedTask = async (
       });
     }
   }
-  if (await pauseIdleGmailMailbox(dispatch.mailboxId)) {
+  if (applyFreeLimits && (await pauseIdleGmailMailbox(dispatch.mailboxId))) {
     return dispatch.task === "sync"
       ? { nextAt: Date.now() + INACTIVE_RECHECK_MS, wakes: {} }
       : { nextAt: null };

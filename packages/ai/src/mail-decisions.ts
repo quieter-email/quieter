@@ -10,7 +10,7 @@ import {
 import type { AiUsageReport } from "./chat-usage";
 import { MAIL_MODEL } from "./mail-models";
 import { AI_PROMPT_SECURITY_POLICY } from "./prompt-security";
-import { getInferenceKey } from "./provider-privacy";
+import { getInferenceKey, getProviderAttribution } from "./provider-privacy";
 
 export { MAIL_MODEL as MAIL_DECISION_MODEL } from "./mail-models";
 
@@ -89,8 +89,7 @@ export const runMailDecisions = async ({
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
-          "HTTP-Referer": "https://quieter.email",
-          "X-Title": "quieter",
+          ...getProviderAttribution(),
         },
         method: "POST",
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,

@@ -10,7 +10,11 @@ import { reportError } from "@quieter/observability";
 export const signalGmailMailbox = async (
   input: Pick<GmailMailboxWake, "kind" | "mailboxId">
 ) => {
-  if (serverEnv.QUIETER_GMAIL_EVENTS_ENABLED === true) {
+  if (
+    serverEnv.QUIETER_GMAIL_EVENTS_ENABLED === true ||
+    (serverEnv.QUIETER_SELF_HOSTED === true &&
+      (input.kind !== "sync" || !serverEnv.GMAIL_PUBSUB_TOPIC))
+  ) {
     return;
   }
   const base = serverEnv.GMAIL_LIVE_SYNC_URL;

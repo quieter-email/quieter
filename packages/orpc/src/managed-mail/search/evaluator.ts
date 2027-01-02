@@ -2,22 +2,36 @@ import type {
   managedMailAttachment,
   managedMailMessage,
 } from "@quieter/database/schema";
+import type { ManagedMailboxRuleConditionGroup } from "@quieter/mail/mailbox-organization";
 import {
   normalizeStructuredMailSearch,
   parseAbsoluteDate,
   parseRelativeDate,
 } from "@quieter/mail/search";
-import type {
-  MailSearchFilter,
-  StructuredMailSearch,
-} from "@quieter/mail/search";
+import type { MailSearchFilter } from "@quieter/mail/search";
 
 import { normalizeManagedSearchValue } from "./normalization";
 
-type ManagedMessageRecord = typeof managedMailMessage.$inferSelect;
+type RuleMessage = Pick<
+  typeof managedMailMessage.$inferSelect,
+  | "analysis"
+  | "bcc"
+  | "bodyText"
+  | "cc"
+  | "direction"
+  | "from"
+  | "headers"
+  | "isRead"
+  | "mailboxState"
+  | "renderedBodyText"
+  | "searchText"
+  | "sentAt"
+  | "subject"
+  | "to"
+>;
 type ManagedAttachmentRecord = Pick<
   typeof managedMailAttachment.$inferSelect,
-  "fileName" | "normalizedFileName"
+  "normalizedFileName"
 >;
 
 const includesNormalized = (source: string | null | undefined, value: string) =>
@@ -26,7 +40,7 @@ const includesNormalized = (source: string | null | undefined, value: string) =>
   );
 
 const matchesHeaderFilter = (
-  message: ManagedMessageRecord,
+  message: RuleMessage,
   filter: MailSearchFilter
 ) => {
   const value = filter.value.trim();
@@ -48,10 +62,7 @@ const matchesHeaderFilter = (
   );
 };
 
-const matchesIsFilter = (
-  message: ManagedMessageRecord,
-  filter: MailSearchFilter
-) => {
+const matchesIsFilter = (message: RuleMessage, filter: MailSearchFilter) => {
   const value = filter.value.trim();
   if (value === "read") {
     return message.isRead;
@@ -80,7 +91,7 @@ const matchesIsFilter = (
 };
 
 const matchesDateFilter = (
-  message: ManagedMessageRecord,
+  message: RuleMessage,
   filter: MailSearchFilter,
   now: Date
 ) => {
@@ -118,7 +129,7 @@ const matchesLabelFilter = (
   );
 
 const matchesFilter = (
-  message: ManagedMessageRecord,
+  message: RuleMessage,
   attachments: readonly ManagedAttachmentRecord[],
   filter: MailSearchFilter,
   customLabelIds: readonly string[] | undefined,
@@ -204,17 +215,21 @@ const matchesFilter = (
   return matches;
 };
 
-export const matchesManagedMailRule = (input: {
+type RuleInput = ManagedMailboxRuleConditionGroup & {
   attachments: readonly ManagedAttachmentRecord[];
+  conditionGroups?: readonly ManagedMailboxRuleConditionGroup[];
   customLabelIds?: readonly string[];
   customLabelNames?: readonly string[];
-  matchMode: "all" | "any";
-  message: ManagedMessageRecord;
+  message: RuleMessage;
   now?: Date;
-  search: StructuredMailSearch;
-}) => {
-  const search = normalizeStructuredMailSearch(input.search);
-  const now = input.now ?? new Date();
+};
+
+const matchesGroup = (
+  input: RuleInput,
+  group: ManagedMailboxRuleConditionGroup,
+  now: Date
+) => {
+  const search = normalizeStructuredMailSearch(group.search);
   const results = search.filters.map((filter) =>
     matchesFilter(
       input.message,
@@ -244,7 +259,17 @@ export const matchesManagedMailRule = (input: {
   if (results.length === 0) {
     return false;
   }
-  return input.matchMode === "all"
+  return group.matchMode === "all"
     ? results.every(Boolean)
     : results.some(Boolean);
+};
+
+export const matchesManagedMailRule = (input: RuleInput) => {
+  const now = input.now ?? new Date();
+  return (
+    matchesGroup(input, input, now) &&
+    (input.conditionGroups ?? []).every((group) =>
+      matchesGroup(input, group, now)
+    )
+  );
 };

@@ -1,5 +1,6 @@
 "use client";
 
+import { mailFeatures } from "@quieter/app/env";
 import { MailboxPreferenceSwitchRow } from "@quieter/app/features/settings/components/mailbox-preference-controls";
 import { managedMailboxSettingsQueryKeyRoot } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import {
@@ -89,7 +90,10 @@ export const MailboxDefaultsView = ({
       >
         <SettingsCard>
           <SettingsInsetRows>
-            {TEAM_MAILBOX_PREFERENCE_ORDER.map((key) => (
+            {TEAM_MAILBOX_PREFERENCE_ORDER.filter(
+              (key) =>
+                mailFeatures.assistant || key === "includeApiSentMessages"
+            ).map((key) => (
               <MailboxPreferenceSwitchRow
                 canManage={canManage}
                 checked={preferences.data[key]}
@@ -111,8 +115,9 @@ export const MailboxDefaultsView = ({
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader title="Mailbox defaults">
-        Team mailboxes and Gmail accounts in this team use these preferences
-        unless they choose their own.
+        {mailFeatures.gmail
+          ? "Team mailboxes and Gmail accounts in this team use these preferences unless they choose their own."
+          : "Team mailboxes use these preferences unless they choose their own."}
       </SettingsPageHeader>
       {content}
     </div>
