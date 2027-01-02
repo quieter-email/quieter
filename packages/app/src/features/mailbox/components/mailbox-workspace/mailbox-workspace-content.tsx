@@ -1023,8 +1023,10 @@ const MailboxWorkspaceContentInner = ({
     mailboxContent = (
       <WorkspaceSection className="lg:left-0">
         <AutomationsWorkspace
-          managed={selectedMailboxProvider === "managed"}
-          canManage={composeMailbox?.grantRole === "manager"}
+          canManage={
+            selectedMailboxProvider === "gmail" ||
+            composeMailbox?.grantRole === "manager"
+          }
           key={selectedMailboxId}
           mailboxId={selectedMailboxId}
           onOpenSidebar={onOpenSidebar}

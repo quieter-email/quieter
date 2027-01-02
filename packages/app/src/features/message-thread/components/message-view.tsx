@@ -984,6 +984,15 @@ const MessageViewContent = (props: MessageViewContentProps) => {
               <MessageActionsDropdown
                 key={`${mailboxId}:${message.threadId}:${hotkeyMessage.id}`}
                 actions={threadActions}
+                incomingSender={
+                  activeMailbox === "sent"
+                    ? undefined
+                    : ((proofMessage || (focused && letterId)
+                        ? [hotkeyMessage]
+                        : visibleMessages
+                      ).findLast(isIncomingConversationMessage)?.from ??
+                      undefined)
+                }
                 inlineImportance={canSetThreadImportance}
                 inlineLabels
                 isMessageActionPending={pendingActions.isMessageActionPending(

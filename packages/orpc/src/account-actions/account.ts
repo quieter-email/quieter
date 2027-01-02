@@ -126,6 +126,8 @@ const accountOnlyDomains = new Set([
   "team",
 ]);
 const changesMailAutomation = new Set([
+  "mail.createSenderRule",
+  "mail.deleteSenderRule",
   "mail.createManagedRule",
   "mail.deleteManagedRule",
   "mail.reorderManagedRules",
@@ -138,6 +140,9 @@ const changesMailAutomation = new Set([
   "mailAgent.run",
   "mailAgent.update",
 ]);
+
+const isMailboxRule = (action: string) =>
+  action.includes("ManagedRule") || action.includes("SenderRule");
 
 const permitsMcpAction = (
   access: McpAccess | undefined,
@@ -169,7 +174,7 @@ const permitsMcpAction = (
       (features.calendar === "read" && policy === "read")
     );
   }
-  if (features && (domain === "mailAgent" || action.includes("ManagedRule"))) {
+  if (features && (domain === "mailAgent" || isMailboxRule(action))) {
     if (features.actions === "none") {
       return false;
     }
@@ -566,6 +571,34 @@ export const createAccountActionRunner = (
         typeof options.context === "function"
           ? options.context()
           : options.context;
+      if (
+        args.action === "mail.createSenderRule" ||
+        args.action === "mail.deleteSenderRule"
+      ) {
+        const { getRuleMailbox } = await import("../mailbox/access");
+        const rule = z
+          .object({
+            action: z.string(),
+            mailboxId: z.string(),
+            sender: z.string(),
+          })
+          .parse(parsed);
+        const mailbox = await getRuleMailbox({
+          mailboxId: rule.mailboxId,
+          requiredRoles: ["manager"],
+          userId: account.id,
+        });
+        preview = {
+          folder: rule.action === "spam" ? "Spam" : "Trash",
+          mailbox: mailbox.emailAddress,
+          ...(mailbox.provider === "managed" && mailbox.ownerUserId === null
+            ? { scope: "Everyone using this mailbox" }
+            : {}),
+          sender: rule.sender,
+        };
+        preparedReview = preview;
+        approvalPayload = { input: parsed, mailbox: mailbox.emailAddress };
+      }
       if (entry.domain === "agentInboxes" && entry.policy !== "read") {
         const { previewAgentInboxChange } = await import("./agent-inboxes");
         const details = await previewAgentInboxChange(
@@ -980,7 +1013,7 @@ export const registerAccountActionTools = (
           );
           if (entry.domain === "mailAgent") {
             tokens.add("automation").add("ai").add("action");
-          } else if (entry.action.includes("ManagedRule")) {
+          } else if (isMailboxRule(entry.action)) {
             tokens.add("automation").add("rule");
           }
           let score = 0;

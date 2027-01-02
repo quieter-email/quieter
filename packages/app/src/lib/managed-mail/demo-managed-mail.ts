@@ -424,9 +424,15 @@ export const getManagedDemoLabelCounts = () => {
   }));
 };
 
-export const getManagedDemoRules = () => {
-  const { rules } = readManagedDemoState();
-  return rules ?? [];
+export const getManagedDemoRuleState = () => {
+  const state = readManagedDemoState();
+  return {
+    messages: state.messages,
+    rules: state.rules ?? [],
+    saveRules: (rules: RouterOutputs["mail"]["listManagedRules"]) => {
+      writeManagedDemoState({ ...state, rules });
+    },
+  };
 };
 
 export const getManagedDemoMessageInspector = (

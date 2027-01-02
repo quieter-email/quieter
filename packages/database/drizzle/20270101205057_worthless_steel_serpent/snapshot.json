@@ -1,0 +1,264 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e226e99b-b31a-4642-8f73-8d039f0bfcdb",
+  "prevIds": ["edd5b19a-1790-49ad-b52f-2c0f660ccaf0"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "gmailSenderRule"],
+      "writes": [
+        "s|tbl|public.gmailSenderRule",
+        "n|tbl|public.gmailSenderRule",
+        "e|tbl|public.gmailSenderRule",
+        "n|rel|public.gmailSenderRule",
+        "n|type|public.gmailSenderRule",
+        "n|rel|public.gmailSenderRule_pkey",
+        "n|rel|public.gmail_sender_rule_mailbox_sender_unique"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "gmailMessageWork",
+        "senderRuleAppliedAt"
+      ],
+      "writes": [
+        "s|col|public.gmailMessageWork.senderRuleAppliedAt",
+        "n|col|public.gmailMessageWork.senderRuleAppliedAt",
+        "e|col|public.gmailMessageWork.senderRuleAppliedAt"
+      ],
+      "reads": ["n|tbl|public.gmailMessageWork", "n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "gmailSenderRule"],
+      "writes": [
+        "s|fk|public.gmailSenderRule.gmailSenderRule_mailboxId_mailbox_id_fkey",
+        "n|fk|public.gmailSenderRule.gmailSenderRule_mailboxId_mailbox_id_fkey",
+        "e|fk|public.gmailSenderRule.gmailSenderRule_mailboxId_mailbox_id_fkey",
+        "n|con|public.gmailSenderRule.gmailSenderRule_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.gmailSenderRule",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.gmailSenderRule.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "gmailSenderRule"],
+      "writes": [
+        "s|fk|public.gmailSenderRule.gmailSenderRule_ownerUserId_user_id_fkey",
+        "n|fk|public.gmailSenderRule.gmailSenderRule_ownerUserId_user_id_fkey",
+        "e|fk|public.gmailSenderRule.gmailSenderRule_ownerUserId_user_id_fkey",
+        "n|con|public.gmailSenderRule.gmailSenderRule_ownerUserId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.gmailSenderRule",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.gmailSenderRule.ownerUserId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "gmailSenderRule",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailMessageWork",
+        "name": "senderRuleAppliedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "action",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "createdAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "ownerUserId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "sender",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "gmailSenderRule_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "gmailSenderRule_ownerUserId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["ownerUserId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "gmailSenderRule_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "gmail_sender_rule_mailbox_sender_unique",
+        "nameExplicit": true,
+        "columns": ["mailboxId", "sender"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailSenderRule",
+        "name": "gmail_sender_rule_action_check",
+        "value": "\"action\" in ('spam', 'trash')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

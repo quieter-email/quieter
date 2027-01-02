@@ -1621,6 +1621,32 @@ export const gmailWatchState = pgTable(
   ]
 );
 
+export const mailboxSenderRule = pgTable(
+  "gmailSenderRule",
+  {
+    action: text("action").$type<"spam" | "trash">().notNull(),
+    createdAt: timestamp("createdAt").notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    ownerUserId: text("ownerUserId").references(() => user.id, {
+      onDelete: "cascade",
+    }),
+    sender: text("sender").notNull(),
+  },
+  (table) => [
+    unique("gmail_sender_rule_mailbox_sender_unique").on(
+      table.mailboxId,
+      table.sender
+    ),
+    check(
+      "gmail_sender_rule_action_check",
+      sql`${table.action} in ('spam', 'trash')`
+    ),
+  ]
+);
+
 export const gmailMessageWork = pgTable(
   "gmailMessageWork",
   {
@@ -1642,6 +1668,7 @@ export const gmailMessageWork = pgTable(
     notificationReceivedAt: timestamp("notificationReceivedAt"),
     position: integer("position").notNull().default(0),
     priorityAt: timestamp("priorityAt").notNull(),
+    senderRuleAppliedAt: timestamp("senderRuleAppliedAt"),
     source: text("source").$type<"fresh" | "catchup">().notNull(),
     triggerActions: boolean("triggerActions").notNull().default(false),
     updatedAt: timestamp("updatedAt").notNull(),
@@ -3064,6 +3091,7 @@ export const managedMailMessage = pgTable(
     s3Bucket: text("s3Bucket"),
     s3Key: text("s3Key"),
     searchText: text("searchText").notNull().default(""),
+    senderRuleAppliedAt: timestamp("senderRuleAppliedAt"),
     sentAt: timestamp("sentAt").notNull(),
     snippet: text("snippet"),
     subject: text("subject"),
@@ -3692,6 +3720,7 @@ export const managedMailRule = pgTable(
       onDelete: "set null",
     }),
     disabledReason: text("disabledReason"),
+    effectActiveAt: timestamp("effectActiveAt"),
     enabled: boolean("enabled").notNull().default(true),
     id: text("id").primaryKey(),
     labelIds: jsonb("labelIds").$type<string[]>().notNull(),
@@ -3868,6 +3897,38 @@ export const managedMailRuleRun = pgTable(
       table.mailboxId,
       table.messageId
     ),
+  ]
+);
+
+export const gmailRuleRun = pgTable(
+  "gmailRuleRun",
+  {
+    backfillId: text("backfillId"),
+    completedAt: timestamp("completedAt"),
+    error: text("error"),
+    forwardOperationId: text("forwardOperationId"),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    messageId: text("messageId").notNull(),
+    nextAction: integer("nextAction").notNull().default(0),
+    revision: text("revision").notNull(),
+    ruleId: text("ruleId")
+      .notNull()
+      .references(() => managedMailRule.id, { onDelete: "cascade" }),
+    updatedAt: timestamp("updatedAt").notNull(),
+  },
+  (table) => [
+    unique("gmail_rule_run_revision_unique").on(
+      table.mailboxId,
+      table.messageId,
+      table.ruleId,
+      table.revision
+    ),
+    index("gmail_rule_run_failures_idx")
+      .on(table.mailboxId, table.updatedAt)
+      .where(sql`${table.error} is not null`),
   ]
 );
 

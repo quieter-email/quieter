@@ -1,4 +1,7 @@
-import { foregroundSnapshotSchema } from "@quieter/ai/chat-tools";
+import {
+  foregroundSnapshotSchema,
+  mutatingChatToolNames,
+} from "@quieter/ai/chat-tools";
 import type { ForegroundSnapshot } from "@quieter/ai/chat-tools";
 import { db } from "@quieter/database/client";
 import { chatMessage } from "@quieter/database/schema";
@@ -6,6 +9,19 @@ import type { ChatMessagePart } from "@quieter/database/schema";
 import { and, eq } from "drizzle-orm";
 
 import { hashRequest } from "../request-hash";
+
+export const MUTATING_CHAT_TOOLS = new Set<string>([
+  ...mutatingChatToolNames,
+  "create_reminder",
+  "change_reminder",
+]);
+
+export const isUnconfirmedChatWrite = (part: ChatMessagePart) =>
+  (part.state === "output-error" && part.attempted !== false) ||
+  (typeof part.output === "object" &&
+    part.output !== null &&
+    "status" in part.output &&
+    (part.output.status === "error" || part.output.status === "unknown"));
 
 export const CHAT_WRITE_UNCERTAIN =
   "The action could not be confirmed. Check the affected item before trying again.";
@@ -84,7 +100,7 @@ export const cancelPendingChatParts = (parts: ChatMessagePart[]) => {
       approval.approved === true;
     return {
       ...withoutApproval,
-      ...(journaled ? { attempted: false } : {}),
+      ...(mayHaveRun ? {} : { attempted: false }),
       errorText: mayHaveRun
         ? CHAT_WRITE_UNCERTAIN
         : "This workspace action was cancelled before it ran.",
@@ -109,6 +125,12 @@ export const cancelForegroundExchangeParts = (parts: ChatMessagePart[]) => {
   ) {
     return parts;
   }
+  const checkChanges = pending.some(
+    (part) =>
+      part.type.startsWith("tool-") &&
+      MUTATING_CHAT_TOOLS.has(part.type.slice("tool-".length)) &&
+      isUnconfirmedChatWrite(part)
+  );
   return [
     ...pending.filter(
       (part) =>
@@ -118,7 +140,9 @@ export const cancelForegroundExchangeParts = (parts: ChatMessagePart[]) => {
     ),
     { type: "data-foreground-cancelled" },
     {
-      data: "Reply stopped. Check any action without a confirmed result before trying again.",
+      data: checkChanges
+        ? "Reply stopped. Check any action without a confirmed result before trying again."
+        : "Reply stopped.",
       type: "data-chat-interruption",
     },
   ];

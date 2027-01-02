@@ -301,6 +301,11 @@ export const getMessageRowContextMenuTarget = ({
   }
   return {
     actions: threadActions,
+    incomingSender:
+      mailboxProvider !== "api" && activeMailbox !== "sent"
+        ? (thread.messages.findLast(isIncomingConversationMessage)?.from ??
+          undefined)
+        : undefined,
     isMessageActionPending: pendingActions.isMessageActionPending(
       anchorMessage.id
     ),

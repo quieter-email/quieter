@@ -49,6 +49,7 @@ import {
 } from "../../mail-importance";
 import { runReceiveStage } from "../../mail-receive";
 import { enqueueMailWebhooks } from "../../mail-webhooks/enqueue";
+import { getSenderRuleAction } from "../../mail/sender-rules";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { currentAgentReservation } from "../../mailbox/agent-restrictions";
 import { enqueueMcpNewMail } from "../../mcp-events/enqueue";
@@ -388,6 +389,12 @@ const ingestManagedMessageForMailbox = async (input: {
         return null;
       }
     }
+    const senderAction = await getSenderRuleAction(tx, {
+      headers: input.parsed.headers,
+      mailboxId: input.targetMailboxId,
+      ownerUserId: null,
+      receivedAt: input.receivedAt,
+    });
     const threadId = await resolveManagedThreadId(
       tx,
       input.targetMailboxId,
@@ -424,6 +431,7 @@ const ingestManagedMessageForMailbox = async (input: {
         inReplyTo: input.parsed.inReplyTo ?? null,
         isRead: false,
         mailboxId: input.targetMailboxId,
+        mailboxState: senderAction ?? "active",
         messageHeaderId: input.parsed.messageHeaderId ?? null,
         providerMessageId: input.providerMessageId,
         rawObjectBucket: input.rawObjectBucket,
@@ -445,6 +453,7 @@ const ingestManagedMessageForMailbox = async (input: {
           ...input.parsed,
           renderedBodyText,
         }),
+        senderRuleAppliedAt: senderAction === null ? null : new Date(),
         sentAt,
         snippet: input.parsed.snippet ?? null,
         subject: input.parsed.subject ?? null,
@@ -464,6 +473,7 @@ const ingestManagedMessageForMailbox = async (input: {
       .returning({
         id: managedMailMessage.id,
         mailboxId: managedMailMessage.mailboxId,
+        senderRuleAppliedAt: managedMailMessage.senderRuleAppliedAt,
         threadId: managedMailMessage.threadId,
       });
 
@@ -486,7 +496,7 @@ const ingestManagedMessageForMailbox = async (input: {
     }
 
     if (message !== undefined) {
-      if (teamActive) {
+      if (teamActive && message.senderRuleAppliedAt === null) {
         if (serverEnv.QUIETER_SELF_HOSTED !== true) {
           if (input.agentInboxId !== undefined) {
             await enqueueAgentWebhook(tx, {
@@ -580,14 +590,16 @@ const ingestManagedMessageForMailbox = async (input: {
     const inserted = result.message;
     await Promise.all([
       publishMailboxChange(result.committed, "immediate"),
-      finishIngestion({
-        agentInboxId: input.agentInboxId,
-        mailboxId: inserted.mailboxId,
-        messageId: inserted.id,
-        providerMessageId: input.providerMessageId,
-        receivedAt: input.receivedAt,
-        threadId: inserted.threadId,
-      }),
+      inserted.senderRuleAppliedAt === null
+        ? finishIngestion({
+            agentInboxId: input.agentInboxId,
+            mailboxId: inserted.mailboxId,
+            messageId: inserted.id,
+            providerMessageId: input.providerMessageId,
+            receivedAt: input.receivedAt,
+            threadId: inserted.threadId,
+          })
+        : undefined,
     ]);
     return inserted.mailboxId;
   }
@@ -597,6 +609,7 @@ const ingestManagedMessageForMailbox = async (input: {
     .select({
       createdAt: managedMailMessage.createdAt,
       id: managedMailMessage.id,
+      senderRuleAppliedAt: managedMailMessage.senderRuleAppliedAt,
       threadId: managedMailMessage.threadId,
     })
     .from(managedMailMessage)
@@ -607,7 +620,7 @@ const ingestManagedMessageForMailbox = async (input: {
       )
     )
     .limit(1);
-  if (existing !== undefined && teamActive) {
+  if (existing?.senderRuleAppliedAt === null && teamActive) {
     await finishIngestion({
       agentInboxId: input.agentInboxId,
       mailboxId: input.targetMailboxId,

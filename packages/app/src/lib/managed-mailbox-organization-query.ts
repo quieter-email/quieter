@@ -1,10 +1,10 @@
-import {
-  getManagedDemoLabelCounts,
-  getManagedDemoRules,
-} from "@quieter/app/lib/managed-mail/demo-managed-mail";
+import { getManagedDemoLabelCounts } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { rpc } from "@quieter/app/lib/orpc";
 import { queryPersister } from "@quieter/app/lib/query-persister";
-import { isManagedSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import {
+  isManagedSandboxMailboxId,
+  isSandboxMailboxId,
+} from "@quieter/app/lib/sandbox-mailbox";
 import type { RouterOutputs } from "@quieter/orpc";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -18,8 +18,9 @@ export const managedRulesQueryOptions = (mailboxId: string, enabled = true) =>
   queryOptions<ManagedRules>({
     enabled: enabled && !!mailboxId,
     queryFn: async ({ signal }) => {
-      if (isManagedSandboxMailboxId(mailboxId)) {
-        return getManagedDemoRules();
+      if (isSandboxMailboxId(mailboxId)) {
+        const { demoRules } = await import("./managed-mail/demo-rules");
+        return await demoRules.list(mailboxId);
       }
 
       return await rpc.mail.listManagedRules({ mailboxId }, { signal });

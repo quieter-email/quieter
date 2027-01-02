@@ -95,6 +95,7 @@ const work = (): typeof gmailMessageWork.$inferSelect => ({
   notificationReceivedAt: new Date(),
   position: 0,
   priorityAt: new Date(),
+  senderRuleAppliedAt: null,
   source: "fresh",
   triggerActions: true,
   updatedAt: new Date(),

@@ -54,6 +54,7 @@ import {
   getThreadQueryKey,
 } from "@quieter/app/lib/mail/thread-query-keys";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
+import { getManagedRulesQueryKey } from "@quieter/app/lib/managed-mailbox-organization-query";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import { useDictation } from "@quieter/app/lib/use-dictation";
@@ -519,6 +520,11 @@ const ChatSession = ({
               void queryClient.invalidateQueries({ queryKey: [[domain]] });
             }
             if (mailboxId !== undefined) {
+              if (action.includes("ManagedRule")) {
+                void queryClient.invalidateQueries({
+                  queryKey: getManagedRulesQueryKey(mailboxId),
+                });
+              }
               void refreshMailQueries([
                 getMessagesQueryKey(mailboxId, "inbox").slice(0, 2),
                 getMailboxThreadQueriesKey(mailboxId),

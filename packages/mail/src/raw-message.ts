@@ -1,5 +1,6 @@
 import PostalMime, { addressParser } from "postal-mime";
 import type { Address } from "postal-mime";
+import { z } from "zod";
 
 import { formatMailSender } from "./compose/sender";
 import { parseSendSender } from "./send";
@@ -62,6 +63,19 @@ export type ParsedRawMailAttachment = {
 const toOptionalTrimmed = (value: string | undefined): string | undefined => {
   const trimmed = value?.trim();
   return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
+};
+
+export const parseIncomingSenderAddress = (from: string): string | null => {
+  if (/[<>]/u.test(from) && !/^[^<>]*<[^<>]+>[^<>]*$/u.test(from)) {
+    return null;
+  }
+  const addresses = addressParser(from);
+  const [sender] = addresses;
+  if (addresses.length !== 1 || sender === undefined || sender.group) {
+    return null;
+  }
+  const address = z.email().safeParse(sender.address.trim().toLowerCase());
+  return address.success ? address.data : null;
 };
 
 export const parseRawMailSender = (

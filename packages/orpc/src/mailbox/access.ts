@@ -86,7 +86,7 @@ export const resolveManagedMailboxAccess = (input: {
   return effectiveRole;
 };
 
-export const assertOwnedGmailMailbox = async (input: {
+const findOwnedGmailMailbox = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
@@ -105,10 +105,20 @@ export const assertOwnedGmailMailbox = async (input: {
       )
     )
     .limit(1);
+  if (gmailMailbox !== undefined) {
+    await assertTeamActive(gmailMailbox.organizationId);
+  }
+  return gmailMailbox;
+};
+
+export const assertOwnedGmailMailbox = async (input: {
+  mailboxId: string;
+  userId: string;
+}) => {
+  const gmailMailbox = await findOwnedGmailMailbox(input);
   if (gmailMailbox === undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
   }
-  await assertTeamActive(gmailMailbox.organizationId);
   return gmailMailbox;
 };
 
@@ -217,6 +227,16 @@ export const getAuthorizedManagedMailbox = async (
     organizationId: direct.organizationId,
     role: effectiveRole,
   };
+};
+
+export const getRuleMailbox = async (
+  input: Parameters<typeof getAuthorizedManagedMailbox>[0]
+) => {
+  const gmail = await findOwnedGmailMailbox(input);
+  if (gmail !== undefined) {
+    return { ...gmail, provider: "gmail" as const };
+  }
+  return await getAuthorizedManagedMailbox(input);
 };
 
 export const filterActiveTeamMailboxes = async <

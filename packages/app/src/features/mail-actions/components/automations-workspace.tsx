@@ -3,6 +3,7 @@
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { MailboxOrganizer } from "@quieter/app/features/navigation/components/mailbox-organizer";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { Icon } from "@quieter/ui/icon";
 import { Input } from "@quieter/ui/input";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
@@ -21,6 +22,7 @@ import { useRef, useState } from "react";
 import { EditorContainer } from "./automation-editor";
 import type { AutomationFilters } from "./automation-group";
 import { MailActionsWorkspace } from "./mail-actions-workspace";
+import { SenderRules } from "./sender-rules";
 
 const statuses = [
   { label: "All statuses", value: "all" },
@@ -31,12 +33,10 @@ const statuses = [
 export const AutomationsWorkspace = ({
   canManage,
   mailboxId,
-  managed,
   onOpenSidebar,
 }: {
   canManage: boolean;
   mailboxId: string;
-  managed: boolean;
   onOpenSidebar: () => void;
 }) => {
   const [filters, setFilters] = useState<AutomationFilters>({
@@ -49,9 +49,7 @@ export const AutomationsWorkspace = ({
     scrollArea.current?.scrollTo({ top: 0 });
     setFilters(next);
   };
-  const searchLabel = managed
-    ? "Search rules and AI actions"
-    : "Search AI actions";
+  const showSenderRules = canManage && !isSandboxMailboxId(mailboxId);
   return (
     <EditorContainer value={container}>
       <LazyMotion features={domAnimation}>
@@ -72,7 +70,7 @@ export const AutomationsWorkspace = ({
                       <Icon icon={Search01Icon} size={14} tone="muted" />
                     </InputAddon>
                     <Input
-                      aria-label={searchLabel}
+                      aria-label="Search rules and AI actions"
                       chrome="attached"
                       onChange={(event) => {
                         changeFilters({
@@ -116,9 +114,14 @@ export const AutomationsWorkspace = ({
           </WorkspaceHeader>
           <div ref={scrollArea} className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-5xl space-y-6 px-4 pt-3 pb-6">
-              {managed && (
-                <MailboxOrganizer
-                  canManage={canManage}
+              <MailboxOrganizer
+                canManage={canManage}
+                filters={filters}
+                mailboxId={mailboxId}
+              />
+              {showSenderRules && (
+                <SenderRules
+                  key={mailboxId}
                   filters={filters}
                   mailboxId={mailboxId}
                 />

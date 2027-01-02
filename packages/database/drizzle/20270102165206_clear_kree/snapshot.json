@@ -1,0 +1,68 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "64087f06-280c-460f-af56-e40ab9546f0a",
+  "prevIds": ["e7a0656e-a6a0-4eb8-ae17-bbe22187a6d0"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "gmailRuleRun", "backfillId"],
+      "writes": [
+        "s|col|public.gmailRuleRun.backfillId",
+        "n|col|public.gmailRuleRun.backfillId",
+        "e|col|public.gmailRuleRun.backfillId"
+      ],
+      "reads": ["n|tbl|public.gmailRuleRun", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "managedMailRule",
+        "effectActiveAt"
+      ],
+      "writes": [
+        "s|col|public.managedMailRule.effectActiveAt",
+        "n|col|public.managedMailRule.effectActiveAt",
+        "e|col|public.managedMailRule.effectActiveAt"
+      ],
+      "reads": ["n|tbl|public.managedMailRule", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailRuleRun",
+        "name": "backfillId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailRule",
+        "name": "effectActiveAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
